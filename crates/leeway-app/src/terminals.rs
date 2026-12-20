@@ -135,12 +135,21 @@ impl Terminals {
     }
 
     /// Start a shell in `place`, sized `cols`×`rows`, keeping the last `keep` bytes it prints (see [`kept_bytes`]).
-    pub fn open(&self, place: &Place, title: &str, project: Option<String>, size: Size, shell: &Shell, keep: usize) -> Res<TerminalInfo> {
+    pub fn open(
+        &self,
+        place: &Place,
+        title: &str,
+        project: Option<String>,
+        size: Size,
+        shell: &Shell,
+        keep: usize,
+    ) -> Res<TerminalInfo> {
         if self.running() >= MAX_TERMINALS {
             return Err(format!("{MAX_TERMINALS} terminals are open already; close one first"));
         }
         let size = size.clamped();
-        let started = pty::spawn(place, size, shell).map_err(|e| format!("couldn't open a terminal in {}: {e}", place.label()))?;
+        let started = pty::spawn(place, size, shell)
+            .map_err(|e| format!("couldn't open a terminal in {}: {e}", place.label()))?;
         let id = self.new_id();
         let info = TerminalInfo {
             id,
@@ -238,7 +247,10 @@ impl Terminals {
 
     /// How many shells are still running.
     pub fn running(&self) -> usize {
-        self.list.lock().map(|l| l.values().filter(|t| t.info.lock().is_ok_and(|i| i.exited.is_none())).count()).unwrap_or(0)
+        self.list
+            .lock()
+            .map(|l| l.values().filter(|t| t.info.lock().is_ok_and(|i| i.exited.is_none())).count())
+            .unwrap_or(0)
     }
 
     /// The open terminals, oldest first.
@@ -359,7 +371,16 @@ mod tests {
         let (sink, seen) = collect();
         let terms = Terminals::new(sink);
         let shell = Shell { program: Some("/bin/sh".into()), ..Default::default() };
-        let info = terms.open(&Place::local(dir.path()), "", Some("p1".into()), Size { cols: 80, rows: 24 }, &shell, kept_bytes(10_000)).unwrap();
+        let info = terms
+            .open(
+                &Place::local(dir.path()),
+                "",
+                Some("p1".into()),
+                Size { cols: 80, rows: 24 },
+                &shell,
+                kept_bytes(10_000),
+            )
+            .unwrap();
         assert_eq!(info.title, dir.path().file_name().unwrap().to_string_lossy());
         assert!(!info.remote && info.host == "this computer" && info.project.as_deref() == Some("p1"));
         terms.resize(info.id, Size { cols: 120, rows: 40 }).unwrap();
@@ -384,7 +405,9 @@ mod tests {
         let (sink, seen) = collect();
         let terms = Terminals::new(sink);
         let shell = Shell { program: Some("/bin/sh".into()), ..Default::default() };
-        let info = terms.open(&Place::local(dir.path()), "x", None, Size { cols: 80, rows: 24 }, &shell, kept_bytes(10_000)).unwrap();
+        let info = terms
+            .open(&Place::local(dir.path()), "x", None, Size { cols: 80, rows: 24 }, &shell, kept_bytes(10_000))
+            .unwrap();
         terms.write(info.id, "sleep 30\n", None).unwrap();
         std::thread::sleep(Duration::from_millis(200));
         terms.close(info.id).unwrap();

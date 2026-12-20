@@ -149,8 +149,11 @@ impl Bundle {
             b.add_hooks_file(&hooks_file);
         }
         if let Some(h) = b.manifest.manifest.get("hooks").and_then(Value::as_object) {
-            let events: serde_json::Map<String, Value> =
-                h.iter().filter(|(k, _)| !LEEWAY_HOOK_KEYS.contains(&k.as_str())).map(|(k, v)| (k.clone(), v.clone())).collect();
+            let events: serde_json::Map<String, Value> = h
+                .iter()
+                .filter(|(k, _)| !LEEWAY_HOOK_KEYS.contains(&k.as_str()))
+                .map(|(k, v)| (k.clone(), v.clone()))
+                .collect();
             if !events.is_empty() {
                 b.add_hooks_value(&Value::Object(events));
             }
@@ -163,7 +166,11 @@ impl Bundle {
             if seen.insert(s.name.clone()) {
                 kept.push(s);
             } else {
-                note(&mut b.notes, "skills", format!("{} {:?} has the name of a command; the command is kept", kind_word(s.kind), s.name));
+                note(
+                    &mut b.notes,
+                    "skills",
+                    format!("{} {:?} has the name of a command; the command is kept", kind_word(s.kind), s.name),
+                );
             }
         }
         b.skills = kept;
@@ -203,7 +210,13 @@ impl Bundle {
             desc = format!("A role to take on: {desc}");
         }
         let disabled = truthy(meta.get("disable-model-invocation"));
-        self.skills.push(SkillFile { name, kind, description: desc, path: file.to_path_buf(), model_invocation: !disabled });
+        self.skills.push(SkillFile {
+            name,
+            kind,
+            description: desc,
+            path: file.to_path_buf(),
+            model_invocation: !disabled,
+        });
     }
 
     fn add_hooks_file(&mut self, p: &Path) {
@@ -219,7 +232,12 @@ impl Bundle {
     /// `{Event: [{matcher, hooks: [{type, command, ...}]}]}`, with or without a `hooks` wrapper.
     fn add_hooks_value(&mut self, v: &Value) {
         let v = match v.get("hooks").and_then(Value::as_object) {
-            Some(_) if v.as_object().is_some_and(|o| o.len() <= 2 && o.keys().all(|k| k == "hooks" || k == "description")) => &v["hooks"],
+            Some(_)
+                if v.as_object()
+                    .is_some_and(|o| o.len() <= 2 && o.keys().all(|k| k == "hooks" || k == "description")) =>
+            {
+                &v["hooks"]
+            }
             _ => v,
         };
         let r = read_rules(v);
@@ -232,25 +250,41 @@ impl Bundle {
 
     /// What the bundle offers.
     pub fn summary(&self) -> Summary {
-        let names = |k: Kind| self.skills.iter().filter(|s| s.kind == k).map(|s| format!("{}:{}", self.name, s.name)).collect();
+        let names =
+            |k: Kind| self.skills.iter().filter(|s| s.kind == k).map(|s| format!("{}:{}", self.name, s.name)).collect();
         let n = &self.manifest;
         let mut hooks: Vec<String> = vec![];
         for (event, list) in n.manifest.get("hooks").and_then(Value::as_object).into_iter().flatten() {
             if !LEEWAY_HOOK_KEYS.contains(&event.as_str()) {
                 continue;
             }
-            for c in strings(list).into_iter().chain(list.as_array().into_iter().flatten().filter_map(|o| o.get("command").and_then(Value::as_str).map(str::to_string))) {
+            for c in strings(list).into_iter().chain(
+                list.as_array()
+                    .into_iter()
+                    .flatten()
+                    .filter_map(|o| o.get("command").and_then(Value::as_str).map(str::to_string)),
+            ) {
                 hooks.push(format!("{event}: {c}"));
             }
         }
         hooks.extend(self.hooks.iter().map(|h| {
-            let m = h.matcher.as_deref().filter(|m| !m.is_empty() && *m != "*").map(|m| format!(" [{m}]")).unwrap_or_default();
+            let m = h
+                .matcher
+                .as_deref()
+                .filter(|m| !m.is_empty() && *m != "*")
+                .map(|m| format!(" [{m}]"))
+                .unwrap_or_default();
             format!("{}{m}: {}", h.event, h.handler.shown())
         }));
         let tools = n.tools().map(|t| t.iter().map(|t| leeway_core::Tool::spec(t).name).collect()).unwrap_or_default();
         let instructions = n.instructions_file().map(|f| vec![f.display().to_string()]).unwrap_or_default();
         let skills = match n.skills_dir() {
-            Some(d) => leeway_core::skills::SkillSource::skills(&leeway_core::skills::DirSkillSource { dirs: vec![d] }, &n.dir).into_iter().map(|s| s.name).collect(),
+            Some(d) => {
+                leeway_core::skills::SkillSource::skills(&leeway_core::skills::DirSkillSource { dirs: vec![d] }, &n.dir)
+                    .into_iter()
+                    .map(|s| s.name)
+                    .collect()
+            }
             None => vec![],
         };
         Summary {

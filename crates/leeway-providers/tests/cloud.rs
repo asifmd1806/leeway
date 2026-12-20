@@ -52,7 +52,10 @@ fn serve_many(replies: Vec<(&'static str, Vec<u8>)>) -> (String, Arc<Mutex<Vec<S
             got.body = vec![0; len];
             r.read_exact(&mut got.body).unwrap();
             seen2.lock().unwrap().push(got);
-            let head = format!("HTTP/1.1 200 OK\r\nContent-Type: {content_type}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n", body.len());
+            let head = format!(
+                "HTTP/1.1 200 OK\r\nContent-Type: {content_type}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+                body.len()
+            );
             let _ = s.write_all(head.as_bytes());
             for piece in body.chunks(11) {
                 let _ = s.write_all(piece);
@@ -152,7 +155,11 @@ fn streamed_call_with_an_api_key() {
 }
 
 fn sse(events: &[Value]) -> Vec<u8> {
-    events.iter().map(|e| format!("event: {}\ndata: {e}\n\n", e["type"].as_str().unwrap_or("message"))).collect::<String>().into_bytes()
+    events
+        .iter()
+        .map(|e| format!("event: {}\ndata: {e}\n\n", e["type"].as_str().unwrap_or("message")))
+        .collect::<String>()
+        .into_bytes()
 }
 
 #[test]
@@ -187,7 +194,9 @@ fn vertex_claude_with_google_credentials() {
     let all = seen.lock().unwrap();
     assert!(String::from_utf8_lossy(&all[0].body).contains("refresh_token=rt"));
     assert!(
-        all[1].line.starts_with("POST /v1/projects/proj/locations/us-east5/publishers/anthropic/models/claude-opus-5-5:streamRawPredict "),
+        all[1].line.starts_with(
+            "POST /v1/projects/proj/locations/us-east5/publishers/anthropic/models/claude-opus-5-5:streamRawPredict "
+        ),
         "{}",
         all[1].line
     );

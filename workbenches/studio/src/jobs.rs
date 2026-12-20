@@ -64,7 +64,10 @@ impl Job {
         match self.status.as_str() {
             RUNNING => format!("{head}: running for {}", ago(now - self.started)),
             DONE => format!("{head}: done\n  {}", self.files.join("\n  ")),
-            other => format!("{head}: {other}{}", if self.error.is_empty() { String::new() } else { format!(": {}", self.error) }),
+            other => format!(
+                "{head}: {other}{}",
+                if self.error.is_empty() { String::new() } else { format!(": {}", self.error) }
+            ),
         }
     }
 }
@@ -130,7 +133,8 @@ fn change<T>(session_dir: &Path, f: impl FnOnce(&mut Vec<Job>) -> T) -> Result<T
     let out = f(&mut jobs);
     let p = path(session_dir);
     let tmp = p.with_extension("json.tmp");
-    std::fs::write(&tmp, serde_json::to_vec_pretty(&jobs).map_err(|e| e.to_string())?).map_err(|e| format!("saving the media jobs: {e}"))?;
+    std::fs::write(&tmp, serde_json::to_vec_pretty(&jobs).map_err(|e| e.to_string())?)
+        .map_err(|e| format!("saving the media jobs: {e}"))?;
     std::fs::rename(&tmp, &p).map_err(|e| format!("saving the media jobs: {e}"))?;
     Ok(out)
 }
@@ -142,7 +146,15 @@ fn new_id() -> String {
 
 /// Ask `u` (provider `provider`'s) for `kind` as `ask` says, as a job of the chat at `place` whose files are named `name`. Files that come
 /// back at once are saved now; a job the provider works on is followed in the background.
-pub fn start(place: &Place, config: &Config, kind: Kind, provider: &str, u: &Use, ask: &Ask, name: &str) -> Result<Job, String> {
+pub fn start(
+    place: &Place,
+    config: &Config,
+    kind: Kind,
+    provider: &str,
+    u: &Use,
+    ask: &Ask,
+    name: &str,
+) -> Result<Job, String> {
     let started = m::start(u, kind, ask)?;
     let mut job = Job {
         id: new_id(),
@@ -199,7 +211,11 @@ fn save(place: &Place, kind: Kind, job: &Job, made: Vec<m::Made>) -> Result<Vec<
                 copy_max: place.copy_max,
             };
             if let Ok((a, _)) = leeway_core::artifact::add(&place.session_dir, &p, &opts) {
-                let with = leeway_core::artifact::MadeWith { provider: job.provider.clone(), model: job.model.clone(), prompt: prompt.into() };
+                let with = leeway_core::artifact::MadeWith {
+                    provider: job.provider.clone(),
+                    model: job.model.clone(),
+                    prompt: prompt.into(),
+                };
                 let _ = leeway_core::artifact::describe(&place.session_dir, &a.id, with);
             }
         }
@@ -246,7 +262,9 @@ fn follow_now(place: &Place, config: &Config, id: &str) {
         if !job.running() {
             return;
         }
-        let Some(kind) = job.kind() else { return finish(place, id, FAILED, vec![], "it names nothing Studio makes".into()) };
+        let Some(kind) = job.kind() else {
+            return finish(place, id, FAILED, vec![], "it names nothing Studio makes".into());
+        };
         let u = match m::endpoint(config, &job.provider) {
             Ok(endpoint) => Use { endpoint, model: job.model.clone(), voice: String::new() },
             Err(e) => return finish(place, id, FAILED, vec![], e),
@@ -260,11 +278,22 @@ fn follow_now(place: &Place, config: &Config, id: &str) {
             }
             Ok(None) => misses = 0,
             // The provider said it couldn't make it; anything else (the network, a busy service) is tried again.
-            Err(e) if e.contains("couldn't make it") || e.contains("made no") || misses >= 5 => return finish(place, id, FAILED, vec![], e),
+            Err(e) if e.contains("couldn't make it") || e.contains("made no") || misses >= 5 => {
+                return finish(place, id, FAILED, vec![], e)
+            }
             Err(_) => misses += 1,
         }
         if begun.elapsed() > Duration::from_millis(longest) {
-            return finish(place, id, FAILED, vec![], format!("it hadn't finished after {} hours; it may still finish on the provider's site", longest / 3_600_000));
+            return finish(
+                place,
+                id,
+                FAILED,
+                vec![],
+                format!(
+                    "it hadn't finished after {} hours; it may still finish on the provider's site",
+                    longest / 3_600_000
+                ),
+            );
         }
         std::thread::sleep(Duration::from_millis(pause));
         pause = (pause * 3 / 2).min(most);
@@ -297,7 +326,14 @@ fn finish(place: &Place, id: &str, status: &str, files: Vec<String>, error: Stri
     let what = job.kind().map_or_else(|| job.kind.clone(), |k| k.label().to_string());
     let _ = leeway_core::thread::deliver(
         &place.session_dir,
-        &leeway_core::thread::Delivery { t: now(), thread: job.id.clone(), title: what, kind: "media".into(), state: job.status.clone(), text },
+        &leeway_core::thread::Delivery {
+            t: now(),
+            thread: job.id.clone(),
+            title: what,
+            kind: "media".into(),
+            state: job.status.clone(),
+            text,
+        },
     );
 }
 
@@ -313,7 +349,10 @@ fn finished() -> &'static Mutex<Vec<(String, Job)>> {
 /// The jobs this program followed that finished after `since` (seconds since 1970), each with its chat's session
 /// id, so the window can say a video is ready wherever the person is.
 pub fn finished_since(since: f64) -> Vec<(String, Job)> {
-    finished().lock().map(|d| d.iter().filter(|(_, j)| j.finished.unwrap_or(0.0) > since).cloned().collect()).unwrap_or_default()
+    finished()
+        .lock()
+        .map(|d| d.iter().filter(|(_, j)| j.finished.unwrap_or(0.0) > since).cloned().collect())
+        .unwrap_or_default()
 }
 
 /// Seconds since 1970, by this program's clock.
@@ -331,7 +370,11 @@ pub fn resume(place: &Place, config: &Config) {
 /// Wait until the jobs `ids` (every running job when empty) are no longer running, `seconds` pass or `cancel` is set,
 /// and answer the jobs as they are then.
 pub fn wait(session_dir: &Path, ids: &[String], seconds: f64, cancel: &AtomicBool) -> Vec<Job> {
-    let ids: Vec<String> = if ids.is_empty() { load(session_dir).into_iter().filter(Job::running).map(|j| j.id).collect() } else { ids.to_vec() };
+    let ids: Vec<String> = if ids.is_empty() {
+        load(session_dir).into_iter().filter(Job::running).map(|j| j.id).collect()
+    } else {
+        ids.to_vec()
+    };
     let until = Instant::now() + Duration::from_secs_f64(seconds.max(0.0));
     loop {
         let jobs: Vec<Job> = load(session_dir).into_iter().filter(|j| ids.contains(&j.id)).collect();
@@ -344,7 +387,8 @@ pub fn wait(session_dir: &Path, ids: &[String], seconds: f64, cancel: &AtomicBoo
 
 /// Stop the job `id`, where its provider can. Answers the job as it is then.
 pub fn stop(session_dir: &Path, config: &Config, id: &str) -> Result<Job, String> {
-    let job = load(session_dir).into_iter().find(|j| j.id == id).ok_or_else(|| format!("there is no media job {id}"))?;
+    let job =
+        load(session_dir).into_iter().find(|j| j.id == id).ok_or_else(|| format!("there is no media job {id}"))?;
     if !job.running() {
         return Ok(job);
     }
@@ -371,10 +415,26 @@ mod tests {
         let session = dir.path().join("s1");
         let work = dir.path().join("work");
         std::fs::create_dir_all(session.join(".state")).unwrap();
-        let place = Place { session_dir: session.clone(), workdir: work.clone(), session_id: "s1".into(), artifacts: true, copy_max: 1 << 20 };
-        let job = Job { id: "j1".into(), kind: "text_to_video".into(), provider: "fal".into(), model: "x".into(), prompt: "A kite".into(), name: "kite".into(), status: RUNNING.into(), ..Job::default() };
+        let place = Place {
+            session_dir: session.clone(),
+            workdir: work.clone(),
+            session_id: "s1".into(),
+            artifacts: true,
+            copy_max: 1 << 20,
+        };
+        let job = Job {
+            id: "j1".into(),
+            kind: "text_to_video".into(),
+            provider: "fal".into(),
+            model: "x".into(),
+            prompt: "A kite".into(),
+            name: "kite".into(),
+            status: RUNNING.into(),
+            ..Job::default()
+        };
         change(&session, |jobs| jobs.push(job.clone())).unwrap();
-        let files = save(&place, Kind::TextToVideo, &job, vec![m::Made { bytes: b"mp4".to_vec(), ext: "mp4".into() }]).unwrap();
+        let files =
+            save(&place, Kind::TextToVideo, &job, vec![m::Made { bytes: b"mp4".to_vec(), ext: "mp4".into() }]).unwrap();
         finish(&place, "j1", DONE, files.clone(), String::new());
         assert!(files[0].ends_with("media/video/kite.mp4") && std::fs::read(&files[0]).unwrap() == b"mp4");
         let job = &load(&session)[0];
@@ -435,12 +495,25 @@ mod tests {
             serde_json::json!({"video": {"url": "data:video/mp4;base64,TVA0"}}),
         ]);
         let mut config = Config::default();
-        config.providers.insert("my-fal".into(), serde_json::json!({"type": "fal", "api_base": base, "api_key_env": "MY_FAL_JOB_KEY", "list_models": false}));
+        config.providers.insert(
+            "my-fal".into(),
+            serde_json::json!({"type": "fal", "api_base": base, "api_key_env": "MY_FAL_JOB_KEY", "list_models": false}),
+        );
         leeway_providers::http::set_api_key("MY_FAL_JOB_KEY", Some("k".into()));
         let session = dir.path().join("s2");
         std::fs::create_dir_all(session.join(".state")).unwrap();
-        let place = Place { session_dir: session.clone(), workdir: dir.path().join("work"), session_id: "s2".into(), artifacts: false, copy_max: 0 };
-        let u = Use { endpoint: m::endpoint(&config, "my-fal").unwrap(), model: "fal-ai/some-video".into(), voice: String::new() };
+        let place = Place {
+            session_dir: session.clone(),
+            workdir: dir.path().join("work"),
+            session_id: "s2".into(),
+            artifacts: false,
+            copy_max: 0,
+        };
+        let u = Use {
+            endpoint: m::endpoint(&config, "my-fal").unwrap(),
+            model: "fal-ai/some-video".into(),
+            voice: String::new(),
+        };
         let ask = Ask { prompt: "A kite".into(), ..Ask::default() };
         let job = start(&place, &config, Kind::TextToVideo, "my-fal", &u, &ask, "kite").unwrap();
         assert!(job.running() && job.handle.stop.ends_with("/cancel"), "{job:?}");

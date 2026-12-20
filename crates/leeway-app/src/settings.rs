@@ -164,11 +164,7 @@ pub struct SessionPrefs {
 
 impl Default for SessionPrefs {
     fn default() -> SessionPrefs {
-        SessionPrefs {
-            suggestions: false,
-            titles: true,
-            archive_after_days: 0,
-        }
+        SessionPrefs { suggestions: false, titles: true, archive_after_days: 0 }
     }
 }
 
@@ -177,7 +173,11 @@ impl SessionPrefs {
         SessionPrefs {
             suggestions: self.suggestions,
             titles: self.titles,
-            archive_after_days: if matches!(self.archive_after_days, 0 | 7 | 30 | 90) { self.archive_after_days } else { 0 },
+            archive_after_days: if matches!(self.archive_after_days, 0 | 7 | 30 | 90) {
+                self.archive_after_days
+            } else {
+                0
+            },
         }
     }
 }
@@ -231,7 +231,9 @@ impl DesktopSettings {
         if let Some(s) = HELD.read().ok().and_then(|h| h.clone()) {
             return s;
         }
-        let Some(raw) = std::fs::read_to_string(Self::path(home)).ok().and_then(|s| serde_json::from_str::<Value>(&s).ok()) else {
+        let Some(raw) =
+            std::fs::read_to_string(Self::path(home)).ok().and_then(|s| serde_json::from_str::<Value>(&s).ok())
+        else {
             return DesktopSettings::default();
         };
         let mut s: DesktopSettings = serde_json::from_value(raw.clone()).unwrap_or_default();
@@ -263,7 +265,9 @@ impl DesktopSettings {
 
     /// Empty text fields become unset, and the rest are trimmed.
     pub fn normalized(mut self) -> DesktopSettings {
-        for f in [&mut self.provider, &mut self.model, &mut self.api_base, &mut self.api_key_env, &mut self.reasoning_effort] {
+        for f in
+            [&mut self.provider, &mut self.model, &mut self.api_base, &mut self.api_key_env, &mut self.reasoning_effort]
+        {
             blank_to_none(f);
         }
         if self.max_cost_usd.is_some_and(|c| c.is_nan() || c <= 0.0) {
@@ -365,7 +369,9 @@ impl KeyStore {
             Ok(None) => KeyStore::default(),
             Ok(Some(text)) => match serde_json::from_str(&text) {
                 Ok(keys) => KeyStore { keys, problem: None },
-                Err(e) => KeyStore { keys: BTreeMap::new(), problem: Some(format!("{} is unreadable: {e}", path.display())) },
+                Err(e) => {
+                    KeyStore { keys: BTreeMap::new(), problem: Some(format!("{} is unreadable: {e}", path.display())) }
+                }
             },
             Err(e) => KeyStore { keys: BTreeMap::new(), problem: Some(e) },
         }
@@ -430,8 +436,11 @@ mod tests {
     #[test]
     fn artifact_settings_reach_new_sessions() {
         assert!(DesktopSettings::default().layer().get("artifacts_auto").is_none());
-        let s = DesktopSettings { artifacts: Some(ArtifactPrefs { auto: false, copy_max_mb: 50_000, images: false }), ..Default::default() }
-            .normalized();
+        let s = DesktopSettings {
+            artifacts: Some(ArtifactPrefs { auto: false, copy_max_mb: 50_000, images: false }),
+            ..Default::default()
+        }
+        .normalized();
         let c = leeway_core::Config::layered(&[s.layer()]).unwrap();
         assert_eq!((c.artifacts_auto, c.artifact_copy_max_mb, c.artifact_images), (false, 10_000, false));
     }
@@ -477,12 +486,20 @@ mod tests {
         assert!(!s.session.titles);
         assert_eq!(
             s.legacy_ui,
-            Some(json!({"appearance": {"theme": "dark"}, "panels": {"preview": "tab"}, "transcript": "verbose", "width": "wide"}))
+            Some(
+                json!({"appearance": {"theme": "dark"}, "panels": {"preview": "tab"}, "transcript": "verbose", "width": "wide"})
+            )
         );
         let old = s.legacy_ui.clone();
         s.save(home.path()).unwrap();
-        let raw: Value = serde_json::from_str(&std::fs::read_to_string(DesktopSettings::path(home.path())).unwrap()).unwrap();
-        assert!(raw.get("appearance").is_none() && raw.get("panels").is_none() && raw["session"].get("transcript").is_none(), "{raw}");
+        let raw: Value =
+            serde_json::from_str(&std::fs::read_to_string(DesktopSettings::path(home.path())).unwrap()).unwrap();
+        assert!(
+            raw.get("appearance").is_none()
+                && raw.get("panels").is_none()
+                && raw["session"].get("transcript").is_none(),
+            "{raw}"
+        );
         assert_eq!(raw["old_window_choices"], old.clone().unwrap());
         // A save from the window, which never has them, keeps them aside for the other window.
         DesktopSettings { provider: Some("groq".into()), ..Default::default() }.save(home.path()).unwrap();
@@ -510,7 +527,11 @@ mod tests {
         // Encrypted on disk.
         assert!(!std::fs::read_to_string(KeyStore::path(home.path())).unwrap().contains("abc"));
         // Keys that can't be read are never written over.
-        std::fs::write(KeyStore::path(home.path()), "{\"leeway_secret\":1,\"key_id\":\"x\",\"nonce\":\"\",\"data\":\"\"}").unwrap();
+        std::fs::write(
+            KeyStore::path(home.path()),
+            "{\"leeway_secret\":1,\"key_id\":\"x\",\"nonce\":\"\",\"data\":\"\"}",
+        )
+        .unwrap();
         let broken = KeyStore::load(home.path());
         assert!(broken.problem.is_some() && !broken.has("ANTHROPIC_API_KEY"));
         assert!(broken.save(home.path()).is_err());

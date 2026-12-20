@@ -29,7 +29,21 @@ const MAX_TEXT: usize = 200_000;
 const MAX_FILES: usize = 2000;
 
 const A_KEYS: [&str; 6] = ["id", "target", "assessed", "status", "by", "updated"];
-const F_KEYS: [&str; 13] = ["id", "title", "severity", "target", "verified", "found_in", "confirmed_in", "cvss", "cve", "evidence", "by", "updated", "file"];
+const F_KEYS: [&str; 13] = [
+    "id",
+    "title",
+    "severity",
+    "target",
+    "verified",
+    "found_in",
+    "confirmed_in",
+    "cvss",
+    "cve",
+    "evidence",
+    "by",
+    "updated",
+    "file",
+];
 
 #[derive(Clone, Debug, Default, Serialize, PartialEq)]
 pub struct Assessment {
@@ -161,7 +175,8 @@ fn read_finding(workdir: &Path, p: &Path) -> Option<Finding> {
         return None;
     }
     let id = take(&mut m, "id");
-    let evidence = take(&mut m, "evidence").split(',').map(str::trim).filter(|s| !s.is_empty()).map(str::to_string).collect();
+    let evidence =
+        take(&mut m, "evidence").split(',').map(str::trim).filter(|s| !s.is_empty()).map(str::to_string).collect();
     Some(Finding {
         id: if id.is_empty() { stem(p) } else { id },
         file: rel(workdir, p),
@@ -190,7 +205,8 @@ pub fn assessments(workdir: &Path) -> Vec<Assessment> {
 
 /// Every finding, worst severity first, then in id order.
 pub fn findings(workdir: &Path) -> Vec<Finding> {
-    let mut v: Vec<Finding> = md_files(&findings_dir(workdir)).iter().filter_map(|p| read_finding(workdir, p)).collect();
+    let mut v: Vec<Finding> =
+        md_files(&findings_dir(workdir)).iter().filter_map(|p| read_finding(workdir, p)).collect();
     v.sort_by(|a, b| severity_rank(&a.severity).cmp(&severity_rank(&b.severity)).then_with(|| natural(&a.id, &b.id)));
     v
 }
@@ -198,24 +214,36 @@ pub fn findings(workdir: &Path) -> Vec<Finding> {
 /// "A-9" before "A-10".
 fn natural(a: &str, b: &str) -> std::cmp::Ordering {
     let key = |s: &str| {
-        let digits: String = s.chars().rev().take_while(char::is_ascii_digit).collect::<Vec<_>>().into_iter().rev().collect();
+        let digits: String =
+            s.chars().rev().take_while(char::is_ascii_digit).collect::<Vec<_>>().into_iter().rev().collect();
         (s[..s.len() - digits.len()].to_lowercase(), digits.parse::<u64>().unwrap_or(0))
     };
     key(a).cmp(&key(b)).then_with(|| a.cmp(b))
 }
 
 pub fn find_assessment(workdir: &Path, id: &str) -> Result<Assessment, String> {
-    assessments(workdir).into_iter().find(|a| a.id.eq_ignore_ascii_case(id.trim())).ok_or_else(|| format!("there's no assessment {id}"))
+    assessments(workdir)
+        .into_iter()
+        .find(|a| a.id.eq_ignore_ascii_case(id.trim()))
+        .ok_or_else(|| format!("there's no assessment {id}"))
 }
 
 pub fn find_finding(workdir: &Path, id: &str) -> Result<Finding, String> {
-    findings(workdir).into_iter().find(|f| f.id.eq_ignore_ascii_case(id.trim())).ok_or_else(|| format!("there's no finding {id}"))
+    findings(workdir)
+        .into_iter()
+        .find(|f| f.id.eq_ignore_ascii_case(id.trim()))
+        .ok_or_else(|| format!("there's no finding {id}"))
 }
 
 /// The next id after the highest `PREFIX-n` in use: A-01, A-02 … / F-001, F-002 ….
 fn next_id<'a>(prefix: &str, width: usize, used: impl Iterator<Item = &'a str>) -> String {
     let p = format!("{prefix}-");
-    let n = used.filter_map(|id| id.strip_prefix(&p).or_else(|| id.strip_prefix(&p.to_lowercase())).and_then(|n| n.parse::<u64>().ok())).max().unwrap_or(0);
+    let n = used
+        .filter_map(|id| {
+            id.strip_prefix(&p).or_else(|| id.strip_prefix(&p.to_lowercase())).and_then(|n| n.parse::<u64>().ok())
+        })
+        .max()
+        .unwrap_or(0);
     format!("{prefix}-{:0width$}", n + 1)
 }
 
@@ -302,7 +330,12 @@ pub struct AssessmentInput {
 pub fn write_assessment(workdir: &Path, input: AssessmentInput, by: &str) -> Result<Assessment, String> {
     let all = assessments(workdir);
     let old = match input.id.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
-        Some(id) => Some(all.iter().find(|a| a.id.eq_ignore_ascii_case(id)).cloned().ok_or_else(|| format!("there's no assessment {id}"))?),
+        Some(id) => Some(
+            all.iter()
+                .find(|a| a.id.eq_ignore_ascii_case(id))
+                .cloned()
+                .ok_or_else(|| format!("there's no assessment {id}"))?,
+        ),
         None => None,
     };
     let mut a = old.clone().unwrap_or_default();
@@ -337,8 +370,16 @@ pub fn write_assessment(workdir: &Path, input: AssessmentInput, by: &str) -> Res
             dir(workdir).join(format!("{}.md", name.trim_end_matches('-')))
         }
     };
-    let keys = [("id", a.id.clone()), ("target", a.target.clone()), ("assessed", a.assessed.clone()), ("status", a.status.clone()), ("by", a.by.clone()), ("updated", a.updated.clone())];
-    let extra: BTreeMap<String, String> = a.fields.iter().filter(|(k, _)| !A_KEYS.contains(&k.as_str())).map(|(k, v)| (k.clone(), v.clone())).collect();
+    let keys = [
+        ("id", a.id.clone()),
+        ("target", a.target.clone()),
+        ("assessed", a.assessed.clone()),
+        ("status", a.status.clone()),
+        ("by", a.by.clone()),
+        ("updated", a.updated.clone()),
+    ];
+    let extra: BTreeMap<String, String> =
+        a.fields.iter().filter(|(k, _)| !A_KEYS.contains(&k.as_str())).map(|(k, v)| (k.clone(), v.clone())).collect();
     write_file(&path, &render(&keys, &extra, &a.text))?;
     a.file = rel(workdir, &path);
     Ok(a)
@@ -373,7 +414,12 @@ pub fn write_finding(workdir: &Path, input: FindingInput, by: &str) -> Result<Fi
     let all = findings(workdir);
     let known = assessments(workdir);
     let old = match input.id.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
-        Some(id) => Some(all.iter().find(|f| f.id.eq_ignore_ascii_case(id)).cloned().ok_or_else(|| format!("there's no finding {id}"))?),
+        Some(id) => Some(
+            all.iter()
+                .find(|f| f.id.eq_ignore_ascii_case(id))
+                .cloned()
+                .ok_or_else(|| format!("there's no finding {id}"))?,
+        ),
         None => None,
     };
     let mut f = old.clone().unwrap_or_default();
@@ -382,7 +428,11 @@ pub fn write_finding(workdir: &Path, input: FindingInput, by: &str) -> Result<Fi
         if v.is_empty() {
             return Ok(String::new());
         }
-        known.iter().find(|a| a.id.eq_ignore_ascii_case(v)).map(|a| a.id.clone()).ok_or_else(|| format!("{name}: there's no assessment {v}"))
+        known
+            .iter()
+            .find(|a| a.id.eq_ignore_ascii_case(v))
+            .map(|a| a.id.clone())
+            .ok_or_else(|| format!("{name}: there's no assessment {v}"))
     };
     if let Some(v) = input.title {
         f.title = line("title", &v)?;
@@ -409,7 +459,13 @@ pub fn write_finding(workdir: &Path, input: FindingInput, by: &str) -> Result<Fi
         f.cve = line("cve", &v)?;
     }
     if let Some(v) = input.evidence {
-        f.evidence = v.iter().map(|e| line("evidence", &e.replace(',', " "))).collect::<Result<Vec<_>, _>>()?.into_iter().filter(|e| !e.is_empty()).collect();
+        f.evidence = v
+            .iter()
+            .map(|e| line("evidence", &e.replace(',', " ")))
+            .collect::<Result<Vec<_>, _>>()?
+            .into_iter()
+            .filter(|e| !e.is_empty())
+            .collect();
     }
     if let Some(v) = input.text {
         if v.len() > MAX_TEXT {
@@ -417,8 +473,16 @@ pub fn write_finding(workdir: &Path, input: FindingInput, by: &str) -> Result<Fi
         }
         f.text = v;
     }
-    if f.title.is_empty() || f.target.is_empty() || f.severity.is_empty() || f.verified.is_empty() || f.found_in.is_empty() {
-        return Err("a finding needs its title, severity, target, whether it was verified and the assessment it was found in".into());
+    if f.title.is_empty()
+        || f.target.is_empty()
+        || f.severity.is_empty()
+        || f.verified.is_empty()
+        || f.found_in.is_empty()
+    {
+        return Err(
+            "a finding needs its title, severity, target, whether it was verified and the assessment it was found in"
+                .into(),
+        );
     }
     f.by = by.to_string();
     f.updated = now();
@@ -444,7 +508,8 @@ pub fn write_finding(workdir: &Path, input: FindingInput, by: &str) -> Result<Fi
         ("by", f.by.clone()),
         ("updated", f.updated.clone()),
     ];
-    let extra: BTreeMap<String, String> = f.fields.iter().filter(|(k, _)| !F_KEYS.contains(&k.as_str())).map(|(k, v)| (k.clone(), v.clone())).collect();
+    let extra: BTreeMap<String, String> =
+        f.fields.iter().filter(|(k, _)| !F_KEYS.contains(&k.as_str())).map(|(k, v)| (k.clone(), v.clone())).collect();
     write_file(&path, &render(&keys, &extra, &f.text))?;
     f.file = rel(workdir, &path);
     Ok(f)
@@ -452,7 +517,14 @@ pub fn write_finding(workdir: &Path, input: FindingInput, by: &str) -> Result<Fi
 
 /// One line per finding, for the agent: "F-004 · high · confirmed · api.example · title (found in A-09, confirmed in A-04)".
 pub fn finding_line(f: &Finding) -> String {
-    let mut s = format!("{} · {} · {} · {} · {}", f.id, or_dash(&f.severity), or_dash(&f.verified), or_dash(&f.target), f.title);
+    let mut s = format!(
+        "{} · {} · {} · {} · {}",
+        f.id,
+        or_dash(&f.severity),
+        or_dash(&f.verified),
+        or_dash(&f.target),
+        f.title
+    );
     let mut from = vec![];
     if !f.found_in.is_empty() {
         from.push(format!("found in {}", f.found_in));
@@ -467,8 +539,13 @@ pub fn finding_line(f: &Finding) -> String {
 }
 
 pub fn assessment_line(a: &Assessment, fs: &[Finding]) -> String {
-    let mine: Vec<String> = fs.iter().filter(|f| f.assessments().iter().any(|x| x.eq_ignore_ascii_case(&a.id))).map(|f| format!("{} {}", f.id, f.severity)).collect();
-    let mut s = format!("{} · {} · {} · {} · {}", a.id, or_dash(&a.target), or_dash(&a.assessed), or_dash(&a.status), a.file);
+    let mine: Vec<String> = fs
+        .iter()
+        .filter(|f| f.assessments().iter().any(|x| x.eq_ignore_ascii_case(&a.id)))
+        .map(|f| format!("{} {}", f.id, f.severity))
+        .collect();
+    let mut s =
+        format!("{} · {} · {} · {} · {}", a.id, or_dash(&a.target), or_dash(&a.assessed), or_dash(&a.status), a.file);
     if !mine.is_empty() {
         s.push_str(&format!(" · findings: {}", mine.join(", ")));
     }
@@ -493,21 +570,43 @@ mod tests {
         let w = tmp.path();
         let a = write_assessment(
             w,
-            AssessmentInput { target: Some("api.example.com".into()), assessed: Some("Access control".into()), text: Some("## What we did\nTried other accounts' invoices.".into()), ..Default::default() },
+            AssessmentInput {
+                target: Some("api.example.com".into()),
+                assessed: Some("Access control".into()),
+                text: Some("## What we did\nTried other accounts' invoices.".into()),
+                ..Default::default()
+            },
             "s1",
         )
         .unwrap();
-        assert_eq!((a.id.as_str(), a.status.as_str(), a.file.as_str()), ("A-01", "in progress", "assessments/a-01-access-control.md"));
+        assert_eq!(
+            (a.id.as_str(), a.status.as_str(), a.file.as_str()),
+            ("A-01", "in progress", "assessments/a-01-access-control.md")
+        );
         // A person adds a field of their own; a later write keeps it and the text.
         let p = w.join(&a.file);
         let t = std::fs::read_to_string(&p).unwrap().replacen("---\n", "---\nowner: Sam\n", 1);
         std::fs::write(&p, t).unwrap();
-        let a = write_assessment(w, AssessmentInput { id: Some("a-01".into()), status: Some("Done".into()), ..Default::default() }, "you").unwrap();
+        let a = write_assessment(
+            w,
+            AssessmentInput { id: Some("a-01".into()), status: Some("Done".into()), ..Default::default() },
+            "you",
+        )
+        .unwrap();
         assert_eq!(a.status, "done");
         let back = find_assessment(w, "A-01").unwrap();
         assert_eq!(back.fields.get("owner").map(String::as_str), Some("Sam"));
         assert!(back.text.starts_with("## What we did"), "{:?}", back.text);
-        let b = write_assessment(w, AssessmentInput { target: Some("app.example.com".into()), assessed: Some("Sign-in".into()), ..Default::default() }, "s1").unwrap();
+        let b = write_assessment(
+            w,
+            AssessmentInput {
+                target: Some("app.example.com".into()),
+                assessed: Some("Sign-in".into()),
+                ..Default::default()
+            },
+            "s1",
+        )
+        .unwrap();
         assert_eq!(b.id, "A-02");
         assert!(write_assessment(w, AssessmentInput { target: Some("x".into()), ..Default::default() }, "s1").is_err());
     }
@@ -517,7 +616,12 @@ mod tests {
         let tmp = tempfile::tempdir().unwrap();
         let w = tmp.path();
         for (t, what) in [("api.example.com", "Access control"), ("example/billing", "Code review")] {
-            write_assessment(w, AssessmentInput { target: Some(t.into()), assessed: Some(what.into()), ..Default::default() }, "s").unwrap();
+            write_assessment(
+                w,
+                AssessmentInput { target: Some(t.into()), assessed: Some(what.into()), ..Default::default() },
+                "s",
+            )
+            .unwrap();
         }
         let low = FindingInput {
             title: Some("Verbose errors".into()),
@@ -547,7 +651,11 @@ mod tests {
         assert_eq!(all[0].evidence, vec!["evidence/a.png"]);
         assert!(finding_line(&all[0]).contains("(found in A-02, confirmed in A-01)"));
         let a = find_assessment(w, "A-01").unwrap();
-        assert!(assessment_line(&a, &all).ends_with("findings: F-002 high, F-001 low"), "{}", assessment_line(&a, &all));
+        assert!(
+            assessment_line(&a, &all).ends_with("findings: F-002 high, F-001 low"),
+            "{}",
+            assessment_line(&a, &all)
+        );
         // Bad values and unknown assessments are refused.
         let bad = FindingInput { id: Some("F-001".into()), severity: Some("severe".into()), ..Default::default() };
         assert!(write_finding(w, bad, "s").unwrap_err().contains("severity must be one of"));

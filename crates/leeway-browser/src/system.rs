@@ -141,7 +141,11 @@ pub fn candidates(os: &str, home: Option<&Path>, env: &dyn Fn(&str) -> Option<Os
             }
         }
         "windows" => {
-            let bases: Vec<PathBuf> = ["PROGRAMFILES", "PROGRAMFILES(X86)", "LOCALAPPDATA"].iter().filter_map(|v| env(v)).map(PathBuf::from).collect();
+            let bases: Vec<PathBuf> = ["PROGRAMFILES", "PROGRAMFILES(X86)", "LOCALAPPDATA"]
+                .iter()
+                .filter_map(|v| env(v))
+                .map(PathBuf::from)
+                .collect();
             let apps: [(Kind, &[&str]); 5] = [
                 (Kind::Chrome, &["Google", "Chrome", "Application", "chrome.exe"]),
                 (Kind::Chromium, &["Chromium", "Application", "chrome.exe"]),
@@ -239,7 +243,8 @@ pub fn pick(found: Vec<Installed>) -> Option<Installed> {
 
 /// The program named by `LEEWAY_BROWSER` (or `LEEWAY_CHROME`), if one is.
 pub fn named() -> Option<Installed> {
-    let p = std::env::var_os("LEEWAY_BROWSER").or_else(|| std::env::var_os("LEEWAY_CHROME")).filter(|p| !p.is_empty())?;
+    let p =
+        std::env::var_os("LEEWAY_BROWSER").or_else(|| std::env::var_os("LEEWAY_CHROME")).filter(|p| !p.is_empty())?;
     let path = PathBuf::from(p);
     Some(Installed { kind: Kind::of_path(&path), path, version: None, problem: None })
 }
@@ -266,7 +271,8 @@ pub fn choose(found: Option<Installed>) -> Result<Installed, String> {
 }
 
 /// What the browser says when no browser is installed.
-pub const NONE: &str = "No browser is installed on this computer. Leeway works with Chrome, Chromium, Edge, Brave or Firefox.";
+pub const NONE: &str =
+    "No browser is installed on this computer. Leeway works with Chrome, Chromium, Edge, Brave or Firefox.";
 /// How it starts when the only browser installed can't be used.
 const UNUSABLE: &str = "The only browser on this computer can't be used: ";
 /// What the agent hears after either: ask first.
@@ -288,10 +294,17 @@ fn registered() -> Vec<(Kind, PathBuf)> {
         use std::os::windows::process::CommandExt;
         const NO_WINDOW: u32 = 0x0800_0000;
         let mut out = Vec::new();
-        for (kind, exe) in [(Kind::Chrome, "chrome.exe"), (Kind::Edge, "msedge.exe"), (Kind::Brave, "brave.exe"), (Kind::Firefox, "firefox.exe")] {
+        for (kind, exe) in [
+            (Kind::Chrome, "chrome.exe"),
+            (Kind::Edge, "msedge.exe"),
+            (Kind::Brave, "brave.exe"),
+            (Kind::Firefox, "firefox.exe"),
+        ] {
             for root in ["HKLM", "HKCU"] {
                 let key = format!(r"{root}\SOFTWARE\Microsoft\Windows\CurrentVersion\App Paths\{exe}");
-                if let Ok(o) = std::process::Command::new("reg").args(["query", &key, "/ve"]).creation_flags(NO_WINDOW).output() {
+                if let Ok(o) =
+                    std::process::Command::new("reg").args(["query", &key, "/ve"]).creation_flags(NO_WINDOW).output()
+                {
                     if let Some(p) = reg_default_value(&String::from_utf8_lossy(&o.stdout)) {
                         out.push((kind, PathBuf::from(p)));
                     }
@@ -307,7 +320,9 @@ fn registered() -> Vec<(Kind, PathBuf)> {
 /// The value of `reg query KEY /ve`'s output: `    (Default)    REG_SZ    C:\...\chrome.exe`.
 #[allow(dead_code)]
 pub fn reg_default_value(out: &str) -> Option<String> {
-    out.lines().find_map(|l| l.split_once("REG_SZ").map(|(_, v)| v.trim().trim_matches('"').to_string())).filter(|v| !v.is_empty())
+    out.lines()
+        .find_map(|l| l.split_once("REG_SZ").map(|(_, v)| v.trim().trim_matches('"').to_string()))
+        .filter(|v| !v.is_empty())
 }
 
 /// What Leeway knows about the `kind` browser at `path`.
@@ -356,7 +371,11 @@ fn version_of(kind: Kind, path: &Path) -> Option<String> {
         }
     }
     if cfg!(windows) {
-        return if kind == Kind::Firefox { ini_version(&std::fs::read_to_string(path.parent()?.join("application.ini")).ok()?) } else { windows_version(path.parent()?) };
+        return if kind == Kind::Firefox {
+            ini_version(&std::fs::read_to_string(path.parent()?.join("application.ini")).ok()?)
+        } else {
+            windows_version(path.parent()?)
+        };
     }
     let out = run_with_timeout(path, Duration::from_secs(5))?;
     version_in(&out)
@@ -371,7 +390,11 @@ pub fn plist_version(plist: &str) -> Option<String> {
 
 /// `Version=` from Firefox's application.ini.
 pub fn ini_version(ini: &str) -> Option<String> {
-    ini.lines().find_map(|l| l.trim().strip_prefix("Version=")).map(str::trim).filter(|v| looks_like_version(v)).map(str::to_string)
+    ini.lines()
+        .find_map(|l| l.trim().strip_prefix("Version="))
+        .map(str::trim)
+        .filter(|v| looks_like_version(v))
+        .map(str::to_string)
 }
 
 /// The newest version folder beside the program (`Application\131.0.6778.86\`).
@@ -435,17 +458,33 @@ mod tests {
     #[test]
     fn looks_where_each_system_installs_each_browser() {
         let mac = candidates("macos", Some(Path::new("/Users/me")), &env_of(&[]));
-        assert_eq!(mac[0], (Kind::Chrome, PathBuf::from("/Applications/Google Chrome.app/Contents/MacOS/Google Chrome")));
+        assert_eq!(
+            mac[0],
+            (Kind::Chrome, PathBuf::from("/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"))
+        );
         let mp = paths(&mac);
         assert!(mp.contains(&PathBuf::from("/Users/me/Applications/Google Chrome.app/Contents/MacOS/Google Chrome")));
         assert!(mp.contains(&PathBuf::from("/Applications/Microsoft Edge.app/Contents/MacOS/Microsoft Edge")));
         assert!(mp.contains(&PathBuf::from("/Applications/Brave Browser.app/Contents/MacOS/Brave Browser")));
         assert_eq!(mac.last().map(|(k, _)| *k), Some(Kind::Firefox));
 
-        let win = candidates("windows", None, &env_of(&[("PROGRAMFILES", r"C:\Program Files"), ("LOCALAPPDATA", r"C:\Users\me\AppData\Local")]));
-        assert_eq!(win[0].1, PathBuf::from(r"C:\Program Files").join("Google").join("Chrome").join("Application").join("chrome.exe"));
-        assert!(win.contains(&(Kind::Edge, PathBuf::from(r"C:\Program Files").join("Microsoft").join("Edge").join("Application").join("msedge.exe"))));
-        assert!(win.contains(&(Kind::Firefox, PathBuf::from(r"C:\Program Files").join("Mozilla Firefox").join("firefox.exe"))));
+        let win = candidates(
+            "windows",
+            None,
+            &env_of(&[("PROGRAMFILES", r"C:\Program Files"), ("LOCALAPPDATA", r"C:\Users\me\AppData\Local")]),
+        );
+        assert_eq!(
+            win[0].1,
+            PathBuf::from(r"C:\Program Files").join("Google").join("Chrome").join("Application").join("chrome.exe")
+        );
+        assert!(win.contains(&(
+            Kind::Edge,
+            PathBuf::from(r"C:\Program Files").join("Microsoft").join("Edge").join("Application").join("msedge.exe")
+        )));
+        assert!(win.contains(&(
+            Kind::Firefox,
+            PathBuf::from(r"C:\Program Files").join("Mozilla Firefox").join("firefox.exe")
+        )));
 
         let linux = candidates("linux", None, &env_of(&[("PATH", "/usr/local/bin:/usr/bin")]));
         assert_eq!(linux[0], (Kind::Chrome, PathBuf::from("/opt/google/chrome/chrome")));
@@ -505,7 +544,12 @@ mod tests {
 
     #[test]
     fn the_first_usable_browser_is_picked_and_none_asks_the_person() {
-        let b = |kind, problem: Option<&str>| Installed { kind, path: PathBuf::from("/x"), version: None, problem: problem.map(str::to_string) };
+        let b = |kind, problem: Option<&str>| Installed {
+            kind,
+            path: PathBuf::from("/x"),
+            version: None,
+            problem: problem.map(str::to_string),
+        };
         assert_eq!(pick(vec![b(Kind::Chrome, Some("old")), b(Kind::Firefox, None)]).unwrap().kind, Kind::Firefox);
         assert_eq!(pick(vec![b(Kind::Chromium, Some("Snap Chromium can't be used"))]).unwrap().kind, Kind::Chromium);
         assert_eq!(pick(vec![]), None);

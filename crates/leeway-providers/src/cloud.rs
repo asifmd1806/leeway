@@ -198,12 +198,18 @@ fn google_token_from_file(path: &std::path::Path) -> Result<(String, Duration), 
 
 /// The Google Cloud project: the setting, the environment, the credentials file, then gcloud's default.
 pub fn google_project(config: &leeway_core::Config) -> Option<String> {
-    if let Some(p) =
-        setting(config, "vertex", "project", &["GOOGLE_CLOUD_PROJECT", "ANTHROPIC_VERTEX_PROJECT_ID", "GCLOUD_PROJECT", "CLOUDSDK_CORE_PROJECT"])
-    {
+    if let Some(p) = setting(
+        config,
+        "vertex",
+        "project",
+        &["GOOGLE_CLOUD_PROJECT", "ANTHROPIC_VERTEX_PROJECT_ID", "GCLOUD_PROJECT", "CLOUDSDK_CORE_PROJECT"],
+    ) {
         return Some(p);
     }
-    if let Some(v) = google_adc_file().and_then(|p| std::fs::read_to_string(p).ok()).and_then(|t| serde_json::from_str::<Value>(&t).ok()) {
+    if let Some(v) = google_adc_file()
+        .and_then(|p| std::fs::read_to_string(p).ok())
+        .and_then(|t| serde_json::from_str::<Value>(&t).ok())
+    {
         if let Some(p) = v.get("project_id").or_else(|| v.get("quota_project_id")).and_then(Value::as_str) {
             return Some(p.to_string());
         }
@@ -219,16 +225,26 @@ pub const AZURE_SCOPE: &str = "https://cognitiveservices.azure.com/.default";
 /// AZURE_CLIENT_SECRET, else the Azure CLI's sign-in (`az login`).
 pub fn azure_token() -> Result<(String, Duration), String> {
     let mut why = vec![];
-    if let (Some(tenant), Some(id), Some(secret)) = (env("AZURE_TENANT_ID"), env("AZURE_CLIENT_ID"), env("AZURE_CLIENT_SECRET")) {
+    if let (Some(tenant), Some(id), Some(secret)) =
+        (env("AZURE_TENANT_ID"), env("AZURE_CLIENT_ID"), env("AZURE_CLIENT_SECRET"))
+    {
         let authority = env("AZURE_AUTHORITY_HOST").unwrap_or_else(|| "https://login.microsoftonline.com".into());
         let url = format!("{}/{tenant}/oauth2/v2.0/token", authority.trim_end_matches('/'));
-        let form = [("grant_type", "client_credentials"), ("client_id", &id), ("client_secret", &secret), ("scope", AZURE_SCOPE)];
+        let form = [
+            ("grant_type", "client_credentials"),
+            ("client_id", &id),
+            ("client_secret", &secret),
+            ("scope", AZURE_SCOPE),
+        ];
         match http::post_form(&url, &[], &form, 30) {
             Ok(v) => return token_from(&v),
             Err(e) => why.push(format!("service principal: {e}")),
         }
     }
-    match run_cli("az", &["account", "get-access-token", "--resource", "https://cognitiveservices.azure.com", "--output", "json"]) {
+    match run_cli(
+        "az",
+        &["account", "get-access-token", "--resource", "https://cognitiveservices.azure.com", "--output", "json"],
+    ) {
         Ok(out) => {
             let v: Value = serde_json::from_str(&out).map_err(|e| format!("az printed something unexpected: {e}"))?;
             let t = v["accessToken"].as_str().ok_or("az printed no accessToken")?;
@@ -308,22 +324,30 @@ pub fn aws_region(config: &leeway_core::Config) -> String {
 /// resolution (`aws configure export-credentials`), which covers SSO, roles and every other kind of sign-in.
 pub fn aws_creds(config: &leeway_core::Config) -> Result<(AwsCreds, Duration), String> {
     if let (Some(a), Some(s)) = (env("AWS_ACCESS_KEY_ID"), env("AWS_SECRET_ACCESS_KEY")) {
-        return Ok((AwsCreds { access_key: a, secret_key: s, session_token: env("AWS_SESSION_TOKEN") }, Duration::from_secs(3600)));
+        return Ok((
+            AwsCreds { access_key: a, secret_key: s, session_token: env("AWS_SESSION_TOKEN") },
+            Duration::from_secs(3600),
+        ));
     }
     let profile = aws_profile(config);
     let path = env("AWS_SHARED_CREDENTIALS_FILE").map(PathBuf::from).unwrap_or_else(|| aws_dir().join("credentials"));
     if let Some(m) = std::fs::read_to_string(path).ok().and_then(|t| ini_section(&t, &[&profile])) {
         if let (Some(a), Some(s)) = (m.get("aws_access_key_id"), m.get("aws_secret_access_key")) {
-            let creds = AwsCreds { access_key: a.clone(), secret_key: s.clone(), session_token: m.get("aws_session_token").cloned() };
+            let creds = AwsCreds {
+                access_key: a.clone(),
+                secret_key: s.clone(),
+                session_token: m.get("aws_session_token").cloned(),
+            };
             return Ok((creds, Duration::from_secs(3600)));
         }
     }
-    let out = run_cli("aws", &["configure", "export-credentials", "--profile", &profile, "--format", "process"]).map_err(|e| {
-        format!(
+    let out = run_cli("aws", &["configure", "export-credentials", "--profile", &profile, "--format", "process"])
+        .map_err(|e| {
+            format!(
             "no AWS credentials. Set AWS_ACCESS_KEY_ID and AWS_SECRET_ACCESS_KEY, set AWS_BEARER_TOKEN_BEDROCK to a \
              Bedrock API key, or sign in with the AWS CLI (`aws sso login` or `aws configure`). Tried the AWS CLI: {e}"
         )
-    })?;
+        })?;
     let v: Value = serde_json::from_str(&out).map_err(|e| format!("aws printed something unexpected: {e}"))?;
     let creds = AwsCreds {
         access_key: v["AccessKeyId"].as_str().ok_or("aws printed no AccessKeyId")?.to_string(),
@@ -339,7 +363,8 @@ mod tests {
 
     #[test]
     fn ini_sections() {
-        let text = "[default]\nregion = us-west-2\n\n[profile dev]\nregion=eu-west-1\naws_access_key_id = AK\n[other]\nx=1";
+        let text =
+            "[default]\nregion = us-west-2\n\n[profile dev]\nregion=eu-west-1\naws_access_key_id = AK\n[other]\nx=1";
         assert_eq!(ini_section(text, &["profile dev"]).unwrap()["region"], "eu-west-1");
         assert_eq!(ini_section(text, &["default"]).unwrap()["region"], "us-west-2");
         assert!(ini_section(text, &["missing"]).is_none());
@@ -358,7 +383,10 @@ mod tests {
     #[test]
     fn rs256_jwt_verifies() {
         // A throwaway key made for this test, when openssl is installed.
-        let Ok(out) = std::process::Command::new("openssl").args(["genpkey", "-algorithm", "RSA", "-pkeyopt", "rsa_keygen_bits:2048"]).output() else {
+        let Ok(out) = std::process::Command::new("openssl")
+            .args(["genpkey", "-algorithm", "RSA", "-pkeyopt", "rsa_keygen_bits:2048"])
+            .output()
+        else {
             return;
         };
         let pem = String::from_utf8(out.stdout).unwrap();
@@ -366,12 +394,17 @@ mod tests {
         let jwt = rs256_jwt(&json!({"iss": "a@b", "iat": 1}), pem, Some("k1")).unwrap();
         let parts: Vec<&str> = jwt.split('.').collect();
         assert_eq!(parts.len(), 3);
-        let header: Value = serde_json::from_slice(&base64::engine::general_purpose::URL_SAFE_NO_PAD.decode(parts[0]).unwrap()).unwrap();
+        let header: Value =
+            serde_json::from_slice(&base64::engine::general_purpose::URL_SAFE_NO_PAD.decode(parts[0]).unwrap())
+                .unwrap();
         assert_eq!(header, json!({"alg": "RS256", "typ": "JWT", "kid": "k1"}));
         let der = pem_body(pem).unwrap();
         let kp = ring::signature::RsaKeyPair::from_pkcs8(&der).unwrap();
         use ring::signature::KeyPair;
-        let public = ring::signature::UnparsedPublicKey::new(&ring::signature::RSA_PKCS1_2048_8192_SHA256, kp.public_key().as_ref());
+        let public = ring::signature::UnparsedPublicKey::new(
+            &ring::signature::RSA_PKCS1_2048_8192_SHA256,
+            kp.public_key().as_ref(),
+        );
         let sig = base64::engine::general_purpose::URL_SAFE_NO_PAD.decode(parts[2]).unwrap();
         public.verify(format!("{}.{}", parts[0], parts[1]).as_bytes(), &sig).unwrap();
     }

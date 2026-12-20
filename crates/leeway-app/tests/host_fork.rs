@@ -24,7 +24,10 @@ fn registry() -> BaseRegistry {
     Arc::new(move |config, cwd, _| {
         let mut r = Registry::core(config, cwd);
         let m = m.clone();
-        r.add_provider("scripted", Arc::new(move |_: &leeway_core::Config| Ok(Box::new(m.clone()) as Box<dyn Provider>)));
+        r.add_provider(
+            "scripted",
+            Arc::new(move |_: &leeway_core::Config| Ok(Box::new(m.clone()) as Box<dyn Provider>)),
+        );
         Ok(r)
     })
 }
@@ -79,7 +82,11 @@ fn a_host_chat_forks_on_the_host() {
         std::fs::create_dir_all(d).unwrap();
     }
     std::env::set_var("LEEWAY_HOME", &here);
-    std::fs::write(here.join("config.json"), r#"{"provider":"scripted","model":"m","undo_files":false,"sandbox":{"enabled":false}}"#).unwrap();
+    std::fs::write(
+        here.join("config.json"),
+        r#"{"provider":"scripted","model":"m","undo_files":false,"sandbox":{"enabled":false}}"#,
+    )
+    .unwrap();
     // The project's instruction file, which the activity panel shows and edits.
     std::fs::write(work.join("AGENTS.md"), "Be brief.\n").unwrap();
     let (tx, rx) = mpsc::channel::<Value>();
@@ -97,7 +104,11 @@ fn a_host_chat_forks_on_the_host() {
         .env("LEEWAY_TEST_HOST_HOME", &there)
         .env("LEEWAY_HOME", &there);
     backend.remote_hosts().adopt("testbox", host).unwrap();
-    let shop = call("create_project", json!({"name": "Shop", "workdir": {"kind": "ssh", "host": "testbox", "path": work}, "sources": []})).unwrap();
+    let shop = call(
+        "create_project",
+        json!({"name": "Shop", "workdir": {"kind": "ssh", "host": "testbox", "path": work}, "sources": []}),
+    )
+    .unwrap();
     call("new_session", json!({"workdir": "", "project": shop["id"]})).unwrap();
     call("send_message", json!({"text": "one"})).unwrap();
     let sid = wait_turn(&rx).expect("the session's id");
@@ -123,7 +134,8 @@ fn a_host_chat_forks_on_the_host() {
     let back = call("resume_session", json!({"id": sid})).unwrap();
     assert!(said(&back).contains(&"Second.".into()) && !said(&back).contains(&"three".into()));
     let rows = call("list_sessions", json!({})).unwrap();
-    let row = rows.as_array().unwrap().iter().find(|r| r["id"] == fork.as_str()).cloned().unwrap_or_else(|| panic!("{rows}"));
+    let row =
+        rows.as_array().unwrap().iter().find(|r| r["id"] == fork.as_str()).cloned().unwrap_or_else(|| panic!("{rows}"));
     assert_eq!(row["project"], shop["id"]);
 
     // Fork before the second message, and /fork, on the host too.
@@ -136,12 +148,20 @@ fn a_host_chat_forks_on_the_host() {
     assert!(!here.join("sessions").exists(), "nothing kept on this computer");
 
     // The chat's artifacts are the host's: listed, shown and downloaded from there.
-    let sdir = leeway_core::session::Session::find_exact(&there.join("sessions"), &sid).expect("the host's session").dir;
+    let sdir =
+        leeway_core::session::Session::find_exact(&there.join("sessions"), &sid).expect("the host's session").dir;
     let (svg_src, md_src) = (work.join("chart.svg"), work.join("notes.md"));
     std::fs::write(&svg_src, "<svg xmlns='http://www.w3.org/2000/svg'/>").unwrap();
     std::fs::write(&md_src, "# Notes\nOrders come a page at a time.").unwrap();
     let keep = |src: &std::path::Path| {
-        let opts = artifact::Add { title: None, kind: None, how: How::Saved, made_by: MadeBy { session: sid.clone(), thread_of: None }, turn: 0, copy_max: 1 << 20 };
+        let opts = artifact::Add {
+            title: None,
+            kind: None,
+            how: How::Saved,
+            made_by: MadeBy { session: sid.clone(), thread_of: None },
+            turn: 0,
+            copy_max: 1 << 20,
+        };
         artifact::add(&sdir, src, &opts).unwrap().0
     };
     let (svg, md) = (keep(&svg_src), keep(&md_src));
@@ -152,7 +172,11 @@ fn a_host_chat_forks_on_the_host() {
     assert!(text["text"].as_str().unwrap().contains("a page at a time"), "{text}");
     let shown = backend.serve_artifact(&format!("/{sid}/{}", svg.id), None);
     assert_eq!((shown.status, shown.body.as_slice()), (200, std::fs::read(&svg_src).unwrap().as_slice()));
-    assert!(shown.headers.iter().any(|(k, v)| k.eq_ignore_ascii_case("content-security-policy") && v.contains("sandbox")), "{:?}", shown.headers);
+    assert!(
+        shown.headers.iter().any(|(k, v)| k.eq_ignore_ascii_case("content-security-policy") && v.contains("sandbox")),
+        "{:?}",
+        shown.headers
+    );
     std::env::set_var("HOME", tmp.path().join("me"));
     let saved = call("artifacts", json!({"action": "download", "args": {"session": sid, "id": md.id}})).unwrap();
     let to = tmp.path().join("me/Downloads/notes.md");
@@ -173,12 +197,23 @@ fn a_host_chat_forks_on_the_host() {
     call("save_activity_file", json!({"memory": "MEMORY.md", "text": "- a longer note, saved on the host\n"})).unwrap();
     assert_eq!(std::fs::read_to_string(mem.join("MEMORY.md")).unwrap(), "- a longer note, saved on the host\n");
     let report = call("session_activity", json!({})).unwrap();
-    assert_eq!(report["memory"]["files"][0]["text"], "- a longer note, saved on the host\n", "the host's report has the new text");
-    let agents = report["instructions"].as_array().unwrap().iter().find_map(|f| f["path"].as_str().filter(|p| p.ends_with("AGENTS.md"))).expect("AGENTS.md was sent").to_string();
+    assert_eq!(
+        report["memory"]["files"][0]["text"], "- a longer note, saved on the host\n",
+        "the host's report has the new text"
+    );
+    let agents = report["instructions"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find_map(|f| f["path"].as_str().filter(|p| p.ends_with("AGENTS.md")))
+        .expect("AGENTS.md was sent")
+        .to_string();
     call("save_activity_file", json!({"path": agents, "text": "Be very brief.\n"})).unwrap();
     assert_eq!(std::fs::read_to_string(work.join("AGENTS.md")).unwrap(), "Be very brief.\n");
     assert!(call("save_activity_file", json!({"memory": "new.md", "text": "x"})).is_err());
-    let on_host = leeway_core::session::Session::find_exact(&there.join("sessions"), &sid).unwrap().hook_stats(&reply_key("Second."));
+    let on_host = leeway_core::session::Session::find_exact(&there.join("sessions"), &sid)
+        .unwrap()
+        .hook_stats(&reply_key("Second."));
     let stats = call("hook_stats", json!({"session_id": sid, "reply_key": reply_key("Second.")})).unwrap();
     assert_eq!(stats["found"].as_bool(), Some(on_host.is_some()), "{stats}");
     let none = call("hook_stats", json!({"session_id": sid, "reply_key": reply_key("never said")})).unwrap();
@@ -200,5 +235,9 @@ fn a_host_chat_forks_on_the_host() {
     // While the host is away, the bookmark waits for it rather than reading as a removed chat.
     backend.remote_hosts().stop("testbox");
     let list = call("list_bookmarks", json!({})).unwrap();
-    assert_eq!((list[0]["exists"].as_bool(), list[0]["waiting_for"].as_str()), (Some(false), Some("testbox")), "{list}");
+    assert_eq!(
+        (list[0]["exists"].as_bool(), list[0]["waiting_for"].as_str()),
+        (Some(false), Some("testbox")),
+        "{list}"
+    );
 }

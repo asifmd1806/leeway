@@ -61,7 +61,10 @@ mod tests {
     fn trimming_keeps_the_full_output_line() {
         let header = "[full output: /s/log/outputs/t003_c1.txt, 120000 bytes]";
         let mut items = vec![
-            Item::ToolResult { call_id: "a".into(), output: format!("{header}\nrunning 412 tests\n{}\ntest result: FAILED", "x".repeat(5000)) },
+            Item::ToolResult {
+                call_id: "a".into(),
+                output: format!("{header}\nrunning 412 tests\n{}\ntest result: FAILED", "x".repeat(5000)),
+            },
             Item::ToolResult { call_id: "b".into(), output: "recent".into() },
         ];
         let p = TrimOldToolOutput { threshold_tokens: 10, keep_recent: 1, keep_chars: 200 };

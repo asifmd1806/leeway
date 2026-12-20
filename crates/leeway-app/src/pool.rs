@@ -65,7 +65,13 @@ pub(crate) struct Pool {
 }
 
 impl Pool {
-    pub fn new(registry: BaseRegistry, sink: Sink, approve: Arc<AtomicU8>, suggest: Arc<AtomicBool>, titles: Arc<AtomicBool>) -> Arc<Pool> {
+    pub fn new(
+        registry: BaseRegistry,
+        sink: Sink,
+        approve: Arc<AtomicU8>,
+        suggest: Arc<AtomicBool>,
+        titles: Arc<AtomicBool>,
+    ) -> Arc<Pool> {
         Arc::new_cyclic(|me| Pool {
             open: Mutex::new(None),
             bg: Mutex::new(HashMap::new()),
@@ -138,7 +144,8 @@ impl Pool {
             // A project with media generation on gets the media tools and skill; a Studio project has them already.
             #[cfg(feature = "studio")]
             if let Some(id) = config.project.as_deref() {
-                let all = leeway_core::project::Projects::load(&leeway_core::project::default_path()).unwrap_or_default();
+                let all =
+                    leeway_core::project::Projects::load(&leeway_core::project::default_path()).unwrap_or_default();
                 if all.get(id).is_some_and(|p| p.generation && p.workbench.as_deref() != Some("studio")) {
                     leeway_workbench_studio::media_for(&mut r, config);
                 }
@@ -276,7 +283,8 @@ impl Pool {
             }
             return Ok(true);
         }
-        let found = Session::find_exact(&Session::root(), session).ok_or_else(|| anyhow::anyhow!("no session {session}"))?;
+        let found =
+            Session::find_exact(&Session::root(), session).ok_or_else(|| anyhow::anyhow!("no session {session}"))?;
         if found.is_running() {
             return Ok(false);
         }
@@ -316,7 +324,8 @@ impl Pool {
         if matches!(cmd, worker::VoiceCmd::End { .. }) {
             return Ok(true);
         }
-        let found = Session::find_exact(&Session::root(), session).ok_or_else(|| anyhow::anyhow!("no session {session}"))?;
+        let found =
+            Session::find_exact(&Session::root(), session).ok_or_else(|| anyhow::anyhow!("no session {session}"))?;
         if found.is_running() {
             return Ok(false);
         }
@@ -387,7 +396,8 @@ impl Pool {
         let make = self.registry_fn(shared.clone());
         let agent = worker::open_agent(session, &make)?;
         // A bot's sessions follow the bot's permission setting, unless a mode was picked for this one.
-        *shared.mode.lock().unwrap_or_else(|e| e.into_inner()) = mode.or_else(|| bot_mode(agent.meta.project.as_deref()));
+        *shared.mode.lock().unwrap_or_else(|e| e.into_inner()) =
+            mode.or_else(|| bot_mode(agent.meta.project.as_deref()));
         *shared.session_id.lock().unwrap_or_else(|e| e.into_inner()) = Some(agent.meta.session_id.clone());
         let o = Open {
             id,
@@ -451,7 +461,11 @@ impl Pool {
         self.picked.lock().unwrap_or_else(|e| e.into_inner()).remove(session);
         let mut list = self.closing.lock().unwrap_or_else(|e| e.into_inner());
         list.retain(|s| !s.ended.load(Ordering::SeqCst));
-        out.extend(list.iter().filter(|s| s.session_id.lock().unwrap_or_else(|e| e.into_inner()).as_deref() == Some(session)).cloned());
+        out.extend(
+            list.iter()
+                .filter(|s| s.session_id.lock().unwrap_or_else(|e| e.into_inner()).as_deref() == Some(session))
+                .cloned(),
+        );
         drop(list);
         if in_bg {
             self.changed();

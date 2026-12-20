@@ -31,11 +31,7 @@ impl Write for Out {
 impl Out {
     fn lines(&self) -> Vec<Value> {
         let raw = self.0.lock().unwrap().clone();
-        BufReader::new(&raw[..])
-            .lines()
-            .map_while(Result::ok)
-            .filter_map(|l| serde_json::from_str(&l).ok())
-            .collect()
+        BufReader::new(&raw[..]).lines().map_while(Result::ok).filter_map(|l| serde_json::from_str(&l).ok()).collect()
     }
 }
 
@@ -88,32 +84,16 @@ fn relay_then_go(script: ScriptedProvider, requests: &[Value]) -> (Arc<Backend>,
             let _ = writeln!(w, "{}", json!({ "event": v }));
         }
     });
-    let backend = Arc::new(Backend::new(
-        registry,
-        vec![PluginInfo {
-            name: "none".into(),
-            description: String::new(),
-        }],
-        sink,
-    ));
+    let backend =
+        Arc::new(Backend::new(registry, vec![PluginInfo { name: "none".into(), description: String::new() }], sink));
     let (tx, rx) = mpsc::channel::<String>();
     let b = backend.clone();
-    let serving = std::thread::spawn(move || {
-        relay::serve_with(
-            b,
-            Box::new(BufReader::new(In {
-                rx,
-                left: Vec::new(),
-            })),
-            o,
-        )
-    });
+    let serving =
+        std::thread::spawn(move || relay::serve_with(b, Box::new(BufReader::new(In { rx, left: Vec::new() })), o));
     for r in requests {
         tx.send(r.to_string()).unwrap();
         let id = r["id"].clone();
-        eventually(&format!("the answer to {r}"), || {
-            out.lines().iter().any(|l| l["id"] == id)
-        });
+        eventually(&format!("the answer to {r}"), || out.lines().iter().any(|l| l["id"] == id));
         let answer = out.lines().into_iter().find(|l| l["id"] == id).unwrap();
         assert!(answer.get("error").is_none(), "{answer}");
     }
@@ -151,63 +131,37 @@ fn a_relay_whose_app_goes_finishes_its_turns_first() {
     // A turn runs a two-second command when the app goes: the relay waits for the command and the model's reply.
     let marker = work.join("done.txt");
     let script = ScriptedProvider::new(vec![
-        call(
-            "c1",
-            "bash",
-            json!({"command": format!("sleep 2 && echo finished > {}", marker.display())}),
-        ),
+        call("c1", "bash", json!({"command": format!("sleep 2 && echo finished > {}", marker.display())})),
         reply("The long job finished."),
     ]);
     let started = Instant::now();
     let (backend, out) = relay_then_go(script, &session(&work, "bypass", "Run the long job."));
-    assert!(
-        !marker.exists(),
-        "the command is still running when the input ends"
-    );
+    assert!(!marker.exists(), "the command is still running when the input ends");
     assert_eq!(backend.turns_running_here(), 1);
     relay::drain(&backend, Duration::from_millis(50));
-    assert!(
-        started.elapsed() >= Duration::from_millis(1500),
-        "the relay waited for the turn"
-    );
+    assert!(started.elapsed() >= Duration::from_millis(1500), "the relay waited for the turn");
     assert_eq!(std::fs::read_to_string(&marker).unwrap(), "finished\n");
     assert_eq!(backend.turns_running_here(), 0);
     let lines = out.lines();
+    assert!(lines.iter().any(|l| l["event"]["kind"] == "turn_end"), "the turn ended on its own");
     assert!(
-        lines.iter().any(|l| l["event"]["kind"] == "turn_end"),
-        "the turn ended on its own"
-    );
-    assert!(
-        serde_json::to_string(&lines)
-            .unwrap()
-            .contains("The long job finished."),
+        serde_json::to_string(&lines).unwrap().contains("The long job finished."),
         "the reply after the command came"
     );
 
     // A turn waits for a yes when the app goes: nobody can answer it, so it is stopped and the command doesn't run.
     let marker = work.join("ran.txt");
     let script = ScriptedProvider::new(vec![
-        call(
-            "c2",
-            "bash",
-            json!({"command": format!("echo ran > {}", marker.display())}),
-        ),
+        call("c2", "bash", json!({"command": format!("echo ran > {}", marker.display())})),
         reply("Stopped."),
     ]);
     let (backend, out) = relay_then_go(script, &session(&work, "ask", "Run it."));
-    eventually("the tool call to ask", || {
-        out.lines().iter().any(|l| l["event"]["kind"] == "approval")
-    });
+    eventually("the tool call to ask", || out.lines().iter().any(|l| l["event"]["kind"] == "approval"));
     let waiter = std::thread::spawn(move || {
         relay::drain(&backend, Duration::from_millis(50));
         backend
     });
-    eventually("the relay to stop the turn that waited", || {
-        waiter.is_finished()
-    });
+    eventually("the relay to stop the turn that waited", || waiter.is_finished());
     assert_eq!(waiter.join().unwrap().turns_running_here(), 0);
-    assert!(
-        !marker.exists(),
-        "the command that waited for a yes didn't run"
-    );
+    assert!(!marker.exists(), "the command that waited for a yes didn't run");
 }

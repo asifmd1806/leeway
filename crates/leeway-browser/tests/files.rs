@@ -57,7 +57,10 @@ fn serve() -> u16 {
 }
 
 fn ref_of(snap: &str, what: &str) -> String {
-    let line = snap.lines().find(|l| l.trim_start().trim_start_matches("- ").starts_with(what)).unwrap_or_else(|| panic!("no {what} in\n{snap}"));
+    let line = snap
+        .lines()
+        .find(|l| l.trim_start().trim_start_matches("- ").starts_with(what))
+        .unwrap_or_else(|| panic!("no {what} in\n{snap}"));
     let i = line.find("[ref=").unwrap() + 5;
     line[i..].split(']').next().unwrap().to_string()
 }
@@ -91,7 +94,8 @@ fn files_and_profiles_in_a_real_chrome() {
     let (a, c) = (project.path().join("a.txt"), project.path().join("b.txt"));
     std::fs::write(&a, "hello").unwrap();
     std::fs::write(&c, "abc").unwrap();
-    let owner = Owner { session: "f1".into(), project: Some("demo".into()), folders: vec![project.path().to_path_buf()] };
+    let owner =
+        Owner { session: "f1".into(), project: Some("demo".into()), folders: vec![project.path().to_path_buf()] };
     let none = AtomicBool::new(false);
     let text = |tab: &str| global().text(tab).unwrap();
 
@@ -99,7 +103,11 @@ fn files_and_profiles_in_a_real_chrome() {
     b.go(&tab, &format!("localhost:{port}/")).unwrap();
     b.wait_loaded(&tab, Duration::from_secs(20), &none);
     let snap = b.snapshot(&tab).unwrap();
-    let (attach, choose, link) = (ref_of(&snap, "button \"Attach"), ref_of(&snap, "button \"Choose a file\""), ref_of(&snap, "link \"Get the notes\""));
+    let (attach, choose, link) = (
+        ref_of(&snap, "button \"Attach"),
+        ref_of(&snap, "button \"Choose a file\""),
+        ref_of(&snap, "link \"Get the notes\""),
+    );
 
     // Uploads: into a file field, then into the picker a button opens.
     let said = b.upload(&tab, Some(&attach), &[a.clone(), c.clone()], &none).unwrap();
@@ -130,7 +138,11 @@ fn files_and_profiles_in_a_real_chrome() {
     // An address that downloads leaves the page where it was; a second copy gets a number.
     b.go(&tab, &format!("localhost:{port}/notes.txt")).unwrap();
     let got = b.new_downloads(&tab, Duration::from_secs(10), Duration::from_secs(15), &none);
-    assert_eq!(got[0].path.as_deref(), Some(home.path().join("sessions/f1/downloads/notes (2).txt").as_path()), "{got:?}");
+    assert_eq!(
+        got[0].path.as_deref(),
+        Some(home.path().join("sessions/f1/downloads/notes (2).txt").as_path()),
+        "{got:?}"
+    );
     // Too big: stopped, and nothing kept.
     b.go(&tab, &format!("localhost:{port}/big.bin")).unwrap();
     let got = b.new_downloads(&tab, Duration::from_secs(10), Duration::from_secs(15), &none);

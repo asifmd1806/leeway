@@ -7,13 +7,45 @@ use std::collections::HashMap;
 
 /// Roles the agent can act on; each gets a ref.
 const INTERACTIVE: &[&str] = &[
-    "button", "link", "textbox", "searchbox", "checkbox", "radio", "combobox", "listbox", "option", "menuitem", "menuitemcheckbox",
-    "menuitemradio", "tab", "switch", "slider", "spinbutton", "treeitem", "textField", "TextField", "PopUpButton", "ComboBox",
+    "button",
+    "link",
+    "textbox",
+    "searchbox",
+    "checkbox",
+    "radio",
+    "combobox",
+    "listbox",
+    "option",
+    "menuitem",
+    "menuitemcheckbox",
+    "menuitemradio",
+    "tab",
+    "switch",
+    "slider",
+    "spinbutton",
+    "treeitem",
+    "textField",
+    "TextField",
+    "PopUpButton",
+    "ComboBox",
 ];
 /// Roles that only group others; they are skipped and their children shown in their place, unless they have a name.
-const CONTAINERS: &[&str] = &["generic", "none", "presentation", "group", "Section", "div", "LayoutTable", "LayoutTableRow", "LayoutTableCell", "Iframe", "IframePresentational"];
+const CONTAINERS: &[&str] = &[
+    "generic",
+    "none",
+    "presentation",
+    "group",
+    "Section",
+    "div",
+    "LayoutTable",
+    "LayoutTableRow",
+    "LayoutTableCell",
+    "Iframe",
+    "IframePresentational",
+];
 /// States worth showing, as Chrome names the properties.
-const STATES: &[&str] = &["checked", "pressed", "expanded", "selected", "disabled", "required", "focused", "invalid", "readonly"];
+const STATES: &[&str] =
+    &["checked", "pressed", "expanded", "selected", "disabled", "required", "focused", "invalid", "readonly"];
 
 pub const MAX_CHARS: usize = 40_000;
 const MAX_NAME: usize = 200;
@@ -60,7 +92,14 @@ pub fn render(nodes: &[Value]) -> (String, Vec<Ref>) {
     (out, refs)
 }
 
-fn walk(n: &Value, by_id: &HashMap<String, &Value>, depth: usize, out: &mut String, refs: &mut Vec<Ref>, cut: &mut bool) {
+fn walk(
+    n: &Value,
+    by_id: &HashMap<String, &Value>,
+    depth: usize,
+    out: &mut String,
+    refs: &mut Vec<Ref>,
+    cut: &mut bool,
+) {
     if *cut {
         return;
     }
@@ -68,7 +107,9 @@ fn walk(n: &Value, by_id: &HashMap<String, &Value>, depth: usize, out: &mut Stri
         *cut = true;
         return;
     }
-    let children = || n["childIds"].as_array().into_iter().flatten().filter_map(|c| by_id.get(&text(c)).copied()).collect::<Vec<_>>();
+    let children = || {
+        n["childIds"].as_array().into_iter().flatten().filter_map(|c| by_id.get(&text(c)).copied()).collect::<Vec<_>>()
+    };
     let role = text(&n["role"]["value"]);
     let name = clip(&text(&n["name"]["value"]), MAX_NAME);
     let ignored = n["ignored"].as_bool().unwrap_or(false);
@@ -108,7 +149,9 @@ fn walk(n: &Value, by_id: &HashMap<String, &Value>, depth: usize, out: &mut Stri
         } else if STATES.contains(&pname.as_str()) {
             match pv {
                 Value::Bool(true) => extras.push(pname),
-                Value::String(s) if s == "true" || s == "mixed" => extras.push(if s == "mixed" { format!("{pname}=mixed") } else { pname }),
+                Value::String(s) if s == "true" || s == "mixed" => {
+                    extras.push(if s == "mixed" { format!("{pname}=mixed") } else { pname })
+                }
                 _ => {}
             }
         }
@@ -193,7 +236,10 @@ mod tests {
             out,
             "- heading \"Sign in\" [level=1]\n- textbox \"Email\" [ref=e1]\n- button \"Continue\" [ref=e2]\n- checkbox \"Remember me\" [ref=e3, checked]\n- link \"Help\" [ref=e4] -> https://example.com/help\n"
         );
-        assert_eq!(refs.iter().map(|r| (r.id.as_str(), r.backend_node)).collect::<Vec<_>>(), vec![("e1", 15), ("e2", 16), ("e3", 18), ("e4", 19)]);
+        assert_eq!(
+            refs.iter().map(|r| (r.id.as_str(), r.backend_node)).collect::<Vec<_>>(),
+            vec![("e1", 15), ("e2", 16), ("e3", 18), ("e4", 19)]
+        );
     }
 
     #[test]

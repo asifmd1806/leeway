@@ -57,7 +57,10 @@ fn review_reads_the_sessions_repositories() {
     let registry: BaseRegistry = Arc::new(move |config, cwd, _| {
         let mut r = Registry::core(config, cwd);
         let m = model.clone();
-        r.add_provider("scripted", Arc::new(move |_: &leeway_core::Config| Ok(Box::new(m.clone()) as Box<dyn Provider>)));
+        r.add_provider(
+            "scripted",
+            Arc::new(move |_: &leeway_core::Config| Ok(Box::new(m.clone()) as Box<dyn Provider>)),
+        );
         Ok(r)
     });
     let tx = Mutex::new(std::sync::mpsc::channel::<Value>().0);

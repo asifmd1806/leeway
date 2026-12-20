@@ -211,7 +211,13 @@ struct Known {
     vision: Option<bool>,
 }
 
-const fn k(model: &'static str, context: Option<u64>, output: Option<u64>, reasoning: bool, vision: Option<bool>) -> Known {
+const fn k(
+    model: &'static str,
+    context: Option<u64>,
+    output: Option<u64>,
+    reasoning: bool,
+    vision: Option<bool>,
+) -> Known {
     Known { model, context, output, reasoning: Some(reasoning), tools: Some(true), vision }
 }
 
@@ -424,19 +430,33 @@ pub fn parse_models_dev(v: &Value) -> std::collections::BTreeMap<String, Vec<Mod
             }
             info.reasoning = m.get("reasoning").and_then(Value::as_bool);
             info.tools = m.get("tool_call").and_then(Value::as_bool);
-            let images = m.pointer("/modalities/input").and_then(Value::as_array).map(|a| a.iter().any(|x| x == "image"));
+            let images =
+                m.pointer("/modalities/input").and_then(Value::as_array).map(|a| a.iter().any(|x| x == "image"));
             info.vision = images.or_else(|| m.get("attachment").and_then(Value::as_bool));
             // A model that makes no text makes media: what it takes in and makes, as Leeway names them.
-            let outs: Vec<&str> = m.pointer("/modalities/output").and_then(Value::as_array).map(|a| a.iter().filter_map(Value::as_str).collect()).unwrap_or_default();
+            let outs: Vec<&str> = m
+                .pointer("/modalities/output")
+                .and_then(Value::as_array)
+                .map(|a| a.iter().filter_map(Value::as_str).collect())
+                .unwrap_or_default();
             if !outs.is_empty() && !outs.contains(&"text") {
                 let name = |x: &str| if x == "audio" { "speech".to_string() } else { x.to_string() };
-                let ins: Vec<String> = m.pointer("/modalities/input").and_then(Value::as_array).map(|a| a.iter().filter_map(Value::as_str).filter(|x| *x != "pdf").map(str::to_string).collect()).unwrap_or_default();
+                let ins: Vec<String> = m
+                    .pointer("/modalities/input")
+                    .and_then(Value::as_array)
+                    .map(|a| a.iter().filter_map(Value::as_str).filter(|x| *x != "pdf").map(str::to_string).collect())
+                    .unwrap_or_default();
                 info.output = Some(name(outs[0]));
                 info.input = (!ins.is_empty()).then_some(ins);
             }
             if let Some(c) = m.get("cost") {
                 let mut prices = json!({});
-                for (from, to) in [("input", "input"), ("output", "output"), ("cache_read", "cached_input"), ("cache_write", "cache_write")] {
+                for (from, to) in [
+                    ("input", "input"),
+                    ("output", "output"),
+                    ("cache_read", "cached_input"),
+                    ("cache_write", "cache_write"),
+                ] {
                     if let Some(n) = c.get(from).and_then(num) {
                         prices[to] = json!(n);
                     }
@@ -522,7 +542,8 @@ pub fn models_dev_list(provider: &str) -> Option<Vec<ModelInfo>> {
 }
 
 /// The model makers' own lists, searched for a model a gateway or a custom endpoint serves under its usual name.
-const MAKERS: &[&str] = &["openai", "anthropic", "google", "deepseek", "xai", "mistral", "moonshotai", "zai", "alibaba"];
+const MAKERS: &[&str] =
+    &["openai", "anthropic", "google", "deepseek", "xai", "mistral", "moonshotai", "zai", "alibaba"];
 
 /// What models.dev's cached catalog says of `model` as `provider` serves it: its own list first, then the model
 /// makers' lists under the model's usual name (for a gateway or a custom endpoint). None for Ollama and LM Studio,
@@ -565,7 +586,8 @@ pub struct ModelList {
 
 /// The cached list of `provider`'s models.
 pub fn cache_path(provider: &str) -> PathBuf {
-    let safe: String = provider.chars().map(|c| if c.is_ascii_alphanumeric() || c == '-' || c == '_' { c } else { '_' }).collect();
+    let safe: String =
+        provider.chars().map(|c| if c.is_ascii_alphanumeric() || c == '-' || c == '_' { c } else { '_' }).collect();
     crate::config::home().join("cache").join("models").join(format!("{safe}.json"))
 }
 
@@ -656,7 +678,10 @@ pub fn model_from_config(id: &str, v: &Value) -> ModelInfo {
     m.context_window = v.get("context_window").and_then(Value::as_u64);
     m.max_output_tokens = v.get("max_output_tokens").and_then(Value::as_u64);
     m.reasoning = v.get("reasoning").and_then(Value::as_bool);
-    m.efforts = v.get("efforts").and_then(Value::as_array).map(|a| a.iter().filter_map(Value::as_str).map(str::to_string).collect());
+    m.efforts = v
+        .get("efforts")
+        .and_then(Value::as_array)
+        .map(|a| a.iter().filter_map(Value::as_str).map(str::to_string).collect());
     m.default_effort = str_of(v, "default_effort");
     m.tools = v.get("tools").and_then(Value::as_bool);
     m.vision = v.get("vision").and_then(Value::as_bool);
@@ -667,7 +692,13 @@ pub fn model_from_config(id: &str, v: &Value) -> ModelInfo {
     }
     m.input = match v.get("input") {
         Some(Value::String(s)) => Some(vec![s.trim().to_ascii_lowercase()]),
-        Some(Value::Array(a)) => Some(a.iter().filter_map(Value::as_str).map(|s| s.trim().to_ascii_lowercase()).filter(|s| !s.is_empty()).collect()),
+        Some(Value::Array(a)) => Some(
+            a.iter()
+                .filter_map(Value::as_str)
+                .map(|s| s.trim().to_ascii_lowercase())
+                .filter(|s| !s.is_empty())
+                .collect(),
+        ),
         _ => None,
     };
     m.output = str_of(v, "output").map(|s| s.to_ascii_lowercase());
@@ -769,7 +800,12 @@ pub fn assemble(meta: &ProviderMeta, fetched: Option<&[ModelInfo]>, entry: Optio
     assemble_from(meta, fetched, "api", entry)
 }
 
-fn assemble_from(meta: &ProviderMeta, fetched: Option<&[ModelInfo]>, source: &str, entry: Option<&ProviderEntry>) -> Vec<ModelInfo> {
+fn assemble_from(
+    meta: &ProviderMeta,
+    fetched: Option<&[ModelInfo]>,
+    source: &str,
+    entry: Option<&ProviderEntry>,
+) -> Vec<ModelInfo> {
     let mut out: Vec<ModelInfo> = vec![];
     let push = |m: ModelInfo, out: &mut Vec<ModelInfo>, source: &str| match out.iter_mut().find(|x| x.id == m.id) {
         Some(x) => x.merge(&m, source),
@@ -965,7 +1001,12 @@ pub fn config_for(config: &Config, provider: &str) -> Config {
 /// Send `model` on `provider` one tiny request (a short question, a small output limit, no tools, no retries), to
 /// learn whether it answers before it joins the model picker. `config` is the session's settings; the provider's
 /// own address and key are used. Err says, in a line, why it didn't answer.
-pub fn check_model(registry: &crate::plugin::Registry, config: &Config, provider: &str, model: &str) -> Result<(), String> {
+pub fn check_model(
+    registry: &crate::plugin::Registry,
+    config: &Config,
+    provider: &str,
+    model: &str,
+) -> Result<(), String> {
     let model = model.trim();
     if model.is_empty() {
         return Err("No model named.".into());
@@ -983,7 +1024,13 @@ pub fn check_model(registry: &crate::plugin::Registry, config: &Config, provider
     c.request_timeout_s = c.request_timeout_s.clamp(1, 60);
     let p = registry.provider(&c).map_err(|e| e.to_string())?;
     let items = [crate::item::Item::user_text("Reply with the word OK.")];
-    let req = crate::provider::Request { system: "Answer in one word.", items: &items, tools: &[], config: &c, session_id: "leeway-model-check" };
+    let req = crate::provider::Request {
+        system: "Answer in one word.",
+        items: &items,
+        tools: &[],
+        config: &c,
+        session_id: "leeway-model-check",
+    };
     p.complete(&req).map(|_| ()).map_err(|e| check_error(&e))
 }
 
@@ -1030,13 +1077,24 @@ fn check_error(e: &crate::provider::ProviderError) -> String {
 
 /// `provider`'s models, fetched from its API as `fetch` says, merged with Leeway's notes and the person's entries.
 /// A failed fetch keeps the cached list and says why in `error`.
-pub fn models(registry: &crate::plugin::Registry, config: &Config, provider: &str, fetch: Fetch) -> anyhow::Result<ModelList> {
-    let factory = registry.provider_factory(provider).ok_or_else(|| anyhow::anyhow!("unknown provider {provider:?}"))?;
+pub fn models(
+    registry: &crate::plugin::Registry,
+    config: &Config,
+    provider: &str,
+    fetch: Fetch,
+) -> anyhow::Result<ModelList> {
+    let factory =
+        registry.provider_factory(provider).ok_or_else(|| anyhow::anyhow!("unknown provider {provider:?}"))?;
     Ok(models_of(factory.as_ref(), config, provider, fetch))
 }
 
 /// [`models`] for a provider whose factory is at hand.
-pub fn models_of(factory: &dyn crate::provider::ProviderFactory, config: &Config, provider: &str, fetch: Fetch) -> ModelList {
+pub fn models_of(
+    factory: &dyn crate::provider::ProviderFactory,
+    config: &Config,
+    provider: &str,
+    fetch: Fetch,
+) -> ModelList {
     let meta = factory.meta(provider);
     let entry = provider_entry(config, provider);
     let can_list = meta.lists_models && entry.as_ref().and_then(|e| e.list_models) != Some(false);
@@ -1060,7 +1118,11 @@ pub fn models_of(factory: &dyn crate::provider::ProviderFactory, config: &Config
     }
     let fetched = cached.as_ref().filter(|_| can_list).map(|(l, _)| l.as_slice());
     // Never listed (no key yet, say): a gateway's models as models.dev knows them, rather than an empty list.
-    let known_list = if can_list && fetched.is_none() && matches!(provider, "openrouter") { models_dev_list(provider) } else { None };
+    let known_list = if can_list && fetched.is_none() && matches!(provider, "openrouter") {
+        models_dev_list(provider)
+    } else {
+        None
+    };
     let models = match &known_list {
         Some(list) => assemble_from(&meta, Some(list), "models.dev", entry.as_ref()),
         None => assemble(&meta, fetched, entry.as_ref()),
@@ -1180,13 +1242,20 @@ mod tests {
 
     #[test]
     fn a_helper_gets_the_session_settings_with_its_model() {
-        let c = Config::layered(&[json!({"provider": "anthropic", "model": "claude-opus-5-5", "api_base": "https://proxy/v1"})]).unwrap();
+        let c = Config::layered(&[
+            json!({"provider": "anthropic", "model": "claude-opus-5-5", "api_base": "https://proxy/v1"}),
+        ])
+        .unwrap();
         let other = HelperModel { provider: "openrouter".into(), model: "some/small".into(), reasoning_effort: None };
         let sub = subagent_config(&c, &other);
         assert_eq!((sub.provider.as_str(), sub.model.as_str()), ("openrouter", "some/small"));
         assert!(sub.api_base.is_none());
         assert!(!sub.subagents);
-        let same = HelperModel { provider: "anthropic".into(), model: "claude-fable-5-2".into(), reasoning_effort: Some("high".into()) };
+        let same = HelperModel {
+            provider: "anthropic".into(),
+            model: "claude-fable-5-2".into(),
+            reasoning_effort: Some("high".into()),
+        };
         let sub = subagent_config(&c, &same);
         assert_eq!(sub.api_base.as_deref(), Some("https://proxy/v1"));
         assert_eq!(sub.reasoning_effort.as_deref(), Some("high"));
@@ -1246,11 +1315,20 @@ mod tests {
 
     #[test]
     fn budget_thinking_is_only_for_older_claude_models() {
-        for m in ["claude-haiku-4-5", "claude-sonnet-4-5-20250929", "claude-opus-4-1", "claude-sonnet-4-20250514",
-            "claude-3-7-sonnet-latest", "anthropic.claude-opus-4-20250514-v1:0", "claude-opus-4-5@20251101"] {
+        for m in [
+            "claude-haiku-4-5",
+            "claude-sonnet-4-5-20250929",
+            "claude-opus-4-1",
+            "claude-sonnet-4-20250514",
+            "claude-3-7-sonnet-latest",
+            "anthropic.claude-opus-4-20250514-v1:0",
+            "claude-opus-4-5@20251101",
+        ] {
             assert!(claude_budget_thinking(m), "{m}");
         }
-        for m in ["claude-opus-4-6", "claude-sonnet-4-6", "claude-opus-5-5", "claude-fable-5-2", "anthropic/claude-opus-4.6"] {
+        for m in
+            ["claude-opus-4-6", "claude-sonnet-4-6", "claude-opus-5-5", "claude-fable-5-2", "anthropic/claude-opus-4.6"]
+        {
             assert!(!claude_budget_thinking(m), "{m}");
         }
     }

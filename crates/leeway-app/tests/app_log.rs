@@ -25,9 +25,11 @@ fn log_settings_are_saved_and_the_windows_errors_are_logged() {
     assert_eq!(info["logs_dir"], home.join("logs").display().to_string());
 
     // Days are kept within 1..=365. A level saved by an earlier version is dropped: the log stays at info.
-    let info = call("save_settings", json!({"settings": {"logs": {"level": "trace", "keep_days": 0}}, "keys": {}})).unwrap();
+    let info =
+        call("save_settings", json!({"settings": {"logs": {"level": "trace", "keep_days": 0}}, "keys": {}})).unwrap();
     assert_eq!(info["settings"]["logs"], json!({"keep_days": 1, "traces": false}));
-    let info = call("save_settings", json!({"settings": {"logs": {"keep_days": 30, "traces": true}}, "keys": {}})).unwrap();
+    let info =
+        call("save_settings", json!({"settings": {"logs": {"keep_days": 30, "traces": true}}, "keys": {}})).unwrap();
     assert_eq!(info["settings"]["logs"], json!({"keep_days": 30, "traces": true}));
     let saved: Value = serde_json::from_str(&std::fs::read_to_string(home.join("desktop.json")).unwrap()).unwrap();
     assert_eq!(saved["logs"], json!({"keep_days": 30, "traces": true}));

@@ -8,7 +8,12 @@ impl Agent {
     /// may not run, or None to run it. Only destructive calls wait on the person in the Auto mode: a harmless call, a
     /// command that only reads or builds runs at once, a command that plainly destroys something asks, and anything
     /// else gets a short model check (its cost is counted) that asks only about destructive or one-way steps.
-    pub(super) fn permission(&mut self, call: &mut Asking<'_>, harmless: bool, asks_first: Option<String>) -> Option<String> {
+    pub(super) fn permission(
+        &mut self,
+        call: &mut Asking<'_>,
+        harmless: bool,
+        asks_first: Option<String>,
+    ) -> Option<String> {
         use crate::permission::Mode;
         use crate::shell_check::Kind;
         let (name, args) = (call.name, call.args.clone());
@@ -19,7 +24,9 @@ impl Agent {
             return None;
         }
         // A bash command, as its words show it (None for every other tool).
-        let command = (name == "bash").then(|| args.get("command").and_then(Value::as_str).unwrap_or("")).map(crate::shell_check::classify);
+        let command = (name == "bash")
+            .then(|| args.get("command").and_then(Value::as_str).unwrap_or(""))
+            .map(crate::shell_check::classify);
         let reason = match (&asks_first, &command) {
             (Some(why), _) => Some(why.clone()),
             (None, Some(Kind::Destructive(why))) => Some(why.clone()),
@@ -61,7 +68,8 @@ impl Agent {
                             "a PermissionRequest hook changed the arguments to ones the tool can't take ({problem})"
                         ));
                     }
-                    let logged: Value = serde_json::from_str(&crate::trace::redact(&new.to_string())).unwrap_or_else(|_| new.clone());
+                    let logged: Value =
+                        serde_json::from_str(&crate::trace::redact(&new.to_string())).unwrap_or_else(|_| new.clone());
                     self.session.journal("tool_input_changed", json!({"tool": name, "args": logged}));
                     *call.args = new;
                 }
@@ -159,10 +167,16 @@ impl Agent {
                 return Err("the sandbox settings don't let commands run outside it".into());
             }
             let Some(gate) = gate.filter(|_| can_ask) else {
-                return Err("commands can't leave the sandbox without the person's yes, and nobody can be asked here".into());
+                return Err(
+                    "commands can't leave the sandbox without the person's yes, and nobody can be asked here".into()
+                );
             };
             let why = "It asks to run outside the sandbox, with no limits on files or network.";
-            self.notify("permission_prompt", "Permission needed", &format!("Leeway needs your permission to run {name} outside the sandbox"));
+            self.notify(
+                "permission_prompt",
+                "Permission needed",
+                &format!("Leeway needs your permission to run {name} outside the sandbox"),
+            );
             if let Some(reason) = gate.ask(name, args, Some(why)) {
                 return Err(reason);
             }
@@ -188,7 +202,11 @@ impl Agent {
                     "The sandbox can't start here ({}). Run commands without it for the rest of this session?",
                     problem.reason
                 );
-                self.notify("permission_prompt", "Permission needed", &format!("Leeway needs your permission to run {name} without the sandbox"));
+                self.notify(
+                    "permission_prompt",
+                    "Permission needed",
+                    &format!("Leeway needs your permission to run {name} without the sandbox"),
+                );
                 if let Some(reason) = gate.ask(name, args, Some(&why)) {
                     return Err(reason);
                 }

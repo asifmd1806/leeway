@@ -102,7 +102,10 @@ impl Catalog {
             return Some(sync(w, dir).map(|()| Installed::new(w.clone(), dir.to_path_buf(), true)));
         }
         if dir.join(MARKER).is_file() {
-            return Some(Err(anyhow::anyhow!("{}: the {folder} workbench doesn't ship with this Leeway", dir.display())));
+            return Some(Err(anyhow::anyhow!(
+                "{}: the {folder} workbench doesn't ship with this Leeway",
+                dir.display()
+            )));
         }
         if !dir.join("plugin.json").is_file() {
             return None;
@@ -142,7 +145,9 @@ impl Catalog {
             match self.find(&name) {
                 Some(Ok(w)) => out.push(w),
                 Some(Err(e)) => tracing::warn!(target: "workbench", workbench = %name, "workbench {name}: {e:#}"),
-                None => tracing::warn!(target: "workbench", workbench = %name, "workbench {name} is not installed; the session goes on without it"),
+                None => {
+                    tracing::warn!(target: "workbench", workbench = %name, "workbench {name} is not installed; the session goes on without it")
+                }
             }
         }
         out
@@ -153,7 +158,14 @@ impl Catalog {
     /// names it, so a resumed session gets the same one even after the project picks another.
     pub fn settle(&self, config: &mut leeway_core::Config, workbench: Option<&str>) {
         let installed = self.installed_names();
-        config.workbenches = Some(workbench.map(str::trim).filter(|n| installed.iter().any(|i| i == n)).map(str::to_string).into_iter().collect());
+        config.workbenches = Some(
+            workbench
+                .map(str::trim)
+                .filter(|n| installed.iter().any(|i| i == n))
+                .map(str::to_string)
+                .into_iter()
+                .collect(),
+        );
     }
 
     /// Install the built-in workbench `name`. An installed one is replaced only when `replace` is set.
@@ -204,7 +216,13 @@ impl Catalog {
         let mut dir = base.join(name);
         if !dir.is_dir() || self.load(&dir).is_none() {
             // A folder whose plugin.json gives another name.
-            dir = self.installed().into_iter().filter_map(Result::ok).find(|w| w.name() == name).map(|w| w.dir.clone()).ok_or_else(missing)?;
+            dir = self
+                .installed()
+                .into_iter()
+                .filter_map(Result::ok)
+                .find(|w| w.name() == name)
+                .map(|w| w.dir.clone())
+                .ok_or_else(missing)?;
         }
         let real = dir.canonicalize()?;
         if real.parent() != Some(base.as_path()) {
@@ -238,7 +256,8 @@ impl Catalog {
 /// (or is missing, as in a folder from before workbenches were built in).
 fn sync(w: &Arc<dyn Workbench>, dir: &Path) -> anyhow::Result<()> {
     let version = w.about().version.unwrap_or_default();
-    let marker: Value = std::fs::read(dir.join(MARKER)).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or(Value::Null);
+    let marker: Value =
+        std::fs::read(dir.join(MARKER)).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or(Value::Null);
     if marker.get("version").and_then(Value::as_str) == Some(version.as_str()) {
         return Ok(());
     }
@@ -251,7 +270,10 @@ fn write_builtin(w: &dyn Workbench, dir: &Path) -> anyhow::Result<()> {
     let tmp = staging(&a.name)?;
     for (rel, data) in w.files() {
         let rel_path = Path::new(rel);
-        if rel_path.is_absolute() || rel_path.components().any(|c| !matches!(c, std::path::Component::Normal(_))) || rel == MARKER {
+        if rel_path.is_absolute()
+            || rel_path.components().any(|c| !matches!(c, std::path::Component::Normal(_)))
+            || rel == MARKER
+        {
             anyhow::bail!("{rel}: not a file the {} workbench may write", a.name);
         }
         let f = tmp.join(rel_path);

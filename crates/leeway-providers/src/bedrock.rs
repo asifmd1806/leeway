@@ -35,7 +35,9 @@ impl Bedrock {
         let region = cloud::aws_region(c);
         let base = http::base_url(c.api_base.as_ref(), &format!("https://bedrock-runtime.{region}.amazonaws.com"));
         let host = base.split_once("://").map(|(_, r)| r).unwrap_or(&base).split('/').next().unwrap_or("").to_string();
-        let key_env = cloud::setting(c, "bedrock", "api_key_env", &[]).or_else(|| c.api_key_env.clone()).unwrap_or_else(|| "AWS_BEARER_TOKEN_BEDROCK".into());
+        let key_env = cloud::setting(c, "bedrock", "api_key_env", &[])
+            .or_else(|| c.api_key_env.clone())
+            .unwrap_or_else(|| "AWS_BEARER_TOKEN_BEDROCK".into());
         let auth = crate::helper::Auth::new(c, key_env);
         Bedrock { base, host, region, auth, config: c.clone(), creds: Mutex::new(None) }
     }
@@ -53,8 +55,20 @@ impl Bedrock {
     }
 
     /// The URL and headers for a call to `action` (`converse` or `converse-stream`).
-    fn prepare(&self, model: &str, action: &str, body: &[u8]) -> Result<(String, Vec<(String, String)>), ProviderError> {
-        let path_prefix = self.base.split_once("://").map(|(_, r)| r).unwrap_or("").split_once('/').map(|(_, p)| format!("/{p}")).unwrap_or_default();
+    fn prepare(
+        &self,
+        model: &str,
+        action: &str,
+        body: &[u8],
+    ) -> Result<(String, Vec<(String, String)>), ProviderError> {
+        let path_prefix = self
+            .base
+            .split_once("://")
+            .map(|(_, r)| r)
+            .unwrap_or("")
+            .split_once('/')
+            .map(|(_, p)| format!("/{p}"))
+            .unwrap_or_default();
         let path = format!("{path_prefix}/model/{}/{action}", sigv4::uri_encode(model));
         let url = format!("{}/model/{}/{action}", self.base, sigv4::uri_encode(model));
         let mut headers = vec![("Content-Type".to_string(), "application/json".to_string())];
@@ -121,9 +135,9 @@ pub fn to_messages(items: &[Item]) -> Vec<Value> {
                         Part::Text { .. } => None,
                         Part::Image { data: Some(d), mime, .. } => Some(json!({"image": {
                             "format": image_format(mime.as_deref().unwrap_or("image/png")), "source": {"bytes": d}}})),
-                        Part::Image { path, .. } => {
-                            Some(json!({"text": format!("[image not attached: {}]", path.as_deref().unwrap_or("no path"))}))
-                        }
+                        Part::Image { path, .. } => Some(
+                            json!({"text": format!("[image not attached: {}]", path.as_deref().unwrap_or("no path"))}),
+                        ),
                     })
                     .collect(),
             ),
@@ -199,7 +213,10 @@ pub fn request_body(req: &Request<'_>) -> Value {
 
 pub fn parse_response(v: &Value) -> Result<Response, ProviderError> {
     let content = v.pointer("/output/message/content").and_then(Value::as_array).ok_or_else(|| {
-        ProviderError::Other(format!("the response has no message: {}", v.to_string().chars().take(500).collect::<String>()))
+        ProviderError::Other(format!(
+            "the response has no message: {}",
+            v.to_string().chars().take(500).collect::<String>()
+        ))
     })?;
     let mut items = vec![];
     for b in content {
@@ -220,7 +237,13 @@ pub fn parse_response(v: &Value) -> Result<Response, ProviderError> {
     let u = &v["usage"];
     let n = |k: &str| u.get(k).and_then(Value::as_u64).unwrap_or(0);
     let (fresh, read, write) = (n("inputTokens"), n("cacheReadInputTokens"), n("cacheWriteInputTokens"));
-    let usage = Usage { input_tokens: fresh + read + write, cached_tokens: read, cache_write_tokens: write, output_tokens: n("outputTokens"), cost_usd: None };
+    let usage = Usage {
+        input_tokens: fresh + read + write,
+        cached_tokens: read,
+        cache_write_tokens: write,
+        output_tokens: n("outputTokens"),
+        cost_usd: None,
+    };
     let incomplete = (v["stopReason"] == "max_tokens").then(|| "the output token limit was reached".to_string());
     Ok(Response { items, usage, incomplete })
 }
@@ -340,12 +363,20 @@ impl StreamAccumulator {
                         *b = json!({"reasoningContent": {"reasoningText": {"text": ""}}});
                     }
                     if let Some(t) = r.get("text").and_then(Value::as_str) {
-                        let cur = b.pointer("/reasoningContent/reasoningText/text").and_then(Value::as_str).unwrap_or("").to_string();
+                        let cur = b
+                            .pointer("/reasoningContent/reasoningText/text")
+                            .and_then(Value::as_str)
+                            .unwrap_or("")
+                            .to_string();
                         b["reasoningContent"]["reasoningText"]["text"] = json!(cur + t);
                         sink.emit(Delta::Reasoning(t.into()));
                     }
                     if let Some(s) = r.get("signature").and_then(Value::as_str) {
-                        let cur = b.pointer("/reasoningContent/reasoningText/signature").and_then(Value::as_str).unwrap_or("").to_string();
+                        let cur = b
+                            .pointer("/reasoningContent/reasoningText/signature")
+                            .and_then(Value::as_str)
+                            .unwrap_or("")
+                            .to_string();
                         b["reasoningContent"]["reasoningText"]["signature"] = json!(cur + s);
                     }
                     if let Some(x) = r.get("redactedContent") {
@@ -400,8 +431,15 @@ enum Msg {
     Fail(ProviderError),
 }
 
-fn post_bytes(url: &str, headers: &[(String, String)], body: &[u8], timeout_s: u64, overall: bool) -> Result<ureq::Response, ProviderError> {
-    let agent = if overall { http::agent_for(url, Some(timeout_s), None) } else { http::agent_for(url, None, Some(timeout_s)) };
+fn post_bytes(
+    url: &str,
+    headers: &[(String, String)],
+    body: &[u8],
+    timeout_s: u64,
+    overall: bool,
+) -> Result<ureq::Response, ProviderError> {
+    let agent =
+        if overall { http::agent_for(url, Some(timeout_s), None) } else { http::agent_for(url, None, Some(timeout_s)) };
     let mut req = agent.post(url);
     for (k, v) in headers {
         req = req.set(k, v);
@@ -417,7 +455,8 @@ impl Provider for Bedrock {
     fn complete(&self, req: &Request<'_>) -> Result<Response, ProviderError> {
         let body = serde_json::to_vec(&request_body(req)).map_err(|e| ProviderError::Other(e.to_string()))?;
         let (url, headers) = self.prepare(&req.config.model, "converse", &body)?;
-        let r = post_bytes(&url, &headers, &body, req.config.request_timeout_s, true).inspect_err(|e| self.forget_creds_on(e))?;
+        let r = post_bytes(&url, &headers, &body, req.config.request_timeout_s, true)
+            .inspect_err(|e| self.forget_creds_on(e))?;
         let v: Value = r.into_json().map_err(|e| ProviderError::Network(format!("reading the response: {e}")))?;
         parse_response(&v)
     }
@@ -528,7 +567,8 @@ mod tests {
             Item::Note { text: "note".into() },
         ];
         let config = Config { model: DEFAULT_MODEL.into(), ..Default::default() };
-        let tools = vec![ToolSpec { name: "bash".into(), description: "run".into(), parameters: json!({"type": "object"}) }];
+        let tools =
+            vec![ToolSpec { name: "bash".into(), description: "run".into(), parameters: json!({"type": "object"}) }];
         let req = Request { system: "sys", items: &items, tools: &tools, config: &config, session_id: "s" };
         let b = request_body(&req);
         assert_eq!(b["system"], json!([{"text": "sys"}, {"cachePoint": {"type": "default"}}]));
@@ -536,7 +576,11 @@ mod tests {
         assert_eq!(b["messages"][2]["content"][0]["toolResult"]["content"][0]["text"], "a.txt");
         assert_eq!(b["messages"][2]["content"][1]["text"], "note");
         assert_eq!(b["messages"][2]["content"][2], json!({"cachePoint": {"type": "default"}}));
-        assert_eq!(b["messages"][0]["content"][1], json!({"cachePoint": {"type": "default"}}), "the end of the previous call");
+        assert_eq!(
+            b["messages"][0]["content"][1],
+            json!({"cachePoint": {"type": "default"}}),
+            "the end of the previous call"
+        );
         assert_eq!(b["toolConfig"]["tools"][0]["toolSpec"]["inputSchema"]["json"], json!({"type": "object"}));
     }
 
@@ -544,16 +588,34 @@ mod tests {
     fn parses_frames_and_a_stream() {
         let mut bytes = vec![];
         bytes.extend(frame("messageStart", &json!({"role": "assistant"})));
-        bytes.extend(frame("contentBlockDelta", &json!({"contentBlockIndex": 0, "delta": {"reasoningContent": {"text": "hmm"}}})));
-        bytes.extend(frame("contentBlockDelta", &json!({"contentBlockIndex": 0, "delta": {"reasoningContent": {"signature": "sig"}}})));
+        bytes.extend(frame(
+            "contentBlockDelta",
+            &json!({"contentBlockIndex": 0, "delta": {"reasoningContent": {"text": "hmm"}}}),
+        ));
+        bytes.extend(frame(
+            "contentBlockDelta",
+            &json!({"contentBlockIndex": 0, "delta": {"reasoningContent": {"signature": "sig"}}}),
+        ));
         bytes.extend(frame("contentBlockDelta", &json!({"contentBlockIndex": 1, "delta": {"text": "Hel"}})));
         bytes.extend(frame("contentBlockDelta", &json!({"contentBlockIndex": 1, "delta": {"text": "lo"}})));
-        bytes.extend(frame("contentBlockStart", &json!({"contentBlockIndex": 2, "start": {"toolUse": {"toolUseId": "t", "name": "bash"}}})));
-        bytes.extend(frame("contentBlockDelta", &json!({"contentBlockIndex": 2, "delta": {"toolUse": {"input": "{\"command\":"}}})));
-        bytes.extend(frame("contentBlockDelta", &json!({"contentBlockIndex": 2, "delta": {"toolUse": {"input": "\"ls\"}"}}})));
+        bytes.extend(frame(
+            "contentBlockStart",
+            &json!({"contentBlockIndex": 2, "start": {"toolUse": {"toolUseId": "t", "name": "bash"}}}),
+        ));
+        bytes.extend(frame(
+            "contentBlockDelta",
+            &json!({"contentBlockIndex": 2, "delta": {"toolUse": {"input": "{\"command\":"}}}),
+        ));
+        bytes.extend(frame(
+            "contentBlockDelta",
+            &json!({"contentBlockIndex": 2, "delta": {"toolUse": {"input": "\"ls\"}"}}}),
+        ));
         bytes.extend(frame("contentBlockStop", &json!({"contentBlockIndex": 2})));
         bytes.extend(frame("messageStop", &json!({"stopReason": "tool_use"})));
-        bytes.extend(frame("metadata", &json!({"usage": {"inputTokens": 10, "outputTokens": 5, "cacheReadInputTokens": 90}})));
+        bytes.extend(frame(
+            "metadata",
+            &json!({"usage": {"inputTokens": 10, "outputTokens": 5, "cacheReadInputTokens": 90}}),
+        ));
         // Feed it in awkward pieces.
         let mut buf = vec![];
         let mut acc = StreamAccumulator::default();
@@ -570,9 +632,14 @@ mod tests {
         }
         assert!(buf.is_empty() && acc.done);
         let r = parse_response(&acc.finish()).unwrap();
-        assert!(matches!(&r.items[0], Item::Reasoning { data, .. } if data["reasoningContent"]["reasoningText"] == json!({"text": "hmm", "signature": "sig"})));
+        assert!(
+            matches!(&r.items[0], Item::Reasoning { data, .. } if data["reasoningContent"]["reasoningText"] == json!({"text": "hmm", "signature": "sig"}))
+        );
         assert_eq!(r.items[1], Item::Assistant { text: "Hello".into() });
-        assert_eq!(r.items[2], Item::ToolCall { call_id: "t".into(), name: "bash".into(), arguments: "{\"command\":\"ls\"}".into() });
+        assert_eq!(
+            r.items[2],
+            Item::ToolCall { call_id: "t".into(), name: "bash".into(), arguments: "{\"command\":\"ls\"}".into() }
+        );
         assert_eq!((r.usage.input_tokens, r.usage.cached_tokens, r.usage.output_tokens), (100, 90, 5));
         assert_eq!(deltas.len(), 3);
     }

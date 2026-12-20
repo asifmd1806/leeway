@@ -46,7 +46,13 @@ impl Agent {
     }
 
     /// [`Agent::charge`] for a call that ran on `model` rather than the session's own.
-    pub(super) fn charge_on(&mut self, what: &str, model: &str, usage: &crate::provider::Usage, pricing: Option<&Pricing>) {
+    pub(super) fn charge_on(
+        &mut self,
+        what: &str,
+        model: &str,
+        usage: &crate::provider::Usage,
+        pricing: Option<&Pricing>,
+    ) {
         self.meta.meter.charge_on(what, model, usage, pricing);
         self.publish_spend();
     }

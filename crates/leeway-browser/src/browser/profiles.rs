@@ -118,7 +118,8 @@ impl Browsers {
         }
         let tabs: Vec<(String, String)> = {
             let st = self.lock();
-            let mut t: Vec<_> = st.tabs.values().filter(|t| t.chrome == key).map(|t| (t.id.clone(), t.url.clone())).collect();
+            let mut t: Vec<_> =
+                st.tabs.values().filter(|t| t.chrome == key).map(|t| (t.id.clone(), t.url.clone())).collect();
             t.sort_by_key(|(id, _)| id[1..].parse::<u64>().unwrap_or(0));
             t
         };
@@ -190,7 +191,10 @@ impl Browsers {
                 // Chrome quit with its window; its "closed" puts the tabs back.
                 return;
             };
-            let pages = conn.call(None, "Target.getTargets", json!({})).ok().map(|t| t["targetInfos"].as_array().into_iter().flatten().filter(|t| t["type"] == "page").count());
+            let pages = conn
+                .call(None, "Target.getTargets", json!({}))
+                .ok()
+                .map(|t| t["targetInfos"].as_array().into_iter().flatten().filter(|t| t["type"] == "page").count());
             if pages == Some(0) {
                 let _ = b.restart(&key, false);
             } else {

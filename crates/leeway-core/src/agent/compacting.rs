@@ -53,7 +53,9 @@ impl Agent {
             Ok(Some(c)) => json!({"leeway.items_before": c.before, "leeway.items_after": c.after,
                                   "gen_ai.usage.input_tokens": c.usage.input_tokens, "gen_ai.usage.output_tokens": c.usage.output_tokens}),
             Ok(None) => json!({"leeway.compacted": false}),
-            Err(e) => json!({"leeway.error": crate::trace::redact(&e.to_string().chars().take(500).collect::<String>())}),
+            Err(e) => {
+                json!({"leeway.error": crate::trace::redact(&e.to_string().chars().take(500).collect::<String>())})
+            }
         };
         self.trace.done("compaction", t0, now(), attrs);
         let done = done.map_err(|e| anyhow::anyhow!("compaction failed: {e}"))?;
@@ -70,10 +72,7 @@ impl Agent {
         // The summary may have lost where the threads stand: tell the model again with its next message.
         crate::thread::forget_status_note(&self.session.dir);
         self.plan_unseen = true;
-        let text = format!(
-            "{COMPACTED_NOTE} into a summary ({} -> {} items).",
-            c.before, c.after
-        );
+        let text = format!("{COMPACTED_NOTE} into a summary ({} -> {} items).", c.before, c.after);
         self.observe(Event::Note { text });
         self.save_meta();
         self.moment("PostCompact", trigger, json!({"trigger": trigger, "compact_summary": c.summary}));
@@ -132,7 +131,8 @@ impl Agent {
         // doesn't stop the session. The chat keeps every message whole.
         let budget = (cap as f64 * crate::compaction::CAP_SHARE) as u64;
         let prompt = self.prompt.chars().count() as u64 / 4;
-        let longest = self.items.iter().filter(|i| i.is_message()).map(|i| message_chars(i, None)).max().unwrap_or(0) as usize;
+        let longest =
+            self.items.iter().filter(|i| i.is_message()).map(|i| message_chars(i, None)).max().unwrap_or(0) as usize;
         let mut limit = self.message_limit().unwrap_or(longest);
         while limit > MIN_MESSAGE_CHARS {
             limit = (limit / 2).max(MIN_MESSAGE_CHARS);
@@ -172,7 +172,9 @@ impl Agent {
     /// when it fits. The whole message is saved beside the session's tool outputs, and the marker names that file.
     pub(super) fn clip_message(&self, i: usize, item: &Item, limit: usize) -> Option<Item> {
         let Item::User { content } = item else { return None };
-        if !item.is_message() || !content.iter().any(|p| matches!(p, Part::Text { text } if text.chars().count() > limit)) {
+        if !item.is_message()
+            || !content.iter().any(|p| matches!(p, Part::Text { text } if text.chars().count() > limit))
+        {
             return None;
         }
         let path = self.session.outputs_dir().join(format!("message_{i:04}.txt"));

@@ -47,7 +47,9 @@ pub struct FolderWorkbench {
 }
 
 fn strings(v: Option<&Value>) -> Vec<String> {
-    v.and_then(Value::as_array).map(|a| a.iter().filter_map(Value::as_str).map(str::to_string).collect()).unwrap_or_default()
+    v.and_then(Value::as_array)
+        .map(|a| a.iter().filter_map(Value::as_str).map(str::to_string).collect())
+        .unwrap_or_default()
 }
 
 impl FolderWorkbench {
@@ -109,8 +111,9 @@ impl FolderWorkbench {
     pub fn load(dir: &Path) -> anyhow::Result<FolderWorkbench> {
         let p = DirPlugin::load(dir)?;
         let name = p.name.clone();
-        let w = FolderWorkbench::from_plugin(p)?
-            .ok_or_else(|| anyhow::anyhow!("{}: plugin {name} has no \"workbench\" object, so it is not a workbench", dir.display()))?;
+        let w = FolderWorkbench::from_plugin(p)?.ok_or_else(|| {
+            anyhow::anyhow!("{}: plugin {name} has no \"workbench\" object, so it is not a workbench", dir.display())
+        })?;
         w.plugin.tools()?;
         Ok(w)
     }
@@ -137,7 +140,8 @@ impl Workbench for FolderWorkbench {
     /// Run the panel's command and hand on the JSON it printed.
     fn panel(&self, id: &str, ctx: &PanelContext) -> Result<View, String> {
         let title = &self.about.title;
-        let (panel, command) = self.panels.iter().find(|(p, _)| p.id == id).ok_or_else(|| format!("{title} has no panel {id:?}"))?;
+        let (panel, command) =
+            self.panels.iter().find(|(p, _)| p.id == id).ok_or_else(|| format!("{title} has no panel {id:?}"))?;
         let mut cmd = match command {
             Value::Array(a) => {
                 let parts: Vec<String> = a.iter().filter_map(Value::as_str).map(|s| self.plugin.local(s)).collect();
@@ -179,7 +183,9 @@ impl Workbench for FolderWorkbench {
             let why = if why.is_empty() { String::new() } else { format!(": {why}") };
             return Err(format!("{title} {}: its command exited with {code}{why}", panel.title));
         }
-        serde_json::from_slice(&out).map(View::Json).map_err(|e| format!("{title} {}: its command did not print JSON: {e}", panel.title))
+        serde_json::from_slice(&out)
+            .map(View::Json)
+            .map_err(|e| format!("{title} {}: its command did not print JSON: {e}", panel.title))
     }
 }
 
@@ -285,7 +291,10 @@ mod tests {
             (json!({"name": "x"}), "not a workbench"),
             (json!({"workbench": {"panels": [{"id": "a", "view": "html", "command": "x"}]}}), "not one of"),
             (json!({"workbench": {"panels": [{"id": "a"}]}}), "needs a \"command\""),
-            (json!({"workbench": {"panels": [{"id": "r", "view": "review"}, {"id": "a", "view": "list"}]}}), "panel a needs a \"command\""),
+            (
+                json!({"workbench": {"panels": [{"id": "r", "view": "review"}, {"id": "a", "view": "list"}]}}),
+                "panel a needs a \"command\"",
+            ),
             (json!({"workbench": {"panels": [{"id": "f", "view": "files"}]}}), "not one of"),
             (json!({"workbench": {"panels": [{"id": "a", "command": "x"}, {"id": "a", "command": "y"}]}}), "used once"),
             (json!({"workbench": {"panels": [{"id": "../a", "command": "x"}]}}), "needs an \"id\""),

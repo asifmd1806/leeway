@@ -56,7 +56,9 @@ pub fn open(on: RenderOn) -> Device {
     let cpu = |note: String| Device { gpu: None, note };
     match on {
         RenderOn::Cpu => cpu(String::new()),
-        RenderOn::Automatic => hardware().map_or_else(|_| cpu(String::new()), |r| Device { gpu: Some(r), note: String::new() }),
+        RenderOn::Automatic => {
+            hardware().map_or_else(|_| cpu(String::new()), |r| Device { gpu: Some(r), note: String::new() })
+        }
         RenderOn::Gpu => match hardware() {
             Ok(r) => Device { gpu: Some(r), note: String::new() },
             Err(why) => cpu(format!("Drawn on the CPU: {why}")),
@@ -86,7 +88,8 @@ fn open_hardware() -> Result<Renderer, String> {
         wgpu::DeviceType::VirtualGpu => 2,
         _ => 3,
     };
-    let mut cards: Vec<wgpu::Adapter> = adapters.into_iter().filter(|a| a.get_info().device_type != wgpu::DeviceType::Cpu && able(a)).collect();
+    let mut cards: Vec<wgpu::Adapter> =
+        adapters.into_iter().filter(|a| a.get_info().device_type != wgpu::DeviceType::Cpu && able(a)).collect();
     cards.sort_by_key(|a| rank(a.get_info().device_type));
     let adapter = cards.into_iter().next().ok_or("no GPU was found")?;
     renderer_on(&adapter).map_err(|e| format!("the GPU did not open ({e})"))
@@ -108,7 +111,8 @@ fn open_software() -> Result<Renderer, String> {
 
 /// Whether Cutlass's renderer can run on `adapter`: it needs compute shaders that write textures.
 fn able(adapter: &wgpu::Adapter) -> bool {
-    adapter.get_downlevel_capabilities().flags.contains(wgpu::DownlevelFlags::COMPUTE_SHADERS) && adapter.limits().max_storage_textures_per_shader_stage > 0
+    adapter.get_downlevel_capabilities().flags.contains(wgpu::DownlevelFlags::COMPUTE_SHADERS)
+        && adapter.limits().max_storage_textures_per_shader_stage > 0
 }
 
 fn renderer_on(adapter: &wgpu::Adapter) -> Result<Renderer, wgpu::RequestDeviceError> {

@@ -37,7 +37,8 @@ pub const TOOLS: [&str; 3] = [WRITE, EDIT, READ];
 pub const MIME: &str = "application/vnd.leeway.canvas+json";
 /// What a page is.
 pub const KINDS: [&str; 5] = ["plan", "report", "notes", "design", "doc"];
-pub const BLOCKS: [&str; 11] = ["markdown", "callout", "checklist", "table", "facts", "code", "plan", "image", "video", "audio", "file"];
+pub const BLOCKS: [&str; 11] =
+    ["markdown", "callout", "checklist", "table", "facts", "code", "plan", "image", "video", "audio", "file"];
 pub const TONES: [&str; 4] = ["info", "pass", "warn", "fail"];
 pub const STATES: [&str; 6] = ["todo", "doing", "done", "pass", "fail", "skip"];
 /// Most blocks a page holds.
@@ -116,7 +117,13 @@ impl Page {
             if self.blocks.len() == 1 { "" } else { "s" }
         )];
         for b in &self.blocks {
-            out.push(format!("{} v{} {}: {}", bid(b), b.get("v").and_then(Value::as_u64).unwrap_or(1), btype(b), gist(b, session_dir)));
+            out.push(format!(
+                "{} v{} {}: {}",
+                bid(b),
+                b.get("v").and_then(Value::as_u64).unwrap_or(1),
+                btype(b),
+                gist(b, session_dir)
+            ));
         }
         out.join("\n")
     }
@@ -146,10 +153,17 @@ fn gist(b: &Value, session_dir: &Path) -> String {
     match btype(b) {
         "markdown" => first_line(s("text"), 80),
         "callout" => format!("{} {}", s("tone"), first_line(s("text"), 70)),
-        "code" => format!("{} lines{}", s("text").lines().count(), if s("lang").is_empty() { String::new() } else { format!(" of {}", s("lang")) }),
+        "code" => format!(
+            "{} lines{}",
+            s("text").lines().count(),
+            if s("lang").is_empty() { String::new() } else { format!(" of {}", s("lang")) }
+        ),
         "checklist" => {
             let items = b.get("items").and_then(Value::as_array).cloned().unwrap_or_default();
-            let done = items.iter().filter(|i| matches!(i.get("state").and_then(Value::as_str), Some("done" | "pass" | "skip"))).count();
+            let done = items
+                .iter()
+                .filter(|i| matches!(i.get("state").and_then(Value::as_str), Some("done" | "pass" | "skip")))
+                .count();
             let failed = items.iter().filter(|i| i.get("state").and_then(Value::as_str) == Some("fail")).count();
             let failed = if failed > 0 { format!(", {failed} failed") } else { String::new() };
             format!("{done} of {} done{failed}", items.len())
@@ -181,7 +195,8 @@ pub fn find(session_dir: &Path, id: &str) -> Option<Found> {
     if let Some(page) = Page::load(session_dir, id) {
         return Some(Found { page, dir: session_dir.to_path_buf(), chat: None });
     }
-    let f = artifact::others(session_dir).into_iter().find(|f| f.entry.id == id.trim() && f.entry.kind == Kind::Canvas)?;
+    let f =
+        artifact::others(session_dir).into_iter().find(|f| f.entry.id == id.trim() && f.entry.kind == Kind::Canvas)?;
     let page = Page::load(&f.dir, id)?;
     Some(Found { page, dir: f.dir, chat: Some(f.chat) })
 }
@@ -191,7 +206,9 @@ fn new_id(session_dir: &Path) -> String {
     use std::hash::{BuildHasher, Hasher};
     loop {
         let mut h = std::collections::hash_map::RandomState::new().build_hasher();
-        h.write_u128(std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_nanos()).unwrap_or(0));
+        h.write_u128(
+            std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_nanos()).unwrap_or(0),
+        );
         let id = format!("c{:011x}", h.finish() & 0xfff_ffff_ffff);
         if !path(session_dir, &id).exists() {
             return id;
@@ -203,12 +220,19 @@ fn new_id(session_dir: &Path) -> String {
 pub fn store(session_dir: &Path, page: &Page, made_by: artifact::MadeBy, turn: u64) -> Result<Entry, String> {
     let bytes = serde_json::to_vec_pretty(page).map_err(|e| e.to_string())?;
     if bytes.len() > MAX_PAGE {
-        return Err(format!("the page would be {}, over the {} a canvas can hold", artifact::human_size(bytes.len() as u64), artifact::human_size(MAX_PAGE as u64)));
+        return Err(format!(
+            "the page would be {}, over the {} a canvas can hold",
+            artifact::human_size(bytes.len() as u64),
+            artifact::human_size(MAX_PAGE as u64)
+        ));
     }
     let file = path(session_dir, &page.id);
-    std::fs::create_dir_all(file.parent().unwrap_or(session_dir)).map_err(|e| format!("could not save the canvas: {e}"))?;
+    std::fs::create_dir_all(file.parent().unwrap_or(session_dir))
+        .map_err(|e| format!("could not save the canvas: {e}"))?;
     let tmp = file.with_extension("json.tmp");
-    std::fs::write(&tmp, &bytes).and_then(|_| std::fs::rename(&tmp, &file)).map_err(|e| format!("could not save the canvas: {e}"))?;
+    std::fs::write(&tmp, &bytes)
+        .and_then(|_| std::fs::rename(&tmp, &file))
+        .map_err(|e| format!("could not save the canvas: {e}"))?;
     let hash = artifact::hash_file(&file, None).map_err(|e| format!("could not read the canvas back: {e}"))?;
     let mut index = artifact::Index::load(session_dir);
     let title = artifact::clean_title(Some(&page.title)).unwrap_or_else(|| "Untitled".into());
@@ -263,7 +287,11 @@ impl Media<'_> {
         if let Some(id) = s("artifact") {
             let known = artifact::Index::load(self.ctx.session_dir).get(id).is_some()
                 || artifact::others(self.ctx.session_dir).iter().any(|f| f.entry.id == id);
-            return if known { Ok(id.to_string()) } else { Err(format!("no artifact {id:?} in this chat or its project")) };
+            return if known {
+                Ok(id.to_string())
+            } else {
+                Err(format!("no artifact {id:?} in this chat or its project"))
+            };
         }
         let Some(p) = s("path") else { return Err("give `artifact` (an artifact id) or `path` (a file)".into()) };
         let p = Path::new(p);
@@ -366,7 +394,12 @@ fn clean(raw: &Value, media: &mut Media<'_>) -> Result<Map<String, Value>, Strin
                     return Err(format!("checklist item {} has no text", k + 1));
                 }
                 let id = if id.is_empty() || used.contains(&id) {
-                    (1..).map(|n| format!("i{n}")).find(|i| !used.contains(i) && !raw.iter().any(|r| r.get("id").and_then(Value::as_str) == Some(i))).unwrap_or_default()
+                    (1..)
+                        .map(|n| format!("i{n}"))
+                        .find(|i| {
+                            !used.contains(i) && !raw.iter().any(|r| r.get("id").and_then(Value::as_str) == Some(i))
+                        })
+                        .unwrap_or_default()
                 } else {
                     id
                 };
@@ -384,7 +417,10 @@ fn clean(raw: &Value, media: &mut Media<'_>) -> Result<Map<String, Value>, Strin
             if raw.len() > MAX_ROWS {
                 return Err(format!("a facts block holds at most {MAX_ROWS} facts"));
             }
-            let items: Vec<Value> = raw.iter().map(|o| json!({"label": text_of(o.get("label")), "value": text_of(o.get("value"))})).collect();
+            let items: Vec<Value> = raw
+                .iter()
+                .map(|o| json!({"label": text_of(o.get("label")), "value": text_of(o.get("value"))}))
+                .collect();
             out.insert("items".into(), Value::Array(items));
         }
         "table" => {
@@ -392,11 +428,23 @@ fn clean(raw: &Value, media: &mut Media<'_>) -> Result<Map<String, Value>, Strin
                 let id = media.artifact(b, None)?;
                 out.insert("artifact".into(), json!(id));
             } else {
-                let columns: Vec<String> = b.get("columns").and_then(Value::as_array).map(|c| c.iter().map(|v| text_of(Some(v))).collect()).unwrap_or_default();
+                let columns: Vec<String> = b
+                    .get("columns")
+                    .and_then(Value::as_array)
+                    .map(|c| c.iter().map(|v| text_of(Some(v))).collect())
+                    .unwrap_or_default();
                 let rows: Vec<Vec<String>> = b
                     .get("rows")
                     .and_then(Value::as_array)
-                    .map(|r| r.iter().map(|row| row.as_array().map(|c| c.iter().map(|v| text_of(Some(v))).collect()).unwrap_or_else(|| vec![text_of(Some(row))])).collect())
+                    .map(|r| {
+                        r.iter()
+                            .map(|row| {
+                                row.as_array()
+                                    .map(|c| c.iter().map(|v| text_of(Some(v))).collect())
+                                    .unwrap_or_else(|| vec![text_of(Some(row))])
+                            })
+                            .collect()
+                    })
                     .unwrap_or_default();
                 if columns.is_empty() && rows.is_empty() {
                     return Err("a table needs `columns` and `rows`, or `artifact` (a CSV or TSV artifact)".into());
@@ -464,7 +512,10 @@ fn check_version(op: &Value, block: &Value) -> Result<(), String> {
     let Some(want) = op.get("v").and_then(Value::as_u64) else { return Ok(()) };
     let now = block.get("v").and_then(Value::as_u64).unwrap_or(1);
     if want != now {
-        return Err(format!("block {} changed since you read it (you read v{want}, it is v{now}); read it again", bid(block)));
+        return Err(format!(
+            "block {} changed since you read it (you read v{want}, it is v{now}); read it again",
+            bid(block)
+        ));
     }
     Ok(())
 }
@@ -503,7 +554,9 @@ fn apply(page: &mut Page, op: &Value, media: &mut Media<'_>, by: &str) -> Result
             let old = page.blocks[i].clone();
             check_version(op, &old)?;
             let mut merged = old.as_object().cloned().unwrap_or_default();
-            let Some(fields) = op.get("block").and_then(Value::as_object) else { return Err("update needs `block`, the fields to change".into()) };
+            let Some(fields) = op.get("block").and_then(Value::as_object) else {
+                return Err("update needs `block`, the fields to change".into());
+            };
             for (k, v) in fields {
                 if !matches!(k.as_str(), "id" | "v" | "by") {
                     merged.insert(k.clone(), v.clone());
@@ -523,11 +576,18 @@ fn apply(page: &mut Page, op: &Value, media: &mut Media<'_>, by: &str) -> Result
                 return Err("replace_text needs `find`".into());
             }
             let old = page.blocks[i].clone();
-            let text = old.get("text").and_then(Value::as_str).ok_or_else(|| format!("block {id} ({}) has no text to change", btype(&old)))?;
+            let text = old
+                .get("text")
+                .and_then(Value::as_str)
+                .ok_or_else(|| format!("block {id} ({}) has no text to change", btype(&old)))?;
             match text.matches(&find).count() {
                 0 => return Err(format!("block {id} doesn't contain {find:?}")),
                 1 => {}
-                n => return Err(format!("block {id} contains {find:?} {n} times; give more of the text so it is found once")),
+                n => {
+                    return Err(format!(
+                        "block {id} contains {find:?} {n} times; give more of the text so it is found once"
+                    ))
+                }
             }
             let mut b = old.as_object().cloned().unwrap_or_default();
             b.insert("text".into(), json!(limited(text.replacen(&find, &with, 1), "the text")?));
@@ -663,7 +723,8 @@ impl Tool for WriteTool {
     }
 
     fn call(&self, args: &Value, ctx: &ToolContext<'_>) -> Result<String, String> {
-        let title = artifact::clean_title(args.get("title").and_then(Value::as_str)).ok_or_else(|| format!("{WRITE}: `title` is required"))?;
+        let title = artifact::clean_title(args.get("title").and_then(Value::as_str))
+            .ok_or_else(|| format!("{WRITE}: `title` is required"))?;
         let kind = one_of(args.get("kind"), &KINDS, "doc", "kind").map_err(|e| format!("{WRITE}: {e}"))?;
         let raw: Vec<Value> = match args.get("blocks") {
             Some(Value::Array(a)) => a.clone(),
@@ -690,11 +751,13 @@ impl Tool for WriteTool {
             None => None,
         };
         let t = now();
-        let mut page = old.clone().unwrap_or_else(|| Page { id: new_id(ctx.session_dir), created: t, ..Default::default() });
+        let mut page =
+            old.clone().unwrap_or_else(|| Page { id: new_id(ctx.session_dir), created: t, ..Default::default() });
         page.title = title;
         page.kind = kind;
         page.template = args.get("template").and_then(Value::as_str).and_then(|s| artifact::clean_title(Some(s)));
-        let kept = set_blocks(&mut page, &raw, ctx, AGENT).map_err(|e| format!("{WRITE}: nothing was written:\n{e}"))?;
+        let kept =
+            set_blocks(&mut page, &raw, ctx, AGENT).map_err(|e| format!("{WRITE}: nothing was written:\n{e}"))?;
         page.version += 1;
         page.updated = t;
         let (made_by, turn) = artifact::made_by(ctx.session_dir);
@@ -764,12 +827,20 @@ impl Tool for EditTool {
     }
 
     fn call(&self, args: &Value, ctx: &ToolContext<'_>) -> Result<String, String> {
-        let id = args.get("canvas").and_then(Value::as_str).map(str::trim).filter(|c| !c.is_empty()).ok_or_else(|| format!("{EDIT}: `canvas` is required"))?;
+        let id = args
+            .get("canvas")
+            .and_then(Value::as_str)
+            .map(str::trim)
+            .filter(|c| !c.is_empty())
+            .ok_or_else(|| format!("{EDIT}: `canvas` is required"))?;
         let mut page = match Page::load(ctx.session_dir, id) {
             Some(p) => p,
             None => {
                 return Err(match find(ctx.session_dir, id) {
-                    Some(f) => format!("{EDIT}: canvas {id} belongs to the chat {:?}, so it is read-only here", f.chat.unwrap_or_default()),
+                    Some(f) => format!(
+                        "{EDIT}: canvas {id} belongs to the chat {:?}, so it is read-only here",
+                        f.chat.unwrap_or_default()
+                    ),
                     None => format!("{EDIT}: this chat has no canvas {id}"),
                 })
             }
@@ -818,8 +889,14 @@ impl Tool for ReadTool {
     }
 
     fn call(&self, args: &Value, ctx: &ToolContext<'_>) -> Result<String, String> {
-        let id = args.get("canvas").and_then(Value::as_str).map(str::trim).filter(|c| !c.is_empty()).ok_or_else(|| format!("{READ}: `canvas` is required"))?;
-        let f = find(ctx.session_dir, id).ok_or_else(|| format!("{READ}: no canvas {id} in this chat or its project"))?;
+        let id = args
+            .get("canvas")
+            .and_then(Value::as_str)
+            .map(str::trim)
+            .filter(|c| !c.is_empty())
+            .ok_or_else(|| format!("{READ}: `canvas` is required"))?;
+        let f =
+            find(ctx.session_dir, id).ok_or_else(|| format!("{READ}: no canvas {id} in this chat or its project"))?;
         let from = match &f.chat {
             Some(c) => format!("\nfrom the chat {c:?} (read-only)"),
             None => String::new(),
@@ -833,7 +910,10 @@ impl Tool for ReadTool {
         if !full && ids.is_empty() {
             return Ok(format!("{}{from}", f.page.outline(&f.dir)));
         }
-        let mut out = vec![format!("Canvas {} {:?} ({}, version {}){from}", f.page.id, f.page.title, f.page.kind, f.page.version)];
+        let mut out = vec![format!(
+            "Canvas {} {:?} ({}, version {}){from}",
+            f.page.id, f.page.title, f.page.kind, f.page.version
+        )];
         let show = |b: &Value| {
             let mut b = b.clone();
             if btype(&b) == "plan" {
@@ -876,7 +956,12 @@ pub fn set_blocks(page: &mut Page, raw: &[Value], ctx: &ToolContext<'_>, by: &st
     for (k, rb) in raw.iter().enumerate() {
         match clean(rb, &mut media) {
             Ok(b) => {
-                let keep = rb.get("id").and_then(Value::as_str).and_then(|i| old.block(i)).cloned().filter(|o| taken.insert(bid(o).to_string()));
+                let keep = rb
+                    .get("id")
+                    .and_then(Value::as_str)
+                    .and_then(|i| old.block(i))
+                    .cloned()
+                    .filter(|o| taken.insert(bid(o).to_string()));
                 pending.push((b, keep));
             }
             Err(e) => errors.push(format!("block {}: {e}", k + 1)),
@@ -900,7 +985,12 @@ pub fn set_blocks(page: &mut Page, raw: &[Value], ctx: &ToolContext<'_>, by: &st
 
 /// Apply [`EDIT`]'s `ops` to `page` in order, all or none, with `by` as who changed the blocks. Returns what each op
 /// did and the artifacts kept from paths (see [`set_blocks`]).
-pub fn edit_blocks(page: &mut Page, ops: &[Value], ctx: &ToolContext<'_>, by: &str) -> Result<(Vec<String>, Vec<String>), String> {
+pub fn edit_blocks(
+    page: &mut Page,
+    ops: &[Value],
+    ctx: &ToolContext<'_>,
+    by: &str,
+) -> Result<(Vec<String>, Vec<String>), String> {
     let before = page.clone();
     let mut media = Media { ctx, kept: vec![] };
     let mut done = vec![];
@@ -935,7 +1025,8 @@ pub fn fill_media(blocks: &mut [Value], lookup: &mut dyn FnMut(&str) -> Option<(
         let Some(aid) = b.get("artifact").and_then(Value::as_str).map(String::from) else { continue };
         let Some((e, path)) = lookup(&aid) else { continue };
         let gone = !path.is_file();
-        b["media"] = json!({"session": e.made_by.session, "kind": e.kind, "title": e.title, "mime": e.mime, "gone": gone});
+        b["media"] =
+            json!({"session": e.made_by.session, "kind": e.kind, "title": e.title, "mime": e.mime, "gone": gone});
         if ty == "table" && !gone {
             if let Ok(file) = std::fs::File::open(&path) {
                 let mut buf = vec![];
@@ -948,7 +1039,18 @@ pub fn fill_media(blocks: &mut [Value], lookup: &mut dyn FnMut(&str) -> Option<(
 
 /// A one-line gist of each block, as the model reads in an outline: `b3 v2 checklist: 4 of 6 done`.
 pub fn outline_lines(blocks: &[Value], session_dir: &Path) -> Vec<String> {
-    blocks.iter().map(|b| format!("{} v{} {}: {}", bid(b), b.get("v").and_then(Value::as_u64).unwrap_or(1), btype(b), gist(b, session_dir))).collect()
+    blocks
+        .iter()
+        .map(|b| {
+            format!(
+                "{} v{} {}: {}",
+                bid(b),
+                b.get("v").and_then(Value::as_u64).unwrap_or(1),
+                btype(b),
+                gist(b, session_dir)
+            )
+        })
+        .collect()
 }
 
 // ---- for the app -------------------------------------------------------------------------------------------------
@@ -1064,20 +1166,26 @@ mod tests {
         let config = crate::Config::default();
         let c = ctx(s.path(), w.path(), &config);
         let out = WriteTool
-            .call(&json!({"title": "Plan", "kind": "plan", "blocks": [
-                {"type": "markdown", "text": "Intro text here."},
-                {"type": "checklist", "items": [{"text": "One"}, {"text": "Two"}]}
-            ]}), &c)
+            .call(
+                &json!({"title": "Plan", "kind": "plan", "blocks": [
+                    {"type": "markdown", "text": "Intro text here."},
+                    {"type": "checklist", "items": [{"text": "One"}, {"text": "Two"}]}
+                ]}),
+                &c,
+            )
             .unwrap();
         let id = canvas_id(&out);
         let hash1 = artifact::Index::load(s.path()).get(&id).unwrap().hash.clone();
         let out = EditTool
-            .call(&json!({"canvas": id, "ops": [
-                {"op": "replace_text", "id": "b1", "v": 1, "find": "Intro", "with": "Opening"},
-                {"op": "check", "id": "b2", "item": "i2", "state": "pass", "evidence": "ran it"},
-                {"op": "insert", "after": "start", "block": {"type": "callout", "tone": "warn", "text": "Careful"}},
-                {"op": "move", "id": "b2", "after": "b3"}
-            ]}), &c)
+            .call(
+                &json!({"canvas": id, "ops": [
+                    {"op": "replace_text", "id": "b1", "v": 1, "find": "Intro", "with": "Opening"},
+                    {"op": "check", "id": "b2", "item": "i2", "state": "pass", "evidence": "ran it"},
+                    {"op": "insert", "after": "start", "block": {"type": "callout", "tone": "warn", "text": "Careful"}},
+                    {"op": "move", "id": "b2", "after": "b3"}
+                ]}),
+                &c,
+            )
             .unwrap();
         assert!(out.contains("version 2"), "{out}");
         let page = Page::load(s.path(), &id).unwrap();
@@ -1117,7 +1225,12 @@ mod tests {
         };
         let a = mk("chat a");
         let b = mk("chat b");
-        let out = WriteTool.call(&json!({"title": "Notes", "blocks": [{"type": "markdown", "text": "hi"}]}), &ctx(&a, w.path(), &config)).unwrap();
+        let out = WriteTool
+            .call(
+                &json!({"title": "Notes", "blocks": [{"type": "markdown", "text": "hi"}]}),
+                &ctx(&a, w.path(), &config),
+            )
+            .unwrap();
         let id = canvas_id(&out);
         let cb = ctx(&b, w.path(), &config);
         let read = ReadTool.call(&json!({"canvas": id}), &cb).unwrap();

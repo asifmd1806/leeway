@@ -43,29 +43,46 @@ fn openrouter_lists_its_catalog() {
     let home = tmp.path().join("home");
     std::env::set_var("LEEWAY_HOME", &home);
     std::fs::create_dir_all(&home).unwrap();
-    let makers = ["anthropic", "openai", "google", "x-ai", "deepseek", "qwen", "mistralai", "meta-llama", "cohere", "nvidia"];
+    let makers =
+        ["anthropic", "openai", "google", "x-ai", "deepseek", "qwen", "mistralai", "meta-llama", "cohere", "nvidia"];
     let mut data: Vec<Value> = (0..320).map(|i| model(&format!("{}/model-{i}", makers[i % makers.len()]), i)).collect();
     let mut auto = model("openrouter/auto", 999);
     auto["pricing"] = json!({"prompt": "-1", "completion": "-1"});
     data.push(auto);
-    let pages = [json!({"data": data[..200], "total_count": 321, "links": {"next": "/api/v1/models?offset=200&limit=200"}}).to_string(),
-        json!({"data": data[200..], "total_count": 321, "links": {"next": null}}).to_string()];
+    let pages = [
+        json!({"data": data[..200], "total_count": 321, "links": {"next": "/api/v1/models?offset=200&limit=200"}})
+            .to_string(),
+        json!({"data": data[200..], "total_count": 321, "links": {"next": null}}).to_string(),
+    ];
     let dev = json!({"openrouter": {"models": {"anthropic/claude-x": {"id": "anthropic/claude-x", "name": "Claude X", "limit": {"context": 200000, "output": 64000}, "cost": {"input": 3, "output": 15}}, "openai/gpt-x": {"id": "openai/gpt-x", "name": "GPT X"}}}}).to_string();
     let keyed = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(true));
     let k = keyed.clone();
     let host = serve(move |path| match path {
         "/models.dev.json" => (200, dev.clone()),
-        _ if !k.load(std::sync::atomic::Ordering::SeqCst) => (401, json!({"error": {"message": "No auth credentials found", "code": 401}}).to_string()),
+        _ if !k.load(std::sync::atomic::Ordering::SeqCst) => {
+            (401, json!({"error": {"message": "No auth credentials found", "code": 401}}).to_string())
+        }
         "/api/v1/models" => (200, pages[0].clone()),
         p if p.starts_with("/api/v1/models?offset=200") => (200, pages[1].clone()),
         _ => (404, "{}".into()),
     });
     std::env::set_var("LEEWAY_MODELS_DEV_URL", format!("{host}/models.dev.json"));
     std::env::set_var("OPENROUTER_API_KEY", "test-key");
-    std::fs::write(home.join("config.json"), serde_json::to_string(&json!({"provider": "anthropic", "providers": {"openrouter": {"api_base": format!("{host}/api/v1")}}})).unwrap()).unwrap();
+    std::fs::write(
+        home.join("config.json"),
+        serde_json::to_string(
+            &json!({"provider": "anthropic", "providers": {"openrouter": {"api_base": format!("{host}/api/v1")}}}),
+        )
+        .unwrap(),
+    )
+    .unwrap();
 
     let sink: Sink = Arc::new(|_| {});
-    let backend = Backend::new(leeway_app::standard_registry(Vec::new), vec![PluginInfo { name: "none".into(), description: String::new() }], sink);
+    let backend = Backend::new(
+        leeway_app::standard_registry(Vec::new),
+        vec![PluginInfo { name: "none".into(), description: String::new() }],
+        sink,
+    );
 
     // Without a key OpenRouter won't list its models: the page shows models.dev's list for it, and why.
     keyed.store(false, std::sync::atomic::Ordering::SeqCst);

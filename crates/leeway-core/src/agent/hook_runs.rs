@@ -102,7 +102,11 @@ impl Agent {
             return;
         }
         let details: Option<String> = details.map(|d| d.chars().take(2000).collect());
-        self.moment("StopFailure", error, json!({"error": error, "error_details": details, "last_assistant_message": shown}));
+        self.moment(
+            "StopFailure",
+            error,
+            json!({"error": error, "error_details": details, "last_assistant_message": shown}),
+        );
     }
 
     /// Tell `Notification` hooks about something that waits on the person.
@@ -216,7 +220,11 @@ impl Agent {
             self.notes.push(format!("[hook] SessionStart hook additional context:\n{c}"));
         }
         if let Some(sub) = self.subagent.clone() {
-            let r = self.moment("SubagentStart", &sub.agent_type, json!({"agent_id": sub.agent_id, "agent_type": sub.agent_type}));
+            let r = self.moment(
+                "SubagentStart",
+                &sub.agent_type,
+                json!({"agent_id": sub.agent_id, "agent_type": sub.agent_type}),
+            );
             for c in &r.additional_context {
                 self.notes.push(format!("[hook] SubagentStart hook additional context:\n{c}"));
             }
@@ -249,7 +257,10 @@ impl Agent {
             return Err(shown);
         }
         self.hooks_said("UserPromptSubmit", &r, None);
-        Ok(r.additional_context.iter().map(|c| format!("[hook] UserPromptSubmit hook additional context:\n{c}")).collect())
+        Ok(r.additional_context
+            .iter()
+            .map(|c| format!("[hook] UserPromptSubmit hook additional context:\n{c}"))
+            .collect())
     }
 
     /// Tell `UserPromptExpansion` hooks the person's `/command args` is about to become a prompt. Returns the context
@@ -273,7 +284,10 @@ impl Agent {
             return Err(shown);
         }
         self.hooks_said("UserPromptExpansion", &r, None);
-        Ok(r.additional_context.iter().map(|c| format!("[hook] UserPromptExpansion hook additional context:\n{c}")).collect())
+        Ok(r.additional_context
+            .iter()
+            .map(|c| format!("[hook] UserPromptExpansion hook additional context:\n{c}"))
+            .collect())
     }
 
     /// End the session for the hooks, for `reason` (`clear`, `logout`, `prompt_input_exit` or `other`). Runs once,

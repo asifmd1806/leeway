@@ -29,11 +29,26 @@ const DOWNLOAD_MAX: u64 = 200 << 20;
 /// Tectonic's release file for this computer, with its SHA-256 (from the release page).
 fn asset() -> Option<(&'static str, &'static str)> {
     Some(match (std::env::consts::OS, std::env::consts::ARCH) {
-        ("linux", "x86_64") => ("tectonic-0.17.0-x86_64-unknown-linux-musl.tar.gz", "8533d07f9ccbd7a65824b9e0459041bca34af1eb33daba48f59215593753a3b7"),
-        ("linux", "aarch64") => ("tectonic-0.17.0-aarch64-unknown-linux-musl.tar.gz", "b10954a95404f3ab2328d2fa59a5ebab8e657f893fab096f98be8db7c0c979b8"),
-        ("macos", "x86_64") => ("tectonic-0.17.0-x86_64-apple-darwin.tar.gz", "7c90ef5b6ddb1eb1937e4337add5237b79338e4b9676459fa91187d24d6cdf80"),
-        ("macos", "aarch64") => ("tectonic-0.17.0-aarch64-apple-darwin.tar.gz", "a3f1cac7c5678f01661a92212f58480ae3b0634115d880dbc59e2953ded45667"),
-        ("windows", "x86_64") => ("tectonic-0.17.0-x86_64-pc-windows-msvc.zip", "f61ce51f0b0ade1015b7de7ef368541c5424e9756ecbd0d7af97d6d48030845f"),
+        ("linux", "x86_64") => (
+            "tectonic-0.17.0-x86_64-unknown-linux-musl.tar.gz",
+            "8533d07f9ccbd7a65824b9e0459041bca34af1eb33daba48f59215593753a3b7",
+        ),
+        ("linux", "aarch64") => (
+            "tectonic-0.17.0-aarch64-unknown-linux-musl.tar.gz",
+            "b10954a95404f3ab2328d2fa59a5ebab8e657f893fab096f98be8db7c0c979b8",
+        ),
+        ("macos", "x86_64") => (
+            "tectonic-0.17.0-x86_64-apple-darwin.tar.gz",
+            "7c90ef5b6ddb1eb1937e4337add5237b79338e4b9676459fa91187d24d6cdf80",
+        ),
+        ("macos", "aarch64") => (
+            "tectonic-0.17.0-aarch64-apple-darwin.tar.gz",
+            "a3f1cac7c5678f01661a92212f58480ae3b0634115d880dbc59e2953ded45667",
+        ),
+        ("windows", "x86_64") => (
+            "tectonic-0.17.0-x86_64-pc-windows-msvc.zip",
+            "f61ce51f0b0ade1015b7de7ef368541c5424e9756ecbd0d7af97d6d48030845f",
+        ),
         _ => return None,
     })
 }
@@ -83,13 +98,24 @@ fn sha256_hex(bytes: &[u8]) -> String {
 }
 
 fn download(dir: &Path) -> Result<(), String> {
-    let (name, sum) = asset().ok_or_else(|| format!("Tectonic has no build for this computer ({} {}); set LEEWAY_TECTONIC to a tectonic you installed", std::env::consts::OS, std::env::consts::ARCH))?;
-    let base = std::env::var("LEEWAY_TECTONIC_URL").ok().map(|u| u.trim().trim_end_matches('/').to_string()).filter(|u| !u.is_empty()).unwrap_or_else(|| RELEASES.into());
+    let (name, sum) = asset().ok_or_else(|| {
+        format!(
+            "Tectonic has no build for this computer ({} {}); set LEEWAY_TECTONIC to a tectonic you installed",
+            std::env::consts::OS,
+            std::env::consts::ARCH
+        )
+    })?;
+    let base = std::env::var("LEEWAY_TECTONIC_URL")
+        .ok()
+        .map(|u| u.trim().trim_end_matches('/').to_string())
+        .filter(|u| !u.is_empty())
+        .unwrap_or_else(|| RELEASES.into());
     let url = format!("{base}/{name}");
     let agent = leeway_providers::http::agent_for(&url, Some(600), None);
     let resp = agent.get(&url).call().map_err(|e| format!("couldn't download Tectonic: {e}"))?;
     let mut bytes = vec![];
-    std::io::Read::read_to_end(&mut std::io::Read::take(resp.into_reader(), DOWNLOAD_MAX + 1), &mut bytes).map_err(|e| format!("couldn't download Tectonic: {e}"))?;
+    std::io::Read::read_to_end(&mut std::io::Read::take(resp.into_reader(), DOWNLOAD_MAX + 1), &mut bytes)
+        .map_err(|e| format!("couldn't download Tectonic: {e}"))?;
     if bytes.len() as u64 > DOWNLOAD_MAX {
         return Err("Tectonic's download is bigger than it should be, so it wasn't used".into());
     }
@@ -108,7 +134,13 @@ fn download(dir: &Path) -> Result<(), String> {
         std::fs::create_dir_all(&out).map_err(|e| e.to_string())?;
         // tar unpacks both kinds: .tar.gz everywhere, and .zip with the tar (bsdtar) Windows ships.
         let flag = if name.ends_with(".zip") { "-xf" } else { "-xzf" };
-        let st = std::process::Command::new("tar").arg(flag).arg(&archive).arg("-C").arg(&out).status().map_err(|e| format!("couldn't unpack Tectonic (tar: {e})"))?;
+        let st = std::process::Command::new("tar")
+            .arg(flag)
+            .arg(&archive)
+            .arg("-C")
+            .arg(&out)
+            .status()
+            .map_err(|e| format!("couldn't unpack Tectonic (tar: {e})"))?;
         if !st.success() {
             return Err("couldn't unpack Tectonic's download".to_string());
         }
@@ -321,7 +353,12 @@ pub fn bib_keys(text: &str) -> BTreeSet<String> {
     for part in text.split('@').skip(1) {
         let Some(open) = part.find(['{', '(']) else { continue };
         let kind = part[..open].trim().to_ascii_lowercase();
-        if kind.is_empty() || kind == "comment" || kind == "string" || kind == "preamble" || !kind.chars().all(|c| c.is_ascii_alphabetic()) {
+        if kind.is_empty()
+            || kind == "comment"
+            || kind == "string"
+            || kind == "preamble"
+            || !kind.chars().all(|c| c.is_ascii_alphabetic())
+        {
             continue;
         }
         let rest = &part[open + 1..];
@@ -509,7 +546,10 @@ fn build_root(home: &Path, root: &Path, run: &Runner<'_>) -> Result<Built, Strin
     let status = loop {
         match child.try_wait() {
             Ok(Some(s)) => break Some(s),
-            Ok(None) if started.elapsed() > BUILD_TIMEOUT || run.cancel.is_some_and(|c| c.load(std::sync::atomic::Ordering::Relaxed)) => {
+            Ok(None)
+                if started.elapsed() > BUILD_TIMEOUT
+                    || run.cancel.is_some_and(|c| c.load(std::sync::atomic::Ordering::Relaxed)) =>
+            {
                 let _ = child.kill();
                 let _ = child.wait();
                 break None;
@@ -523,13 +563,27 @@ fn build_root(home: &Path, root: &Path, run: &Runner<'_>) -> Result<Built, Strin
     let mut issues = issues(&log);
     let ok = status.is_some_and(|s| s.success());
     if status.is_none() {
-        let why = if started.elapsed() > BUILD_TIMEOUT { format!("the build took over {} minutes and was stopped", BUILD_TIMEOUT.as_secs() / 60) } else { "the build was stopped".into() };
+        let why = if started.elapsed() > BUILD_TIMEOUT {
+            format!("the build took over {} minutes and was stopped", BUILD_TIMEOUT.as_secs() / 60)
+        } else {
+            "the build was stopped".into()
+        };
         issues.push(Issue { kind: "error".into(), file: None, line: None, message: why });
     } else if !ok && !issues.iter().any(|i| i.kind == "error") {
-        issues.push(Issue { kind: "error".into(), file: None, line: None, message: last_lines(log.trim(), 1).trim().to_string() });
+        issues.push(Issue {
+            kind: "error".into(),
+            file: None,
+            line: None,
+            message: last_lines(log.trim(), 1).trim().to_string(),
+        });
     }
     for k in &bib.missing {
-        issues.push(Issue { kind: "warning".into(), file: None, line: None, message: format!("\\cite{{{k}}} is in neither the library nor the .bib file") });
+        issues.push(Issue {
+            kind: "warning".into(),
+            file: None,
+            line: None,
+            message: format!("\\cite{{{k}}} is in neither the library nor the .bib file"),
+        });
     }
     let pdf = root.with_extension("pdf");
     Ok(Built {
@@ -546,7 +600,8 @@ fn build_root(home: &Path, root: &Path, run: &Runner<'_>) -> Result<Built, Strin
 fn tempfile_path(home: &Path) -> PathBuf {
     let dir = home.join("tmp");
     let _ = std::fs::create_dir_all(&dir);
-    let nanos = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.subsec_nanos()).unwrap_or(0);
+    let nanos =
+        std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.subsec_nanos()).unwrap_or(0);
     dir.join(format!("tectonic-{}-{nanos:08x}.log", std::process::id()))
 }
 
@@ -667,14 +722,21 @@ mod tests {
         let top = d.path();
         std::fs::create_dir_all(top.join("paper/sections")).unwrap();
         std::fs::write(top.join("paper/main.tex"), "\\documentclass{article}\n\\begin{document}\\input{sections/setup}\\includegraphics{fig}\\bibliographystyle{plain}\\bibliography{references}\\end{document}\n").unwrap();
-        std::fs::write(top.join("paper/sections/setup.tex"), "We follow \\cite{vaswani2017attention,known}.\n").unwrap();
+        std::fs::write(top.join("paper/sections/setup.tex"), "We follow \\cite{vaswani2017attention,known}.\n")
+            .unwrap();
         assert_eq!(root_of(&top.join("paper/sections/setup.tex"), top).unwrap(), top.join("paper/main.tex"));
         assert!(root_of(&top.join("paper/sections/setup.tex"), &top.join("paper/sections")).is_err());
         assert_eq!(cited(&paper_text(&top.join("paper/main.tex"))), ["vaswani2017attention", "known"]);
 
         // The .bib file gets the library's entry for a cited key it lacks, and keeps what it had.
         let home = tempfile::tempdir().unwrap();
-        let d = library::Details { title: "Attention Is All You Need".into(), authors: vec!["Ashish Vaswani".into()], year: Some(2017), venue: "NeurIPS".into(), ..Default::default() };
+        let d = library::Details {
+            title: "Attention Is All You Need".into(),
+            authors: vec!["Ashish Vaswani".into()],
+            year: Some(2017),
+            venue: "NeurIPS".into(),
+            ..Default::default()
+        };
         library::add(home.path(), d, "manual", None, None).unwrap();
         std::fs::write(top.join("paper/references.bib"), "@misc{known,\n  title = {Mine}\n}\n").unwrap();
         let s = sync_bib(home.path(), &top.join("paper/main.tex")).unwrap();
@@ -690,7 +752,10 @@ mod tests {
         let log = "note: Running TeX ...\nerror: main.tex:21: Undefined control sequence.\nwarning: sections/setup.tex:4: Overfull \\hbox (12.0pt too wide)\nerror: halted on potentially-recoverable error as specified\n";
         let i = issues(log);
         assert_eq!(i.len(), 3);
-        assert_eq!((i[0].file.as_deref(), i[0].line, i[0].message.as_str()), (Some("main.tex"), Some(21), "Undefined control sequence."));
+        assert_eq!(
+            (i[0].file.as_deref(), i[0].line, i[0].message.as_str()),
+            (Some("main.tex"), Some(21), "Undefined control sequence.")
+        );
         assert_eq!((i[1].kind.as_str(), i[1].line), ("warning", Some(4)));
         assert_eq!((i[2].file.as_deref(), i[2].line), (None, None));
     }
@@ -714,14 +779,19 @@ mod tests {
         std::env::set_var("LEEWAY_TECTONIC", &fake);
         let home = tempfile::tempdir().unwrap();
         let w = tempfile::tempdir().unwrap();
-        std::fs::write(w.path().join("main.tex"), "\\documentclass{article}\n\\begin{document}Hi\\end{document}\n").unwrap();
+        std::fs::write(w.path().join("main.tex"), "\\documentclass{article}\n\\begin{document}Hi\\end{document}\n")
+            .unwrap();
         let run = Runner { command: &plain, cancel: None };
         let b = build(home.path(), &w.path().join("main.tex"), w.path(), &run).unwrap();
         assert!(b.ok && b.pdf == Some(w.path().join("main.pdf")), "{b:?}");
         assert_eq!((b.errors(), b.warnings()), (0, 1));
         assert!(summary(&b).ends_with("· 1 warning"), "{}", summary(&b));
 
-        std::fs::write(w.path().join("main.tex"), "\\documentclass{article}\n\\begin{document}\n\\fail\\end{document}\n").unwrap();
+        std::fs::write(
+            w.path().join("main.tex"),
+            "\\documentclass{article}\n\\begin{document}\n\\fail\\end{document}\n",
+        )
+        .unwrap();
         let b = build(home.path(), &w.path().join("main.tex"), w.path(), &run).unwrap();
         assert!(!b.ok && b.pdf.is_none());
         assert_eq!((b.issues[0].line, summary(&b)), (Some(3), "The build failed · 1 error".to_string()));

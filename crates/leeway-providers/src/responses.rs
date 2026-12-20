@@ -1,8 +1,8 @@
 //! OpenAI Responses API.
 
 use crate::http;
-use leeway_core::item::{Item, Part};
 use crate::sse::{self, Flow};
+use leeway_core::item::{Item, Part};
 use leeway_core::provider::{Delta, Provider, ProviderError, Request, Response, StreamSink, Usage};
 use leeway_core::Config;
 use serde_json::{json, Value};
@@ -88,7 +88,10 @@ pub fn request_body(req: &Request<'_>) -> Value {
 
 pub fn parse_response(v: &Value) -> Result<Response, ProviderError> {
     let output = v.get("output").and_then(Value::as_array).ok_or_else(|| {
-        ProviderError::Other(format!("the response has no output: {}", v.to_string().chars().take(500).collect::<String>()))
+        ProviderError::Other(format!(
+            "the response has no output: {}",
+            v.to_string().chars().take(500).collect::<String>()
+        ))
     })?;
     let mut items = vec![];
     for it in output {
@@ -202,7 +205,12 @@ impl Provider for Responses {
             headers.push(("Authorization", format!("Bearer {k}")));
         }
         let headers = http::with_extra(headers, &extra);
-        let v = http::post_json(&format!("{}/responses", self.base), &headers, &request_body(req), req.config.request_timeout_s)?;
+        let v = http::post_json(
+            &format!("{}/responses", self.base),
+            &headers,
+            &request_body(req),
+            req.config.request_timeout_s,
+        )?;
         parse_response(&v)
     }
 
@@ -227,8 +235,12 @@ mod tests {
     #[test]
     fn builds_and_parses() {
         let items = vec![
-            Item::User { content: vec![Part::Text { text: "hi".into() },
-                Part::Image { path: None, data: Some("AAA".into()), mime: Some("image/png".into()) }] },
+            Item::User {
+                content: vec![
+                    Part::Text { text: "hi".into() },
+                    Part::Image { path: None, data: Some("AAA".into()), mime: Some("image/png".into()) },
+                ],
+            },
             Item::ToolCall { call_id: "c1".into(), name: "bash".into(), arguments: "{\"command\":\"ls\"}".into() },
             Item::ToolResult { call_id: "c1".into(), output: "a\n[exit 0, 0.0s]".into() },
             Item::note("[harness] turn 1"),
@@ -257,7 +269,10 @@ mod tests {
         .unwrap();
         assert_eq!(resp.items.len(), 3);
         assert!(matches!(&resp.items[0], Item::Reasoning { data, .. } if data.get("id").is_none()));
-        assert_eq!(resp.usage, Usage { input_tokens: 100, cached_tokens: 40, cache_write_tokens: 0, output_tokens: 7, cost_usd: None });
+        assert_eq!(
+            resp.usage,
+            Usage { input_tokens: 100, cached_tokens: 40, cache_write_tokens: 0, output_tokens: 7, cost_usd: None }
+        );
         // reasoning from this provider goes back as it came
         assert_eq!(to_input(&resp.items[..1])[0]["encrypted_content"], "xyz");
     }

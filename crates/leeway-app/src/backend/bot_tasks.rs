@@ -34,13 +34,15 @@ impl Backend {
             .filter(|p| p.is_bot())
             .ok_or("only a bot's chat takes tasks")?
             .clone();
-        let (mut config, dir) = crate::scheduler::project_config(&self.registry, Some(&p), p.model.as_deref()).map_err(err)?;
+        let (mut config, dir) =
+            crate::scheduler::project_config(&self.registry, Some(&p), p.model.as_deref()).map_err(err)?;
         config.threads = false;
         config.workdir = Some(dir.clone());
         let task = Session::create_with(&root, &dir, &config, true).map_err(err)?;
         let folder = task.dir.clone();
         let title = leeway_core::title::fallback(text);
-        let made = thread::adopt(&session.dir, &meta, &task, &title, TitleSource::Task).and_then(|_| Ok(task.load_meta()?.session_id));
+        let made = thread::adopt(&session.dir, &meta, &task, &title, TitleSource::Task)
+            .and_then(|_| Ok(task.load_meta()?.session_id));
         let sid = match made {
             Ok(sid) => sid,
             Err(e) => {

@@ -47,7 +47,11 @@ fn providers_models_and_the_default_model() {
     .unwrap();
 
     let sink: Sink = Arc::new(|_| {});
-    let backend = Backend::new(leeway_app::standard_registry(Vec::new), vec![PluginInfo { name: "none".into(), description: String::new() }], sink);
+    let backend = Backend::new(
+        leeway_app::standard_registry(Vec::new),
+        vec![PluginInfo { name: "none".into(), description: String::new() }],
+        sink,
+    );
     let call = |cmd: &str, args: Value| backend.call(cmd, args);
 
     let info = call("get_app_info", json!({})).unwrap();
@@ -79,12 +83,17 @@ fn providers_models_and_the_default_model() {
     std::env::remove_var("ANTHROPIC_API_KEY");
     let list = call("provider_models", json!({"provider": "anthropic", "refresh": true})).unwrap();
     assert!(list["error"].as_str().unwrap().contains("ANTHROPIC_API_KEY"));
-    assert!(list["models"].as_array().unwrap().iter().any(|m| m["id"] == "claude-opus-5-5" && m["context_window"] == 1_000_000));
+    assert!(list["models"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .any(|m| m["id"] == "claude-opus-5-5" && m["context_window"] == 1_000_000));
     assert!(call("provider_models", json!({"provider": "nowhere"})).unwrap_err().contains("unknown provider"));
 
     // Tiers saved by an older version are read and dropped: helpers pick a model from the models file.
     let mut settings = info["settings"].clone();
-    settings["model_tiers"] = json!({"fast": "local/small-1", "deep": {"model": "anthropic/claude-opus-5-5", "reasoning_effort": "high"}});
+    settings["model_tiers"] =
+        json!({"fast": "local/small-1", "deep": {"model": "anthropic/claude-opus-5-5", "reasoning_effort": "high"}});
     let info = call("save_settings", json!({"settings": settings})).unwrap();
     assert!(info["settings"].get("model_tiers").is_none());
     assert!(info["effective"].get("model_tiers").is_none(), "{}", info["effective"]);

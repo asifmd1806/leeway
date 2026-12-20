@@ -23,7 +23,10 @@ fn registry(script: ScriptedProvider) -> BaseRegistry {
             r.add_tool(t);
         }
         let m = script.clone();
-        r.add_provider("scripted", Arc::new(move |_: &leeway_core::Config| Ok(Box::new(m.clone()) as Box<dyn Provider>)));
+        r.add_provider(
+            "scripted",
+            Arc::new(move |_: &leeway_core::Config| Ok(Box::new(m.clone()) as Box<dyn Provider>)),
+        );
         Ok(r)
     })
 }
@@ -77,11 +80,16 @@ fn a_bot_runs_on_its_host() {
     }
     std::env::set_var("LEEWAY_HOME", &here);
     std::env::set_var("HOME", tmp.path());
-    std::fs::write(here.join("config.json"), r#"{"provider":"scripted","model":"m","undo_files":false,"sandbox":{"enabled":false}}"#).unwrap();
+    std::fs::write(
+        here.join("config.json"),
+        r#"{"provider":"scripted","model":"m","undo_files":false,"sandbox":{"enabled":false}}"#,
+    )
+    .unwrap();
     let sink: Sink = Arc::new(|_| {});
     let backend = Backend::new(registry(ScriptedProvider::new(vec![reply("Hi, I'm Ledger.")])), plugins(), sink);
     let call = |cmd: &str, args: Value| backend.call(cmd, args);
-    call("save_settings", json!({"settings": {"session": {"titles": false, "suggestions": false}}, "keys": {}})).unwrap();
+    call("save_settings", json!({"settings": {"session": {"titles": false, "suggestions": false}}, "keys": {}}))
+        .unwrap();
 
     // A bot on this computer, so the host's copy has another bot to know about.
     call("create_bot", json!({"name": "Ledger", "purpose": "Keeps the books."})).unwrap();
@@ -123,8 +131,11 @@ fn a_bot_runs_on_its_host() {
     // The host's copy knows the other bots, and follows changes made here.
     let copy_file = there.join("projects").join(&their_id).join("bot.json");
     let copy = || serde_json::from_str::<Value>(&std::fs::read_to_string(&copy_file).unwrap()).unwrap();
-    eventually("the host's copy to know Ledger", || copy()["roster"] == json!([{"name": "Ledger", "purpose": "Keeps the books."}]));
-    call("update_bot", json!({"id": bot, "purpose": "Watches pricing pages daily.", "permissions": "always_allow"})).unwrap();
+    eventually("the host's copy to know Ledger", || {
+        copy()["roster"] == json!([{"name": "Ledger", "purpose": "Keeps the books."}])
+    });
+    call("update_bot", json!({"id": bot, "purpose": "Watches pricing pages daily.", "permissions": "always_allow"}))
+        .unwrap();
     eventually("the change to reach the host", || {
         copy()["purpose"] == "Watches pricing pages daily." && copy()["permissions"] == "always_allow"
     });
@@ -133,11 +144,16 @@ fn a_bot_runs_on_its_host() {
     let mem = call("project_page", json!({"action": "memory", "args": {"project": bot}})).unwrap();
     assert!(mem["dir"].as_str().unwrap().starts_with(there.to_str().unwrap()), "{mem}");
 
-    eventually("the old kept routines to go", || !there.join("kept-routines.json").exists() && !there.join("kept-runner").exists());
+    eventually("the old kept routines to go", || {
+        !there.join("kept-routines.json").exists() && !there.join("kept-runner").exists()
+    });
 
     // A routine is started from here when it is due, and runs on the host, where its session stays.
-    let routine = call("schedules", json!({"action": "create", "args": {"draft": {"name": "Daily check",
-        "instructions": "Look over the pricing pages.", "bot": bot, "when": {"every": "daily", "times": ["3:00"]}}}}))
+    let routine = call(
+        "schedules",
+        json!({"action": "create", "args": {"draft": {"name": "Daily check",
+        "instructions": "Look over the pricing pages.", "bot": bot, "when": {"every": "daily", "times": ["3:00"]}}}}),
+    )
     .unwrap();
     let rid = routine["id"].as_str().unwrap().to_string();
     let local_path = here.join("schedules.json");
@@ -173,4 +189,3 @@ fn a_bot_runs_on_its_host() {
     let theirs = relay.call("list_bots", json!({}), Duration::from_secs(10)).unwrap();
     assert_eq!(theirs, json!([]));
 }
-

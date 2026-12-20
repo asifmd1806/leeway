@@ -1,8 +1,8 @@
 //! OpenAI-compatible Chat Completions: OpenAI, OpenRouter, vLLM, Ollama, LiteLLM and most gateways.
 
 use crate::http;
-use leeway_core::item::{Item, Part};
 use crate::sse::{self, Flow};
+use leeway_core::item::{Item, Part};
 use leeway_core::provider::{Delta, Provider, ProviderError, Request, Response, StreamSink, Usage};
 use leeway_core::Config;
 use serde_json::{json, Value};
@@ -113,7 +113,8 @@ pub fn to_messages(system: &str, items: &[Item]) -> Vec<Value> {
     let mut pending: Option<(String, Vec<Value>)> = None;
     let flush = |out: &mut Vec<Value>, pending: &mut Option<(String, Vec<Value>)>| {
         if let Some((text, calls)) = pending.take() {
-            let mut m = json!({"role": "assistant", "content": if text.is_empty() { Value::Null } else { json!(text) }});
+            let mut m =
+                json!({"role": "assistant", "content": if text.is_empty() { Value::Null } else { json!(text) }});
             if !calls.is_empty() {
                 m["tool_calls"] = Value::Array(calls);
             }
@@ -136,7 +137,9 @@ pub fn to_messages(system: &str, items: &[Item]) -> Vec<Value> {
             }
             Item::ToolCall { call_id, name, arguments } => {
                 let p = pending.get_or_insert_with(|| (String::new(), vec![]));
-                p.1.push(json!({"id": call_id, "type": "function", "function": {"name": name, "arguments": arguments}}));
+                p.1.push(
+                    json!({"id": call_id, "type": "function", "function": {"name": name, "arguments": arguments}}),
+                );
             }
             Item::ToolResult { call_id, output } => {
                 flush(&mut out, &mut pending);
@@ -198,7 +201,10 @@ pub fn add_cache_fields(base: &str, req: &Request<'_>, body: &mut Value) {
 
 pub fn parse_response(v: &Value) -> Result<Response, ProviderError> {
     let choice = v.get("choices").and_then(|c| c.get(0)).ok_or_else(|| {
-        ProviderError::Other(format!("the response has no choices: {}", v.to_string().chars().take(500).collect::<String>()))
+        ProviderError::Other(format!(
+            "the response has no choices: {}",
+            v.to_string().chars().take(500).collect::<String>()
+        ))
     })?;
     let msg = &choice["message"];
     let mut items = vec![];
@@ -213,7 +219,11 @@ pub fn parse_response(v: &Value) -> Result<Response, ProviderError> {
             Value::Null => "{}".into(),
             other => other.to_string(),
         };
-        items.push(Item::ToolCall { call_id: id, name: f["name"].as_str().unwrap_or_default().into(), arguments: args });
+        items.push(Item::ToolCall {
+            call_id: id,
+            name: f["name"].as_str().unwrap_or_default().into(),
+            arguments: args,
+        });
     }
     let u = &v["usage"];
     let n = |x: &Value| x.as_u64().unwrap_or(0);
@@ -502,21 +512,41 @@ mod tests {
 
     #[test]
     fn knows_the_refusal_of_effort_with_tools() {
-        let gateway = "error, status code: 400, status: , message: process error: Function tools with reasoning_effort are \
+        let gateway =
+            "error, status code: 400, status: , message: process error: Function tools with reasoning_effort are \
             not supported for gpt-6.1-sol in /v1/chat/completions. To use function tools, use /v1/responses or set \
             reasoning_effort to 'none'.";
-        assert!(refuses_effort_with_tools(&ProviderError::Http { status: 400, body: gateway.into(), retry_after: None }));
-        assert!(refuses_effort_with_tools(&ProviderError::Other(format!("the API reported an error during the stream: {gateway}"))));
-        assert!(!refuses_effort_with_tools(&ProviderError::Http { status: 500, body: gateway.into(), retry_after: None }));
-        assert!(!refuses_effort_with_tools(&ProviderError::Http { status: 400, body: "context too long".into(), retry_after: None }));
+        assert!(refuses_effort_with_tools(&ProviderError::Http {
+            status: 400,
+            body: gateway.into(),
+            retry_after: None
+        }));
+        assert!(refuses_effort_with_tools(&ProviderError::Other(format!(
+            "the API reported an error during the stream: {gateway}"
+        ))));
+        assert!(!refuses_effort_with_tools(&ProviderError::Http {
+            status: 500,
+            body: gateway.into(),
+            retry_after: None
+        }));
+        assert!(!refuses_effort_with_tools(&ProviderError::Http {
+            status: 400,
+            body: "context too long".into(),
+            retry_after: None
+        }));
     }
 
     #[test]
     fn only_tools_with_an_effort_are_at_risk() {
         let items = vec![Item::user_text("hi")];
-        let tools = vec![leeway_core::tool::ToolSpec { name: "bash".into(), description: "d".into(), parameters: json!({}) }];
+        let tools =
+            vec![leeway_core::tool::ToolSpec { name: "bash".into(), description: "d".into(), parameters: json!({}) }];
         let at_risk = |effort: Option<&str>, tools: &[leeway_core::tool::ToolSpec], base: &str| {
-            let cfg = Config { reasoning_effort: effort.map(str::to_string), api_base: Some(base.into()), ..Config::default() };
+            let cfg = Config {
+                reasoning_effort: effort.map(str::to_string),
+                api_base: Some(base.into()),
+                ..Config::default()
+            };
             let req = Request { system: "sys", items: &items, tools, config: &cfg, session_id: "s" };
             sends_effort_with_tools(&req, &request_body(&req))
         };
@@ -567,7 +597,12 @@ mod tests {
         let b = body("https://openrouter.ai/api/v1", "anthropic/claude-sonnet-4.5", None);
         assert_eq!(b["cache_control"], json!({"type": "ephemeral"}));
         assert!(body("https://openrouter.ai/api/v1", "openai/gpt-5", None).get("cache_control").is_none());
-        for base in ["https://api.deepseek.com/v1", "http://localhost:11434/v1", "https://llm.work/v1", "https://x.openrouter.ai.evil.example/v1"] {
+        for base in [
+            "https://api.deepseek.com/v1",
+            "http://localhost:11434/v1",
+            "https://llm.work/v1",
+            "https://x.openrouter.ai.evil.example/v1",
+        ] {
             let b = body(base, "anthropic/claude", None);
             assert!(b.get("prompt_cache_key").is_none() && b.get("cache_control").is_none(), "{base}");
         }

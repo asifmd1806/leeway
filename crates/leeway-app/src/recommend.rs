@@ -121,7 +121,9 @@ fn labels(chats: &[Chat]) -> Vec<String> {
 pub fn message(chats: &[Chat], projects: &Projects, existing: &[Schedule]) -> String {
     let ids = labels(chats);
     let label = |id: &str| ids.iter().position(|x| x == id).map(|i| format!("P{}", i + 1)).unwrap_or_default();
-    let name = |id: &str| projects.projects.iter().find(|p| p.id == id).map(|p| p.name.clone()).unwrap_or_else(|| id.to_string());
+    let name = |id: &str| {
+        projects.projects.iter().find(|p| p.id == id).map(|p| p.name.clone()).unwrap_or_else(|| id.to_string())
+    };
     let mut out = format!("{PROMPT}\n\n<projects>\n");
     for id in &ids {
         out.push_str(&format!("{}: {}\n", label(id), name(id)));
@@ -154,13 +156,15 @@ pub fn parse(answer: &str, chats: &[Chat]) -> Result<Option<Suggestion>, String>
             Err("the model's suggestion couldn't be read".into())
         };
     };
-    let v: Value = serde_json::from_str(&t[a..=b]).map_err(|_| "the model's suggestion couldn't be read".to_string())?;
+    let v: Value =
+        serde_json::from_str(&t[a..=b]).map_err(|_| "the model's suggestion couldn't be read".to_string())?;
     let (name, instructions, when, _) = crate::routines::checked(&v)?;
     if matches!(when, Recurrence::Interval { .. }) {
         return Err("the model suggested a cadence the dialog can't show".into());
     }
     let name: String = name.chars().take(100).collect();
-    let description: String = v.get("description").and_then(Value::as_str).unwrap_or("").split_whitespace().collect::<Vec<_>>().join(" ");
+    let description: String =
+        v.get("description").and_then(Value::as_str).unwrap_or("").split_whitespace().collect::<Vec<_>>().join(" ");
     let ids = labels(chats);
     let project = v
         .get("project")
@@ -205,7 +209,11 @@ mod tests {
 
     fn chats() -> Vec<Chat> {
         vec![
-            Chat { title: "Triage issues".into(), project: Some("p-a".into()), asks: vec!["Label the new issues".into()] },
+            Chat {
+                title: "Triage issues".into(),
+                project: Some("p-a".into()),
+                asks: vec!["Label the new issues".into()],
+            },
             Chat { title: "Notes".into(), project: None, asks: vec!["Write a note".into()] },
             Chat { title: "Deps".into(), project: Some("p-b".into()), asks: vec!["Update the deps".into()] },
         ]
@@ -229,7 +237,9 @@ mod tests {
         let a = r#"{"name":"X","instructions":"Do it","project":"","when":{"every":"daily","times":["08:00"]}}"#;
         assert_eq!(parse(a, &chats()).unwrap().unwrap().project, None);
         assert!(parse("I think you should run tests daily", &chats()).is_err());
-        assert!(parse(r#"{"name":"","instructions":"x","when":{"every":"daily","times":["08:00"]}}"#, &chats()).is_err());
+        assert!(
+            parse(r#"{"name":"","instructions":"x","when":{"every":"daily","times":["08:00"]}}"#, &chats()).is_err()
+        );
         assert!(parse(r#"{"name":"X","instructions":"x","when":{"every":"interval","minutes":60}}"#, &chats()).is_err());
     }
 
@@ -265,7 +275,8 @@ mod tests {
             s.save_meta(&m).unwrap();
             let mut items: Vec<Item> = said.iter().map(|t| Item::user_text(*t)).collect();
             items.push(Item::Assistant { text: "Done.".into() });
-            std::fs::write(s.transcript_path(), serde_json::to_vec(&serde_json::json!({"items": items})).unwrap()).unwrap();
+            std::fs::write(s.transcript_path(), serde_json::to_vec(&serde_json::json!({"items": items})).unwrap())
+                .unwrap();
         };
         make("Mine", Some("p-a"), &|_| {}, &["Fix the build", "Run the tests"]);
         make("Loose", None, &|_| {}, &["Write a note"]);
@@ -285,7 +296,9 @@ mod tests {
     #[test]
     fn a_call_returns_the_suggestion() {
         use leeway_core::testing::{reply, ScriptedProvider};
-        let p = ScriptedProvider::new(vec![reply(r#"{"name":"Deps","instructions":"Update deps.","project":"P1","when":{"every":"monthly","days":[1],"times":["10:00"]}}"#)]);
+        let p = ScriptedProvider::new(vec![reply(
+            r#"{"name":"Deps","instructions":"Update deps.","project":"P1","when":{"every":"monthly","days":[1],"times":["10:00"]}}"#,
+        )]);
         let (s, _) = recommend(&p, &leeway_core::Config::default(), &chats(), &Projects::default(), &[]).unwrap();
         assert_eq!(s.unwrap().project.as_deref(), Some("p-a"));
         assert!(p.requests()[0][0].text().contains("Label the new issues"));

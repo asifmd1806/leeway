@@ -83,7 +83,10 @@ fn covers(e: &str, host: &str) -> Option<bool> {
         return in_range(range, ip).then_some(true);
     }
     let base = e.strip_prefix("*.")?;
-    (!base.is_empty() && host.ends_with(base) && host.len() > base.len() && host.as_bytes()[host.len() - base.len() - 1] == b'.')
+    (!base.is_empty()
+        && host.ends_with(base)
+        && host.len() > base.len()
+        && host.as_bytes()[host.len() - base.len() - 1] == b'.')
         .then_some(false)
 }
 
@@ -424,12 +427,15 @@ fn handle(state: &State, mut c: Box<dyn Conn>) {
     let mut lines = head.split("\r\n");
     let first = lines.next().unwrap_or("");
     let mut parts = first.split(' ');
-    let (method, target, version) = (parts.next().unwrap_or(""), parts.next().unwrap_or(""), parts.next().unwrap_or("HTTP/1.1"));
+    let (method, target, version) =
+        (parts.next().unwrap_or(""), parts.next().unwrap_or(""), parts.next().unwrap_or("HTTP/1.1"));
     let connect_method = method.eq_ignore_ascii_case("CONNECT");
     let (host, port, path) = if connect_method {
         match host_port(target, 443) {
             Some((h, p)) => (h, p, String::new()),
-            None => return answer(c.as_mut(), "400 Bad Request", "Leeway's sandbox proxy couldn't read that address.\n"),
+            None => {
+                return answer(c.as_mut(), "400 Bad Request", "Leeway's sandbox proxy couldn't read that address.\n")
+            }
         }
     } else if let Some(after) = target.strip_prefix("http://").or_else(|| target.strip_prefix("HTTP://")) {
         let (authority, path) = match after.find('/') {
@@ -439,10 +445,16 @@ fn handle(state: &State, mut c: Box<dyn Conn>) {
         let authority = authority.rsplit_once('@').map(|(_, a)| a).unwrap_or(authority);
         match host_port(authority, 80) {
             Some((h, p)) => (h, p, path),
-            None => return answer(c.as_mut(), "400 Bad Request", "Leeway's sandbox proxy couldn't read that address.\n"),
+            None => {
+                return answer(c.as_mut(), "400 Bad Request", "Leeway's sandbox proxy couldn't read that address.\n")
+            }
         }
     } else {
-        return answer(c.as_mut(), "400 Bad Request", "Leeway's sandbox proxy takes CONNECT and http:// requests only.\n");
+        return answer(
+            c.as_mut(),
+            "400 Bad Request",
+            "Leeway's sandbox proxy takes CONNECT and http:// requests only.\n",
+        );
     };
     let host = clean_host(&host);
     let Some(exact) = allowed(&state.allow, &host) else {
@@ -628,7 +640,13 @@ mod tests {
 
     #[test]
     fn hosts_match_exactly_or_under_a_wildcard() {
-        let l = list(&["github.com", "*.githubusercontent.com", "https://pypi.org/simple", "crates.io:443", " Example.COM. "]);
+        let l = list(&[
+            "github.com",
+            "*.githubusercontent.com",
+            "https://pypi.org/simple",
+            "crates.io:443",
+            " Example.COM. ",
+        ]);
         assert_eq!(allowed(&l, "github.com"), Some(true));
         assert_eq!(allowed(&l, "GitHub.com."), Some(true));
         assert_eq!(allowed(&l, "api.github.com"), None);
@@ -643,7 +661,14 @@ mod tests {
 
     #[test]
     fn ranges_and_exclusions() {
-        let l = list(&["10.20.0.0/24", "app.example.com", "*.example.com", "!pay.example.com", "!10.20.0.128/25", "203.0.113.7"]);
+        let l = list(&[
+            "10.20.0.0/24",
+            "app.example.com",
+            "*.example.com",
+            "!pay.example.com",
+            "!10.20.0.128/25",
+            "203.0.113.7",
+        ]);
         assert_eq!(allowed(&l, "10.20.0.5"), Some(true));
         assert_eq!(allowed(&l, "10.20.0.200"), None);
         assert_eq!(allowed(&l, "10.20.1.5"), None);
@@ -663,7 +688,19 @@ mod tests {
 
     #[test]
     fn local_addresses_are_told_apart() {
-        for ip in ["127.0.0.1", "10.1.2.3", "192.168.1.1", "172.16.0.1", "169.254.169.254", "100.64.0.1", "::1", "fd00::1", "fe80::1", "::ffff:10.0.0.1", "0.0.0.0"] {
+        for ip in [
+            "127.0.0.1",
+            "10.1.2.3",
+            "192.168.1.1",
+            "172.16.0.1",
+            "169.254.169.254",
+            "100.64.0.1",
+            "::1",
+            "fd00::1",
+            "fe80::1",
+            "::ffff:10.0.0.1",
+            "0.0.0.0",
+        ] {
             assert!(is_local(ip.parse().unwrap()), "{ip}");
         }
         for ip in ["140.82.112.3", "8.8.8.8", "2606:4700::1111"] {
@@ -701,7 +738,8 @@ mod tests {
                 let (head, _) = read_head(&mut c2).unwrap();
                 let first = head.lines().next().unwrap_or("").to_string();
                 let body = format!("you asked: {first}");
-                let _ = write!(c, "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}", body.len());
+                let _ =
+                    write!(c, "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}", body.len());
             }
         });
         let p = Proxy::start(list(&["127.0.0.1", "*.example.invalid"]), false).unwrap();
@@ -725,7 +763,9 @@ mod tests {
         // Only an exact entry reaches this computer or the local network; a wildcard one doesn't.
         assert!(matches!(connect(&[], "127.0.0.1", site_port, false), Err((Refused::Local, _))));
         assert!(connect(&[], "127.0.0.1", site_port, true).is_ok());
-        assert!(matches!(connect(&list(&["!127.0.0.0/8"]), "127.0.0.1", site_port, true), Err((Refused::NotAllowed, e)) if e.is_empty()));
+        assert!(
+            matches!(connect(&list(&["!127.0.0.0/8"]), "127.0.0.1", site_port, true), Err((Refused::NotAllowed, e)) if e.is_empty())
+        );
         assert_eq!(p.refused(), vec![("evil.test".to_string(), Refused::NotAllowed)]);
         let bad = ask(p.port, "GET /relative HTTP/1.1\r\n\r\n");
         assert!(bad.starts_with("HTTP/1.1 400"), "{bad}");

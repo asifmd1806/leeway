@@ -14,20 +14,41 @@ use serde_json::{json, Value};
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub enum Change {
     /// Move clips, each keeping its length, to a lane (its own or another of the same kind) and a start.
-    Move { moves: Vec<Moved> },
+    Move {
+        moves: Vec<Moved>,
+    },
     /// Move one edge of a clip to `time`.
-    Trim { clip: String, edge: Edge, time: i64 },
+    Trim {
+        clip: String,
+        edge: Edge,
+        time: i64,
+    },
     /// Slide a clip's media under it by `by` microseconds of the timeline: the clip keeps its place and length.
-    Slip { clip: String, by: i64 },
+    Slip {
+        clip: String,
+        by: i64,
+    },
     /// Cut clips in two at `at`; a clip the time isn't on is left alone.
-    Split { clips: Vec<String>, at: i64 },
+    Split {
+        clips: Vec<String>,
+        at: i64,
+    },
     /// Take clips off the timeline; with `ripple`, the clips after them on their lanes move up to close the gap.
-    Delete { clips: Vec<String>, #[serde(default)] ripple: bool },
+    Delete {
+        clips: Vec<String>,
+        #[serde(default)]
+        ripple: bool,
+    },
     /// Turn clips off (not drawn or heard) or on again.
-    Enable { clips: Vec<String>, on: bool },
+    Enable {
+        clips: Vec<String>,
+        on: bool,
+    },
     /// Put a whole media file at the end of its lane: footage and pictures after the main lane's last clip, sound
     /// after the last clip of the first sound lane (a new one when there is none).
-    Add { path: String },
+    Add {
+        path: String,
+    },
     Undo,
     Redo,
 }
@@ -53,7 +74,11 @@ pub(crate) fn tool_call(draft: &Draft, revision: u64, change: &Change) -> Result
         Change::Redo => return Ok(("draft.redo", revision.to_string())),
         Change::Move { moves } => moves
             .iter()
-            .map(|m| Request::Move { segment_id: SegmentId::from(m.clip.as_str()), track_id: m.lane.as_str().into(), start: Micros(m.start.max(0)) })
+            .map(|m| Request::Move {
+                segment_id: SegmentId::from(m.clip.as_str()),
+                track_id: m.lane.as_str().into(),
+                start: Micros(m.start.max(0)),
+            })
             .collect(),
         Change::Trim { clip, edge, time } => vec![Request::Trim {
             segment_id: SegmentId::from(clip.as_str()),
@@ -75,7 +100,11 @@ pub(crate) fn tool_call(draft: &Draft, revision: u64, change: &Change) -> Result
                 .iter()
                 .filter_map(|c| find(draft, c))
                 .filter(|s| s.target.start.0 < *at && *at < s.target.end().0)
-                .map(|s| Request::Split { segment_id: s.id.clone(), at: Micros(*at), right_id: SegmentId::from(ids.make(s.id.as_str()).as_str()) })
+                .map(|s| Request::Split {
+                    segment_id: s.id.clone(),
+                    at: Micros(*at),
+                    right_id: SegmentId::from(ids.make(s.id.as_str()).as_str()),
+                })
                 .collect()
         }
         Change::Delete { clips, ripple } => {
@@ -83,10 +112,15 @@ pub(crate) fn tool_call(draft: &Draft, revision: u64, change: &Change) -> Result
             if *ripple {
                 cutlass_editor::ripple_delete(draft, &ids)
             } else {
-                ids.into_iter().filter(|id| find(draft, id.as_str()).is_some()).map(|segment_id| Request::Remove { segment_id }).collect()
+                ids.into_iter()
+                    .filter(|id| find(draft, id.as_str()).is_some())
+                    .map(|segment_id| Request::Remove { segment_id })
+                    .collect()
             }
         }
-        Change::Enable { clips, on } => clips.iter().map(|c| Request::SetActive { segment_id: SegmentId::from(c.as_str()), active: *on }).collect(),
+        Change::Enable { clips, on } => {
+            clips.iter().map(|c| Request::SetActive { segment_id: SegmentId::from(c.as_str()), active: *on }).collect()
+        }
         Change::Add { path } => return add(draft, revision, Path::new(path)),
     };
     if requests.is_empty() {
@@ -122,9 +156,16 @@ fn add(draft: &Draft, revision: u64, path: &Path) -> Result<(&'static str, Strin
         Some(id) => id,
         None => {
             let stem = path.file_stem().map(|s| s.to_string_lossy().to_string()).unwrap_or_else(|| "media".into());
-            let taken = |id: &str| draft.materials.videos.iter().any(|m| m.id.as_str() == id) || draft.materials.audios.iter().any(|m| m.id.as_str() == id);
-            let base = format!("m-{}", stem.chars().filter(|c| c.is_ascii_alphanumeric() || *c == '-').collect::<String>());
-            let id = (1..).map(|n| if n == 1 { base.clone() } else { format!("{base}-{n}") }).find(|id| !taken(id)).unwrap_or(base);
+            let taken = |id: &str| {
+                draft.materials.videos.iter().any(|m| m.id.as_str() == id)
+                    || draft.materials.audios.iter().any(|m| m.id.as_str() == id)
+            };
+            let base =
+                format!("m-{}", stem.chars().filter(|c| c.is_ascii_alphanumeric() || *c == '-').collect::<String>());
+            let id = (1..)
+                .map(|n| if n == 1 { base.clone() } else { format!("{base}-{n}") })
+                .find(|id| !taken(id))
+                .unwrap_or(base);
             let medium = if sound_only {
                 json!({"audio": {"id": id, "type": "music", "path": at}})
             } else {
@@ -140,14 +181,25 @@ fn add(draft: &Draft, revision: u64, path: &Path) -> Result<(&'static str, Strin
         cutlass_editor::AppendLane::Track(id) => (id, None),
         cutlass_editor::AppendLane::New(k) => {
             let base = if sound_only { "sound" } else { "video" };
-            let id = (1..).map(|n| format!("{base}-{n}")).find(|id| !draft.tracks.iter().any(|t| t.id.as_str() == id)).unwrap_or_else(|| base.into());
+            let id = (1..)
+                .map(|n| format!("{base}-{n}"))
+                .find(|id| !draft.tracks.iter().any(|t| t.id.as_str() == id))
+                .unwrap_or_else(|| base.into());
             (id.as_str().into(), Some(k))
         }
     };
     let mut ids = cutlass_editor::FreshIds::new(draft, 0);
     let segment = SegmentId::from(ids.make(&material).as_str());
-    let place = cutlass_editor::MediaPlace { track_id: lane, segment_id: segment, material_id: material, start: place.start, duration: Micros(length), new_lane };
-    let placed = serde_json::to_value(cutlass_editor::media_requests(draft, &place, false)).map_err(|e| e.to_string())?;
+    let place = cutlass_editor::MediaPlace {
+        track_id: lane,
+        segment_id: segment,
+        material_id: material,
+        start: place.start,
+        duration: Micros(length),
+        new_lane,
+    };
+    let placed =
+        serde_json::to_value(cutlass_editor::media_requests(draft, &place, false)).map_err(|e| e.to_string())?;
     requests.extend(placed.as_array().cloned().unwrap_or_default());
     Ok(("draft.apply", json!({"expected_revision": revision, "requests": requests}).to_string()))
 }
@@ -223,7 +275,9 @@ fn kind_name(kind: &TrackType) -> &'static str {
         TrackType::Audio | TrackType::TextToVideoTextAudio => "audio",
         TrackType::Text | TrackType::TextToVideoText => "text",
         TrackType::Sticker => "sticker",
-        TrackType::Effect | TrackType::Filter | TrackType::Adjust | TrackType::PluginEffect | TrackType::Adcube => "effect",
+        TrackType::Effect | TrackType::Filter | TrackType::Adjust | TrackType::PluginEffect | TrackType::Adcube => {
+            "effect"
+        }
         TrackType::Camera => "camera",
         TrackType::None | TrackType::Other(_) => "other",
     }
@@ -231,7 +285,8 @@ fn kind_name(kind: &TrackType) -> &'static str {
 
 /// A clip's name: its file, its words, or what it is.
 fn clip_name(draft: &Draft, segment: &Segment) -> String {
-    let file = |path: &str| Path::new(path).file_name().map_or_else(|| path.to_owned(), |n| n.to_string_lossy().into_owned());
+    let file =
+        |path: &str| Path::new(path).file_name().map_or_else(|| path.to_owned(), |n| n.to_string_lossy().into_owned());
     match draft.materials.get(segment.material_id.as_str()) {
         Some(MaterialRef::Video(video)) if video.freeze.is_some() => "Freeze".to_owned(),
         Some(MaterialRef::Video(video)) if !video.path.is_empty() => file(&video.path),
@@ -240,7 +295,9 @@ fn clip_name(draft: &Draft, segment: &Segment) -> String {
         Some(MaterialRef::Text(text)) if !text.content.is_empty() => text.content.clone(),
         Some(MaterialRef::Draft(compound)) if !compound.name.is_empty() => compound.name.clone(),
         Some(MaterialRef::Shape(shape)) if !shape.name.is_empty() => shape.name.clone(),
-        Some(MaterialRef::Camera(camera)) => cutlass_model::camera_preset(&camera.preset).map_or("Camera", |p| p.name).to_owned(),
+        Some(MaterialRef::Camera(camera)) => {
+            cutlass_model::camera_preset(&camera.preset).map_or("Camera", |p| p.name).to_owned()
+        }
         Some(MaterialRef::Color(color)) => format!("Colour {}", color.solid_color),
         Some(MaterialRef::VideoEffect(_) | MaterialRef::Effect(_)) => cutlass_editor::effect_title(draft, segment),
         _ => segment.id.as_str().to_owned(),
@@ -272,7 +329,13 @@ pub(crate) fn wav(pcm: &[f32], rate: u32) -> Vec<u8> {
 
 /// The frame at `time` as the Edit panel shows it: a JPEG whose short side is `short_side` pixels at most, and its
 /// size. The movies stay open in `frames`, so playing on asks each for its next picture instead of seeking again.
-pub(crate) fn frame(frames: &mut cutlass_playback::FrameCache, session: &cutlass_session::Session, state: &crate::host::State, time: Micros, short_side: u32) -> Result<(Vec<u8>, u32, u32), String> {
+pub(crate) fn frame(
+    frames: &mut cutlass_playback::FrameCache,
+    session: &cutlass_session::Session,
+    state: &crate::host::State,
+    time: Micros,
+    short_side: u32,
+) -> Result<(Vec<u8>, u32, u32), String> {
     let canvas = &session.draft().canvas_config;
     let (cw, ch) = (canvas.width.max(1) as u32, canvas.height.max(1) as u32);
     let scale = (f64::from(short_side) / f64::from(cw.min(ch))).min(1.0);
@@ -283,13 +346,17 @@ pub(crate) fn frame(frames: &mut cutlass_playback::FrameCache, session: &cutlass
     let rgba = match state.renderer_for(&cutlass_model::TimeRange::new(time.0, 1)) {
         // The GPU, or on the CPU a software GPU for a frame with effect clips: draw the layers there, already small.
         Some(renderer) => {
-            let layers = frames.layers(session, &mut device, time, &state.readers, root, &*state.face).map_err(|e| e.to_string())?;
+            let layers = frames
+                .layers(session, &mut device, time, &state.readers, root, &*state.face)
+                .map_err(|e| e.to_string())?;
             let small = renderer.canvas(w, h).map_err(|e| e.to_string())?;
             renderer.draw_frame_scaled(&small, &layers).map_err(|e| e.to_string())?;
             renderer.read(&small).map_err(|e| e.to_string())?
         }
         None => {
-            let full = frames.frame(session, &mut device, time, &state.readers, root, &*state.face).map_err(|e| e.to_string())?;
+            let full = frames
+                .frame(session, &mut device, time, &state.readers, root, &*state.face)
+                .map_err(|e| e.to_string())?;
             if (full.width, full.height) == (w, h) {
                 full.rgba
             } else {
@@ -297,7 +364,8 @@ pub(crate) fn frame(frames: &mut cutlass_playback::FrameCache, session: &cutlass
             }
         }
     };
-    let jpeg = cutlass_export::picture_jpeg(&cutlass_playback::Thumb { width: w, height: h, rgba }).map_err(|e| e.to_string())?;
+    let jpeg = cutlass_export::picture_jpeg(&cutlass_playback::Thumb { width: w, height: h, rgba })
+        .map_err(|e| e.to_string())?;
     Ok((jpeg, w, h))
 }
 
@@ -320,8 +388,13 @@ pub(crate) struct Looks {
 impl Looks {
     /// Start the workers. Pictures are kept on disk under `cache`, so an edit opened again shows them at once.
     pub(crate) fn start(readers: &cutlass_eval::ReaderFactory, cache: Option<&Path>) -> Looks {
-        let kept = cache.map(|c| Box::new(cutlass_playback::FilmCache::new(c.to_path_buf())) as Box<dyn cutlass_engine::ThumbCache>);
-        Looks { thumbs: cutlass_playback::Thumbnails::start_with(readers.clone(), kept, || {}), waves: cutlass_playback::Waveforms::start(readers.clone(), || {}) }
+        let kept = cache.map(|c| {
+            Box::new(cutlass_playback::FilmCache::new(c.to_path_buf())) as Box<dyn cutlass_engine::ThumbCache>
+        });
+        Looks {
+            thumbs: cutlass_playback::Thumbnails::start_with(readers.clone(), kept, || {}),
+            waves: cutlass_playback::Waveforms::start(readers.clone(), || {}),
+        }
     }
 }
 
@@ -329,7 +402,15 @@ impl Looks {
 /// clip, its tiles (`{left, width, key, picture}`, the picture a JPEG data address, left out when `have` holds the
 /// key) and its wave (`{first, levels, under, muted}`, a level 0 to 100 a column from `first`), and `pending` while
 /// a worker is still reading what they ask for. A tile with a stand-in picture has no key.
-pub(crate) fn looks(draft: &Draft, root: &Path, looks: &Looks, clips: &[LookClip], scale: f64, height: u32, have: &std::collections::HashSet<String>) -> Value {
+pub(crate) fn looks(
+    draft: &Draft,
+    root: &Path,
+    looks: &Looks,
+    clips: &[LookClip],
+    scale: f64,
+    height: u32,
+    have: &std::collections::HashSet<String>,
+) -> Value {
     let mut wanted = Vec::new();
     let mut wave_asks = Vec::new();
     let mut out = Vec::new();
@@ -337,25 +418,36 @@ pub(crate) fn looks(draft: &Draft, root: &Path, looks: &Looks, clips: &[LookClip
     for c in clips.iter().take(400) {
         let id = SegmentId::from(c.id.as_str());
         let visible = c.from.max(0.0)..c.to.min(c.width);
-        let tiles: Vec<Value> = cutlass_playback::film_cells(draft, Some(root), &looks.thumbs, &id, c.width, height, visible.clone(), scale)
-            .into_iter()
-            .map(|cell| {
-                let key = format!("{}#{}", cell.key.path.display(), cell.key.time.0);
-                if cell.waiting {
-                    wanted.push(cell.key.clone());
-                }
-                let own = !cell.waiting;
-                let picture = match &cell.thumb {
-                    Some(t) if !(own && have.contains(&key)) => thumb_jpeg(t, (height * 2.0) as u32),
-                    _ => None,
-                };
-                json!({"left": cell.tile.left, "width": cell.tile.width, "key": own.then_some(key), "picture": picture})
-            })
-            .collect();
-        let wave = cutlass_playback::clip_wave(draft, Some(root), &looks.waves, &id, scale, c.width, visible, &mut wave_asks).map(|w| {
-            let levels: Vec<u8> = w.levels.iter().map(|l| (l.clamp(0.0, 1.0) * 100.0).round() as u8).collect();
-            json!({"first": w.first, "levels": levels, "under": w.under_picture, "muted": w.muted})
-        });
+        let tiles: Vec<Value> = cutlass_playback::film_cells(
+            draft,
+            Some(root),
+            &looks.thumbs,
+            &id,
+            c.width,
+            height,
+            visible.clone(),
+            scale,
+        )
+        .into_iter()
+        .map(|cell| {
+            let key = format!("{}#{}", cell.key.path.display(), cell.key.time.0);
+            if cell.waiting {
+                wanted.push(cell.key.clone());
+            }
+            let own = !cell.waiting;
+            let picture = match &cell.thumb {
+                Some(t) if !(own && have.contains(&key)) => thumb_jpeg(t, (height * 2.0) as u32),
+                _ => None,
+            };
+            json!({"left": cell.tile.left, "width": cell.tile.width, "key": own.then_some(key), "picture": picture})
+        })
+        .collect();
+        let wave =
+            cutlass_playback::clip_wave(draft, Some(root), &looks.waves, &id, scale, c.width, visible, &mut wave_asks)
+                .map(|w| {
+                    let levels: Vec<u8> = w.levels.iter().map(|l| (l.clamp(0.0, 1.0) * 100.0).round() as u8).collect();
+                    json!({"first": w.first, "levels": levels, "under": w.under_picture, "muted": w.muted})
+                });
         out.push(json!({"id": c.id, "tiles": tiles, "wave": wave}));
     }
     let pending = !wanted.is_empty() || !wave_asks.is_empty();
@@ -370,7 +462,11 @@ fn thumb_jpeg(t: &cutlass_playback::Thumb, rows: u32) -> Option<String> {
     let small = if t.height > rows && rows > 0 {
         let w = ((f64::from(t.width) * f64::from(rows) / f64::from(t.height)).round() as u32).max(1);
         let picture = image::RgbaImage::from_raw(t.width, t.height, t.rgba.clone())?;
-        cutlass_playback::Thumb { width: w, height: rows, rgba: image::imageops::resize(&picture, w, rows, image::imageops::FilterType::Triangle).into_raw() }
+        cutlass_playback::Thumb {
+            width: w,
+            height: rows,
+            rgba: image::imageops::resize(&picture, w, rows, image::imageops::FilterType::Triangle).into_raw(),
+        }
     } else {
         t.clone()
     };
@@ -419,7 +515,17 @@ mod shrink_tests {
     #[test]
     fn averages_the_pixels_each_new_one_covers() {
         // 4x2 → 2x1: each new pixel is the average of a 2x2 square.
-        let rgba: Vec<u8> = [[0, 0, 0, 255], [100, 50, 10, 255], [200, 200, 200, 255], [255, 255, 255, 255], [10, 10, 10, 255], [30, 30, 30, 255], [0, 0, 0, 0], [5, 5, 5, 5]].concat();
+        let rgba: Vec<u8> = [
+            [0, 0, 0, 255],
+            [100, 50, 10, 255],
+            [200, 200, 200, 255],
+            [255, 255, 255, 255],
+            [10, 10, 10, 255],
+            [30, 30, 30, 255],
+            [0, 0, 0, 0],
+            [5, 5, 5, 5],
+        ]
+        .concat();
         let small = shrink(&rgba, 4, 2, 2, 1).unwrap();
         assert_eq!(small, vec![35, 23, 13, 255, 115, 115, 115, 129]);
     }

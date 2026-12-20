@@ -125,7 +125,8 @@ fn memory_file_path(dir: &Path, rel: &str) -> Result<(PathBuf, std::fs::Metadata
         return Err(format!("{rel:?} is not a file in the memory folder"));
     }
     let root = std::fs::canonicalize(dir).map_err(|_| format!("the memory folder {} doesn't exist", dir.display()))?;
-    let full = std::fs::canonicalize(root.join(inner)).map_err(|_| format!("{rel} is no longer in the memory folder"))?;
+    let full =
+        std::fs::canonicalize(root.join(inner)).map_err(|_| format!("{rel} is no longer in the memory folder"))?;
     if !full.starts_with(&root) {
         return Err(format!("{rel} is not a file in the memory folder"));
     }
@@ -562,7 +563,8 @@ mod tests {
     fn parses_a_context_block() {
         let p = parse_block(BLOCK);
         assert_eq!(p.environment, "working directory: /w\nMCP code mode: call them");
-        let files: Vec<(&str, &str, &str)> = p.files.iter().map(|(a, b, c)| (a.as_str(), b.as_str(), c.as_str())).collect();
+        let files: Vec<(&str, &str, &str)> =
+            p.files.iter().map(|(a, b, c)| (a.as_str(), b.as_str(), c.as_str())).collect();
         assert_eq!(
             files,
             vec![
@@ -617,7 +619,10 @@ mod tests {
         let cat = |k: &str| c.categories.iter().find(|x| x.key == k).unwrap().tokens;
         assert_eq!(cat("mcp_instructions"), estimate_tokens("MCP code mode: call them"));
         // the context block is not counted again as a message
-        assert_eq!(cat("messages"), estimate_tokens("Fix the bug") + estimate_tokens("bash") + estimate_tokens("{\"command\":\"ls\"}") + 100);
+        assert_eq!(
+            cat("messages"),
+            estimate_tokens("Fix the bug") + estimate_tokens("bash") + estimate_tokens("{\"command\":\"ls\"}") + 100
+        );
         assert_eq!(c.used, c.categories.iter().map(|x| x.tokens).sum::<u64>());
         assert_eq!(c.autocompact_buffer, Some(2_000));
         assert_eq!(c.free, Some(10_000 - c.used - 2_000));
@@ -634,7 +639,10 @@ mod tests {
             Item::ToolCall { call_id: "a".into(), name: "load_skill".into(), arguments: "{\"name\":\"pdf\"}".into() },
             Item::ToolResult { call_id: "a".into(), output: loaded.clone() },
             Item::ToolCall { call_id: "b".into(), name: "load_skill".into(), arguments: "{\"name\":\"nope\"}".into() },
-            Item::ToolResult { call_id: "b".into(), output: "No skill named nope. Use find_skills to search by task.".into() },
+            Item::ToolResult {
+                call_id: "b".into(),
+                output: "No skill named nope. Use find_skills to search by task.".into(),
+            },
             Item::ToolCall { call_id: "c".into(), name: "bash".into(), arguments: "{}".into() },
             Item::ToolResult { call_id: "c".into(), output: "Skill pdf (x), file /not/a/skill".into() },
         ];

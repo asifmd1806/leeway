@@ -147,7 +147,9 @@ pub fn sync(relay: &crate::remote::Relay) -> Vec<String> {
 
 /// A single plain folder or file name: no `..`, no root, no separators of its own.
 fn plain_name(name: &str) -> bool {
-    !name.is_empty() && !name.starts_with('.') && matches!(Path::new(name).components().collect::<Vec<_>>()[..], [Component::Normal(_)])
+    !name.is_empty()
+        && !name.starts_with('.')
+        && matches!(Path::new(name).components().collect::<Vec<_>>()[..], [Component::Normal(_)])
 }
 
 /// A path inside a skill's folder.
@@ -321,9 +323,14 @@ mod tests {
         let there = tempfile::tempdir().unwrap();
         let dir = there.path().join("skills");
         let data = base64::engine::general_purpose::STANDARD.encode("x");
-        for (name, path) in [("..", "SKILL.md"), ("a/b", "SKILL.md"), ("ok", "../escape"), ("ok2", "/etc/x"), (".hidden", "SKILL.md")] {
-            let r = serve_in(&dir, &json!({"action": "put", "keep": [name],
-                "skills": [{"name": name, "hash": "1", "files": [{"path": path, "data": data}]}]}))
+        for (name, path) in
+            [("..", "SKILL.md"), ("a/b", "SKILL.md"), ("ok", "../escape"), ("ok2", "/etc/x"), (".hidden", "SKILL.md")]
+        {
+            let r = serve_in(
+                &dir,
+                &json!({"action": "put", "keep": [name],
+                "skills": [{"name": name, "hash": "1", "files": [{"path": path, "data": data}]}]}),
+            )
             .unwrap();
             assert_eq!(r["problems"].as_array().unwrap().len(), 1, "{name} {path}: {r}");
         }

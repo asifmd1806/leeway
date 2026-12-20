@@ -7,6 +7,7 @@
 cargo build                          # library, providers, CLI and workbenches
 cargo test                           # their unit and integration tests, no network needed
 cargo clippy --workspace --all-targets -- -D warnings
+cargo fmt                            # format the Rust code (rustfmt.toml)
 cargo build -p leeway-desktop        # the desktop app (needs the system packages in docs/desktop.md)
 cargo test -p leeway-desktop         # the desktop app's own tests
 cargo test -p leeway-studio          # Studio's video engine, over Cutlass's code in vendor/cutlass
@@ -87,6 +88,7 @@ workflows or the check itself runs everything, and a change only to `docs/` or t
 
 | Check | Runs | When |
 |-------|------|------|
+| Formatting | `cargo fmt --check`, by the rules in `rustfmt.toml` | always |
 | Front end | `npm ci`, `npm run build` (type check and bundle), `npm test` in `apps/desktop/ui` | the front end changed (the build also runs for any Rust change, since the app embeds it) |
 | `Cargo.lock` | `cargo metadata --locked`, as the release's `--locked` builds need | any Rust changed |
 | Rust lint | `cargo clippy --all-targets -- -D warnings` on each changed package and every package that uses it | any Rust changed |
@@ -96,6 +98,9 @@ workflows or the check itself runs everything, and a change only to `docs/` or t
 | Windows | `cargo check` of the app and the `leeway` program for `x86_64-pc-windows-gnu` | any Rust changed, off Windows |
 | Linux command-line program | the release's static builds, `cargo zigbuild` for x86_64 and arm64 musl | a manifest, build script or `Cargo.lock` changed; off Linux, any Rust change |
 | Linux installers | `tauri build --debug --bundles deb,appimage` | the app's packaging (`tauri*.json`, icons, capabilities, `Info.plist`) or dependencies changed, on Linux |
+
+`cargo fmt` formats the Rust code by the rules in `rustfmt.toml`; `vendor/` keeps its own style and isn't
+touched.
 
 A check that needs something this machine doesn't have is listed under "not run" in the summary at the end, with
 what it needs. To run them all, install once:

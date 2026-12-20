@@ -7,7 +7,8 @@ use std::sync::{Arc, OnceLock};
 pub use cutlass_playback::FaceTable;
 
 /// The faces new text starts in, best first.
-const DEFAULT_FACES: &[&str] = &["Arial.ttf", "arial.ttf", "Geneva.ttf", "NewYork.ttf", "DejaVuSans.ttf", "LiberationSans-Regular.ttf"];
+const DEFAULT_FACES: &[&str] =
+    &["Arial.ttf", "arial.ttf", "Geneva.ttf", "NewYork.ttf", "DejaVuSans.ttf", "LiberationSans-Regular.ttf"];
 
 /// The folders fonts are looked for in, on this system.
 fn folders() -> Vec<PathBuf> {

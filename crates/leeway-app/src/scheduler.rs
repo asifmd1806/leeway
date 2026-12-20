@@ -92,7 +92,13 @@ impl Scheduler {
         Arc::new(Scheduler {
             registry,
             sink,
-            runner: Runner { id: format!("{kind}-{pid}-{}", started as u64), kind: kind.into(), pid, started, beat: started },
+            runner: Runner {
+                id: format!("{kind}-{pid}-{}", started as u64),
+                kind: kind.into(),
+                pid,
+                started,
+                beat: started,
+            },
             path,
             running: Mutex::new(HashMap::new()),
             looping: AtomicBool::new(false),
@@ -237,7 +243,8 @@ impl Scheduler {
             if !on_time {
                 continue;
             }
-            let base = Run { id: new_run_id(), due, started: at, count: 1, trigger: "schedule".into(), ..Run::default() };
+            let base =
+                Run { id: new_run_id(), due, started: at, count: 1, trigger: "schedule".into(), ..Run::default() };
             if s.running().is_some() {
                 s.push_run(Run {
                     status: "skipped".into(),
@@ -248,7 +255,12 @@ impl Scheduler {
                 continue;
             }
             if s.bot.as_ref().is_some_and(|b| paused.contains(b)) {
-                s.push_run(Run { status: "skipped".into(), finished: Some(at), summary: Some("The bot is paused.".into()), ..base });
+                s.push_run(Run {
+                    status: "skipped".into(),
+                    finished: Some(at),
+                    summary: Some("The bot is paused.".into()),
+                    ..base
+                });
                 continue;
             }
             let run = Run { status: "running".into(), runner: Some(self.runner.id.clone()), ..base };
@@ -264,7 +276,11 @@ impl Scheduler {
             all.beat(&self.runner);
             let s = all.find_mut(schedule)?;
             if let Some(r) = s.running() {
-                anyhow::bail!("{} is already running (started {}); stop that run first", s.name, local_label(r.started, &s.tz()));
+                anyhow::bail!(
+                    "{} is already running (started {}); stop that run first",
+                    s.name,
+                    local_label(r.started, &s.tz())
+                );
             }
             let at = now();
             let run = Run {
@@ -362,14 +378,26 @@ impl Scheduler {
         let _ = beat.join();
         let all = Schedules::load(&self.path)?;
         let s = all.get(&sched).ok_or_else(|| anyhow::anyhow!("the schedule was removed while it ran"))?;
-        let r = s.runs.iter().rev().find(|r| r.id == run).cloned().ok_or_else(|| anyhow::anyhow!("the run's record is gone"))?;
+        let r = s
+            .runs
+            .iter()
+            .rev()
+            .find(|r| r.id == run)
+            .cloned()
+            .ok_or_else(|| anyhow::anyhow!("the run's record is gone"))?;
         Ok((s.clone(), r))
     }
 
     /// Ask a run to stop (by its id or its session's). The program running it interrupts it within a few seconds.
     pub fn stop(&self, schedule: &str, run: &str) -> anyhow::Result<()> {
         stop(&self.path, schedule, run)?;
-        let id = Schedules::load(&self.path)?.find(schedule)?.runs.iter().rev().find(|r| r.id == run || r.session.as_deref() == Some(run)).map(|r| r.id.clone());
+        let id = Schedules::load(&self.path)?
+            .find(schedule)?
+            .runs
+            .iter()
+            .rev()
+            .find(|r| r.id == run || r.session.as_deref() == Some(run))
+            .map(|r| r.id.clone());
         if let Some(c) = id.and_then(|id| self.cancels().get(&id).cloned()) {
             c.store(true, Ordering::SeqCst);
         }
@@ -421,7 +449,11 @@ impl Scheduler {
                 let summary = if st.ok() {
                     last_reply(&agent).unwrap_or(text)
                 } else {
-                    format!("{}{}", ended_because(st.as_str()), if text.trim().is_empty() { String::new() } else { format!(" {text}") })
+                    format!(
+                        "{}{}",
+                        ended_because(st.as_str()),
+                        if text.trim().is_empty() { String::new() } else { format!(" {text}") }
+                    )
                 };
                 (status, Some(summary))
             }
@@ -463,7 +495,11 @@ impl Scheduler {
                 r.answer = None;
             }
             // A routine that keeps failing stops until the person turns it back on.
-            if s.bot.is_some() && !s.paused && status == "failed" && s.failed_in_a_row() >= schedules::PAUSE_AFTER_FAILURES {
+            if s.bot.is_some()
+                && !s.paused
+                && status == "failed"
+                && s.failed_in_a_row() >= schedules::PAUSE_AFTER_FAILURES
+            {
                 s.paused = true;
                 s.next_run = None;
                 s.updated = now();
@@ -604,7 +640,12 @@ impl Gate for RunGate {
     }
 
     fn ask(&self, tool: &str, args: &Value, reason: Option<&str>) -> Option<String> {
-        let what = args.get("description").or_else(|| args.get("command")).and_then(Value::as_str).map(|d| shorten(d, 160)).unwrap_or_default();
+        let what = args
+            .get("description")
+            .or_else(|| args.get("command"))
+            .and_then(Value::as_str)
+            .map(|d| shorten(d, 160))
+            .unwrap_or_default();
         let waiting = Waiting { tool: tool.into(), what, reason: reason.map(str::to_string), since: now() };
         if let Err(e) = self.update(|r| {
             r.waiting = Some(waiting);
@@ -622,7 +663,9 @@ impl Gate for RunGate {
                 Ok(f) => f,
                 Err(_) => continue,
             };
-            let Some(r) = file.get(&self.schedule).and_then(|s| s.runs.iter().rev().find(|r| r.id == self.run)) else { break None };
+            let Some(r) = file.get(&self.schedule).and_then(|s| s.runs.iter().rev().find(|r| r.id == self.run)) else {
+                break None;
+            };
             if r.stop {
                 break None;
             }
@@ -720,7 +763,11 @@ pub fn run_config(registry: &BaseRegistry, s: &Schedule) -> anyhow::Result<(Conf
 
 /// The settings and folder a session started by the app (not the person) gets in `project`, or in the person's home
 /// folder, on `model` (`provider/model`) when one is given. See [`run_config`].
-pub fn project_config(registry: &BaseRegistry, project: Option<&Project>, model: Option<&str>) -> anyhow::Result<(Config, PathBuf)> {
+pub fn project_config(
+    registry: &BaseRegistry,
+    project: Option<&Project>,
+    model: Option<&str>,
+) -> anyhow::Result<(Config, PathBuf)> {
     let home = leeway_core::config::home();
     KeyStore::load(&home).apply();
     let dir = match project {
@@ -737,7 +784,12 @@ pub fn project_config(registry: &BaseRegistry, project: Option<&Project>, model:
     let settings = DesktopSettings::load(&home).normalized();
     let mut config = session_config(registry, &settings, &dir)?;
     if let Some((provider, model)) = model.and_then(|m| m.split_once('/')) {
-        let switch = crate::worker::Switch { provider: provider.trim().into(), model: model.trim().into(), api_base: None, api_key_env: None };
+        let switch = crate::worker::Switch {
+            provider: provider.trim().into(),
+            model: model.trim().into(),
+            api_base: None,
+            api_key_env: None,
+        };
         config = crate::worker::switched(&config, &switch);
     }
     if let Some(p) = project {
@@ -822,7 +874,8 @@ mod tests {
     use crate::schedules::{Draft, Permissions, Recurrence};
 
     fn scheduler(dir: &std::path::Path) -> Arc<Scheduler> {
-        let registry: BaseRegistry = Arc::new(|c: &Config, cwd: &std::path::Path, _| Ok(leeway_core::plugin::Registry::core(c, cwd)));
+        let registry: BaseRegistry =
+            Arc::new(|c: &Config, cwd: &std::path::Path, _| Ok(leeway_core::plugin::Registry::core(c, cwd)));
         Scheduler::at(registry, Arc::new(|_| {}), "app", dir.join("schedules.json"))
     }
 

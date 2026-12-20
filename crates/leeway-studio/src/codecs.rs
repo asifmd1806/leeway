@@ -107,7 +107,11 @@ pub fn readers(decoders: DecodeFactory) -> ReaderFactory {
 /// without decoding them.
 pub fn demux(path: &Path) -> Result<Box<dyn Demux>, String> {
     let mut header = Vec::new();
-    std::io::Read::read_to_end(&mut std::io::Read::take(File::open(path).map_err(|e| e.to_string())?, 4096), &mut header).map_err(|e| e.to_string())?;
+    std::io::Read::read_to_end(
+        &mut std::io::Read::take(File::open(path).map_err(|e| e.to_string())?, 4096),
+        &mut header,
+    )
+    .map_err(|e| e.to_string())?;
     let (_, open) = FAMILIES
         .iter()
         .find(|(probe, _)| matches!(probe(&header), ProbeResult::Accept { .. }))

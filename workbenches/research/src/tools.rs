@@ -81,10 +81,15 @@ impl Tool for Search {
         let total = list.len();
         let limit = args.get("limit").and_then(Value::as_u64).unwrap_or(30).clamp(1, 500) as usize;
         if total == 0 {
-            return Ok(if library::papers(&home).is_empty() { "The library is empty.".into() } else { "No paper in the library matches.".into() });
+            return Ok(if library::papers(&home).is_empty() {
+                "The library is empty.".into()
+            } else {
+                "No paper in the library matches.".into()
+            });
         }
         let counts = library::note_counts(&home);
-        let mut out: Vec<String> = list.iter().take(limit).map(|p| line(p, pr.as_deref(), counts.get(&p.id).copied().unwrap_or(0))).collect();
+        let mut out: Vec<String> =
+            list.iter().take(limit).map(|p| line(p, pr.as_deref(), counts.get(&p.id).copied().unwrap_or(0))).collect();
         if total > limit {
             out.push(format!("…and {} more.", total - limit));
         }
@@ -134,7 +139,8 @@ impl Tool for Add {
             d.title = s(args, "title").into();
         }
         if let Some(a) = args.get("authors").and_then(Value::as_array) {
-            let a: Vec<String> = a.iter().filter_map(Value::as_str).map(|x| x.trim().to_string()).filter(|x| !x.is_empty()).collect();
+            let a: Vec<String> =
+                a.iter().filter_map(Value::as_str).map(|x| x.trim().to_string()).filter(|x| !x.is_empty()).collect();
             if !a.is_empty() {
                 d.authors = a;
             }
@@ -180,9 +186,10 @@ impl Tool for Read {
     fn spec(&self) -> ToolSpec {
         ToolSpec {
             name: "library_read".into(),
-            description: "A paper in the library: its details, BibTeX key, where its PDF is, and the person's own notes and \
+            description:
+                "A paper in the library: its details, BibTeX key, where its PDF is, and the person's own notes and \
                           highlights on it (with pages). Read the PDF's text from that path with your usual tools."
-                .into(),
+                    .into(),
             parameters: json!({"type": "object", "properties": {"id": {"type": "string"}}, "required": ["id"]}),
         }
     }
@@ -208,8 +215,15 @@ impl Tool for Read {
             out.push(format!("DOI: {}", p.doi));
         }
         out.push(format!("BibTeX key: {}", p.key));
-        out.push(format!("Pinned in this project: {}", if pr.as_deref().is_some_and(|pr| p.pins.iter().any(|x| x == pr)) { "yes" } else { "no" }));
-        out.push(if p.pdf { format!("PDF: {}", library::pdf_path(&home, &p.id).display()) } else { "PDF: none yet".into() });
+        out.push(format!(
+            "Pinned in this project: {}",
+            if pr.as_deref().is_some_and(|pr| p.pins.iter().any(|x| x == pr)) { "yes" } else { "no" }
+        ));
+        out.push(if p.pdf {
+            format!("PDF: {}", library::pdf_path(&home, &p.id).display())
+        } else {
+            "PDF: none yet".into()
+        });
         let notes = library::notes(&home, &p.id);
         if notes.is_empty() {
             out.push("Notes: none".into());
@@ -255,9 +269,10 @@ impl Tool for Cite {
     fn spec(&self) -> ToolSpec {
         ToolSpec {
             name: "library_cite".into(),
-            description: "BibTeX entries for library papers, by id, to put in a paper's .bib file. Cite them with their keys \
+            description:
+                "BibTeX entries for library papers, by id, to put in a paper's .bib file. Cite them with their keys \
                           (\\cite{key})."
-                .into(),
+                    .into(),
             parameters: json!({
                 "type": "object",
                 "properties": {"ids": {"type": "array", "items": {"type": "string"}}},
@@ -268,14 +283,21 @@ impl Tool for Cite {
 
     fn call(&self, args: &Value, _ctx: &ToolContext<'_>) -> Result<String, String> {
         let home = home();
-        let ids: Vec<&str> = args.get("ids").and_then(Value::as_array).map(|a| a.iter().filter_map(Value::as_str).collect()).unwrap_or_default();
+        let ids: Vec<&str> = args
+            .get("ids")
+            .and_then(Value::as_array)
+            .map(|a| a.iter().filter_map(Value::as_str).collect())
+            .unwrap_or_default();
         if ids.is_empty() {
             return Err("give the ids of the papers to cite".into());
         }
         let all = library::papers(&home);
         let mut out = vec![];
         for id in ids {
-            let p = all.iter().find(|p| p.id == id.trim()).ok_or_else(|| format!("{id:?} is not a paper in the library"))?;
+            let p = all
+                .iter()
+                .find(|p| p.id == id.trim())
+                .ok_or_else(|| format!("{id:?} is not a paper in the library"))?;
             out.push(library::bibtex(p));
         }
         Ok(out.join("\n"))

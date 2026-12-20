@@ -58,7 +58,9 @@ fn split_ref(s: &str) -> (String, Option<String>) {
 
 fn github_repo(s: &str) -> bool {
     let mut parts = s.split('/');
-    let ok = |p: Option<&str>| p.is_some_and(|p| !p.is_empty() && p.chars().all(|c| c.is_ascii_alphanumeric() || "-_.".contains(c)));
+    let ok = |p: Option<&str>| {
+        p.is_some_and(|p| !p.is_empty() && p.chars().all(|c| c.is_ascii_alphanumeric() || "-_.".contains(c)))
+    };
     ok(parts.next()) && ok(parts.next()) && parts.next().is_none() && !s.starts_with('.')
 }
 
@@ -81,7 +83,11 @@ impl MarketSource {
             }
             return Ok(MarketSource::Git { url, git_ref });
         }
-        if s.starts_with("git@") || s.starts_with("ssh://") || s.starts_with("git://") || s.split('#').next().unwrap_or("").ends_with(".git") && !Path::new(s).exists() {
+        if s.starts_with("git@")
+            || s.starts_with("ssh://")
+            || s.starts_with("git://")
+            || s.split('#').next().unwrap_or("").ends_with(".git") && !Path::new(s).exists()
+        {
             let (url, git_ref) = split_ref(s);
             return Ok(MarketSource::Git { url, git_ref });
         }
@@ -90,7 +96,8 @@ impl MarketSource {
             None => PathBuf::from(s),
         };
         let local = if expanded.is_absolute() { expanded } else { cwd.join(expanded) };
-        let looks_local = s.starts_with('.') || s.starts_with('/') || s.starts_with('~') || s.contains('\\') || local.exists();
+        let looks_local =
+            s.starts_with('.') || s.starts_with('/') || s.starts_with('~') || s.contains('\\') || local.exists();
         if looks_local {
             let p = local.canonicalize().map_err(|e| anyhow::anyhow!("{s}: {e}"))?;
             return Ok(if p.is_dir() { MarketSource::Directory { path: p } } else { MarketSource::File { path: p } });
@@ -102,7 +109,9 @@ impl MarketSource {
         if github_repo(&repo) {
             return Ok(MarketSource::Github { repo, git_ref });
         }
-        anyhow::bail!("{s} is not owner/repo, a git address, an https address of a marketplace.json, or a folder that exists")
+        anyhow::bail!(
+            "{s} is not owner/repo, a git address, an https address of a marketplace.json, or a folder that exists"
+        )
     }
 
     /// How it reads in a listing.
@@ -201,7 +210,12 @@ impl PluginSource {
                     let url = s("url").or_else(|| s("repo")).ok_or("a git-subdir source needs \"url\"")?;
                     let path = s("path").ok_or("a git-subdir source needs \"path\"")?;
                     if github_repo(&url) {
-                        return Ok(PluginSource::Git { url: format!("https://github.com/{url}.git"), git_ref: s("ref"), sha: s("sha"), path: Some(path) });
+                        return Ok(PluginSource::Git {
+                            url: format!("https://github.com/{url}.git"),
+                            git_ref: s("ref"),
+                            sha: s("sha"),
+                            path: Some(path),
+                        });
                     }
                     Ok(PluginSource::Git { url, git_ref: s("ref"), sha: s("sha"), path: Some(path) })
                 }
@@ -227,14 +241,19 @@ impl PluginSource {
         match self {
             PluginSource::Local { path } => path.clone(),
             PluginSource::Github { repo, git_ref, sha } => {
-                format!("github:{repo}{}", sha.as_ref().or(git_ref.as_ref()).map(|r| format!("#{r}")).unwrap_or_default())
+                format!(
+                    "github:{repo}{}",
+                    sha.as_ref().or(git_ref.as_ref()).map(|r| format!("#{r}")).unwrap_or_default()
+                )
             }
             PluginSource::Git { url, git_ref, sha, path } => format!(
                 "{url}{}{}",
                 path.as_ref().map(|p| format!(" ({p})")).unwrap_or_default(),
                 sha.as_ref().or(git_ref.as_ref()).map(|r| format!(" #{r}")).unwrap_or_default()
             ),
-            PluginSource::Npm { package, version, .. } => format!("npm:{package}{}", version.as_ref().map(|v| format!("@{v}")).unwrap_or_default()),
+            PluginSource::Npm { package, version, .. } => {
+                format!("npm:{package}{}", version.as_ref().map(|v| format!("@{v}")).unwrap_or_default())
+            }
             PluginSource::Archive { url, .. } => url.clone(),
             PluginSource::Folder { path } => path.display().to_string(),
         }
@@ -340,10 +359,22 @@ mod tests {
         let p = |s: &str| MarketSource::parse(s, cwd.path()).unwrap();
         assert_eq!(p("acme/tools"), MarketSource::Github { repo: "acme/tools".into(), git_ref: None });
         assert_eq!(p("acme/tools@v2"), MarketSource::Github { repo: "acme/tools".into(), git_ref: Some("v2".into()) });
-        assert_eq!(p("acme/tools#main"), MarketSource::Github { repo: "acme/tools".into(), git_ref: Some("main".into()) });
-        assert_eq!(p("https://github.com/acme/tools"), MarketSource::Git { url: "https://github.com/acme/tools".into(), git_ref: None });
-        assert_eq!(p("git@github.com:acme/tools.git#dev"), MarketSource::Git { url: "git@github.com:acme/tools.git".into(), git_ref: Some("dev".into()) });
-        assert_eq!(p("https://example.com/m/marketplace.json"), MarketSource::Url { url: "https://example.com/m/marketplace.json".into() });
+        assert_eq!(
+            p("acme/tools#main"),
+            MarketSource::Github { repo: "acme/tools".into(), git_ref: Some("main".into()) }
+        );
+        assert_eq!(
+            p("https://github.com/acme/tools"),
+            MarketSource::Git { url: "https://github.com/acme/tools".into(), git_ref: None }
+        );
+        assert_eq!(
+            p("git@github.com:acme/tools.git#dev"),
+            MarketSource::Git { url: "git@github.com:acme/tools.git".into(), git_ref: Some("dev".into()) }
+        );
+        assert_eq!(
+            p("https://example.com/m/marketplace.json"),
+            MarketSource::Url { url: "https://example.com/m/marketplace.json".into() }
+        );
         std::fs::create_dir_all(cwd.path().join("mk")).unwrap();
         assert!(matches!(p("./mk"), MarketSource::Directory { .. }));
         assert!(MarketSource::parse("not a thing", cwd.path()).is_err());
@@ -360,8 +391,14 @@ mod tests {
             p(json!({"source": "github", "repo": "a/b", "ref": "v1"})),
             Ok(PluginSource::Github { repo: "a/b".into(), git_ref: Some("v1".into()), sha: None })
         );
-        assert!(matches!(p(json!({"source": "url", "url": "https://g/x.git", "path": "p"})), Ok(PluginSource::Git { path: Some(_), .. })));
-        assert!(matches!(p(json!({"source": "git-subdir", "url": "https://g/x.git", "path": "p"})), Ok(PluginSource::Git { path: Some(_), .. })));
+        assert!(matches!(
+            p(json!({"source": "url", "url": "https://g/x.git", "path": "p"})),
+            Ok(PluginSource::Git { path: Some(_), .. })
+        ));
+        assert!(matches!(
+            p(json!({"source": "git-subdir", "url": "https://g/x.git", "path": "p"})),
+            Ok(PluginSource::Git { path: Some(_), .. })
+        ));
         assert!(matches!(p(json!({"source": "npm", "package": "@a/b"})), Ok(PluginSource::Npm { .. })));
         assert!(p(json!({"source": "command", "command": "x"})).is_err());
         assert!(p(json!({"source": "archive", "url": "http://x/a.zip"})).is_err());

@@ -47,7 +47,13 @@ impl Answer {
 /// Run Cutlass's agent tool `tool` (`draft.query`, `player.look`, `export.start` …) with its argument text on the
 /// edit in `edit`, opening it first when it is not open. Waits for the answer.
 pub fn call(edit: &Path, tool: &str, args: &str, options: Options) -> Answer {
-    ask_engine(|reply| Job::Call { edit: edit.to_path_buf(), tool: tool.to_owned(), args: args.to_owned(), options, reply })
+    ask_engine(|reply| Job::Call {
+        edit: edit.to_path_buf(),
+        tool: tool.to_owned(),
+        args: args.to_owned(),
+        options,
+        reply,
+    })
 }
 
 /// What the Edit panel asks of an edit (see [`crate::panel`]).
@@ -118,16 +124,23 @@ fn jobs() -> &'static Mutex<Sender<Job>> {
                 for job in receive {
                     match job {
                         Job::Call { edit, tool, args, options, reply } => {
-                            let answer = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| engine.call(&edit, &tool, &args, &options)))
-                                .unwrap_or_else(|_| {
-                                    // A panic may have left the edit half-changed in memory; read it again next time.
-                                    engine.edits.remove(&edit);
-                                    Answer::failed(format!("{tool} stopped on an internal error; the edit was read again from disk"))
-                                });
+                            let answer = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                                engine.call(&edit, &tool, &args, &options)
+                            }))
+                            .unwrap_or_else(|_| {
+                                // A panic may have left the edit half-changed in memory; read it again next time.
+                                engine.edits.remove(&edit);
+                                Answer::failed(format!(
+                                    "{tool} stopped on an internal error; the edit was read again from disk"
+                                ))
+                            });
                             let _ = reply.send(answer);
                         }
                         Job::Panel { edit, ask, options, reply } => {
-                            let answer = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| engine.panel(&edit, ask, &options))).unwrap_or_else(|_| {
+                            let answer = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                                engine.panel(&edit, ask, &options)
+                            }))
+                            .unwrap_or_else(|_| {
                                 engine.edits.remove(&edit);
                                 Err("Studio stopped on an internal error; the edit was read again from disk".into())
                             });
@@ -245,7 +258,12 @@ impl Engine {
         let edit = self.ready(path, options)?;
         let state_now = |edit: &Edit| {
             let session = edit.tools.draft.session();
-            Reply::State(crate::panel::state(session.draft(), session.revision(), session.can_undo(), session.can_redo()))
+            Reply::State(crate::panel::state(
+                session.draft(),
+                session.revision(),
+                session.can_undo(),
+                session.can_redo(),
+            ))
         };
         match ask {
             Ask::State => Ok(state_now(edit)),
@@ -253,7 +271,13 @@ impl Engine {
                 let state = edit.state.borrow();
                 let time = Micros(time.max(0));
                 let missing = state.picture_note(&cutlass_model::TimeRange::new(time.0, 1));
-                let (jpeg, width, height) = crate::panel::frame(&mut edit.frames, edit.tools.draft.session(), &state, time, short_side.max(16))?;
+                let (jpeg, width, height) = crate::panel::frame(
+                    &mut edit.frames,
+                    edit.tools.draft.session(),
+                    &state,
+                    time,
+                    short_side.max(16),
+                )?;
                 Ok(Reply::Frame { jpeg, width, height, missing })
             }
             Ask::Sound { from, length } => {
@@ -292,8 +316,11 @@ impl Engine {
                     let frames = ((to - at) as i128 * i128::from(rate) / 1_000_000) as usize;
                     let stereo = cutlass_playback::mastered_mix(&job, &state.readers, frames);
                     let mono: Vec<f32> = stereo.chunks_exact(2).map(|p| (p[0] + p[1]) * 0.5).collect();
-                    let pcm = cutlass_transcription::fit(cutlass_transcription::Pcm { sample_rate: rate, samples: mono }, crate::speech::HEARING_RATE)
-                        .map_err(|e| format!("the sound couldn't be prepared: {e:?}"))?;
+                    let pcm = cutlass_transcription::fit(
+                        cutlass_transcription::Pcm { sample_rate: rate, samples: mono },
+                        crate::speech::HEARING_RATE,
+                    )
+                    .map_err(|e| format!("the sound couldn't be prepared: {e:?}"))?;
                     out.extend(pcm.samples);
                     at = to;
                 }
@@ -316,7 +343,9 @@ impl Engine {
                 }
                 let (tool, args) = crate::panel::tool_call(session.draft(), revision, &change)?;
                 let outcome = edit.tools.run_tool(&ToolCall { id, name: tool.to_owned(), arguments: args });
-                edit.open.save(edit.tools.draft.session()).map_err(|e| format!("the change was made but the edit was not saved: {e:#}"))?;
+                edit.open
+                    .save(edit.tools.draft.session())
+                    .map_err(|e| format!("the change was made but the edit was not saved: {e:#}"))?;
                 if outcome.is_error {
                     return Err(outcome.content);
                 }
@@ -327,7 +356,13 @@ impl Engine {
 
     fn open(&self, path: &Path, settings: &Path) -> anyhow::Result<Edit> {
         let (open, session) = Open::read(path, self.face.name())?;
-        let state = Rc::new(RefCell::new(State::new(path, session.draft().clone(), self.readers.clone(), self.encoders.clone(), Arc::clone(&self.face))));
+        let state = Rc::new(RefCell::new(State::new(
+            path,
+            session.draft().clone(),
+            self.readers.clone(),
+            self.encoders.clone(),
+            Arc::clone(&self.face),
+        )));
         let settings = SettingsTool::open(settings).map_err(|e| anyhow::anyhow!("reading Studio's settings: {e}"))?;
         let host = Host(Rc::clone(&state));
         let tools = Registry::new(
@@ -345,7 +380,13 @@ impl Engine {
 
 /// Each camera a change adds or moves keeps the pictures that filled the frame filling it, as Cutlass's own edits do.
 fn camera_follow_up(face: Arc<FaceTable>) -> FollowUp {
-    FollowUp::new(move |before, after| cutlass_editor::camera_covers(&cutlass_editor::camera_shots(before), after, &FaceSizes { draft: after, fonts: &*face }))
+    FollowUp::new(move |before, after| {
+        cutlass_editor::camera_covers(
+            &cutlass_editor::camera_shots(before),
+            after,
+            &FaceSizes { draft: after, fonts: &*face },
+        )
+    })
 }
 
 struct FaceSizes<'a> {
@@ -366,7 +407,10 @@ mod tests {
     use serde_json::json;
 
     fn revision(text: &str) -> u64 {
-        text.strip_prefix("revision=").and_then(|r| r.split_whitespace().next()).and_then(|n| n.parse().ok()).unwrap_or_else(|| panic!("no revision in {text}"))
+        text.strip_prefix("revision=")
+            .and_then(|r| r.split_whitespace().next())
+            .and_then(|n| n.parse().ok())
+            .unwrap_or_else(|| panic!("no revision in {text}"))
     }
 
     #[test]
@@ -396,7 +440,12 @@ mod tests {
         // An existing file is kept unless the call said it may be replaced.
         assert!(run("export.start", &format!("new {}", still.display())).is_error);
         assert!(run("export.start", &format!("replace {}", still.display())).is_error);
-        let replaced = call(&edit, "export.start", &format!("replace {}", still.display()), Options { replace: Some(still.clone()), ..options.clone() });
+        let replaced = call(
+            &edit,
+            "export.start",
+            &format!("replace {}", still.display()),
+            Options { replace: Some(still.clone()), ..options.clone() },
+        );
         assert!(!replaced.is_error, "{}", replaced.text);
 
         let movie = dir.path().join("exports/movie.mp4");
@@ -407,7 +456,9 @@ mod tests {
 
         // Saved after each change: the clip is there when the edit is read again.
         close(&edit);
-        let segments = |e: &Path| cutlass_store::open(e).unwrap().folder.draft.tracks.iter().map(|t| t.segments.len()).sum::<usize>();
+        let segments = |e: &Path| {
+            cutlass_store::open(e).unwrap().folder.draft.tracks.iter().map(|t| t.segments.len()).sum::<usize>()
+        };
         assert_eq!(segments(&edit), 1);
         let now = revision(&run("draft.query", "project").text);
         let undone = run("draft.undo", &now.to_string());
@@ -439,10 +490,15 @@ mod tests {
         let lane = &now["lanes"][0];
         assert_eq!(lane["id"], "tint");
         assert_eq!(lane["clips"].as_array().unwrap().len(), 2);
-        let change = |now: &serde_json::Value, change: Change| state(ask(Ask::Change { revision: now["revision"].as_u64().unwrap(), change }).unwrap());
+        let change = |now: &serde_json::Value, change: Change| {
+            state(ask(Ask::Change { revision: now["revision"].as_u64().unwrap(), change }).unwrap())
+        };
 
         // Move: the blue clip leaves a one-second gap.
-        let moved = change(&now, Change::Move { moves: vec![Moved { clip: "blue".into(), lane: "tint".into(), start: 2_000_000 }] });
+        let moved = change(
+            &now,
+            Change::Move { moves: vec![Moved { clip: "blue".into(), lane: "tint".into(), start: 2_000_000 }] },
+        );
         assert_eq!(moved["duration"], 3_000_000);
         // A change on an old revision is refused.
         assert!(ask(Ask::Change { revision: now["revision"].as_u64().unwrap(), change: Change::Undo }).is_err());
@@ -491,7 +547,8 @@ mod tests {
         let movie = dir.path().join("exports/red.mp4");
         let wrote = call(&first, "export.start", &format!("new {} size=480", movie.display()), options.clone());
         assert!(!wrote.is_error, "{}", wrote.text);
-        let noted: serde_json::Value = serde_json::from_slice(&std::fs::read(first.join(crate::EXPORTS_RECORD)).unwrap()).unwrap();
+        let noted: serde_json::Value =
+            serde_json::from_slice(&std::fs::read(first.join(crate::EXPORTS_RECORD)).unwrap()).unwrap();
         assert_eq!(noted[0]["file"], movie.display().to_string());
         assert!(crate::exports_running().is_empty());
         close(&first);
@@ -507,7 +564,15 @@ mod tests {
             other => panic!("not a state: {other:?}"),
         };
         let ask = |a: Ask| panel(&second, a, options.clone());
-        let add = |now: &serde_json::Value, path: &Path| state(ask(Ask::Change { revision: now["revision"].as_u64().unwrap(), change: Change::Add { path: path.display().to_string() } }).unwrap());
+        let add = |now: &serde_json::Value, path: &Path| {
+            state(
+                ask(Ask::Change {
+                    revision: now["revision"].as_u64().unwrap(),
+                    change: Change::Add { path: path.display().to_string() },
+                })
+                .unwrap(),
+            )
+        };
         let now = state(ask(Ask::State).unwrap());
         let once = add(&now, &movie);
         let twice = add(&once, &movie);
@@ -518,17 +583,40 @@ mod tests {
         let with_sound = add(&twice, &sound);
         let audio = with_sound["lanes"].as_array().unwrap().iter().find(|l| l["kind"] == "audio").unwrap();
         assert_eq!(audio["clips"][0]["duration"], 1_000_000);
-        assert!(ask(Ask::Change { revision: with_sound["revision"].as_u64().unwrap(), change: Change::Add { path: dir.path().join("nope.mp4").display().to_string() } }).is_err());
+        assert!(ask(Ask::Change {
+            revision: with_sound["revision"].as_u64().unwrap(),
+            change: Change::Add { path: dir.path().join("nope.mp4").display().to_string() }
+        })
+        .is_err());
 
         // The movie's codecs and frame rate.
-        assert_eq!(crate::details::details(&movie), crate::details::Details { video: Some("H.264".into()), audio: Some("AAC".into()), fps: Some(30.0) });
+        assert_eq!(
+            crate::details::details(&movie),
+            crate::details::Details { video: Some("H.264".into()), audio: Some("AAC".into()), fps: Some(30.0) }
+        );
 
         // The timeline's pictures and waves come once the workers have read them, then only new ones are sent.
-        let clip_ids: Vec<String> = with_sound["lanes"].as_array().unwrap().iter().flat_map(|l| l["clips"].as_array().unwrap().iter().map(|c| c["id"].as_str().unwrap().to_owned())).collect();
+        let clip_ids: Vec<String> = with_sound["lanes"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .flat_map(|l| l["clips"].as_array().unwrap().iter().map(|c| c["id"].as_str().unwrap().to_owned()))
+            .collect();
         let scale = 100.0 / 1_000_000.0; // a second is 100 pixels
-        let clips: Vec<crate::panel::LookClip> = clip_ids.iter().map(|id| crate::panel::LookClip { id: id.clone(), width: 100.0, from: 0.0, to: 100.0 }).collect();
+        let clips: Vec<crate::panel::LookClip> = clip_ids
+            .iter()
+            .map(|id| crate::panel::LookClip { id: id.clone(), width: 100.0, from: 0.0, to: 100.0 })
+            .collect();
         let cache = dir.path().join("film-cache");
-        let look = |have: Vec<String>| match ask(Ask::Looks { clips: clips.clone(), scale, height: 28, have, cache: Some(cache.clone()) }).unwrap() {
+        let look = |have: Vec<String>| match ask(Ask::Looks {
+            clips: clips.clone(),
+            scale,
+            height: 28,
+            have,
+            cache: Some(cache.clone()),
+        })
+        .unwrap()
+        {
             Reply::Looks(v) => v,
             other => panic!("not looks: {other:?}"),
         };
@@ -547,7 +635,10 @@ mod tests {
         assert!(tile["picture"].as_str().unwrap().starts_with("data:image/jpeg;base64,"), "{movie_clip}");
         assert!(tile["width"].as_f64().unwrap() > 10.0);
         let sound_clip = looked.iter().find(|c| c["wave"]["under"] == false).expect("the recording's wave");
-        assert!(sound_clip["wave"]["levels"].as_array().unwrap().iter().any(|l| l.as_u64().unwrap() > 0), "{sound_clip}");
+        assert!(
+            sound_clip["wave"]["levels"].as_array().unwrap().iter().any(|l| l.as_u64().unwrap() > 0),
+            "{sound_clip}"
+        );
         let key = tile["key"].as_str().unwrap().to_owned();
         let again = look(vec![key.clone()]);
         let same = again["clips"][0]["tiles"].as_array().unwrap().iter().find(|t| t["key"] == key.as_str()).unwrap();

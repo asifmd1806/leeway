@@ -1,0 +1,5 @@
+# Formatting-only commits, which git blame can skip:
+# git config blame.ignoreRevsFile .git-blame-ignore-revs
+
+# Format the Rust code with cargo fmt
+f42664457a367a7c60c660b57321c62813030a85

@@ -19,7 +19,10 @@ pub fn detect(dir: &Path) -> Option<String> {
         return Some("cargo test".into());
     }
     if has("package.json") {
-        let pkg: Value = std::fs::read(dir.join("package.json")).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default();
+        let pkg: Value = std::fs::read(dir.join("package.json"))
+            .ok()
+            .and_then(|b| serde_json::from_slice(&b).ok())
+            .unwrap_or_default();
         let test = &pkg["scripts"]["test"];
         if test.as_str().is_some_and(|s| !s.is_empty()) {
             return Some("npm test --silent".into());
@@ -65,7 +68,8 @@ pub fn count(text: &str) -> (Option<u64>, Option<u64>, Vec<String>) {
         found = true;
     }
     if !found {
-        if let Some(c) = re(r"Tests:\s+(?:(\d+) failed, )?(?:\d+ skipped, )?(?:\d+ todo, )?(\d+) passed").captures(text) {
+        if let Some(c) = re(r"Tests:\s+(?:(\d+) failed, )?(?:\d+ skipped, )?(?:\d+ todo, )?(\d+) passed").captures(text)
+        {
             (failed, passed, found) = (num(c.get(1)), num(c.get(2)), true);
         }
     }
@@ -85,7 +89,12 @@ pub fn count(text: &str) -> (Option<u64>, Option<u64>, Vec<String>) {
         found = true;
     }
     let mut failures: Vec<String> = vec![];
-    for pat in [r"(?m)^test (\S+) \.\.\. FAILED", r"(?m)^FAILED (\S+)", r"(?m)^--- FAIL: (\S+)", r"(?m)^[ \t]+[✕×] (.+?)(?: \(\d+ ?m?s\))?$"] {
+    for pat in [
+        r"(?m)^test (\S+) \.\.\. FAILED",
+        r"(?m)^FAILED (\S+)",
+        r"(?m)^--- FAIL: (\S+)",
+        r"(?m)^[ \t]+[✕×] (.+?)(?: \(\d+ ?m?s\))?$",
+    ] {
         for c in re(pat).captures_iter(text) {
             let name = c[1].trim().to_string();
             if !failures.contains(&name) {
@@ -128,9 +137,11 @@ impl Tool for RunTests {
     fn call(&self, args: &Value, ctx: &ToolContext<'_>) -> Result<String, String> {
         let given = args.get("command").and_then(Value::as_str).map(str::trim).filter(|s| !s.is_empty());
         let Some(command) = given.map(str::to_string).or_else(|| detect(ctx.workdir)) else {
-            return Err("I couldn't tell how this project runs its tests (no Cargo.toml, package.json test script, go.mod, \
+            return Err(
+                "I couldn't tell how this project runs its tests (no Cargo.toml, package.json test script, go.mod, \
                 pytest setup or Makefile test target here). Pass the command to run as \"command\"."
-                .into());
+                    .into(),
+            );
         };
         let timeout = match args.get("timeout_s") {
             Some(Value::Number(n)) => n.as_f64().unwrap_or(600.0),
@@ -184,7 +195,8 @@ fn run(command: &str, timeout_s: u64, ctx: &ToolContext<'_>) -> Result<(i64, Str
     if let Some(parent) = ctx.output_path.parent() {
         let _ = std::fs::create_dir_all(parent);
     }
-    let file = std::fs::File::create(&ctx.output_path).map_err(|e| format!("run_tests: cannot open the output file: {e}"))?;
+    let file =
+        std::fs::File::create(&ctx.output_path).map_err(|e| format!("run_tests: cannot open the output file: {e}"))?;
     let mut cmd = if cfg!(windows) {
         leeway_core::sandbox::command(ctx, "cmd", ["/C", command])
     } else {
@@ -284,14 +296,20 @@ mod tests {
             RunTests.call(&args, &ctx)
         };
         assert!(call(json!({})).unwrap_err().contains("couldn't tell how"));
-        let script = "echo 'FAILED tests/test_x.py::test_b - assert 1 == 2'; echo '3 passed, 1 failed in 0.1s' >&2; exit 1";
+        let script =
+            "echo 'FAILED tests/test_x.py::test_b - assert 1 == 2'; echo '3 passed, 1 failed in 0.1s' >&2; exit 1";
         let out = call(json!({"command": script})).unwrap_err();
         assert!(out.lines().nth(1).unwrap().contains("3 passed, 1 failed"), "{out}");
         assert!(out.contains("failing: tests/test_x.py::test_b"), "{out}");
-        let out = call(json!({"command": "echo 'test result: ok. 4 passed; 0 failed; 0 ignored'", "timeout_s": "30"})).unwrap();
+        let out = call(json!({"command": "echo 'test result: ok. 4 passed; 0 failed; 0 ignored'", "timeout_s": "30"}))
+            .unwrap();
         assert!(out.contains("4 passed, 0 failed"), "{out}");
         // Each run's whole output is kept beside the session, for a run too long to show in full.
-        let logs = std::fs::read_dir(state_dir(&session)).unwrap().filter_map(|e| e.ok()).filter(|e| e.file_name().to_string_lossy().starts_with("test-")).count();
+        let logs = std::fs::read_dir(state_dir(&session))
+            .unwrap()
+            .filter_map(|e| e.ok())
+            .filter(|e| e.file_name().to_string_lossy().starts_with("test-"))
+            .count();
         assert!(logs >= 1, "{logs}");
     }
 }

@@ -18,7 +18,8 @@ pub fn owner(session: &str) -> Res<Owner> {
     if id.is_empty() || id.contains(['/', '\\']) || id.starts_with('.') {
         return Err("no such chat".into());
     }
-    let s = leeway_core::session::Session::open(&leeway_core::session::Session::root().join(id)).map_err(|_| "The browser works in chats on this computer for now.".to_string())?;
+    let s = leeway_core::session::Session::open(&leeway_core::session::Session::root().join(id))
+        .map_err(|_| "The browser works in chats on this computer for now.".to_string())?;
     let meta = s.load_meta().map_err(err)?;
     Ok(Owner { session: id.to_string(), project: meta.project.filter(|p| !p.is_empty()), folders: vec![meta.cwd] })
 }
@@ -27,7 +28,11 @@ pub fn owner(session: &str) -> Res<Owner> {
 fn draft_owner(key: &str, project: &str) -> Res<Owner> {
     let projects = leeway_core::project::Projects::load(&leeway_core::project::default_path()).map_err(err)?;
     let p = projects.get(project).ok_or_else(|| "no such project".to_string())?;
-    let folders = p.workdir.local_path().map(|d| vec![d.to_path_buf()]).ok_or_else(|| "The browser works in chats on this computer for now.".to_string())?;
+    let folders = p
+        .workdir
+        .local_path()
+        .map(|d| vec![d.to_path_buf()])
+        .ok_or_else(|| "The browser works in chats on this computer for now.".to_string())?;
     Ok(Owner { session: key.to_string(), project: Some(p.id.clone()), folders })
 }
 
@@ -139,7 +144,8 @@ pub fn data(project: Option<&str>) -> Res<Value> {
 
 /// Clear a project's browser data (or the shared profile's): close its tabs and sign it out of every site.
 pub fn clear(project: Option<&str>) -> Res<Value> {
-    let (key, _) = data_key(project)?.ok_or_else(|| "Each project clears its own browser data on its page.".to_string())?;
+    let (key, _) =
+        data_key(project)?.ok_or_else(|| "Each project clears its own browser data on its page.".to_string())?;
     global().clear_data(&key).map_err(err)?;
     data(project)
 }

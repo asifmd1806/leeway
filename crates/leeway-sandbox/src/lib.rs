@@ -409,7 +409,8 @@ pub fn detect() -> Result<Backend, Problem> {
                 .stderr(std::process::Stdio::piped())
                 .output()
         };
-        let help = Command::new(&program).arg("--help").output().map(|o| String::from_utf8_lossy(&o.stdout).into_owned());
+        let help =
+            Command::new(&program).arg("--help").output().map(|o| String::from_utf8_lossy(&o.stdout).into_owned());
         let can_disable = help.as_deref().is_ok_and(|h| h.contains("--disable-userns"));
         let mut last = String::new();
         for disable in [can_disable, false] {

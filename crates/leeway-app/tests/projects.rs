@@ -30,7 +30,10 @@ fn projects_hold_sessions() {
     let registry: BaseRegistry = Arc::new(move |config, cwd, _| {
         let mut r = Registry::core(config, cwd);
         let m = m.clone();
-        r.add_provider("scripted", Arc::new(move |_: &leeway_core::Config| Ok(Box::new(m.clone()) as Box<dyn Provider>)));
+        r.add_provider(
+            "scripted",
+            Arc::new(move |_: &leeway_core::Config| Ok(Box::new(m.clone()) as Box<dyn Provider>)),
+        );
         Ok(r)
     });
     let (tx, rx) = mpsc::channel::<Value>();
@@ -43,7 +46,11 @@ fn projects_hold_sessions() {
 
     // Create: the name is cleaned, folders resolved; a project without a working folder is refused.
     let folder = |p: &std::path::Path| json!({"kind": "local", "path": p});
-    let made = call("create_project", json!({"name": " Billing ", "workdir": folder(&work), "sources": [folder(&api), folder(&ui)]})).unwrap();
+    let made = call(
+        "create_project",
+        json!({"name": " Billing ", "workdir": folder(&work), "sources": [folder(&api), folder(&ui)]}),
+    )
+    .unwrap();
     let id = made["id"].as_str().unwrap().to_string();
     assert_eq!(made["name"], "Billing");
     assert_eq!(made["workdir"], folder(&work));
@@ -62,11 +69,19 @@ fn projects_hold_sessions() {
     let refused = call("new_session", json!({"workdir": "", "project": remote["id"]})).unwrap_err();
     assert!(refused.contains("isn't connected"), "{refused}");
     // Its folder can move on that computer, not to another one.
-    let moved = call("update_project", json!({"id": remote["id"], "edit": {"workdir": {"kind": "ssh", "host": "box", "path": "/srv/app"}}})).unwrap();
+    let moved = call(
+        "update_project",
+        json!({"id": remote["id"], "edit": {"workdir": {"kind": "ssh", "host": "box", "path": "/srv/app"}}}),
+    )
+    .unwrap();
     assert_eq!(moved["workdir"]["path"], "/srv/app");
     let refused = call("update_project", json!({"id": remote["id"], "edit": {"workdir": folder(&work)}})).unwrap_err();
     assert!(refused.contains("computer"), "{refused}");
-    assert!(call("create_project", json!({"name": "Bad", "workdir": {"kind": "ssh", "host": "-oProxyCommand=x", "path": "/srv"}})).is_err());
+    assert!(call(
+        "create_project",
+        json!({"name": "Bad", "workdir": {"kind": "ssh", "host": "-oProxyCommand=x", "path": "/srv"}})
+    )
+    .is_err());
     call("remove_project", json!({"id": remote["id"]})).unwrap();
     let other = call("create_project", json!({"name": "Other", "workdir": folder(&ui)})).unwrap();
 
@@ -88,7 +103,10 @@ fn projects_hold_sessions() {
     let session_id = session_id.unwrap();
     let first = model.requests()[0][0].text();
     assert!(first.contains(&format!("working directory: {}", work.display())), "{first}");
-    assert!(first.contains(&format!("\n  {}", api.display())) && first.contains(&format!("\n  {}", ui.display())), "{first}");
+    assert!(
+        first.contains(&format!("\n  {}", api.display())) && first.contains(&format!("\n  {}", ui.display())),
+        "{first}"
+    );
 
     // It is listed under the project, and resumes as part of it.
     let rows = call("list_sessions", json!({"project": id})).unwrap();
@@ -112,12 +130,14 @@ fn projects_hold_sessions() {
     assert_eq!(call("list_sessions", json!({})).unwrap().as_array().unwrap().len(), 1);
 
     // Edit, pin and archive; pinned projects come first.
-    let edited = call("update_project", json!({"id": other["id"], "edit": {"name": "Front end", "pinned": true}})).unwrap();
+    let edited =
+        call("update_project", json!({"id": other["id"], "edit": {"name": "Front end", "pinned": true}})).unwrap();
     assert_eq!(edited["name"], "Front end");
     assert_eq!(call("list_projects", json!({})).unwrap()[0]["id"], other["id"]);
     let renamed = call("update_project", json!({"id": id, "edit": {"name": "front END"}}));
     assert!(renamed.unwrap_err().contains("already"));
-    let archived = call("update_project", json!({"id": id, "edit": {"archived": true, "sources": [folder(&api)]}})).unwrap();
+    let archived =
+        call("update_project", json!({"id": id, "edit": {"archived": true, "sources": [folder(&api)]}})).unwrap();
     assert_eq!(archived["archived"], true);
     assert_eq!(archived["sources"], json!([folder(&api)]));
 

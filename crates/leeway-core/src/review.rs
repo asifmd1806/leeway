@@ -111,7 +111,11 @@ pub struct Anchor {
 impl Anchor {
     /// "src/lib.rs, lines 40-42 (new)".
     pub fn label(&self) -> String {
-        let lines = if self.start == self.end { format!("line {}", self.start) } else { format!("lines {}-{}", self.start, self.end) };
+        let lines = if self.start == self.end {
+            format!("line {}", self.start)
+        } else {
+            format!("lines {}-{}", self.start, self.end)
+        };
         let side = match self.side {
             Side::Old => "old",
             Side::New => "new",
@@ -169,7 +173,10 @@ impl Thread {
     /// Open, with a comment of the person's newer than when it was last sent.
     pub fn has_unsent(&self) -> bool {
         self.status == Status::Open
-            && self.comments.iter().any(|c| c.author == Author::User && self.sent.is_none_or(|s| c.edited.unwrap_or(c.created) > s))
+            && self
+                .comments
+                .iter()
+                .any(|c| c.author == Author::User && self.sent.is_none_or(|s| c.edited.unwrap_or(c.created) > s))
     }
 }
 
@@ -258,7 +265,8 @@ fn same(a: &[impl AsRef<str>], b: &[impl AsRef<str>]) -> bool {
 
 /// How well the lines around index `i` (block of `n`) match the anchor's context: matching lines counted outwards.
 fn context_score(file: &[&str], i: usize, n: usize, a: &Anchor) -> usize {
-    let above = a.before.iter().rev().zip(file[..i].iter().rev()).take_while(|(x, y)| x.trim_end() == y.trim_end()).count();
+    let above =
+        a.before.iter().rev().zip(file[..i].iter().rev()).take_while(|(x, y)| x.trim_end() == y.trim_end()).count();
     let below = a.after.iter().zip(file[i + n..].iter()).take_while(|(x, y)| x.trim_end() == y.trim_end()).count();
     above + below
 }
@@ -320,7 +328,13 @@ pub fn store_path(repo: &Path) -> PathBuf {
     let full = repo.to_string_lossy();
     let name: String = repo
         .file_name()
-        .map(|n| n.to_string_lossy().chars().map(|c| if c.is_ascii_alphanumeric() || "._-".contains(c) { c } else { '_' }).take(40).collect())
+        .map(|n| {
+            n.to_string_lossy()
+                .chars()
+                .map(|c| if c.is_ascii_alphanumeric() || "._-".contains(c) { c } else { '_' })
+                .take(40)
+                .collect()
+        })
         .filter(|n: &String| !n.is_empty())
         .unwrap_or_else(|| "root".into());
     crate::config::home().join("reviews").join(format!("{name}-{:012x}.json", fnv(&full) & 0xffff_ffff_ffff))
@@ -411,7 +425,9 @@ impl Reviews {
     pub fn place_in(&self, thread: &Thread, diff: Option<&DiffRef>) -> Place {
         let a = &thread.anchor;
         let diff = diff.unwrap_or(&a.diff);
-        let text = self.side_text(a.side, &a.path, diff).or_else(|| a.old_path.as_deref().and_then(|p| self.side_text(a.side, p, diff)));
+        let text = self
+            .side_text(a.side, &a.path, diff)
+            .or_else(|| a.old_path.as_deref().and_then(|p| self.side_text(a.side, p, diff)));
         place(a, text.as_deref())
     }
 
@@ -430,7 +446,13 @@ impl Reviews {
     }
 
     /// Start a thread with the person's first comment.
-    pub fn add(&self, anchor: Anchor, body: &str, session_id: Option<&str>, project: Option<&str>) -> anyhow::Result<Thread> {
+    pub fn add(
+        &self,
+        anchor: Anchor,
+        body: &str,
+        session_id: Option<&str>,
+        project: Option<&str>,
+    ) -> anyhow::Result<Thread> {
         let mut anchor = check_anchor(anchor)?;
         let body = check_body(body)?;
         if anchor.diff.base_commit.is_none() {
@@ -444,7 +466,15 @@ impl Reviews {
             id: new_id("r"),
             status: Status::Open,
             anchor,
-            comments: vec![Comment { id: new_id("c"), author: Author::User, body, created: now, edited: None, session_id: None, extra: Map::new() }],
+            comments: vec![Comment {
+                id: new_id("c"),
+                author: Author::User,
+                body,
+                created: now,
+                edited: None,
+                session_id: None,
+                extra: Map::new(),
+            }],
             created: now,
             session_id: session_id.filter(|s| !s.is_empty()).map(str::to_string),
             project: project.filter(|s| !s.is_empty()).map(str::to_string),
@@ -481,7 +511,11 @@ impl Reviews {
         let body = check_body(body)?;
         self.change(|s| {
             let t = s.thread_mut(thread)?;
-            let c = t.comments.iter_mut().find(|c| c.id == comment).ok_or_else(|| anyhow::anyhow!("no comment {comment:?} in that thread"))?;
+            let c = t
+                .comments
+                .iter_mut()
+                .find(|c| c.id == comment)
+                .ok_or_else(|| anyhow::anyhow!("no comment {comment:?} in that thread"))?;
             anyhow::ensure!(c.author == Author::User, "only your own comments can be edited");
             if c.body != body {
                 c.body = body;
@@ -495,7 +529,11 @@ impl Reviews {
     pub fn delete(&self, thread: &str, comment: &str) -> anyhow::Result<Option<Thread>> {
         self.change(|s| {
             let t = s.thread_mut(thread)?;
-            let i = t.comments.iter().position(|c| c.id == comment).ok_or_else(|| anyhow::anyhow!("no comment {comment:?} in that thread"))?;
+            let i = t
+                .comments
+                .iter()
+                .position(|c| c.id == comment)
+                .ok_or_else(|| anyhow::anyhow!("no comment {comment:?} in that thread"))?;
             anyhow::ensure!(t.comments[i].author == Author::User, "only your own comments can be deleted");
             t.comments.remove(i);
             if t.comments.is_empty() {
@@ -507,7 +545,14 @@ impl Reviews {
     }
 
     /// Resolve or reopen a thread, with an optional comment first.
-    pub fn resolve(&self, thread: &str, by: Author, resolved: bool, body: Option<&str>, session_id: Option<&str>) -> anyhow::Result<Thread> {
+    pub fn resolve(
+        &self,
+        thread: &str,
+        by: Author,
+        resolved: bool,
+        body: Option<&str>,
+        session_id: Option<&str>,
+    ) -> anyhow::Result<Thread> {
         let body = body.filter(|b| !b.trim().is_empty()).map(check_body).transpose()?;
         self.change(|s| {
             let t = s.thread_mut(thread)?;
@@ -602,7 +647,14 @@ pub fn message(threads: &[(Thread, Place)], diff: &DiffRef) -> String {
         if n == 1 { "" } else { "s" }
     );
     for (i, (t, p)) in threads.iter().enumerate() {
-        out.push_str(&format!("\n\n{}. Thread {} · {}\n{}\n{}", i + 1, t.id, where_line(t, p), fence(&t.anchor.lines), conversation(t)));
+        out.push_str(&format!(
+            "\n\n{}. Thread {} · {}\n{}\n{}",
+            i + 1,
+            t.id,
+            where_line(t, p),
+            fence(&t.anchor.lines),
+            conversation(t)
+        ));
     }
     out
 }
@@ -651,28 +703,45 @@ impl Tool for ReviewTool {
                 let all = args.get("all").and_then(Value::as_bool).unwrap_or(false);
                 let list = reviews.placed(None, all).map_err(|e| e.to_string())?;
                 if list.is_empty() {
-                    return Ok(if all { "No review threads in this repository." } else { "No open review threads in this repository." }.into());
+                    return Ok(if all {
+                        "No review threads in this repository."
+                    } else {
+                        "No open review threads in this repository."
+                    }
+                    .into());
                 }
                 let parts: Vec<String> = list
                     .iter()
                     .map(|(t, p)| {
                         let state = if t.status == Status::Resolved { " [resolved]" } else { "" };
-                        format!("Thread {}{state} · {}\n{}\n{}", t.id, where_line(t, p), fence(&t.anchor.lines), conversation(t))
+                        format!(
+                            "Thread {}{state} · {}\n{}\n{}",
+                            t.id,
+                            where_line(t, p),
+                            fence(&t.anchor.lines),
+                            conversation(t)
+                        )
                     })
                     .collect();
                 return Ok(crate::util::truncate_middle(&parts.join("\n\n"), 30_000, None));
             }
             "reply" => {
                 need_thread()?;
-                reviews.reply(thread, Author::Agent, body, session.as_deref()).map(|_| format!("Replied to thread {thread}."))
+                reviews
+                    .reply(thread, Author::Agent, body, session.as_deref())
+                    .map(|_| format!("Replied to thread {thread}."))
             }
             "resolve" => {
                 need_thread()?;
-                reviews.resolve(thread, Author::Agent, true, Some(body), session.as_deref()).map(|_| format!("Resolved thread {thread}."))
+                reviews
+                    .resolve(thread, Author::Agent, true, Some(body), session.as_deref())
+                    .map(|_| format!("Resolved thread {thread}."))
             }
             "reopen" => {
                 need_thread()?;
-                reviews.resolve(thread, Author::Agent, false, Some(body), session.as_deref()).map(|_| format!("Reopened thread {thread}."))
+                reviews
+                    .resolve(thread, Author::Agent, false, Some(body), session.as_deref())
+                    .map(|_| format!("Reopened thread {thread}."))
             }
             other => return Err(format!("{TOOL}: unknown action {other:?}; use list, reply, resolve or reopen")),
         };
@@ -719,7 +788,11 @@ mod tests {
         // directly under it, so context scores tie and the nearest to line 5 (line 6) wins.
         assert_eq!(place(&a, Some(file)), Place { state: PlaceState::Moved, start: 6, end: 6 });
         let file = "fn two() {\nreturn x;\n}\nx\nx\nx\nx\nreturn x;";
-        assert_eq!(place(&a, Some(file)), Place { state: PlaceState::Moved, start: 2, end: 2 }, "context beats nearness");
+        assert_eq!(
+            place(&a, Some(file)),
+            Place { state: PlaceState::Moved, start: 2, end: 2 },
+            "context beats nearness"
+        );
     }
 
     fn reviews(tmp: &Path) -> Reviews {
@@ -777,7 +850,8 @@ mod tests {
         assert_eq!(t.extra["label"], "nit");
         assert_eq!(t.anchor.extra["hunk"], "@@ -1 +1 @@");
 
-        let user_comments: Vec<String> = t.comments.iter().filter(|c| c.author == Author::User).map(|c| c.id.clone()).collect();
+        let user_comments: Vec<String> =
+            t.comments.iter().filter(|c| c.author == Author::User).map(|c| c.id.clone()).collect();
         assert!(r.delete(&t.id, &t.comments[1].id).is_err(), "not the agent's");
         for (i, c) in user_comments.iter().enumerate() {
             let left = r.delete(&t.id, c).unwrap();
@@ -810,7 +884,15 @@ mod tests {
             extra: Map::new(),
         };
         for (author, body) in [(Author::User, "Rename a."), (Author::Agent, "To what?"), (Author::User, "count")] {
-            t.comments.push(Comment { id: "c".into(), author, body: body.into(), created: 0.0, edited: None, session_id: None, extra: Map::new() });
+            t.comments.push(Comment {
+                id: "c".into(),
+                author,
+                body: body.into(),
+                created: 0.0,
+                edited: None,
+                session_id: None,
+                extra: Map::new(),
+            });
         }
         let moved = Place { state: PlaceState::Moved, start: 7, end: 8 };
         let gone = Place { state: PlaceState::Outdated, start: 2, end: 3 };
@@ -834,7 +916,8 @@ mod tests {
         let tmp = tempfile::tempdir().unwrap();
         let dir = tmp.path();
         let git = |args: &[&str]| {
-            let ok = Command::new("git").arg("-C").arg(dir).args(args).output().map(|o| o.status.success()).unwrap_or(false);
+            let ok =
+                Command::new("git").arg("-C").arg(dir).args(args).output().map(|o| o.status.success()).unwrap_or(false);
             assert!(ok, "git {args:?}");
         };
         if Command::new("git").arg("--version").output().is_err() {

@@ -23,11 +23,10 @@ pub type Changed = Arc<dyn Fn() + Send + Sync>;
 
 /// The tools, for a bot's chat (not its threads): a session whose config names a bot persona and may start threads.
 pub fn tools_for(config: &leeway_core::Config, changed: Changed) -> Vec<Arc<dyn Tool>> {
-    let Some(bot) = (config.bot.is_some() && config.threads).then(|| config.project.clone()).flatten() else { return vec![] };
-    vec![
-        Arc::new(Suggest { bot: bot.clone() }),
-        Arc::new(Remove { bot, path: schedules::default_path(), changed }),
-    ]
+    let Some(bot) = (config.bot.is_some() && config.threads).then(|| config.project.clone()).flatten() else {
+        return vec![];
+    };
+    vec![Arc::new(Suggest { bot: bot.clone() }), Arc::new(Remove { bot, path: schedules::default_path(), changed })]
 }
 
 struct Suggest {
@@ -62,7 +61,11 @@ pub fn suggested(items: &[Item]) -> Vec<Value> {
     let shown: std::collections::HashSet<&str> = items
         .iter()
         .filter_map(|it| match it {
-            Item::ToolResult { call_id, output } if leeway_core::util::strip_output_header(output).starts_with(SHOWN) => Some(call_id.as_str()),
+            Item::ToolResult { call_id, output }
+                if leeway_core::util::strip_output_header(output).starts_with(SHOWN) =>
+            {
+                Some(call_id.as_str())
+            }
             _ => None,
         })
         .collect();
@@ -139,8 +142,14 @@ impl Tool for Suggest {
             return Err("that end time has passed; pick a later one".into());
         }
         let all = Schedules::load(&schedules::default_path()).map_err(|e| format!("{e:#}"))?;
-        if all.schedules.iter().any(|s| s.bot.as_deref() == Some(self.bot.as_str()) && s.name.eq_ignore_ascii_case(&name)) {
-            return Err(format!("there is already a routine named {name:?}; the person can change it under your Scheduled"));
+        if all
+            .schedules
+            .iter()
+            .any(|s| s.bot.as_deref() == Some(self.bot.as_str()) && s.name.eq_ignore_ascii_case(&name))
+        {
+            return Err(format!(
+                "there is already a routine named {name:?}; the person can change it under your Scheduled"
+            ));
         }
         let tz = jiff::tz::TimeZone::system();
         let until = ends.map(|e| format!(", until {}", schedules::local_label(e, &tz))).unwrap_or_default();
@@ -164,7 +173,8 @@ impl Remove {
 
     /// The bot's routine named `name` (ignoring case), or why there is none: the names it has.
     fn find(&self, all: &Schedules, name: &str) -> Result<Schedule, String> {
-        let mine: Vec<&Schedule> = all.schedules.iter().filter(|s| s.bot.as_deref() == Some(self.bot.as_str())).collect();
+        let mine: Vec<&Schedule> =
+            all.schedules.iter().filter(|s| s.bot.as_deref() == Some(self.bot.as_str())).collect();
         if let Some(s) = mine.iter().find(|s| s.name.eq_ignore_ascii_case(name)) {
             return Ok((*s).clone());
         }
@@ -246,4 +256,3 @@ impl Tool for Remove {
         Ok(format!("Removed the routine \"{}\". It won't run again; its past runs stay in this chat.", gone.name))
     }
 }
-

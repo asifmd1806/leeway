@@ -37,7 +37,11 @@ fn pick(config: &crate::Config, entries: &[crate::models_file::Entry]) -> Option
             })
         })?
         .1;
-    Some(HelperModel { provider: best.provider.clone(), model: best.model.clone(), reasoning_effort: best.efforts.first().cloned() })
+    Some(HelperModel {
+        provider: best.provider.clone(),
+        model: best.model.clone(),
+        reasoning_effort: best.efforts.first().cloned(),
+    })
 }
 
 /// Where the recent part of `items` starts: about `chars` characters from the end, at a message from the person if
@@ -84,7 +88,13 @@ pub fn suggest(
     let mut cfg = config.clone();
     cfg.stream = false;
     cfg.max_output_tokens = Some(cfg.max_output_tokens.map_or(1024, |m| m.min(1024)));
-    let req = Request { system: "You predict the next message a person sends to their coding agent.", items: &ask, tools: &[], config: &cfg, session_id };
+    let req = Request {
+        system: "You predict the next message a person sends to their coding agent.",
+        items: &ask,
+        tools: &[],
+        config: &cfg,
+        session_id,
+    };
     let resp = provider.complete(&req)?;
     let text: String = resp
         .items
@@ -111,7 +121,14 @@ mod tests {
             efforts: efforts.iter().map(|e| e.to_string()).collect(),
             default_effort: None,
             context_window: None,
-            pricing: Some(crate::meter::Pricing { input: per_m / 1e6, cached_input: 0.0, cache_write: None, output: per_m / 1e6, long: None, long_above: None }),
+            pricing: Some(crate::meter::Pricing {
+                input: per_m / 1e6,
+                cached_input: 0.0,
+                cache_write: None,
+                output: per_m / 1e6,
+                long: None,
+                long_above: None,
+            }),
             local: false,
             speed: None,
         };
@@ -119,8 +136,15 @@ mod tests {
         let big = priced("openai", "big", 10.0, &["low", "high"]);
         // Only the session's model: it makes the guess.
         assert_eq!(pick(&cfg, std::slice::from_ref(&big)), None);
-        let c = pick(&cfg, &[big.clone(), priced("groq", "small", 0.2, &["minimal", "low"]), priced("groq", "mid", 1.0, &[])]).unwrap();
-        assert_eq!((c.provider.as_str(), c.model.as_str(), c.reasoning_effort.as_deref()), ("groq", "small", Some("minimal")));
+        let c = pick(
+            &cfg,
+            &[big.clone(), priced("groq", "small", 0.2, &["minimal", "low"]), priced("groq", "mid", 1.0, &[])],
+        )
+        .unwrap();
+        assert_eq!(
+            (c.provider.as_str(), c.model.as_str(), c.reasoning_effort.as_deref()),
+            ("groq", "small", Some("minimal"))
+        );
         // Nothing cheaper than the session's model: the session's model.
         assert_eq!(pick(&cfg, &[big, priced("x", "dear", 20.0, &[])]), None);
     }

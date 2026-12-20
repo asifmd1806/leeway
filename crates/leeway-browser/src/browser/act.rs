@@ -164,7 +164,11 @@ impl Browsers {
             if start.elapsed() > CONTROL_WAIT {
                 bail!("The person still has control of this tab. Ask them to press Hand back when they're done.");
             }
-            st = self.changed.wait_timeout(st, Duration::from_millis(200)).map(|(g, _)| g).unwrap_or_else(|e| e.into_inner().0);
+            st = self
+                .changed
+                .wait_timeout(st, Duration::from_millis(200))
+                .map(|(g, _)| g)
+                .unwrap_or_else(|e| e.into_inner().0);
         }
     }
 
@@ -174,7 +178,9 @@ impl Browsers {
     pub fn find_ref(&self, tab: &str, r: &str) -> Result<Ref> {
         let t = self.tab(tab).ok_or_else(|| anyhow!("That browser tab is closed."))?;
         let r = r.trim().trim_start_matches("ref=");
-        t.refs.iter().find(|x| x.id == r).cloned().ok_or_else(|| anyhow!("The page has no {r} now; read it again with browser_snapshot and use the refs it gives."))
+        t.refs.iter().find(|x| x.id == r).cloned().ok_or_else(|| {
+            anyhow!("The page has no {r} now; read it again with browser_snapshot and use the refs it gives.")
+        })
     }
 
     /// A dialog the page waits on stops other actions until it's answered.
@@ -186,8 +192,13 @@ impl Browsers {
     }
 
     fn object_of(&self, conn: &Conn, cdp: &str, backend: i64) -> Result<String> {
-        let r = conn.call(Some(cdp), "DOM.resolveNode", json!({"backendNodeId": backend})).map_err(|_| anyhow!("That element is gone from the page; read it again with browser_snapshot."))?;
-        r["object"]["objectId"].as_str().map(str::to_string).ok_or_else(|| anyhow!("That element is gone from the page."))
+        let r = conn
+            .call(Some(cdp), "DOM.resolveNode", json!({"backendNodeId": backend}))
+            .map_err(|_| anyhow!("That element is gone from the page; read it again with browser_snapshot."))?;
+        r["object"]["objectId"]
+            .as_str()
+            .map(str::to_string)
+            .ok_or_else(|| anyhow!("That element is gone from the page."))
     }
 
     /// Run `function` with the element as `this` and `args`, and return its value.
@@ -221,7 +232,9 @@ impl Browsers {
             .flatten()
             .filter_map(|q| Rect::around(&q.as_array()?.iter().filter_map(Value::as_f64).collect::<Vec<_>>()))
             .find(|r| r.w >= 1.0 && r.h >= 1.0)
-            .ok_or_else(|| anyhow!("{} ({} \"{}\") isn't shown on the page, so it can't be reached.", rf.id, rf.role, rf.name))?;
+            .ok_or_else(|| {
+                anyhow!("{} ({} \"{}\") isn't shown on the page, so it can't be reached.", rf.id, rf.role, rf.name)
+            })?;
         if !mark {
             return Ok((rf, rect));
         }
@@ -235,7 +248,12 @@ impl Browsers {
     fn viewport(&self, conn: &Conn, cdp: &str) -> Result<Rect> {
         let m = conn.call(Some(cdp), "Page.getLayoutMetrics", json!({})).map_err(err)?;
         let v = &m["cssVisualViewport"];
-        Ok(Rect { x: v["pageX"].as_f64().unwrap_or(0.0), y: v["pageY"].as_f64().unwrap_or(0.0), w: v["clientWidth"].as_f64().unwrap_or(0.0), h: v["clientHeight"].as_f64().unwrap_or(0.0) })
+        Ok(Rect {
+            x: v["pageX"].as_f64().unwrap_or(0.0),
+            y: v["pageY"].as_f64().unwrap_or(0.0),
+            w: v["clientWidth"].as_f64().unwrap_or(0.0),
+            h: v["clientHeight"].as_f64().unwrap_or(0.0),
+        })
     }
 
     // ---- the pointer -----------------------------------------------------------------------------------------
@@ -248,7 +266,15 @@ impl Browsers {
         Ok(())
     }
 
-    fn mouse(&self, tab: &str, kind: &str, (x, y): (f64, f64), button: &str, clicks: u32, modifiers: i64) -> Result<()> {
+    fn mouse(
+        &self,
+        tab: &str,
+        kind: &str,
+        (x, y): (f64, f64),
+        button: &str,
+        clicks: u32,
+        modifiers: i64,
+    ) -> Result<()> {
         let buttons = match (kind, button) {
             ("mousePressed", "left") => 1,
             ("mousePressed", "right") => 2,
@@ -289,7 +315,13 @@ impl Browsers {
         for i in 1..=8 {
             let f = i as f64 / 8.0;
             let p = (start.0 + (end.0 - start.0) * f, start.1 + (end.1 - start.1) * f);
-            self.send_input(tab, &conn, &cdp, "Input.dispatchMouseEvent", json!({"type": "mouseMoved", "x": p.0, "y": p.1, "button": "left", "buttons": 1}))?;
+            self.send_input(
+                tab,
+                &conn,
+                &cdp,
+                "Input.dispatchMouseEvent",
+                json!({"type": "mouseMoved", "x": p.0, "y": p.1, "button": "left", "buttons": 1}),
+            )?;
             std::thread::sleep(Duration::from_millis(16));
         }
         self.mouse(tab, "mouseReleased", end, "left", 1, 0)?;
@@ -305,11 +337,20 @@ impl Browsers {
         let (conn, cdp) = self.conn_of(tab)?;
         let v = self.viewport(&conn, &cdp)?;
         let at = (v.w / 2.0, v.h / 2.0);
-        conn.call(Some(&cdp), "Input.dispatchMouseEvent", json!({"type": "mouseWheel", "x": at.0, "y": at.1, "deltaX": dx, "deltaY": dy})).map_err(err)?;
+        conn.call(
+            Some(&cdp),
+            "Input.dispatchMouseEvent",
+            json!({"type": "mouseWheel", "x": at.0, "y": at.1, "deltaX": dx, "deltaY": dy}),
+        )
+        .map_err(err)?;
         std::thread::sleep(Duration::from_millis(250));
-        let where_ = self.eval(tab, "[Math.round(scrollY), Math.max(0, document.documentElement.scrollHeight - innerHeight)]").unwrap_or(Value::Null);
+        let where_ = self
+            .eval(tab, "[Math.round(scrollY), Math.max(0, document.documentElement.scrollHeight - innerHeight)]")
+            .unwrap_or(Value::Null);
         Ok(match (where_[0].as_i64(), where_[1].as_i64()) {
-            (Some(y), Some(max)) if max > 0 => format!("Scrolled; the page is {}% of the way down.", (y * 100 / max).clamp(0, 100)),
+            (Some(y), Some(max)) if max > 0 => {
+                format!("Scrolled; the page is {}% of the way down.", (y * 100 / max).clamp(0, 100))
+            }
             _ => "Scrolled.".into(),
         })
     }
@@ -339,7 +380,9 @@ impl Browsers {
             for (i, c) in text.chars().enumerate() {
                 // The person took the tab: stop here rather than type over what they do.
                 if self.tab(tab).is_some_and(|t| t.person) {
-                    bail!("The person took control of the tab after {i} of {total} characters; nothing more was typed.");
+                    bail!(
+                        "The person took control of the tab after {i} of {total} characters; nothing more was typed."
+                    );
                 }
                 if c == '\n' {
                     self.key(tab, &conn, &cdp, "Enter", 0)?;
@@ -378,7 +421,8 @@ impl Browsers {
             }
             bail!("{}: {e}", rf.id);
         }
-        let picked = v["picked"].as_array().into_iter().flatten().filter_map(Value::as_str).map(str::to_string).collect();
+        let picked =
+            v["picked"].as_array().into_iter().flatten().filter_map(Value::as_str).map(str::to_string).collect();
         Ok((rf, picked))
     }
 
@@ -390,20 +434,34 @@ impl Browsers {
         for m in &mods {
             held |= modifier_bit(m);
             let (k, code, vk, _) = key_def(m).unwrap_or_default();
-            self.send_input(tab, &conn, &cdp, "Input.dispatchKeyEvent", json!({"type": "rawKeyDown", "key": k, "code": code, "windowsVirtualKeyCode": vk, "modifiers": held}))?;
+            self.send_input(
+                tab,
+                &conn,
+                &cdp,
+                "Input.dispatchKeyEvent",
+                json!({"type": "rawKeyDown", "key": k, "code": code, "windowsVirtualKeyCode": vk, "modifiers": held}),
+            )?;
         }
         self.key(tab, &conn, &cdp, &key, held)?;
         for m in mods.iter().rev() {
             held &= !modifier_bit(m);
             let (k, code, vk, _) = key_def(m).unwrap_or_default();
-            self.send_input(tab, &conn, &cdp, "Input.dispatchKeyEvent", json!({"type": "keyUp", "key": k, "code": code, "windowsVirtualKeyCode": vk, "modifiers": held}))?;
+            self.send_input(
+                tab,
+                &conn,
+                &cdp,
+                "Input.dispatchKeyEvent",
+                json!({"type": "keyUp", "key": k, "code": code, "windowsVirtualKeyCode": vk, "modifiers": held}),
+            )?;
         }
         Ok(())
     }
 
     /// One key down and up, with `modifiers` held.
     fn key(&self, tab: &str, conn: &Conn, cdp: &str, name: &str, modifiers: i64) -> Result<()> {
-        let (mut key, code, vk, mut text) = key_def(name).ok_or_else(|| anyhow!("Unknown key {name:?}. Use names like Enter, Tab, Escape, ArrowDown, or one character."))?;
+        let (mut key, code, vk, mut text) = key_def(name).ok_or_else(|| {
+            anyhow!("Unknown key {name:?}. Use names like Enter, Tab, Escape, ArrowDown, or one character.")
+        })?;
         if modifiers & 8 != 0 && key.chars().count() == 1 {
             key = key.to_uppercase();
             if !text.is_empty() {
@@ -466,7 +524,11 @@ impl Browsers {
             Some(r) => {
                 let rf = self.find_ref(tab, r)?;
                 let (conn, cdp) = self.conn_of(tab)?;
-                let f = if function { format!("function () {{ return ({code})(this); }}") } else { format!("function () {{ const el = this; return ({code}); }}") };
+                let f = if function {
+                    format!("function () {{ return ({code})(this); }}")
+                } else {
+                    format!("function () {{ const el = this; return ({code}); }}")
+                };
                 self.on_element(&conn, &cdp, rf.backend_node, &f, vec![])
             }
         }
@@ -476,7 +538,11 @@ impl Browsers {
     pub fn emulate(&self, tab: &str, size: Option<Emulation>, scheme: Option<&str>) -> Result<()> {
         let (conn, cdp) = self.conn_of(tab)?;
         self.update(tab, |t| t.emulate = size);
-        let _ = conn.call(Some(&cdp), "Emulation.setTouchEmulationEnabled", json!({"enabled": size.is_some_and(|s| s.mobile)}));
+        let _ = conn.call(
+            Some(&cdp),
+            "Emulation.setTouchEmulationEnabled",
+            json!({"enabled": size.is_some_and(|s| s.mobile)}),
+        );
         let panel = self.tab(tab).and_then(|t| t.panel);
         match (size, panel) {
             (_, Some((w, h, scale))) => self.show(tab, w, h, scale)?,
@@ -489,7 +555,12 @@ impl Browsers {
         }
         if let Some(s) = scheme {
             let value = if s == "light" || s == "dark" { s } else { "" };
-            conn.call(Some(&cdp), "Emulation.setEmulatedMedia", json!({"features": [{"name": "prefers-color-scheme", "value": value}]})).map_err(err)?;
+            conn.call(
+                Some(&cdp),
+                "Emulation.setEmulatedMedia",
+                json!({"features": [{"name": "prefers-color-scheme", "value": value}]}),
+            )
+            .map_err(err)?;
         }
         Ok(())
     }
@@ -506,17 +577,22 @@ impl Browsers {
         let mut params = json!({"format": "png"});
         if let Some(rc) = rect {
             let v = self.viewport(&conn, &cdp)?;
-            params["clip"] = json!({"x": rc.x + v.x, "y": rc.y + v.y, "width": rc.w.max(1.0), "height": rc.h.max(1.0), "scale": 1});
+            params["clip"] =
+                json!({"x": rc.x + v.x, "y": rc.y + v.y, "width": rc.w.max(1.0), "height": rc.h.max(1.0), "scale": 1});
         } else if full {
             let m = conn.call(Some(&cdp), "Page.getLayoutMetrics", json!({})).map_err(err)?;
             let size = &m["cssContentSize"];
-            let (w, h) = (size["width"].as_f64().unwrap_or(1280.0), size["height"].as_f64().unwrap_or(800.0).min(8000.0));
+            let (w, h) =
+                (size["width"].as_f64().unwrap_or(1280.0), size["height"].as_f64().unwrap_or(800.0).min(8000.0));
             params["clip"] = json!({"x": 0, "y": 0, "width": w, "height": h, "scale": 1});
             params["captureBeyondViewport"] = json!(true);
         }
-        let shot = conn.call_timeout(Some(&cdp), "Page.captureScreenshot", params, Duration::from_secs(30)).map_err(err)?;
+        let shot =
+            conn.call_timeout(Some(&cdp), "Page.captureScreenshot", params, Duration::from_secs(30)).map_err(err)?;
         let data = shot["data"].as_str().ok_or_else(|| anyhow!("The browser sent no picture"))?;
-        base64::engine::general_purpose::STANDARD.decode(data).map_err(|e| anyhow!("The browser's picture didn't decode: {e}"))
+        base64::engine::general_purpose::STANDARD
+            .decode(data)
+            .map_err(|e| anyhow!("The browser's picture didn't decode: {e}"))
     }
 
     /// A small picture of what the tab shows, with the box of `r` on it, for the card that asks the person.
@@ -565,7 +641,12 @@ impl Browsers {
 
     /// The tab, for the tools that describe what the agent is about to do.
     pub fn tab_of(&self, session: &str, args: &Value) -> Option<Tab> {
-        let id = args.get("tab").and_then(Value::as_str).filter(|s| !s.is_empty()).map(str::to_string).or_else(|| self.current(session))?;
+        let id = args
+            .get("tab")
+            .and_then(Value::as_str)
+            .filter(|s| !s.is_empty())
+            .map(str::to_string)
+            .or_else(|| self.current(session))?;
         self.tab(&id).filter(|t| t.owner.session == session)
     }
 }
@@ -576,7 +657,9 @@ fn is_function(code: &str) -> bool {
     c.starts_with("function") || c.starts_with("async ") || c.starts_with("async(") || {
         // `() => …`, `(el) => …`, `el => …`
         let head = c.split("=>").next().unwrap_or("");
-        c.contains("=>") && (head.trim_start().starts_with('(') || head.trim().chars().all(|ch| ch.is_alphanumeric() || ch == '_' || ch == '$'))
+        c.contains("=>")
+            && (head.trim_start().starts_with('(')
+                || head.trim().chars().all(|ch| ch.is_alphanumeric() || ch == '_' || ch == '$'))
     }
 }
 
@@ -632,7 +715,8 @@ pub fn parse_combo(combo: &str) -> Result<(Vec<String>, String)> {
 
 /// A key's name, code, Windows key code and the text it types.
 pub fn key_def(name: &str) -> Option<(String, String, i64, String)> {
-    let special = |key: &str, code: &str, vk: i64, text: &str| Some((key.to_string(), code.to_string(), vk, text.to_string()));
+    let special =
+        |key: &str, code: &str, vk: i64, text: &str| Some((key.to_string(), code.to_string(), vk, text.to_string()));
     let lower = name.to_lowercase();
     match lower.as_str() {
         "enter" | "return" => return special("Enter", "Enter", 13, "\r"),

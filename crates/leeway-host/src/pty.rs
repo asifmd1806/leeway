@@ -162,7 +162,8 @@ pub fn terminal_env(app_env: &[(String, String)], local: bool, locale: Option<&s
     }
     // An AppImage's runtime puts its own folder in front of library and data paths; the person's programs shouldn't
     // look there.
-    if let Some(appdir) = get("APPIMAGE").and(get("APPDIR")).map(|d| d.trim_end_matches('/')).filter(|d| !d.is_empty()) {
+    if let Some(appdir) = get("APPIMAGE").and(get("APPDIR")).map(|d| d.trim_end_matches('/')).filter(|d| !d.is_empty())
+    {
         for key in ["APPIMAGE", "APPDIR", "ARGV0", "OWD"] {
             if get(key).is_some() {
                 out.push(EnvChange::Remove(key.into()));
@@ -183,12 +184,17 @@ pub fn terminal_env(app_env: &[(String, String)], local: bool, locale: Option<&s
     }
     // `npm run` puts the project's node_modules/.bin first.
     if get("npm_lifecycle_event").is_some() && !(cfg!(target_os = "macos") && local) {
-        if let Some(path) = out.iter().rev().find_map(|c| match c {
-            EnvChange::Set(k, v) if k == "PATH" => Some(v.clone()),
-            _ => None,
-        }).or_else(|| get("PATH").map(str::to_string))
+        if let Some(path) = out
+            .iter()
+            .rev()
+            .find_map(|c| match c {
+                EnvChange::Set(k, v) if k == "PATH" => Some(v.clone()),
+                _ => None,
+            })
+            .or_else(|| get("PATH").map(str::to_string))
         {
-            let kept: Vec<&str> = path.split(':').filter(|p| !p.trim_end_matches('/').ends_with("node_modules/.bin")).collect();
+            let kept: Vec<&str> =
+                path.split(':').filter(|p| !p.trim_end_matches('/').ends_with("node_modules/.bin")).collect();
             out.push(EnvChange::Set("PATH".into(), kept.join(":")));
         }
     }
@@ -198,7 +204,10 @@ pub fn terminal_env(app_env: &[(String, String)], local: bool, locale: Option<&s
     out.push(EnvChange::Set("TERM".into(), "xterm-256color".into()));
     out.push(EnvChange::Set("COLORTERM".into(), "truecolor".into()));
     out.push(EnvChange::Set("TERM_PROGRAM".into(), "Leeway".into()));
-    out.push(EnvChange::Set("TERM_PROGRAM_VERSION".into(), crate::install::release().unwrap_or(env!("CARGO_PKG_VERSION")).into()));
+    out.push(EnvChange::Set(
+        "TERM_PROGRAM_VERSION".into(),
+        crate::install::release().unwrap_or(env!("CARGO_PKG_VERSION")).into(),
+    ));
     if let Some(lang) = locale.map(str::trim).filter(|l| !l.is_empty()) {
         if !has_locale(|k| get(k).map(str::to_string)) {
             out.push(EnvChange::Set("LANG".into(), lang.into()));
@@ -311,7 +320,11 @@ pub fn local_shell(shell: &Shell) -> (String, Vec<String>) {
     if cfg!(windows) {
         let program = chosen.unwrap_or_else(|| "powershell.exe".into());
         let lower = program.to_ascii_lowercase();
-        let args = if lower.ends_with("powershell.exe") || lower.ends_with("pwsh.exe") || lower == "powershell" || lower == "pwsh" {
+        let args = if lower.ends_with("powershell.exe")
+            || lower.ends_with("pwsh.exe")
+            || lower == "powershell"
+            || lower == "pwsh"
+        {
             vec!["-NoLogo".to_string()]
         } else {
             vec![]
@@ -364,7 +377,12 @@ mod tests {
     fn a_local_shell_runs_in_the_folder_and_ends() {
         let dir = tempfile::tempdir().unwrap();
         let place = Place::local(dir.path());
-        let mut t = spawn(&place, Size { cols: 80, rows: 24 }, &Shell { program: Some("/bin/sh".into()), ..Default::default() }).unwrap();
+        let mut t = spawn(
+            &place,
+            Size { cols: 80, rows: 24 },
+            &Shell { program: Some("/bin/sh".into()), ..Default::default() },
+        )
+        .unwrap();
         t.resizer.resize(Size { cols: 100, rows: 30 }).unwrap();
         t.writer.write_all(b"pwd; stty size; exit 7\n").unwrap();
         t.writer.flush().unwrap();
@@ -467,7 +485,10 @@ mod tests {
         assert_eq!(set(&c, "TERM"), Some("xterm-256color"));
         assert_eq!(set(&c, "COLORTERM"), Some("truecolor"));
         assert_eq!(set(&c, "TERM_PROGRAM"), Some("Leeway"));
-        assert_eq!(set(&c, "TERM_PROGRAM_VERSION"), Some(crate::install::release().unwrap_or(env!("CARGO_PKG_VERSION"))));
+        assert_eq!(
+            set(&c, "TERM_PROGRAM_VERSION"),
+            Some(crate::install::release().unwrap_or(env!("CARGO_PKG_VERSION")))
+        );
         if cfg!(target_os = "macos") {
             assert_eq!(set(&c, "PATH"), Some(MAC_LAUNCH_PATH));
         } else {
@@ -521,8 +542,15 @@ mod tests {
         std::env::set_var("ITERM_SESSION_ID", "w0t0p0");
         std::env::set_var("LEEWAY_PTY_TEST_KEEP", "kept");
         let dir = tempfile::tempdir().unwrap();
-        let mut t = spawn(&Place::local(dir.path()), Size { cols: 80, rows: 24 }, &Shell { program: Some("/bin/sh".into()), ..Default::default() }).unwrap();
-        t.writer.write_all(b"echo \"[${ITERM_SESSION_ID-none}][$TERM_PROGRAM][$LEEWAY_PTY_TEST_KEEP]\"; exit 0\n").unwrap();
+        let mut t = spawn(
+            &Place::local(dir.path()),
+            Size { cols: 80, rows: 24 },
+            &Shell { program: Some("/bin/sh".into()), ..Default::default() },
+        )
+        .unwrap();
+        t.writer
+            .write_all(b"echo \"[${ITERM_SESSION_ID-none}][$TERM_PROGRAM][$LEEWAY_PTY_TEST_KEEP]\"; exit 0\n")
+            .unwrap();
         t.writer.flush().unwrap();
         let mut reader = t.reader;
         let (tx, rx) = std::sync::mpsc::channel();

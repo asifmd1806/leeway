@@ -147,7 +147,9 @@ fn anthropic_stream_with_thinking_and_tools() {
     assert_eq!(texts(&d), "On it.");
     assert!(d.contains(&Delta::Reasoning("hmm".into())));
     assert_eq!(r.items.len(), 3);
-    assert!(matches!(&r.items[0], Item::Reasoning { data, .. } if data["signature"] == "sig" && data["thinking"] == "hmm"));
+    assert!(
+        matches!(&r.items[0], Item::Reasoning { data, .. } if data["signature"] == "sig" && data["thinking"] == "hmm")
+    );
     assert!(matches!(&r.items[2], Item::ToolCall { arguments, .. } if arguments.contains("pwd")));
     assert_eq!(r.usage.output_tokens, 30);
     assert_eq!(r.usage.cached_tokens, 100);

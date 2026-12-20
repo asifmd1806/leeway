@@ -211,7 +211,8 @@ impl Store {
     }
     /// The folder a plugin may keep data in.
     pub fn data_dir(&self, id: &str) -> PathBuf {
-        let safe: String = id.chars().map(|c| if c.is_ascii_alphanumeric() || c == '_' || c == '-' { c } else { '-' }).collect();
+        let safe: String =
+            id.chars().map(|c| if c.is_ascii_alphanumeric() || c == '_' || c == '-' { c } else { '-' }).collect();
         self.root.join("plugin-data").join(safe)
     }
 
@@ -261,9 +262,14 @@ impl Store {
 
     fn no_marketplace(&self, name: &str, known: &BTreeMap<String, Known>) -> anyhow::Error {
         if known.is_empty() {
-            anyhow::anyhow!("no marketplace called {name}; none is added yet (leeway plugin marketplace add OWNER/REPO)")
+            anyhow::anyhow!(
+                "no marketplace called {name}; none is added yet (leeway plugin marketplace add OWNER/REPO)"
+            )
         } else {
-            anyhow::anyhow!("no marketplace called {name}; added: {}", known.keys().cloned().collect::<Vec<_>>().join(", "))
+            anyhow::anyhow!(
+                "no marketplace called {name}; added: {}",
+                known.keys().cloned().collect::<Vec<_>>().join(", ")
+            )
         }
     }
 
@@ -306,7 +312,11 @@ impl Store {
     }
 
     /// Fetch what `source` names into a scratch folder (or nothing, for a local one) and read its marketplace.
-    fn fetch_market(&self, source: &MarketSource, scratch: &Path) -> anyhow::Result<(Marketplace, PathBuf, Option<String>)> {
+    fn fetch_market(
+        &self,
+        source: &MarketSource,
+        scratch: &Path,
+    ) -> anyhow::Result<(Marketplace, PathBuf, Option<String>)> {
         match source {
             MarketSource::Github { repo, git_ref } => {
                 let dir = scratch.join("clone");
@@ -339,7 +349,9 @@ impl Store {
         let (market, fetched, revision) = self.fetch_market(&source, &scratch.0)?;
         let name = market.name.clone();
         if name == LOCAL {
-            anyhow::bail!("the marketplace name \"{LOCAL}\" is kept for plugins installed from a folder; this one can't be added");
+            anyhow::bail!(
+                "the marketplace name \"{LOCAL}\" is kept for plugins installed from a folder; this one can't be added"
+            );
         }
         let mut known = self.known()?;
         let added_at = match known.get(&name) {
@@ -441,7 +453,9 @@ impl Store {
         let e = m.entry(name).ok_or_else(|| anyhow::anyhow!("the {market} marketplace has no plugin called {name}"))?;
         let source = e.source.clone().map_err(|why| anyhow::anyhow!("{name}@{market} can't be read: {why}"))?;
         if let PluginSource::Local { path } = &source {
-            let dir = inside(&m.root, path).filter(|p| p.is_dir()).ok_or_else(|| anyhow::anyhow!("{path} is not a folder in the {market} marketplace"))?;
+            let dir = inside(&m.root, path)
+                .filter(|p| p.is_dir())
+                .ok_or_else(|| anyhow::anyhow!("{path} is not a folder in the {market} marketplace"))?;
             return Ok(Bundle::read(&dir, Some(&e.raw))?.summary());
         }
         if matches!(source, PluginSource::Npm { .. }) {
@@ -473,7 +487,10 @@ impl Store {
         match hits.as_slice() {
             [one] => Ok((*one).clone()),
             [] => anyhow::bail!("no installed plugin called {spec} (leeway plugin list shows them)"),
-            many => anyhow::bail!("{spec} is installed from more than one marketplace: {}", many.iter().map(|r| r.id()).collect::<Vec<_>>().join(", ")),
+            many => anyhow::bail!(
+                "{spec} is installed from more than one marketplace: {}",
+                many.iter().map(|r| r.id()).collect::<Vec<_>>().join(", ")
+            ),
         }
     }
 
@@ -531,7 +548,13 @@ impl Store {
     }
 
     /// Fetch a plugin's files into a scratch folder named `hint`. Returns the folder and the commit or checksum.
-    fn fetch_plugin(&self, source: &PluginSource, market: Option<&Marketplace>, hint: &str, scratch: &Path) -> anyhow::Result<(PathBuf, Option<String>)> {
+    fn fetch_plugin(
+        &self,
+        source: &PluginSource,
+        market: Option<&Marketplace>,
+        hint: &str,
+        scratch: &Path,
+    ) -> anyhow::Result<(PathBuf, Option<String>)> {
         let dest = scratch.join("plugin").join(hint);
         let (from, revision) = match source {
             PluginSource::Local { path } => {
@@ -551,7 +574,9 @@ impl Store {
                 let clone = scratch.join("clone");
                 let rev = fetch::git_clone(url, git_ref.as_deref(), sha.as_deref(), &clone)?;
                 let dir = match path {
-                    Some(p) => inside(&clone, p).filter(|d| d.is_dir()).ok_or_else(|| anyhow::anyhow!("{url} has no folder {p}"))?,
+                    Some(p) => inside(&clone, p)
+                        .filter(|d| d.is_dir())
+                        .ok_or_else(|| anyhow::anyhow!("{url} has no folder {p}"))?,
                     None => clone,
                 };
                 (dir, Some(rev))
@@ -628,14 +653,7 @@ impl Store {
         let _ = std::fs::create_dir_all(self.data_dir(&id));
         records.insert(id.clone(), rec.clone());
         self.save_records(records)?;
-        Ok(Report {
-            id,
-            version,
-            enabled: rec.enabled,
-            hooks_allowed,
-            changed,
-            summary: bundle.summary(),
-        })
+        Ok(Report { id, version, enabled: rec.enabled, hooks_allowed, changed, summary: bundle.summary() })
     }
 
     /// Remove an installed plugin, its files and its data folder.
@@ -666,7 +684,11 @@ impl Store {
         }
         let known = self.known()?;
         let k = known.get(&rec.marketplace).ok_or_else(|| {
-            anyhow::anyhow!("the {} marketplace it came from was removed; add it again to update {}", rec.marketplace, rec.name)
+            anyhow::anyhow!(
+                "the {} marketplace it came from was removed; add it again to update {}",
+                rec.marketplace,
+                rec.name
+            )
         })?;
         if !k.source.is_local() {
             self.update_marketplace(&rec.marketplace)?;
@@ -776,14 +798,18 @@ pub fn direct_source(spec: &str, cwd: &Path) -> anyhow::Result<PluginSource> {
         MarketSource::Git { url, git_ref } => Ok(PluginSource::Git { url, git_ref, sha: None, path: None }),
         MarketSource::Directory { path } => Ok(PluginSource::Folder { path }),
         MarketSource::File { .. } | MarketSource::Url { .. } => {
-            anyhow::bail!("{spec} is a file; a plugin is a folder (add a marketplace file with leeway plugin marketplace add)")
+            anyhow::bail!(
+                "{spec} is a file; a plugin is a folder (add a marketplace file with leeway plugin marketplace add)"
+            )
         }
     }
 }
 
 /// A folder name for a plugin's files before its manifest names it.
 fn name_hint(source: &PluginSource) -> String {
-    let last = |s: &str| s.trim_end_matches('/').trim_end_matches(".git").rsplit(['/', ':']).next().unwrap_or("plugin").to_string();
+    let last = |s: &str| {
+        s.trim_end_matches('/').trim_end_matches(".git").rsplit(['/', ':']).next().unwrap_or("plugin").to_string()
+    };
     let raw = match source {
         PluginSource::Local { path } => last(path),
         PluginSource::Folder { path } => path.file_name().and_then(|n| n.to_str()).unwrap_or("plugin").to_string(),
@@ -792,8 +818,15 @@ fn name_hint(source: &PluginSource) -> String {
         PluginSource::Npm { package, .. } => last(package),
         PluginSource::Archive { url, .. } => last(url.trim_end_matches(".zip")),
     };
-    let clean: String = raw.chars().map(|c| if c.is_ascii_alphanumeric() || c == '_' || c == '-' || c == '.' { c } else { '-' }).collect();
-    if valid_name(&clean) { clean } else { "plugin".into() }
+    let clean: String = raw
+        .chars()
+        .map(|c| if c.is_ascii_alphanumeric() || c == '_' || c == '-' || c == '.' { c } else { '-' })
+        .collect();
+    if valid_name(&clean) {
+        clean
+    } else {
+        "plugin".into()
+    }
 }
 
 #[cfg(test)]

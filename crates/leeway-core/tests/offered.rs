@@ -17,7 +17,11 @@ struct Switchable {
 
 impl Tool for Switchable {
     fn spec(&self) -> ToolSpec {
-        ToolSpec { name: "switchable".into(), description: "A tool that can be turned off.".into(), parameters: json!({"type": "object", "properties": {}}) }
+        ToolSpec {
+            name: "switchable".into(),
+            description: "A tool that can be turned off.".into(),
+            parameters: json!({"type": "object", "properties": {}}),
+        }
     }
     fn call(&self, _args: &Value, _ctx: &ToolContext<'_>) -> Result<String, String> {
         self.ran.fetch_add(1, Ordering::SeqCst);
@@ -55,7 +59,11 @@ fn a_tool_turned_off_is_not_offered_and_not_run() {
     agent.submit("Use it again.", vec![]).unwrap();
     assert_eq!(ran.load(Ordering::SeqCst), 1);
     let last = provider.requests().pop().unwrap();
-    assert!(last.iter().any(|i| i.text().contains("switchable is turned off")), "{:?}", last.iter().map(|i| i.text()).collect::<Vec<_>>());
+    assert!(
+        last.iter().any(|i| i.text().contains("switchable is turned off")),
+        "{:?}",
+        last.iter().map(|i| i.text()).collect::<Vec<_>>()
+    );
 
     // And back on.
     on.store(true, Ordering::SeqCst);

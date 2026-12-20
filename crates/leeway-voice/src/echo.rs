@@ -131,7 +131,9 @@ mod tests {
         let person = voice_like(n, 99);
         // The room: the speaker heard 40 ms late at half strength, with a weaker bounce at 90 ms.
         let echo: Vec<f32> = (0..n)
-            .map(|i| 0.5 * i.checked_sub(640).map_or(0.0, |j| far[j]) + 0.2 * i.checked_sub(1440).map_or(0.0, |j| far[j]))
+            .map(|i| {
+                0.5 * i.checked_sub(640).map_or(0.0, |j| far[j]) + 0.2 * i.checked_sub(1440).map_or(0.0, |j| far[j])
+            })
             .collect();
         // The person talks in the last two seconds only.
         let near: Vec<f32> = (0..n).map(|i| echo[i] + if i >= RATE * 6 { person[i] } else { 0.0 }).collect();
@@ -159,4 +161,3 @@ mod tests {
         assert!(kept > 0.3, "person kept: {kept}");
     }
 }
-

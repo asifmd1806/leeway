@@ -81,7 +81,9 @@ impl Backend {
             let Ok(list) = list else { continue };
             self.host_terms.keep_only(&key, &list.iter().map(|t| t.id).collect::<Vec<_>>());
             for t in list {
-                let Some(ours) = t.project.as_deref().and_then(|theirs| self.on_host.our_project(&key, theirs)) else { continue };
+                let Some(ours) = t.project.as_deref().and_then(|theirs| self.on_host.our_project(&key, theirs)) else {
+                    continue;
+                };
                 let Some(p) = store.projects.iter().find(|p| p.id == ours) else { continue };
                 let id = self.host_terms.ours(&key, t.id).unwrap_or_else(|| {
                     let id = self.terminals.new_id();

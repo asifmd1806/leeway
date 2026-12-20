@@ -24,7 +24,13 @@ impl Agent {
         } else {
             None
         };
-        let cp = crate::undo::Checkpoint { text: text.to_string(), items: self.items.clone(), snapshot, time: now(), plan: self.plan() };
+        let cp = crate::undo::Checkpoint {
+            text: text.to_string(),
+            items: self.items.clone(),
+            snapshot,
+            time: now(),
+            plan: self.plan(),
+        };
         if let Err(e) = crate::undo::Checkpoints::new(&self.session.state_dir()).push(&cp) {
             self.session.journal("checkpoint_error", json!({"error": e.to_string()}));
         }
@@ -92,7 +98,10 @@ impl Agent {
         self.session.journal("rewind", json!({"message": text, "items": self.items.len(), "files": false}));
         self.save_meta();
         // Only tools change files: with none run since, there is nothing to put back.
-        let files_note = tools_ran.then(|| "files the agent changed after that message were not put back: the undo history has no copy of them".to_string());
+        let files_note = tools_ran.then(|| {
+            "files the agent changed after that message were not put back: the undo history has no copy of them"
+                .to_string()
+        });
         Ok(Undone { text, files: None, files_note })
     }
 
@@ -102,9 +111,13 @@ impl Agent {
         let mut files_note = self.snapshots_off.clone().map(|why| format!("files were not restored: {why}"));
         if let Some(commit) = &cp.snapshot {
             let snaps = crate::undo::Snapshots::new(&self.session.state_dir(), &self.workdir);
-            match snaps.changed_since(commit).and_then(|changed| snaps.restore(commit).map(|before| (changed, before))) {
+            match snaps.changed_since(commit).and_then(|changed| snaps.restore(commit).map(|before| (changed, before)))
+            {
                 Ok((changed, before)) => {
-                    self.session.journal("undo_files", json!({"restored_to": commit, "saved_before": before, "files": changed}));
+                    self.session.journal(
+                        "undo_files",
+                        json!({"restored_to": commit, "saved_before": before, "files": changed}),
+                    );
                     files = Some(changed);
                 }
                 Err(e) => files_note = Some(format!("files were not restored: {e}")),

@@ -169,7 +169,11 @@ impl Place {
     pub fn name(&self) -> String {
         let p = self.path.trim_end_matches(['/', '\\']);
         let last = p.rsplit(['/', '\\']).next().unwrap_or("");
-        if last.is_empty() { self.path.clone() } else { last.to_string() }
+        if last.is_empty() {
+            self.path.clone()
+        } else {
+            last.to_string()
+        }
     }
 
     /// A folder inside this one, by a relative path.
@@ -241,7 +245,10 @@ impl Place {
         match self.host {
             Host::Local => std::fs::write(Path::new(&self.path).join(&rel), bytes),
             Host::Ssh { .. } => {
-                let out = self.exec_with(&["sh", "-c", "cat > \"$1\"", "sh", &rel], &Exec { stdin: Some(bytes), timeout: None })?;
+                let out = self.exec_with(
+                    &["sh", "-c", "cat > \"$1\"", "sh", &rel],
+                    &Exec { stdin: Some(bytes), timeout: None },
+                )?;
                 checked(out, &rel).map(|_| ())
             }
         }
@@ -338,7 +345,9 @@ pub fn no_window(_cmd: &mut Command) {}
 
 /// Run a prepared command to the end (or the time limit), collecting its output.
 fn run(mut cmd: Command, opts: &Exec) -> io::Result<Output> {
-    cmd.stdin(if opts.stdin.is_some() { Stdio::piped() } else { Stdio::null() }).stdout(Stdio::piped()).stderr(Stdio::piped());
+    cmd.stdin(if opts.stdin.is_some() { Stdio::piped() } else { Stdio::null() })
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped());
     let mut child = cmd.spawn()?;
     if let (Some(bytes), Some(mut w)) = (opts.stdin, child.stdin.take()) {
         let bytes = bytes.to_vec();
@@ -347,7 +356,10 @@ fn run(mut cmd: Command, opts: &Exec) -> io::Result<Output> {
         });
     }
     let (tx, rx) = mpsc::channel::<(bool, Vec<u8>)>();
-    for (is_err, pipe) in [(false, child.stdout.take().map(|p| Box::new(p) as Box<dyn Read + Send>)), (true, child.stderr.take().map(|p| Box::new(p) as Box<dyn Read + Send>))] {
+    for (is_err, pipe) in [
+        (false, child.stdout.take().map(|p| Box::new(p) as Box<dyn Read + Send>)),
+        (true, child.stderr.take().map(|p| Box::new(p) as Box<dyn Read + Send>)),
+    ] {
         let Some(mut pipe) = pipe else { continue };
         let tx = tx.clone();
         std::thread::spawn(move || {
@@ -388,7 +400,9 @@ fn run(mut cmd: Command, opts: &Exec) -> io::Result<Output> {
 
 /// The home folder of the person running Leeway.
 pub fn home_dir() -> PathBuf {
-    std::env::var_os(if cfg!(windows) { "USERPROFILE" } else { "HOME" }).map(PathBuf::from).unwrap_or_else(|| PathBuf::from("."))
+    std::env::var_os(if cfg!(windows) { "USERPROFILE" } else { "HOME" })
+        .map(PathBuf::from)
+        .unwrap_or_else(|| PathBuf::from("."))
 }
 
 #[cfg(test)]
@@ -454,7 +468,8 @@ mod tests {
         assert_eq!(out.stdout, b"in");
         let out = p.exec(&["sh", "-c", "echo oops >&2; exit 3"]).unwrap();
         assert_eq!((out.code, out.failure().as_str()), (Some(3), "oops"));
-        let out = p.exec_with(&["sleep", "5"], &Exec { stdin: None, timeout: Some(Duration::from_millis(100)) }).unwrap();
+        let out =
+            p.exec_with(&["sleep", "5"], &Exec { stdin: None, timeout: Some(Duration::from_millis(100)) }).unwrap();
         assert!(out.timed_out && out.code.is_none());
         assert!(p.exec(&[]).is_err());
     }

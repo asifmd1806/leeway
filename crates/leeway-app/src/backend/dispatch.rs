@@ -7,7 +7,8 @@ impl Backend {
     /// Run a command by name, with its arguments as a JSON object: how the web app calls the backend.
     pub fn call(&self, cmd: &str, args: Value) -> Res<Value> {
         fn arg<T: for<'de> Deserialize<'de>>(args: &Value) -> Res<T> {
-            serde_json::from_value(if args.is_null() { json!({}) } else { args.clone() }).map_err(|e| format!("bad arguments: {e}"))
+            serde_json::from_value(if args.is_null() { json!({}) } else { args.clone() })
+                .map_err(|e| format!("bad arguments: {e}"))
         }
         fn out<T: Serialize>(v: T) -> Res<Value> {
             serde_json::to_value(v).map_err(err)
@@ -815,7 +816,12 @@ impl Backend {
             "browser_tabs" => out(crate::browsers::tabs(&arg::<BrowserSession>(&args)?.session)),
             "browser_open" => {
                 let a: BrowserOpen = arg(&args)?;
-                out(crate::browsers::open(a.session.as_deref(), a.key.as_deref(), a.project.as_deref(), a.url.as_deref())?)
+                out(crate::browsers::open(
+                    a.session.as_deref(),
+                    a.key.as_deref(),
+                    a.project.as_deref(),
+                    a.url.as_deref(),
+                )?)
             }
             "browser_close" => out(crate::browsers::close(&arg::<BrowserTab>(&args)?.tab)?),
             "browser_go" => {

@@ -170,7 +170,13 @@ fn outcome(probe: Probe, code: i32, stderr: String) -> Result<Probe, InstallErro
             .rev()
             .find(|l| l.starts_with("leeway-install: "))
             .map(|l| l.trim_start_matches("leeway-install: ").to_string())
-            .unwrap_or_else(|| if stderr.is_empty() { format!("the install script ended with code {code}") } else { stderr.clone() })
+            .unwrap_or_else(|| {
+                if stderr.is_empty() {
+                    format!("the install script ended with code {code}")
+                } else {
+                    stderr.clone()
+                }
+            })
     };
     match code {
         0 if probe.path.is_some() => Ok(probe),
@@ -304,11 +310,15 @@ mod tests {
 
     #[test]
     fn script_lines_are_read() {
-        let p = parse("leeway-os linux\nleeway-arch x86_64\nleeway-target x86_64-unknown-linux-musl\nleeway-path /h/l\n");
+        let p =
+            parse("leeway-os linux\nleeway-arch x86_64\nleeway-target x86_64-unknown-linux-musl\nleeway-path /h/l\n");
         assert_eq!(p.os, "linux");
         assert_eq!(p.target.as_deref(), Some("x86_64-unknown-linux-musl"));
         assert_eq!(p.path.as_deref(), Some("/h/l"));
-        assert_eq!(download_url(DEFAULT_DOWNLOADS, "0.1.20"), "https://github.com/asifmd1806/leeway/releases/download/v0.1.20");
+        assert_eq!(
+            download_url(DEFAULT_DOWNLOADS, "0.1.20"),
+            "https://github.com/asifmd1806/leeway/releases/download/v0.1.20"
+        );
     }
 
     #[test]

@@ -13,7 +13,8 @@ fn repo() -> PathBuf {
 /// The commands in the desktop app's `generate_handler![...]`.
 fn registered() -> BTreeSet<String> {
     let main = std::fs::read_to_string(repo().join("apps/desktop/src/main.rs")).unwrap();
-    let start = main.find("generate_handler![").expect("the desktop app's generate_handler!") + "generate_handler![".len();
+    let start =
+        main.find("generate_handler![").expect("the desktop app's generate_handler!") + "generate_handler![".len();
     let end = start + main[start..].find(']').unwrap();
     main[start..end].split(',').map(|s| s.trim().to_string()).filter(|s| !s.is_empty()).collect()
 }
@@ -32,7 +33,8 @@ fn invoked() -> BTreeSet<String> {
             } else if path.extension().is_some_and(|e| e == "ts" || e == "tsx") {
                 let text = std::fs::read_to_string(&path).unwrap();
                 let own_call = text.contains("const call =") || text.contains("function call");
-                let calls = if own_call && !path.ends_with("store/app.ts") { Vec::new() } else { names_after(&text, "call") };
+                let calls =
+                    if own_call && !path.ends_with("store/app.ts") { Vec::new() } else { names_after(&text, "call") };
                 for name in names_after(&text, "invoke").into_iter().chain(calls) {
                     found.insert(name);
                 }
@@ -85,7 +87,10 @@ fn the_desktop_app_registers_every_command_the_window_invokes() {
     let invoked = invoked();
     assert!(invoked.contains("create_bot") && invoked.contains("list_sessions"), "the scan found {invoked:?}");
     let missing: Vec<_> = invoked.difference(&registered).collect();
-    assert!(missing.is_empty(), "the window invokes these, but apps/desktop/src/main.rs doesn't register them: {missing:?}");
+    assert!(
+        missing.is_empty(),
+        "the window invokes these, but apps/desktop/src/main.rs doesn't register them: {missing:?}"
+    );
 }
 
 #[test]

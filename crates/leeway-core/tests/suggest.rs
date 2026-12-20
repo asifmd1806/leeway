@@ -9,7 +9,12 @@ use std::sync::{Arc, Mutex};
 
 /// A session on main/big, with `fast` (a cheaper model) among the selected models if given; `cheap` answers from `script`, and each model it is
 /// asked for is noted in the returned list.
-fn agent(tmp: &std::path::Path, fast: Option<&str>, cheap: Vec<Result<leeway_core::provider::Response, leeway_core::provider::ProviderError>>, main: &ScriptedProvider) -> (Agent, Arc<Mutex<Vec<String>>>) {
+fn agent(
+    tmp: &std::path::Path,
+    fast: Option<&str>,
+    cheap: Vec<Result<leeway_core::provider::Response, leeway_core::provider::ProviderError>>,
+    main: &ScriptedProvider,
+) -> (Agent, Arc<Mutex<Vec<String>>>) {
     std::env::set_var("LEEWAY_HOME", tmp.join("home"));
     let work = tmp.join("work");
     std::fs::create_dir_all(&work).unwrap();

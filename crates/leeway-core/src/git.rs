@@ -77,7 +77,11 @@ impl Ssh {
         if self.host.is_empty() || self.host.starts_with('-') || self.host.chars().any(char::is_whitespace) {
             anyhow::bail!("{:?} is not an SSH host", self.host);
         }
-        let mut remote = format!("cd {} && GIT_OPTIONAL_LOCKS=0 GIT_TERMINAL_PROMPT=0 LC_ALL=C exec {}", sh_quote(dir), sh_quote(program));
+        let mut remote = format!(
+            "cd {} && GIT_OPTIONAL_LOCKS=0 GIT_TERMINAL_PROMPT=0 LC_ALL=C exec {}",
+            sh_quote(dir),
+            sh_quote(program)
+        );
         for a in args {
             remote.push(' ');
             remote.push_str(&sh_quote(a));
@@ -96,10 +100,7 @@ impl Host for Ssh {
         for (k, v) in leeway_host::ssh::options(&self.host, false).env {
             cmd.env(k, v);
         }
-        cmd.args(&line)
-            .stdin(Stdio::null())
-            .output()
-            .map_err(|e| anyhow::anyhow!("could not run ssh: {e}"))
+        cmd.args(&line).stdin(Stdio::null()).output().map_err(|e| anyhow::anyhow!("could not run ssh: {e}"))
     }
 
     fn label(&self) -> String {
@@ -126,7 +127,11 @@ fn sh_quote(s: &str) -> String {
 
 /// Git that never waits for a password, never takes the index lock and prints in plain English.
 fn quiet_git(c: &mut Command) {
-    c.env("GIT_OPTIONAL_LOCKS", "0").env("GIT_TERMINAL_PROMPT", "0").env("LC_ALL", "C").env_remove("GIT_DIR").env_remove("GIT_WORK_TREE");
+    c.env("GIT_OPTIONAL_LOCKS", "0")
+        .env("GIT_TERMINAL_PROMPT", "0")
+        .env("LC_ALL", "C")
+        .env_remove("GIT_DIR")
+        .env_remove("GIT_WORK_TREE");
 }
 
 /// A repository on a host.
@@ -274,7 +279,11 @@ impl<'a> Repo<'a> {
         let out = self.git_out(args)?;
         if !out.status.success() {
             let why = String::from_utf8_lossy(&out.stderr).trim().to_string();
-            anyhow::bail!("git {} failed: {}", args.first().unwrap_or(&""), if why.is_empty() { format!("exit {}", out.status) } else { why });
+            anyhow::bail!(
+                "git {} failed: {}",
+                args.first().unwrap_or(&""),
+                if why.is_empty() { format!("exit {}", out.status) } else { why }
+            );
         }
         Ok(String::from_utf8_lossy(&out.stdout).into_owned())
     }
@@ -327,7 +336,12 @@ impl<'a> Repo<'a> {
         let default_base = self
             .git_opt(&["symbolic-ref", "--quiet", "--short", "refs/remotes/origin/HEAD"])
             .filter(|b| has(b))
-            .or_else(|| ["main", "master", "trunk", "develop", "origin/main", "origin/master"].iter().find(|n| has(n)).map(|s| s.to_string()))
+            .or_else(|| {
+                ["main", "master", "trunk", "develop", "origin/main", "origin/master"]
+                    .iter()
+                    .find(|n| has(n))
+                    .map(|s| s.to_string())
+            })
             .or_else(|| current.clone());
         let status = self.git(&["status", "--porcelain=v1", "-z", "--untracked-files=all"]).unwrap_or_default();
         let changed = porcelain_paths(&status);
@@ -350,7 +364,8 @@ impl<'a> Repo<'a> {
         let commit = self.commit_of(rev)?;
         let n = format!("--max-count={}", limit.clamp(1, MAX_LOG));
         let skip = format!("--skip={skip}");
-        let out = self.git(&["log", "--format=%H%x00%h%x00%P%x00%an%x00%ct%x00%s", &n, &skip, "--end-of-options", &commit])?;
+        let out =
+            self.git(&["log", "--format=%H%x00%h%x00%P%x00%an%x00%ct%x00%s", &n, &skip, "--end-of-options", &commit])?;
         Ok(out
             .lines()
             .filter_map(|l| {
@@ -370,7 +385,12 @@ impl<'a> Repo<'a> {
 
     /// Resolve both sides, and the merge base when asked. Returns the base commit the diff starts from.
     #[allow(clippy::type_complexity)]
-    fn sides(&self, base: &str, target: &str, merge_base: bool) -> anyhow::Result<(Side, Side, Option<String>, String, Option<String>)> {
+    fn sides(
+        &self,
+        base: &str,
+        target: &str,
+        merge_base: bool,
+    ) -> anyhow::Result<(Side, Side, Option<String>, String, Option<String>)> {
         let base_commit = if base == EMPTY { EMPTY_TREE.to_string() } else { self.commit_of(base)? };
         let target_commit = match target {
             WORKTREE | INDEX => None,
@@ -390,7 +410,9 @@ impl<'a> Repo<'a> {
                         from = m.clone();
                         mb = Some(m);
                     }
-                    None => note = Some("These sides share no history, so the diff is against the base itself.".to_string()),
+                    None => {
+                        note = Some("These sides share no history, so the diff is against the base itself.".to_string())
+                    }
                 }
             }
         }
@@ -445,7 +467,14 @@ impl<'a> Repo<'a> {
         if target_side.reference == WORKTREE {
             let others = self.git(&["ls-files", "--others", "--exclude-standard", "-z"])?;
             for (i, path) in others.split('\0').filter(|p| !p.is_empty()).enumerate() {
-                let mut f = FileChange { path: path.to_string(), old_path: None, status: "untracked".into(), additions: None, deletions: Some(0), binary: false };
+                let mut f = FileChange {
+                    path: path.to_string(),
+                    old_path: None,
+                    status: "untracked".into(),
+                    additions: None,
+                    deletions: Some(0),
+                    binary: false,
+                };
                 if i < MAX_COUNTED_UNTRACKED {
                     if let Some(out) = self.no_index(&["--numstat", "-z"], path) {
                         match parse_numstat(&out).first().map(|(_, c)| *c) {
@@ -463,7 +492,17 @@ impl<'a> Repo<'a> {
         files.truncate(MAX_FILES);
         let additions = files.iter().filter_map(|f| f.additions).sum();
         let deletions = files.iter().filter_map(|f| f.deletions).sum();
-        Ok(Compared { root, base: base_side, target: target_side, merge_base: mb, files, additions, deletions, truncated, note })
+        Ok(Compared {
+            root,
+            base: base_side,
+            target: target_side,
+            merge_base: mb,
+            files,
+            additions,
+            deletions,
+            truncated,
+            note,
+        })
     }
 
     /// `git diff --no-index` of an untracked file against nothing: what it would add. Git exits 1 when there is a
@@ -480,7 +519,17 @@ impl<'a> Repo<'a> {
     /// around each change (3 by default; a large number shows the whole file). `untracked` reads an untracked file
     /// of the working tree as wholly added. `ignore_whitespace` leaves out changes that only add or remove spaces.
     #[allow(clippy::too_many_arguments)]
-    pub fn file_diff(&self, base: &str, target: &str, merge_base: bool, path: &str, old_path: Option<&str>, context: u32, untracked: bool, ignore_whitespace: bool) -> anyhow::Result<FileDiff> {
+    pub fn file_diff(
+        &self,
+        base: &str,
+        target: &str,
+        merge_base: bool,
+        path: &str,
+        old_path: Option<&str>,
+        context: u32,
+        untracked: bool,
+        ignore_whitespace: bool,
+    ) -> anyhow::Result<FileDiff> {
         let path = check_path(path)?;
         let old_path = old_path.map(check_path).transpose()?;
         let unified = format!("-U{}", context.min(1_000_000));
@@ -491,7 +540,10 @@ impl<'a> Repo<'a> {
             self.no_index(&[&unified], path).ok_or_else(|| anyhow::anyhow!("could not read {path}"))?
         } else {
             let (_, target_side, _, from, _) = self.sides(base, target, merge_base)?;
-            let mut args: Vec<String> = ["diff", "-M", "--no-color", "--no-ext-diff", "--no-textconv", &unified].iter().map(|s| s.to_string()).collect();
+            let mut args: Vec<String> = ["diff", "-M", "--no-color", "--no-ext-diff", "--no-textconv", &unified]
+                .iter()
+                .map(|s| s.to_string())
+                .collect();
             if ignore_whitespace {
                 args.push("--ignore-all-space".into());
             }
@@ -536,7 +588,12 @@ fn check_rev(rev: &str) -> anyhow::Result<&str> {
 
 /// A path inside the repository, as git printed it: relative, without `..` steps.
 fn check_path(p: &str) -> anyhow::Result<&str> {
-    if p.is_empty() || p.starts_with('/') || p.starts_with('-') || p.contains('\0') || p.split(['/', '\\']).any(|s| s == "..") {
+    if p.is_empty()
+        || p.starts_with('/')
+        || p.starts_with('-')
+        || p.contains('\0')
+        || p.split(['/', '\\']).any(|s| s == "..")
+    {
         anyhow::bail!("{p:?} is not a path in this repository");
     }
     Ok(p)
@@ -578,7 +635,14 @@ fn parse_name_status(z: &str) -> Vec<FileChange> {
             'T' => "type",
             _ => "modified",
         };
-        out.push(FileChange { path, old_path, status: status.into(), additions: Some(0), deletions: Some(0), binary: false });
+        out.push(FileChange {
+            path,
+            old_path,
+            status: status.into(),
+            additions: Some(0),
+            deletions: Some(0),
+            binary: false,
+        });
     }
     out
 }
@@ -799,7 +863,10 @@ mod tests {
         let i = r.compare("feature", INDEX, true).unwrap();
         assert_eq!(i.files.iter().map(|f| f.path.as_str()).collect::<Vec<_>>(), vec!["staged.txt"]);
         let fresh = r.file_diff("feature", WORKTREE, true, "fresh.txt", None, 3, true, false).unwrap();
-        assert_eq!(fresh.hunks[0].lines.iter().map(|l| (l.kind, l.new)).collect::<Vec<_>>(), vec![("add", Some(1)), ("add", Some(2))]);
+        assert_eq!(
+            fresh.hunks[0].lines.iter().map(|l| (l.kind, l.new)).collect::<Vec<_>>(),
+            vec![("add", Some(1)), ("add", Some(2))]
+        );
     }
 
     #[test]
@@ -810,7 +877,12 @@ mod tests {
         let r = Repo::new(&Local, d.display().to_string());
         let all = r.file_diff("HEAD", WORKTREE, false, "a.txt", None, 0, false, false).unwrap();
         let some = r.file_diff("HEAD", WORKTREE, false, "a.txt", None, 0, false, true).unwrap();
-        let texts = |f: &FileDiff| f.hunks.iter().flat_map(|h| h.lines.iter().filter(|l| l.kind != "context").map(|l| l.text.clone())).collect::<Vec<_>>();
+        let texts = |f: &FileDiff| {
+            f.hunks
+                .iter()
+                .flat_map(|h| h.lines.iter().filter(|l| l.kind != "context").map(|l| l.text.clone()))
+                .collect::<Vec<_>>()
+        };
         assert!(texts(&all).iter().any(|t| t.trim() == "two"));
         assert_eq!(texts(&some), vec!["seven".to_string()]);
     }
@@ -821,16 +893,20 @@ mod tests {
         let r = Repo::new(&Local, t.path().display().to_string());
         let d = r.file_diff("main", "feature", true, "a.txt", None, 3, false, false).unwrap();
         assert!(!d.binary && !d.truncated);
-        let lines: Vec<(&str, Option<u32>, Option<u32>, &str)> = d.hunks[0].lines.iter().map(|l| (l.kind, l.old, l.new, l.text.as_str())).collect();
-        assert_eq!(lines, vec![
-            ("context", Some(1), Some(1), "one"),
-            ("context", Some(2), Some(2), "two"),
-            ("del", Some(3), None, "three"),
-            ("add", None, Some(3), "THREE"),
-            ("context", Some(4), Some(4), "four"),
-            ("context", Some(5), Some(5), "five"),
-            ("add", None, Some(6), "six"),
-        ]);
+        let lines: Vec<(&str, Option<u32>, Option<u32>, &str)> =
+            d.hunks[0].lines.iter().map(|l| (l.kind, l.old, l.new, l.text.as_str())).collect();
+        assert_eq!(
+            lines,
+            vec![
+                ("context", Some(1), Some(1), "one"),
+                ("context", Some(2), Some(2), "two"),
+                ("del", Some(3), None, "three"),
+                ("add", None, Some(3), "THREE"),
+                ("context", Some(4), Some(4), "four"),
+                ("context", Some(5), Some(5), "five"),
+                ("add", None, Some(6), "six"),
+            ]
+        );
         let renamed = r.file_diff("main", "feature", true, "moved.txt", Some("move-me.txt"), 3, false, false).unwrap();
         assert_eq!(renamed.old_path.as_deref(), Some("move-me.txt"));
         assert!(renamed.hunks.is_empty());
@@ -867,7 +943,10 @@ mod tests {
         let n = line.len();
         assert!(line.contains(&"BatchMode=yes".to_string()));
         assert_eq!(line[n - 3..n - 1], ["me@box", "--"].map(String::from));
-        assert_eq!(line[n - 1], "cd '/srv/my app' && GIT_OPTIONAL_LOCKS=0 GIT_TERMINAL_PROMPT=0 LC_ALL=C exec git diff 'it'\\''s'");
+        assert_eq!(
+            line[n - 1],
+            "cd '/srv/my app' && GIT_OPTIONAL_LOCKS=0 GIT_TERMINAL_PROMPT=0 LC_ALL=C exec git diff 'it'\\''s'"
+        );
         assert!(Ssh { host: "-oProxyCommand=x".into() }.command_line("/", "git", &[]).is_err());
     }
 }

@@ -193,7 +193,9 @@ impl Exploit {
     pub fn url(&self) -> String {
         match self.source.as_str() {
             "exploitdb" => format!("https://www.exploit-db.com/exploits/{}", self.id),
-            "metasploit" if self.id.contains('/') => format!("https://www.rapid7.com/db/modules/{}/", self.id.trim_matches('/')),
+            "metasploit" if self.id.contains('/') => {
+                format!("https://www.rapid7.com/db/modules/{}/", self.id.trim_matches('/'))
+            }
             _ => String::new(),
         }
     }
@@ -320,7 +322,8 @@ impl Vuln {
 
     /// The products it affects, "jquery 1.2 to before 3.5.0; …", at most `n` of them.
     pub fn affects(&self, n: usize) -> String {
-        let mut parts: Vec<String> = self.affected.iter().take(n).map(|a| format!("{} {}", a.name(), a.versions())).collect();
+        let mut parts: Vec<String> =
+            self.affected.iter().take(n).map(|a| format!("{} {}", a.name(), a.versions())).collect();
         if self.affected.len() > n {
             parts.push(format!("and {} more", self.affected.len() - n));
         }
@@ -329,7 +332,12 @@ impl Vuln {
 
     fn rank(&self) -> (u8, u8, i64, i64) {
         let sev = SEVERITIES.iter().position(|s| *s == self.severity).map(|i| 9 - i as u8).unwrap_or(0);
-        (u8::from(self.known_exploited.is_some()), sev, (self.cvss.unwrap_or(0.0) * 10.0) as i64, year_of(&self.id) as i64)
+        (
+            u8::from(self.known_exploited.is_some()),
+            sev,
+            (self.cvss.unwrap_or(0.0) * 10.0) as i64,
+            year_of(&self.id) as i64,
+        )
     }
 
     /// One line, for the agent.
@@ -345,7 +353,10 @@ impl Vuln {
             bits.push("known exploited".into());
         }
         if !self.exploits.is_empty() {
-            bits.push(format!("public exploit ({})", self.exploits.iter().take(3).map(Exploit::label).collect::<Vec<_>>().join(", ")));
+            bits.push(format!(
+                "public exploit ({})",
+                self.exploits.iter().take(3).map(Exploit::label).collect::<Vec<_>>().join(", ")
+            ));
         }
         if !self.affected.is_empty() {
             bits.push(self.affects(2));
@@ -369,11 +380,18 @@ impl Vuln {
                 out.push_str(&format!("{k}: {v}\n"));
             }
         };
-        fact("Severity", match (self.severity.as_str(), self.cvss) {
-            ("", None) => "unknown".into(),
-            (s, Some(c)) => format!("{} (CVSS {c:.1}{})", cap(s), if self.vector.is_empty() { String::new() } else { format!(", {}", self.vector) }),
-            (s, None) => cap(s),
-        });
+        fact(
+            "Severity",
+            match (self.severity.as_str(), self.cvss) {
+                ("", None) => "unknown".into(),
+                (s, Some(c)) => format!(
+                    "{} (CVSS {c:.1}{})",
+                    cap(s),
+                    if self.vector.is_empty() { String::new() } else { format!(", {}", self.vector) }
+                ),
+                (s, None) => cap(s),
+            },
+        );
         for a in &self.affected {
             fact("Affects", format!("{} {}", a.name(), a.versions()));
         }
@@ -383,7 +401,11 @@ impl Vuln {
         match &self.known_exploited {
             Some(k) => fact(
                 "Known exploited",
-                format!("yes, on CISA's list since {}{}", if k.added.is_empty() { "an unknown date" } else { &k.added }, if k.ransomware { ", used in ransomware campaigns" } else { "" }),
+                format!(
+                    "yes, on CISA's list since {}{}",
+                    if k.added.is_empty() { "an unknown date" } else { &k.added },
+                    if k.ransomware { ", used in ransomware campaigns" } else { "" }
+                ),
             ),
             None => fact("Known exploited", "not on CISA's list".into()),
         }
@@ -392,7 +414,15 @@ impl Vuln {
         }
         for e in &self.exploits {
             let url = e.url();
-            fact("Public exploit", format!("{}{}{}", e.label(), if e.title.is_empty() { String::new() } else { format!(" {}", e.title) }, if url.is_empty() { String::new() } else { format!(" <{url}>") }));
+            fact(
+                "Public exploit",
+                format!(
+                    "{}{}{}",
+                    e.label(),
+                    if e.title.is_empty() { String::new() } else { format!(" {}", e.title) },
+                    if url.is_empty() { String::new() } else { format!(" <{url}>") }
+                ),
+            );
         }
         fact("NVD", self.nvd_url());
         for r in &self.references {
@@ -483,7 +513,10 @@ fn parts(v: &str) -> Vec<Part> {
 
 /// Words that come after a release ("8.2p1" is after 8.2); other words come before it ("3.0rc1" is before 3.0).
 fn after_release(w: &str) -> bool {
-    matches!(w, "p" | "pl" | "patch" | "post" | "sp" | "update" | "u" | "r" | "build" | "hotfix" | "final" | "ga" | "release")
+    matches!(
+        w,
+        "p" | "pl" | "patch" | "post" | "sp" | "update" | "u" | "r" | "build" | "hotfix" | "final" | "ga" | "release"
+    )
 }
 
 /// Compares two versions the way people read them: 1.10 is after 1.9, 3.0rc1 is before 3.0, 8.2p1 is after 8.2.
@@ -637,18 +670,45 @@ struct NvdRef {
 }
 
 /// The reference kinds kept, most useful first.
-const REF_KINDS: [(&str, &str); 6] =
-    [("Vendor Advisory", "Vendor advisory"), ("Patch", "Patch"), ("Mitigation", "Mitigation"), ("Release Notes", "Release notes"), ("Third Party Advisory", "Advisory"), ("Exploit", "Exploit")];
+const REF_KINDS: [(&str, &str); 6] = [
+    ("Vendor Advisory", "Vendor advisory"),
+    ("Patch", "Patch"),
+    ("Mitigation", "Mitigation"),
+    ("Release Notes", "Release notes"),
+    ("Third Party Advisory", "Advisory"),
+    ("Exploit", "Exploit"),
+];
 
 impl NvdCve {
     fn into_vuln(self) -> Option<Vuln> {
         if !is_cve(&self.id) || self.vuln_status.eq_ignore_ascii_case("rejected") {
             return None;
         }
-        let summary = self.descriptions.iter().find(|d| d.lang == "en").or(self.descriptions.first()).map(|d| clip(d.value.trim(), MAX_SUMMARY)).unwrap_or_default();
+        let summary = self
+            .descriptions
+            .iter()
+            .find(|d| d.lang == "en")
+            .or(self.descriptions.first())
+            .map(|d| clip(d.value.trim(), MAX_SUMMARY))
+            .unwrap_or_default();
         let m = &self.metrics;
-        let pick = |list: &Vec<NvdMetric>| list.iter().find(|x| x.kind == "Primary").or(list.first()).map(|x| (x.cvss_data.base_score, if x.cvss_data.base_severity.is_empty() { x.base_severity.clone() } else { x.cvss_data.base_severity.clone() }, x.cvss_data.vector_string.clone()));
-        let metric = pick(&m.cvss_metric_v31).or_else(|| pick(&m.cvss_metric_v40)).or_else(|| pick(&m.cvss_metric_v30)).or_else(|| pick(&m.cvss_metric_v2));
+        let pick = |list: &Vec<NvdMetric>| {
+            list.iter().find(|x| x.kind == "Primary").or(list.first()).map(|x| {
+                (
+                    x.cvss_data.base_score,
+                    if x.cvss_data.base_severity.is_empty() {
+                        x.base_severity.clone()
+                    } else {
+                        x.cvss_data.base_severity.clone()
+                    },
+                    x.cvss_data.vector_string.clone(),
+                )
+            })
+        };
+        let metric = pick(&m.cvss_metric_v31)
+            .or_else(|| pick(&m.cvss_metric_v40))
+            .or_else(|| pick(&m.cvss_metric_v30))
+            .or_else(|| pick(&m.cvss_metric_v2));
         let (cvss, severity, vector) = match metric {
             Some((score, sev, vec)) => (Some(score), sev.to_lowercase(), vec),
             None => (None, String::new(), String::new()),
@@ -702,14 +762,25 @@ fn from_cpe(m: &NvdMatch) -> Option<Affected> {
         let glue = if update.starts_with(|c: char| c.is_ascii_alphabetic()) { "" } else { "-" };
         version = format!("{version}{glue}{update}");
     }
-    let ranged = [&m.version_start_including, &m.version_start_excluding, &m.version_end_including, &m.version_end_excluding].iter().any(|s| !s.is_empty());
+    let ranged =
+        [&m.version_start_including, &m.version_start_excluding, &m.version_end_including, &m.version_end_excluding]
+            .iter()
+            .any(|s| !s.is_empty());
     Some(Affected {
         vendor: unescape(f[3]),
         product: unescape(f[4]),
         version: if ranged && version == "*" { String::new() } else { version },
-        start: if m.version_start_including.is_empty() { m.version_start_excluding.clone() } else { m.version_start_including.clone() },
+        start: if m.version_start_including.is_empty() {
+            m.version_start_excluding.clone()
+        } else {
+            m.version_start_including.clone()
+        },
         start_excl: m.version_start_including.is_empty() && !m.version_start_excluding.is_empty(),
-        end: if m.version_end_including.is_empty() { m.version_end_excluding.clone() } else { m.version_end_including.clone() },
+        end: if m.version_end_including.is_empty() {
+            m.version_end_excluding.clone()
+        } else {
+            m.version_end_including.clone()
+        },
         end_excl: m.version_end_including.is_empty() && !m.version_end_excluding.is_empty(),
         ..Default::default()
     })
@@ -731,11 +802,18 @@ fn squeeze(list: Vec<Affected>) -> Vec<Affected> {
             out.extend(v);
             continue;
         }
-        let (ranges, singles): (Vec<Affected>, Vec<Affected>) = v.into_iter().partition(|a| a.version.is_empty() || a.version == "*");
+        let (ranges, singles): (Vec<Affected>, Vec<Affected>) =
+            v.into_iter().partition(|a| a.version.is_empty() || a.version == "*");
         let mut singles = singles;
         singles.sort_by(|a, b| compare(&a.version, &b.version));
         if let (Some(first), Some(last)) = (singles.first().cloned(), singles.last().cloned()) {
-            out.push(Affected { vendor: first.vendor, product: first.product, start: first.version, end: last.version, ..Default::default() });
+            out.push(Affected {
+                vendor: first.vendor,
+                product: first.product,
+                start: first.version,
+                end: last.version,
+                ..Default::default()
+            });
         }
         out.extend(ranges.into_iter().take(MAX_RANGES));
     }
@@ -744,7 +822,8 @@ fn squeeze(list: Vec<Affected>) -> Vec<Affected> {
 
 /// The entries in one of NVD's JSON feeds.
 fn read_nvd(r: impl Read) -> Result<Vec<Vuln>, String> {
-    let feed: NvdFeed = serde_json::from_reader(BufReader::new(r)).map_err(|e| format!("NVD's feed isn't the JSON it should be: {e}"))?;
+    let feed: NvdFeed = serde_json::from_reader(BufReader::new(r))
+        .map_err(|e| format!("NVD's feed isn't the JSON it should be: {e}"))?;
     Ok(feed.vulnerabilities.into_iter().filter_map(|i| i.cve.into_vuln()).collect())
 }
 
@@ -772,7 +851,8 @@ struct KevItem {
 }
 
 fn read_kev(r: impl Read) -> Result<Vec<Kev>, String> {
-    let feed: KevFeed = serde_json::from_reader(BufReader::new(r)).map_err(|e| format!("CISA's list isn't the JSON it should be: {e}"))?;
+    let feed: KevFeed = serde_json::from_reader(BufReader::new(r))
+        .map_err(|e| format!("CISA's list isn't the JSON it should be: {e}"))?;
     Ok(feed
         .vulnerabilities
         .into_iter()
@@ -867,7 +947,8 @@ fn read_exploitdb(r: impl Read) -> Result<Vec<Edb>, String> {
     let (Some(id), Some(title)) = (col("id"), col("description")) else {
         return Err("ExploitDB's index has no id or description column".into());
     };
-    let (date, kind, platform, verified, codes) = (col("date_published"), col("type"), col("platform"), col("verified"), col("codes"));
+    let (date, kind, platform, verified, codes) =
+        (col("date_published"), col("type"), col("platform"), col("verified"), col("codes"));
     let mut out = vec![];
     while let Some(row) = csv_record(&mut r)? {
         let get = |i: Option<usize>| i.and_then(|i| row.get(i)).map(|s| s.trim().to_string()).unwrap_or_default();
@@ -876,7 +957,15 @@ fn read_exploitdb(r: impl Read) -> Result<Vec<Edb>, String> {
             continue;
         }
         let cves = get(codes).split(';').map(str::trim).filter(|c| is_cve(c)).map(str::to_string).collect();
-        out.push(Edb { id, title: clip(&get(Some(title)), 300), date: get(date), kind: get(kind), platform: get(platform), verified: get(verified) == "1", cves });
+        out.push(Edb {
+            id,
+            title: clip(&get(Some(title)), 300),
+            date: get(date),
+            kind: get(kind),
+            platform: get(platform),
+            verified: get(verified) == "1",
+            cves,
+        });
     }
     Ok(out)
 }
@@ -918,7 +1007,11 @@ pub struct Status {
 
 impl Status {
     pub fn source(&self, name: &str) -> SourceStatus {
-        self.sources.iter().find(|s| s.name == name).cloned().unwrap_or(SourceStatus { name: name.into(), ..Default::default() })
+        self.sources
+            .iter()
+            .find(|s| s.name == name)
+            .cloned()
+            .unwrap_or(SourceStatus { name: name.into(), ..Default::default() })
     }
 
     fn set(&mut self, s: SourceStatus) {
@@ -997,7 +1090,12 @@ fn read_shard(home: &Path, year: i32, want: &dyn Fn(&str) -> bool) -> Vec<Vuln> 
     let Ok(f) = std::fs::File::open(shard_path(home, year)) else {
         return vec![];
     };
-    BufReader::new(f).lines().map_while(Result::ok).filter(|l| line_id(l).is_some_and(want)).filter_map(|l| serde_json::from_str(&l).ok()).collect()
+    BufReader::new(f)
+        .lines()
+        .map_while(Result::ok)
+        .filter(|l| line_id(l).is_some_and(want))
+        .filter_map(|l| serde_json::from_str(&l).ok())
+        .collect()
 }
 
 fn write_shard(home: &Path, year: i32, list: &mut [Vuln]) -> Result<(), String> {
@@ -1058,7 +1156,10 @@ fn build_index(home: &Path) -> Result<Index, String> {
 type Cached<T> = Mutex<HashMap<PathBuf, (SystemTime, Arc<T>)>>;
 
 /// Reads a file once and keeps it until it changes on disk.
-fn cached<T: for<'de> Deserialize<'de> + Default + Send + Sync + 'static>(cache: &'static Cached<T>, p: PathBuf) -> Arc<T> {
+fn cached<T: for<'de> Deserialize<'de> + Default + Send + Sync + 'static>(
+    cache: &'static Cached<T>,
+    p: PathBuf,
+) -> Arc<T> {
     let modified = std::fs::metadata(&p).and_then(|m| m.modified()).ok();
     let mut c = cache.lock().unwrap_or_else(|e| e.into_inner());
     if let (Some(m), Some((t, v))) = (modified, c.get(&p)) {
@@ -1092,7 +1193,11 @@ fn mine_dir(home: &Path) -> PathBuf {
 }
 
 fn valid_id(id: &str) -> Result<(), String> {
-    if !id.is_empty() && id.len() <= 40 && id.chars().all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_' || c == '.') && !id.starts_with('.') {
+    if !id.is_empty()
+        && id.len() <= 40
+        && id.chars().all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_' || c == '.')
+        && !id.starts_with('.')
+    {
         Ok(())
     } else {
         Err(format!("{id:?} is not an entry id"))
@@ -1102,7 +1207,12 @@ fn valid_id(id: &str) -> Result<(), String> {
 /// The entries and changes the person and the agent made.
 fn mine(home: &Path) -> Vec<Vuln> {
     let mut out: Vec<Vuln> = std::fs::read_dir(mine_dir(home))
-        .map(|d| d.flatten().filter(|e| e.path().extension().is_some_and(|x| x == "json")).filter_map(|e| serde_json::from_slice(&std::fs::read(e.path()).ok()?).ok()).collect())
+        .map(|d| {
+            d.flatten()
+                .filter(|e| e.path().extension().is_some_and(|x| x == "json"))
+                .filter_map(|e| serde_json::from_slice(&std::fs::read(e.path()).ok()?).ok())
+                .collect()
+        })
         .unwrap_or_default();
     out.sort_by(|a: &Vuln, b| a.id.cmp(&b.id));
     out
@@ -1242,7 +1352,14 @@ pub fn get(home: &Path, id: &str) -> Result<Vuln, String> {
     } else if github::is_ghsa(&id) {
         github_entry(home, &id)
     } else if let Some(n) = id.strip_prefix("EDB-") {
-        edb(home).iter().find(|e| e.id == n).map(|e| Vuln { id: id.clone(), title: e.title.clone(), published: e.date.clone(), exploits: vec![e.exploit()], source: "exploitdb".into(), ..Default::default() })
+        edb(home).iter().find(|e| e.id == n).map(|e| Vuln {
+            id: id.clone(),
+            title: e.title.clone(),
+            published: e.date.clone(),
+            exploits: vec![e.exploit()],
+            source: "exploitdb".into(),
+            ..Default::default()
+        })
     } else {
         None
     };
@@ -1291,14 +1408,20 @@ pub struct Found {
 }
 
 fn words(s: &str) -> Vec<String> {
-    s.to_lowercase().split(|c: char| !c.is_alphanumeric() && c != '.').filter(|w| !w.is_empty()).map(str::to_string).collect()
+    s.to_lowercase()
+        .split(|c: char| !c.is_alphanumeric() && c != '.')
+        .filter(|w| !w.is_empty())
+        .map(str::to_string)
+        .collect()
 }
 
 /// Splits "nginx 1.18.0" into the product and a trailing version.
 pub fn split_version(q: &str) -> (String, String) {
     let q = q.trim();
     match q.rsplit_once(char::is_whitespace) {
-        Some((p, v)) if v.starts_with(|c: char| c.is_ascii_digit()) && !p.trim().is_empty() => (p.trim().to_string(), v.to_string()),
+        Some((p, v)) if v.starts_with(|c: char| c.is_ascii_digit()) && !p.trim().is_empty() => {
+            (p.trim().to_string(), v.to_string())
+        }
         _ => (q.to_string(), String::new()),
     }
 }
@@ -1314,14 +1437,22 @@ fn key_matches(q: &[String], k: &str) -> bool {
 }
 
 fn wanted(q: &Query, v: &Vuln) -> bool {
-    (q.severity.is_empty() || q.severity.iter().any(|s| s.eq_ignore_ascii_case(&v.severity))) && (!q.known_exploited || v.known_exploited.is_some()) && (!q.exploit || !v.exploits.is_empty())
+    (q.severity.is_empty() || q.severity.iter().any(|s| s.eq_ignore_ascii_case(&v.severity)))
+        && (!q.known_exploited || v.known_exploited.is_some())
+        && (!q.exploit || !v.exploits.is_empty())
 }
 
 /// Keeps the ranges of the matched products, and drops the entry when none covers the version.
 fn fits(v: &Vuln, keys: &BTreeSet<String>, qw: &[String], version: &str) -> bool {
-    let ranges: Vec<&Affected> = v.affected.iter().filter(|a| keys.contains(&a.key()) || (keys.is_empty() && key_matches(qw, &a.key()))).collect();
+    let ranges: Vec<&Affected> = v
+        .affected
+        .iter()
+        .filter(|a| keys.contains(&a.key()) || (keys.is_empty() && key_matches(qw, &a.key())))
+        .collect();
     if ranges.is_empty() {
-        return version.is_empty() && !qw.is_empty() && qw.iter().all(|w| v.headline().to_lowercase().contains(w.as_str()));
+        return version.is_empty()
+            && !qw.is_empty()
+            && qw.iter().all(|w| v.headline().to_lowercase().contains(w.as_str()));
     }
     version.is_empty() || ranges.iter().any(|a| a.covers(version))
 }
@@ -1332,7 +1463,11 @@ pub fn search(home: &Path, q: &Query) -> Found {
     let limit = if q.limit == 0 { 50 } else { q.limit.min(500) };
     let (text, mut version) = (q.query.trim().to_string(), q.version.trim().to_string());
     let upper = text.to_ascii_uppercase();
-    if is_cve(&upper) || github::is_ghsa(&text) || (upper.starts_with("EDB-") && valid_id(&upper).is_ok()) || (!text.is_empty() && mine_one(home, &text).is_some()) {
+    if is_cve(&upper)
+        || github::is_ghsa(&text)
+        || (upper.starts_with("EDB-") && valid_id(&upper).is_ok())
+        || (!text.is_empty() && mine_one(home, &text).is_some())
+    {
         let entries: Vec<Vuln> = get(home, &text).into_iter().collect();
         return Found { total: entries.len(), entries, products: vec![] };
     }
@@ -1368,7 +1503,8 @@ pub fn search(home: &Path, q: &Query) -> Found {
         // The products the words match: the closest names first, then the ones with the most entries.
         let ix = index(home);
         let joined = qw.join(" ");
-        let mut matched: Vec<(&String, &Vec<String>)> = ix.products.iter().filter(|(k, _)| key_matches(&qw, k)).collect();
+        let mut matched: Vec<(&String, &Vec<String>)> =
+            ix.products.iter().filter(|(k, _)| key_matches(&qw, k)).collect();
         matched.sort_by_key(|(k, ids)| {
             let kw = key_words(k);
             let product = k.split(':').nth(1).unwrap_or("").replace('_', " ");
@@ -1386,7 +1522,13 @@ pub fn search(home: &Path, q: &Query) -> Found {
         found.retain(|v| fits(v, &keys, &qw, &version));
         // CISA's list for products NVD hasn't been read for.
         let have: HashSet<String> = found.iter().map(|v| v.id.clone()).collect();
-        let more: Vec<String> = kev(home).iter().filter(|k| !have.contains(&k.cve) && key_matches(&qw, &format!("{} {}", k.vendor, k.product)) && version.is_empty()).map(|k| k.cve.clone()).collect();
+        let more: Vec<String> = kev(home)
+            .iter()
+            .filter(|k| {
+                !have.contains(&k.cve) && key_matches(&qw, &format!("{} {}", k.vendor, k.product)) && version.is_empty()
+            })
+            .map(|k| k.cve.clone())
+            .collect();
         for id in more {
             if let Ok(v) = get(home, &id) {
                 found.push(v);
@@ -1400,11 +1542,20 @@ pub fn search(home: &Path, q: &Query) -> Found {
         for e in edb(home).iter() {
             let t = e.title.to_lowercase();
             let tw = words(&t);
-            if !(qw.iter().all(|w| tw.iter().any(|x| x.starts_with(w.as_str()))) && (vlow.is_empty() || t.contains(&vlow))) {
+            if !(qw.iter().all(|w| tw.iter().any(|x| x.starts_with(w.as_str())))
+                && (vlow.is_empty() || t.contains(&vlow)))
+            {
                 continue;
             }
             if e.cves.is_empty() {
-                found.push(Vuln { id: format!("EDB-{}", e.id), title: e.title.clone(), published: e.date.clone(), exploits: vec![e.exploit()], source: "exploitdb".into(), ..Default::default() });
+                found.push(Vuln {
+                    id: format!("EDB-{}", e.id),
+                    title: e.title.clone(),
+                    published: e.date.clone(),
+                    exploits: vec![e.exploit()],
+                    source: "exploitdb".into(),
+                    ..Default::default()
+                });
             }
             for c in &e.cves {
                 if have.insert(c.clone()) {
@@ -1415,7 +1566,12 @@ pub fn search(home: &Path, q: &Query) -> Found {
         if !more.is_empty() {
             let extra = load(home, &more);
             // With a version asked for, an NVD entry has to cover it; the title already named it.
-            found.extend(extra.into_iter().filter(|v| version.is_empty() || v.affected.is_empty() || v.affected.iter().any(|a| a.covers(&version)) || v.source != "nvd"));
+            found.extend(extra.into_iter().filter(|v| {
+                version.is_empty()
+                    || v.affected.is_empty()
+                    || v.affected.iter().any(|a| a.covers(&version))
+                    || v.source != "nvd"
+            }));
         }
     }
     // The person's and the agent's own entries.
@@ -1427,7 +1583,8 @@ pub fn search(home: &Path, q: &Query) -> Found {
         let hit = if qw.is_empty() {
             true
         } else {
-            m.affected.iter().any(|a| key_matches(&qw, &a.key()) || key_matches(&qw, &a.name())) || words(&m.headline()).iter().any(|w| qw.contains(w))
+            m.affected.iter().any(|a| key_matches(&qw, &a.key()) || key_matches(&qw, &a.name()))
+                || words(&m.headline()).iter().any(|w| qw.contains(w))
         };
         if hit && (version.is_empty() || m.affected.is_empty() || m.affected.iter().any(|a| a.covers(&version))) {
             let mut one = [m];
@@ -1472,7 +1629,8 @@ fn load(home: &Path, ids: &[String]) -> Vec<Vuln> {
     }
     // Ids NVD hasn't got (its copy not read yet, too new, or not a CVE): GitHub's advisories, then what CISA's list
     // and ExploitDB say.
-    let rest: Vec<String> = ids.iter().filter(|i| (is_cve(i) || github::is_ghsa(i)) && !got.contains(*i)).cloned().collect();
+    let rest: Vec<String> =
+        ids.iter().filter(|i| (is_cve(i) || github::is_ghsa(i)) && !got.contains(*i)).cloned().collect();
     if !rest.is_empty() {
         let recs = github::records(home, &rest);
         for id in &rest {
@@ -1495,7 +1653,8 @@ fn stubs(home: &Path, ids: &[String]) -> Vec<Vuln> {
     }
     let want: HashSet<&str> = ids.iter().map(String::as_str).collect();
     let kev = kev(home);
-    let kev_by: HashMap<&str, &Kev> = kev.iter().filter(|k| want.contains(k.cve.as_str())).map(|k| (k.cve.as_str(), k)).collect();
+    let kev_by: HashMap<&str, &Kev> =
+        kev.iter().filter(|k| want.contains(k.cve.as_str())).map(|k| (k.cve.as_str(), k)).collect();
     let edb = edb(home);
     let mut titles: HashMap<&str, &str> = HashMap::new();
     for e in edb.iter() {
@@ -1516,7 +1675,16 @@ fn stubs(home: &Path, ids: &[String]) -> Vec<Vuln> {
             id: id.clone(),
             title: if k.is_none() { t.map(|t| t.to_string()).unwrap_or_default() } else { String::new() },
             summary: k.map(|k| k.summary.clone()).unwrap_or_default(),
-            affected: k.map(|k| vec![Affected { vendor: k.vendor.clone(), product: k.product.clone(), text: "versions not given".into(), ..Default::default() }]).unwrap_or_default(),
+            affected: k
+                .map(|k| {
+                    vec![Affected {
+                        vendor: k.vendor.clone(),
+                        product: k.product.clone(),
+                        text: "versions not given".into(),
+                        ..Default::default()
+                    }]
+                })
+                .unwrap_or_default(),
             source: "kev".into(),
             ..Default::default()
         });
@@ -1560,7 +1728,9 @@ fn check_text(name: &str, s: &str, max: usize) -> Result<(), String> {
         return Err(format!("{name} is longer than {max} characters"));
     }
     if s.contains("```") || s.contains("\\x") || s.lines().count() > 40 {
-        return Err(format!("{name} looks like code: the database keeps pointers to public sources, never exploit code or payloads"));
+        return Err(format!(
+            "{name} looks like code: the database keeps pointers to public sources, never exploit code or payloads"
+        ));
     }
     Ok(())
 }
@@ -1586,7 +1756,10 @@ fn check(c: &Change) -> Result<(), String> {
         }
     }
     for l in &c.references {
-        if !(l.url.starts_with("https://") || l.url.starts_with("http://")) || l.url.len() > 500 || l.url.contains(char::is_whitespace) {
+        if !(l.url.starts_with("https://") || l.url.starts_with("http://"))
+            || l.url.len() > 500
+            || l.url.contains(char::is_whitespace)
+        {
             return Err(format!("{:?} isn't a web address", l.url));
         }
     }
@@ -1720,12 +1893,18 @@ pub fn import(home: &Path, entries: Vec<Vuln>, source: &str) -> Result<(usize, u
         v.cvss = v.cvss.filter(|c| (0.0..=10.0).contains(c));
         v.affected.retain(|a| !a.product.trim().is_empty());
         for a in &mut v.affected {
-            for f in [&mut a.vendor, &mut a.product, &mut a.version, &mut a.start, &mut a.end, &mut a.text, &mut a.fixed] {
+            for f in
+                [&mut a.vendor, &mut a.product, &mut a.version, &mut a.start, &mut a.end, &mut a.text, &mut a.fixed]
+            {
                 *f = clip(f.trim(), 120);
             }
         }
         v.affected.truncate(MAX_RANGES);
-        v.references.retain(|l| (l.url.starts_with("https://") || l.url.starts_with("http://")) && l.url.len() <= 500 && !l.url.contains(char::is_whitespace));
+        v.references.retain(|l| {
+            (l.url.starts_with("https://") || l.url.starts_with("http://"))
+                && l.url.len() <= 500
+                && !l.url.contains(char::is_whitespace)
+        });
         v.references.truncate(MAX_REFS);
         if v.affected.is_empty() {
             continue;
@@ -1762,7 +1941,15 @@ pub fn import(home: &Path, entries: Vec<Vuln>, source: &str) -> Result<(usize, u
                     known += 1;
                     continue;
                 }
-                Vuln { source: source.to_string(), checked: 0.0, by: String::new(), chats: vec![], known_exploited: None, exploits: vec![], ..v }
+                Vuln {
+                    source: source.to_string(),
+                    checked: 0.0,
+                    by: String::new(),
+                    chats: vec![],
+                    known_exploited: None,
+                    exploits: vec![],
+                    ..v
+                }
             }
         };
         entry.known_exploited = None;
@@ -1805,7 +1992,12 @@ pub fn for_components(home: &Path, asks: &[(String, String, String, String)]) ->
             if all.len() <= 1 {
                 return all;
             }
-            let g: Vec<String> = group.to_lowercase().split(|c: char| !c.is_alphanumeric()).filter(|w| !w.is_empty()).map(str::to_string).collect();
+            let g: Vec<String> = group
+                .to_lowercase()
+                .split(|c: char| !c.is_alphanumeric())
+                .filter(|w| !w.is_empty())
+                .map(str::to_string)
+                .collect();
             all.into_iter()
                 .filter(|k| {
                     let vendor = norm(k.rsplit_once(':').map(|(v, _)| v).unwrap_or(""));
@@ -1814,7 +2006,8 @@ pub fn for_components(home: &Path, asks: &[(String, String, String, String)]) ->
                 .collect()
         })
         .collect();
-    let mut ids: Vec<String> = keys.iter().flatten().flat_map(|k| ix.products.get(*k).cloned().unwrap_or_default()).collect();
+    let mut ids: Vec<String> =
+        keys.iter().flatten().flat_map(|k| ix.products.get(*k).cloned().unwrap_or_default()).collect();
     ids.sort();
     ids.dedup();
     let loaded: HashMap<String, Vuln> = load(home, &ids).into_iter().map(|v| (v.id.clone(), v)).collect();
@@ -1834,7 +2027,9 @@ pub fn for_components(home: &Path, asks: &[(String, String, String, String)]) ->
             for k in &keys {
                 for id in ix.products.get(*k).map(Vec::as_slice).unwrap_or(&[]) {
                     if let Some(v) = loaded.get(id) {
-                        if v.affected.iter().any(|a| a.key() == **k && same_registry(a) && a.covers(version)) && seen.insert(v.id.clone()) {
+                        if v.affected.iter().any(|a| a.key() == **k && same_registry(a) && a.covers(version))
+                            && seen.insert(v.id.clone())
+                        {
                             out.push(v.clone());
                         }
                     }
@@ -1842,7 +2037,12 @@ pub fn for_components(home: &Path, asks: &[(String, String, String, String)]) ->
             }
             let (n, g) = (norm(name), norm(group));
             for v in &own_entries {
-                if v.affected.iter().any(|a| norm(&a.product) == n && (a.vendor.is_empty() || g.is_empty() || norm(&a.vendor) == g || norm(&a.vendor) == n) && a.covers(version)) && seen.insert(v.id.clone()) {
+                if v.affected.iter().any(|a| {
+                    norm(&a.product) == n
+                        && (a.vendor.is_empty() || g.is_empty() || norm(&a.vendor) == g || norm(&a.vendor) == n)
+                        && a.covers(version)
+                }) && seen.insert(v.id.clone())
+                {
                     out.push(v.clone());
                 }
             }
@@ -1857,13 +2057,22 @@ pub fn for_components(home: &Path, asks: &[(String, String, String, String)]) ->
 
 /// Where the feeds are read from. Tests point these at their own files.
 pub fn nvd_base() -> String {
-    std::env::var("LEEWAY_NVD_FEEDS_URL").ok().filter(|u| !u.trim().is_empty()).unwrap_or_else(|| "https://nvd.nist.gov/feeds/json/cve/2.0".into())
+    std::env::var("LEEWAY_NVD_FEEDS_URL")
+        .ok()
+        .filter(|u| !u.trim().is_empty())
+        .unwrap_or_else(|| "https://nvd.nist.gov/feeds/json/cve/2.0".into())
 }
 pub fn kev_url() -> String {
-    std::env::var("LEEWAY_KEV_URL").ok().filter(|u| !u.trim().is_empty()).unwrap_or_else(|| "https://www.cisa.gov/sites/default/files/feeds/known_exploited_vulnerabilities.json".into())
+    std::env::var("LEEWAY_KEV_URL")
+        .ok()
+        .filter(|u| !u.trim().is_empty())
+        .unwrap_or_else(|| "https://www.cisa.gov/sites/default/files/feeds/known_exploited_vulnerabilities.json".into())
 }
 pub fn exploitdb_url() -> String {
-    std::env::var("LEEWAY_EXPLOITDB_URL").ok().filter(|u| !u.trim().is_empty()).unwrap_or_else(|| "https://gitlab.com/exploit-database/exploitdb/-/raw/main/files_exploits.csv".into())
+    std::env::var("LEEWAY_EXPLOITDB_URL")
+        .ok()
+        .filter(|u| !u.trim().is_empty())
+        .unwrap_or_else(|| "https://gitlab.com/exploit-database/exploitdb/-/raw/main/files_exploits.csv".into())
 }
 
 /// Reads a feed. The app's reads the web; tests give their own.
@@ -1902,7 +2111,11 @@ impl Fetch for Web {
         } else {
             leeway_providers::http::agent_for(url, None, Some(120))
         };
-        let mut req = agent.get(url).set("User-Agent", "Leeway").set("Accept", "application/vnd.github+json").set("X-GitHub-Api-Version", "2022-11-28");
+        let mut req = agent
+            .get(url)
+            .set("User-Agent", "Leeway")
+            .set("Accept", "application/vnd.github+json")
+            .set("X-GitHub-Api-Version", "2022-11-28");
         if let Some(t) = token.filter(|_| github::signs_in(url)) {
             req = req.set("Authorization", &format!("Bearer {t}"));
         }
@@ -1913,7 +2126,11 @@ impl Fetch for Web {
                 Ok(github::Page { body, next, ..Default::default() })
             }
             Err(ureq::Error::Status(401, _)) => Ok(github::Page { unauthorized: true, ..Default::default() }),
-            Err(ureq::Error::Status(code @ (403 | 429), r)) if code == 429 || r.header("x-ratelimit-remaining") == Some("0") || r.header("retry-after").is_some() => {
+            Err(ureq::Error::Status(code @ (403 | 429), r))
+                if code == 429
+                    || r.header("x-ratelimit-remaining") == Some("0")
+                    || r.header("retry-after").is_some() =>
+            {
                 Ok(github::Page { limited: true, ..Default::default() })
             }
             Err(ureq::Error::Status(code, _)) => Err(format!("{url} answered {code}")),
@@ -2053,7 +2270,11 @@ fn run(home: &Path, fetch: &dyn Fetch, year_now: i32) -> Status {
     // CISA's known exploited list.
     step(&mut st, "CISA's known exploited list".into());
     let mut k = st.source("kev");
-    match fetch.get(&kev_url()).and_then(read_kev).and_then(|list| write_json(&dir(home).join("kev.json"), &list).map(|_| list.len())) {
+    match fetch
+        .get(&kev_url())
+        .and_then(read_kev)
+        .and_then(|list| write_json(&dir(home).join("kev.json"), &list).map(|_| list.len()))
+    {
         Ok(n) => {
             k.count = n;
             k.error.clear();
@@ -2066,7 +2287,11 @@ fn run(home: &Path, fetch: &dyn Fetch, year_now: i32) -> Status {
     // ExploitDB's index.
     step(&mut st, "ExploitDB's index".into());
     let mut x = st.source("exploitdb");
-    match fetch.get(&exploitdb_url()).and_then(read_exploitdb).and_then(|list| write_json(&dir(home).join("exploitdb.json"), &list).map(|_| list.len())) {
+    match fetch
+        .get(&exploitdb_url())
+        .and_then(read_exploitdb)
+        .and_then(|list| write_json(&dir(home).join("exploitdb.json"), &list).map(|_| list.len()))
+    {
         Ok(n) => {
             x.count = n;
             x.error.clear();
@@ -2163,7 +2388,13 @@ pub(crate) mod tests {
         assert_eq!(compare("8.2p1", "8.3"), Ordering::Less);
         assert_eq!(compare("1.0", "1.0.0"), Ordering::Equal);
         assert_eq!(compare("v2.4.49", "2.4.49"), Ordering::Equal);
-        let a = Affected { product: "jquery".into(), start: "1.2".into(), end: "3.5.0".into(), end_excl: true, ..Default::default() };
+        let a = Affected {
+            product: "jquery".into(),
+            start: "1.2".into(),
+            end: "3.5.0".into(),
+            end_excl: true,
+            ..Default::default()
+        };
         assert!(a.covers("3.4.1"));
         assert!(!a.covers("3.5.0"));
         assert!(!a.covers("1.1"));
@@ -2193,18 +2424,25 @@ pub(crate) mod tests {
         assert_eq!(first.fixed(), ["3.5.0"]);
         assert!(first.line().contains("known exploited"), "{}", first.line());
         // 3.5.0 is fixed.
-        assert!(search(h, &Query { query: "jquery".into(), version: "3.5.0".into(), ..Default::default() }).entries.is_empty());
+        assert!(search(h, &Query { query: "jquery".into(), version: "3.5.0".into(), ..Default::default() })
+            .entries
+            .is_empty());
         // Product words in any order, with the vendor.
         let f = search(h, &Query { query: "apache http server 2.4.49".into(), ..Default::default() });
         assert_eq!(f.entries[0].id, "CVE-2021-41773");
         assert!(f.entries[0].known_exploited.as_ref().unwrap().ransomware);
         assert_eq!(f.entries[0].exploits[0].url(), "https://www.exploit-db.com/exploits/50383");
-        assert!(search(h, &Query { query: "apache http server 2.4.50".into(), ..Default::default() }).entries.is_empty());
+        assert!(search(h, &Query { query: "apache http server 2.4.50".into(), ..Default::default() })
+            .entries
+            .is_empty());
         // OpenSSH's portable versions.
         assert_eq!(search(h, &Query { query: "openssh 8.2p1".into(), ..Default::default() }).entries.len(), 1);
         assert!(search(h, &Query { query: "openssh 8.5".into(), ..Default::default() }).entries.is_empty());
         // A CVE, case aside.
-        assert_eq!(search(h, &Query { query: "cve-2020-11022".into(), ..Default::default() }).entries[0].id, "CVE-2020-11022");
+        assert_eq!(
+            search(h, &Query { query: "cve-2020-11022".into(), ..Default::default() }).entries[0].id,
+            "CVE-2020-11022"
+        );
         // An exploit with no CVE is found by its title.
         let f = search(h, &Query { query: "acme widget".into(), ..Default::default() });
         assert_eq!(f.entries[0].id, "EDB-47000");
@@ -2231,14 +2469,21 @@ pub(crate) mod tests {
         // A change to an NVD entry: a Metasploit module and a note.
         let c = Change {
             id: "cve-2021-41773".into(),
-            exploits: vec![Exploit { source: "metasploit".into(), id: "exploit/multi/http/apache_normalize_path_rce".into(), ..Default::default() }],
+            exploits: vec![Exploit {
+                source: "metasploit".into(),
+                id: "exploit/multi/http/apache_normalize_path_rce".into(),
+                ..Default::default()
+            }],
             notes: "Seen on the staging host's banner.".into(),
             ..Default::default()
         };
         let v = write(h, c, "s1", false).unwrap();
         assert_eq!(v.chats, ["s1"]);
         assert_eq!(v.exploits.len(), 2);
-        assert_eq!(v.exploits[1].url(), "https://www.rapid7.com/db/modules/exploit/multi/http/apache_normalize_path_rce/");
+        assert_eq!(
+            v.exploits[1].url(),
+            "https://www.rapid7.com/db/modules/exploit/multi/http/apache_normalize_path_rce/"
+        );
         assert!(v.checked > 0.0);
         // NVD's data stays, under the change.
         assert_eq!(v.severity, "high");
@@ -2248,8 +2493,17 @@ pub(crate) mod tests {
         let a = Change {
             title: "Default admin password in Acme Router firmware".into(),
             severity: "High".into(),
-            affected: vec![Affected { vendor: "acme".into(), product: "router firmware".into(), end: "4.2".into(), end_excl: true, ..Default::default() }],
-            references: vec![Link { url: "https://acme.example/advisories/2024-01".into(), kind: "Vendor advisory".into() }],
+            affected: vec![Affected {
+                vendor: "acme".into(),
+                product: "router firmware".into(),
+                end: "4.2".into(),
+                end_excl: true,
+                ..Default::default()
+            }],
+            references: vec![Link {
+                url: "https://acme.example/advisories/2024-01".into(),
+                kind: "Vendor advisory".into(),
+            }],
             ..Default::default()
         };
         let v = write(h, a, YOU, true).unwrap();
@@ -2261,7 +2515,11 @@ pub(crate) mod tests {
         // Pointers only.
         let bad = Change { id: "V-0001".into(), notes: "```\nimport socket\n```".into(), ..Default::default() };
         assert!(write(h, bad, YOU, false).unwrap_err().contains("never exploit code"));
-        let bad = Change { id: "V-0001".into(), references: vec![Link { url: "javascript:alert(1)".into(), kind: String::new() }], ..Default::default() };
+        let bad = Change {
+            id: "V-0001".into(),
+            references: vec![Link { url: "javascript:alert(1)".into(), kind: String::new() }],
+            ..Default::default()
+        };
         assert!(write(h, bad, YOU, false).is_err());
     }
 
@@ -2276,7 +2534,11 @@ pub(crate) mod tests {
             fn get(&self, url: &str) -> Result<Box<dyn Read + Send>, String> {
                 self.0.lock().unwrap().push(url.to_string());
                 let body: Vec<u8> = if url.ends_with(".json.gz") {
-                    let text = if url.contains("2020") || url.contains("modified") { NVD } else { r#"{"vulnerabilities":[]}"# };
+                    let text = if url.contains("2020") || url.contains("modified") {
+                        NVD
+                    } else {
+                        r#"{"vulnerabilities":[]}"#
+                    };
                     let mut e = flate2::write::GzEncoder::new(vec![], flate2::Compression::fast());
                     e.write_all(text.as_bytes()).unwrap();
                     e.finish().unwrap()

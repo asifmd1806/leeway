@@ -39,8 +39,7 @@ fn bash(cmd: &str) -> Value {
 
 #[test]
 fn media_made_by_a_tool_call_is_kept_and_shown_on_request() {
-    let (_tmp, mut agent, provider, session, seen) =
-        setup(json!({"undo_files": false}));
+    let (_tmp, mut agent, provider, session, seen) = setup(json!({"undo_files": false}));
     let names: Vec<String> = agent.tool_specs().iter().map(|t| t.name.clone()).collect();
     for t in artifact::TOOLS {
         assert!(names.iter().any(|n| n == t), "{t} missing from {names:?}");
@@ -85,8 +84,7 @@ fn media_made_by_a_tool_call_is_kept_and_shown_on_request() {
 
 #[test]
 fn nothing_is_kept_when_artifacts_are_off() {
-    let (_tmp, mut agent, provider, session, _) =
-        setup(json!({"undo_files": false, "artifacts_auto": false}));
+    let (_tmp, mut agent, provider, session, _) = setup(json!({"undo_files": false, "artifacts_auto": false}));
     let shot = agent.workdir().join("x.png");
     provider.push(vec![call("c1", "bash", bash(&format!("printf '{PNG}' > '{}'", shot.display()))), reply("ok")]);
     agent.submit("go", vec![]).unwrap();
@@ -99,7 +97,11 @@ fn a_document_the_agent_writes_is_kept_but_an_edit_to_one_is_not() {
     let work = agent.workdir().to_path_buf();
     std::fs::write(work.join("README.md"), "# Project\n").unwrap();
     provider.push(vec![
-        call("c1", "bash", bash("printf '# Findings\\n' > report.md && printf 'more\\n' >> README.md && printf 'x' > main.rs")),
+        call(
+            "c1",
+            "bash",
+            bash("printf '# Findings\\n' > report.md && printf 'more\\n' >> README.md && printf 'x' > main.rs"),
+        ),
         reply("Wrote the report."),
     ]);
     agent.submit("Write up what you found.", vec![]).unwrap();
@@ -110,7 +112,10 @@ fn a_document_the_agent_writes_is_kept_but_an_edit_to_one_is_not() {
     assert_eq!(seen.lock().unwrap().len(), 1);
 
     // In a later turn, editing the report it made doesn't keep it again, and a new one is kept.
-    provider.push(vec![call("c2", "bash", bash("printf 'more\\n' >> report.md && printf 'a,b\\n' > table.csv")), reply("ok")]);
+    provider.push(vec![
+        call("c2", "bash", bash("printf 'more\\n' >> report.md && printf 'a,b\\n' > table.csv")),
+        reply("ok"),
+    ]);
     agent.submit("Add to it and make a table.", vec![]).unwrap();
     let titles: Vec<String> = Index::load(&session.dir).artifacts.iter().map(|a| a.title.clone()).collect();
     assert_eq!(titles, vec!["report.md", "table.csv"]);
@@ -125,7 +130,11 @@ fn a_canvas_is_shown_when_written_and_again_when_it_changes() {
         assert!(names.iter().any(|n| n == t), "{t} missing from {names:?}");
     }
     provider.push(vec![
-        call("c1", canvas::WRITE, json!({"title": "Plan", "kind": "plan", "blocks": [{"type": "markdown", "text": "Steps"}]})),
+        call(
+            "c1",
+            canvas::WRITE,
+            json!({"title": "Plan", "kind": "plan", "blocks": [{"type": "markdown", "text": "Steps"}]}),
+        ),
         reply("Wrote the plan."),
     ]);
     agent.submit("Plan it on a canvas.", vec![]).unwrap();
@@ -136,7 +145,11 @@ fn a_canvas_is_shown_when_written_and_again_when_it_changes() {
     assert_eq!(seen.lock().unwrap().len(), 1);
 
     provider.push(vec![
-        call("c2", canvas::EDIT, json!({"canvas": id, "ops": [{"op": "update", "id": "b1", "block": {"text": "Steps, done"}}]})),
+        call(
+            "c2",
+            canvas::EDIT,
+            json!({"canvas": id, "ops": [{"op": "update", "id": "b1", "block": {"text": "Steps, done"}}]}),
+        ),
         call("c3", canvas::READ, json!({"canvas": id})),
         reply("Updated."),
     ]);

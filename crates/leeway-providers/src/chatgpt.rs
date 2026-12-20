@@ -226,17 +226,28 @@ fn percent_decode(s: &str) -> String {
 /// The claims of a JWT, without checking it.
 pub fn jwt_claims(jwt: &str) -> Result<Value, String> {
     let part = jwt.split('.').nth(1).ok_or("not a JWT")?;
-    let bytes = base64::engine::general_purpose::URL_SAFE_NO_PAD.decode(part.trim_end_matches('=')).map_err(|e| e.to_string())?;
+    let bytes = base64::engine::general_purpose::URL_SAFE_NO_PAD
+        .decode(part.trim_end_matches('='))
+        .map_err(|e| e.to_string())?;
     serde_json::from_slice(&bytes).map_err(|e| e.to_string())
 }
 
 /// Check an ID token's RS256 signature against a JWKS document and its claims; returns the claims.
-pub fn verify_id_token(jwt: &str, jwks: &Value, issuer: &str, client_id: &str, nonce: &str, now: u64) -> Result<Value, String> {
+pub fn verify_id_token(
+    jwt: &str,
+    jwks: &Value,
+    issuer: &str,
+    client_id: &str,
+    nonce: &str,
+    now: u64,
+) -> Result<Value, String> {
     let parts: Vec<&str> = jwt.split('.').collect();
     if parts.len() != 3 {
         return Err("the ID token is not a JWT".into());
     }
-    let dec = |s: &str| base64::engine::general_purpose::URL_SAFE_NO_PAD.decode(s.trim_end_matches('=')).map_err(|e| e.to_string());
+    let dec = |s: &str| {
+        base64::engine::general_purpose::URL_SAFE_NO_PAD.decode(s.trim_end_matches('=')).map_err(|e| e.to_string())
+    };
     let header: Value = serde_json::from_slice(&dec(parts[0])?).map_err(|e| e.to_string())?;
     if header["alg"] != "RS256" {
         return Err(format!("the ID token uses {}, not RS256", header["alg"]));
@@ -389,7 +400,11 @@ pub fn wait_for_callback(listener: &TcpListener, timeout: Duration) -> Result<Ha
         }
         let params = query_params(&target);
         let ok = params.contains_key("code") && !params.contains_key("error");
-        let msg = if ok { "Signed in. You can close this tab and go back to Leeway." } else { "Sign-in did not finish. Go back to Leeway for details." };
+        let msg = if ok {
+            "Signed in. You can close this tab and go back to Leeway."
+        } else {
+            "Sign-in did not finish. Go back to Leeway for details."
+        };
         let page = format!("<!doctype html><meta charset=utf-8><title>Leeway</title><p style=\"font:16px system-ui;margin:3em\">{msg}</p>");
         let _ = w.write_all(
             format!("HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=utf-8\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{page}", page.len())
@@ -413,7 +428,14 @@ fn scopes_of(v: &Value) -> Vec<String> {
 
 /// Sign in: `who` names a saved account to sign back in (email or id); `new` registers another account. `open` is
 /// given the URL to open in the browser. Returns the signed-in account.
-pub fn login(ep: &Endpoints, path: &Path, who: Option<&str>, new: bool, open: &dyn Fn(&str), timeout: Duration) -> Result<Account, String> {
+pub fn login(
+    ep: &Endpoints,
+    path: &Path,
+    who: Option<&str>,
+    new: bool,
+    open: &dyn Fn(&str),
+    timeout: Duration,
+) -> Result<Account, String> {
     let mut store = Store::load(path)?;
     if store.ensure_host_id()? {
         store.save(path)?;
@@ -494,7 +516,9 @@ pub fn logout(ep: &Endpoints, path: &Path) -> Result<(String, bool), String> {
     let a = store.active().cloned().ok_or("not signed in with ChatGPT")?;
     let mut confirmed = false;
     if !a.refresh_token.is_empty() {
-        if let Ok(endpoint) = ep.discovery().and_then(|d| d["revocation_endpoint"].as_str().map(str::to_string).ok_or_else(|| "no revocation endpoint".into())) {
+        if let Ok(endpoint) = ep.discovery().and_then(|d| {
+            d["revocation_endpoint"].as_str().map(str::to_string).ok_or_else(|| "no revocation endpoint".into())
+        }) {
             for attempt in 0..3 {
                 let r = http::agent_for(&endpoint, Some(30), None).post(&endpoint).send_form(&[
                     ("token", a.refresh_token.as_str()),
@@ -525,7 +549,12 @@ pub fn logout(ep: &Endpoints, path: &Path) -> Result<(String, bool), String> {
 fn refresh_is_terminal(code: &str) -> bool {
     matches!(
         code,
-        "invalid_grant" | "invalid_refresh_token" | "token_expired" | "refresh_token_expired" | "refresh_token_invalidated" | "refresh_token_reused"
+        "invalid_grant"
+            | "invalid_refresh_token"
+            | "token_expired"
+            | "refresh_token_expired"
+            | "refresh_token_invalidated"
+            | "refresh_token_reused"
     )
 }
 
@@ -540,7 +569,9 @@ pub fn access_token(ep: &Endpoints, path: &Path, force: bool) -> Result<String, 
         .filter(|a| a.signed_in())
         .ok_or_else(|| ProviderError::Other("not signed in with ChatGPT: run `leeway login chatgpt`".into()))?;
     if !a.scopes.iter().any(|s| s == DIRECT_SCOPE) {
-        return Err(ProviderError::Other("this ChatGPT sign-in does not allow plan usage; run `leeway login chatgpt` again".into()));
+        return Err(ProviderError::Other(
+            "this ChatGPT sign-in does not allow plan usage; run `leeway login chatgpt` again".into(),
+        ));
     }
     if !force && a.expires_at > now_secs() + 300 {
         return Ok(a.access_token.clone());
@@ -585,9 +616,9 @@ pub fn access_token(ep: &Endpoints, path: &Path, force: bool) -> Result<String, 
                 store.save(path).map_err(other)?;
                 Err(ProviderError::Other(SIGN_IN_AGAIN.into()))
             }
-            Some(c) if c == "invalid_client" => {
-                Err(ProviderError::Other(format!("OpenAI turned down Leeway's client registration ({e}); please report this")))
-            }
+            Some(c) if c == "invalid_client" => Err(ProviderError::Other(format!(
+                "OpenAI turned down Leeway's client registration ({e}); please report this"
+            ))),
             _ => Err(e),
         },
     }
@@ -615,7 +646,9 @@ fn plan_error(e: ProviderError) -> ProviderError {
         _ => return e,
     };
     if text.contains("subscription_sharing_usage_limit_exceeded") {
-        ProviderError::Other("Your ChatGPT plan's usage limit for Leeway has been reached. See ChatGPT settings, Usage.".into())
+        ProviderError::Other(
+            "Your ChatGPT plan's usage limit for Leeway has been reached. See ChatGPT settings, Usage.".into(),
+        )
     } else if text.contains("subscription_sharing_usage_unavailable") {
         ProviderError::Other("ChatGPT plan usage is not available for this account right now.".into())
     } else if text.contains("subscription_sharing_invalid_user") {
@@ -670,14 +703,20 @@ impl Provider for ChatGpt {
         for attempt in 0..2 {
             let headers = [("Authorization", format!("Bearer {token}"))];
             match responses::read_stream(&url, &headers, &body, req.config.request_timeout_s, sink) {
-                Err(ProviderError::Http { status: 401, body: b, .. }) if attempt == 0 && !b.contains("subscription_sharing") => {
+                Err(ProviderError::Http { status: 401, body: b, .. })
+                    if attempt == 0 && !b.contains("subscription_sharing") =>
+                {
                     token = access_token(&self.ep, &self.path, true)?;
                 }
                 // Calls on a ChatGPT plan are covered by the plan, so they cost nothing per call.
-                r => return r.map(|mut resp| {
-                    resp.usage.cost_usd = Some(0.0);
-                    resp
-                }).map_err(plan_error),
+                r => {
+                    return r
+                        .map(|mut resp| {
+                            resp.usage.cost_usd = Some(0.0);
+                            resp
+                        })
+                        .map_err(plan_error)
+                }
             }
         }
         unreachable!("the loop returns on its second pass")
@@ -691,18 +730,31 @@ mod tests {
     #[test]
     fn pkce_matches_the_rfc_example() {
         // RFC 7636, appendix B.
-        assert_eq!(pkce_challenge("dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk"), "E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM");
+        assert_eq!(
+            pkce_challenge("dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk"),
+            "E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM"
+        );
     }
 
     #[test]
     fn authorize_urls() {
         let ep = Endpoints::default();
         let a = Attempt::new(&ep, "urn:uuid:x", 1455, None).unwrap();
-        assert!(a.url.starts_with("https://auth.openai.com/api/accounts/authorize?client_id=dynamic_agent_client&agent_name_hint=Leeway&"));
+        assert!(a.url.starts_with(
+            "https://auth.openai.com/api/accounts/authorize?client_id=dynamic_agent_client&agent_name_hint=Leeway&"
+        ));
         assert!(a.url.contains("redirect_uri=http%3A%2F%2F127.0.0.1%3A1455%2Fauth%2Fcallback"));
-        assert!(a.url.contains("scope=openid%20profile%20email%20offline_access%20resource.invoke%20chatgpt.tokens.use.direct"));
+        assert!(a
+            .url
+            .contains("scope=openid%20profile%20email%20offline_access%20resource.invoke%20chatgpt.tokens.use.direct"));
         assert!(a.url.contains("code_challenge_method=S256") && a.url.contains("ext_agent_host_id=urn%3Auuid%3Ax"));
-        let back = Account { client_id: "oaiapp_1".into(), sub: "u".into(), email: Some("a@b.c".into()), id_token: "old".into(), ..Default::default() };
+        let back = Account {
+            client_id: "oaiapp_1".into(),
+            sub: "u".into(),
+            email: Some("a@b.c".into()),
+            id_token: "old".into(),
+            ..Default::default()
+        };
         let r = Attempt::new(&ep, "h", 5000, Some(back)).unwrap();
         assert!(r.url.contains("client_id=oaiapp_1&id_token_hint=old&login_hint=a%40b.c&"));
         assert!(!r.url.contains("agent_name_hint"));
@@ -713,7 +765,10 @@ mod tests {
         let a = Attempt::new(&Endpoints::default(), "h", 1455, None).unwrap();
         let p = |q: &str| query_params(&format!("/auth/callback?{q}"));
         let s = &a.state;
-        assert_eq!(a.check_callback(&p(&format!("code=c&state={s}&client_id=oaiapp_9"))).unwrap(), ("c".into(), "oaiapp_9".into()));
+        assert_eq!(
+            a.check_callback(&p(&format!("code=c&state={s}&client_id=oaiapp_9"))).unwrap(),
+            ("c".into(), "oaiapp_9".into())
+        );
         assert!(a.check_callback(&p(&format!("code=c&state={s}"))).is_err(), "registration needs the issued id");
         assert!(a.check_callback(&p(&format!("code=c&state={s}&client_id=dynamic_agent_client"))).is_err());
         assert!(a.check_callback(&p("code=c&state=other&client_id=x")).is_err());

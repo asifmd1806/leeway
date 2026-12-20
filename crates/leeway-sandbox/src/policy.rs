@@ -330,7 +330,10 @@ mod tests {
     #[test]
     fn summary_names_what_commands_can_change() {
         let s = Policy { enabled: true, ..Default::default() }.summary();
-        assert!(s.contains("the working folder, the project's source folders, temporary folders, the memory folder"), "{s}");
+        assert!(
+            s.contains("the working folder, the project's source folders, temporary folders, the memory folder"),
+            "{s}"
+        );
         assert!(s.contains("the network is on"), "{s}");
         let s = Policy { enabled: true, preset: Preset::ReadOnly, ..Default::default() }.summary();
         assert!(s.contains("only the session's temporary folder"), "{s}");
@@ -354,7 +357,8 @@ mod tests {
         let p: Policy = serde_json::from_value(json!({"preset": "custom", "network": {"mode": "allowlist"}})).unwrap();
         assert_eq!(p.network.mode, NetMode::Allowlist);
         assert!(p.network.allow.iter().any(|s| s == "registry.npmjs.org"));
-        let p: Policy = serde_json::from_value(json!({"preset": "custom", "network": {"mode": "allowlist", "allow": []}})).unwrap();
+        let p: Policy =
+            serde_json::from_value(json!({"preset": "custom", "network": {"mode": "allowlist", "allow": []}})).unwrap();
         assert!(p.network.allow.is_empty());
     }
 }

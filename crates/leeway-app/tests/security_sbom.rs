@@ -52,7 +52,10 @@ fn the_person_and_the_agent_import_a_cyclonedx_sbom() {
     let registry: BaseRegistry = Arc::new(move |config, cwd, purpose| {
         let mut r = base_reg(config, cwd, purpose)?;
         let m = m.clone();
-        r.add_provider("scripted", Arc::new(move |_: &leeway_core::Config| Ok(Box::new(m.clone()) as Box<dyn Provider>)));
+        r.add_provider(
+            "scripted",
+            Arc::new(move |_: &leeway_core::Config| Ok(Box::new(m.clone()) as Box<dyn Provider>)),
+        );
         Ok(r)
     });
     let (tx, rx) = mpsc::channel::<Value>();
@@ -65,7 +68,11 @@ fn the_person_and_the_agent_import_a_cyclonedx_sbom() {
     let sec = |action: &str, args: Value| b.call("security", json!({"action": action, "args": args}));
 
     call("install_workbench", json!({"name": "security"})).unwrap();
-    let p = call("create_project", json!({"name": "Northwind", "workdir": {"kind": "local", "path": work}, "workbench": "security"})).unwrap();
+    let p = call(
+        "create_project",
+        json!({"name": "Northwind", "workdir": {"kind": "local", "path": work}, "workbench": "security"}),
+    )
+    .unwrap();
     let project = p["id"].as_str().unwrap().to_string();
 
     // The person imports the JSON file on the panel.
@@ -84,12 +91,17 @@ fn the_person_and_the_agent_import_a_cyclonedx_sbom() {
     assert_eq!(rows[0]["used_by"], json!(["billing-api 2.3.0"]));
     let express = rows.iter().find(|r| r["name"] == "express").unwrap();
     assert_eq!(express["known"][0]["state"], "not_affected");
-    assert!(express["depends_on"].as_array().unwrap().iter().any(|d| d.as_str().unwrap().starts_with("body-parser")), "{express}");
+    assert!(
+        express["depends_on"].as_array().unwrap().iter().any(|d| d.as_str().unwrap().starts_with("body-parser")),
+        "{express}"
+    );
     // Its vulnerabilities are in the database now, saying where they came from.
     let f = sec("vulns_search", json!({"query": "CVE-2021-44228"})).unwrap();
     assert_eq!(f["entries"][0]["source"], "cyclonedx:billing.cdx.json", "{f}");
     // Something that isn't CycloneDX is turned away.
-    let e = sec("sbom_import", json!({"project": project, "name": "x.spdx.json", "text": r#"{"spdxVersion":"SPDX-2.3"}"#})).unwrap_err();
+    let e =
+        sec("sbom_import", json!({"project": project, "name": "x.spdx.json", "text": r#"{"spdxVersion":"SPDX-2.3"}"#}))
+            .unwrap_err();
     assert!(e.contains("only CycloneDX"), "{e}");
 
     // The agent imports the XML form from the project folder and reads it.
@@ -98,9 +110,16 @@ fn the_person_and_the_agent_import_a_cyclonedx_sbom() {
     call("send_message", json!({"text": "Import billing-api.cdx.xml and tell me what's vulnerable."})).unwrap();
     until(&rx, "turn_end");
     let results = model.requests().last().unwrap().iter().map(|i| i.text()).collect::<Vec<_>>().join("\n");
-    assert!(results.contains("Imported billing-api 2.3.0 as \"billing-api\": 7 components, 2 with known vulnerabilities"), "{results}");
+    assert!(
+        results.contains("Imported billing-api 2.3.0 as \"billing-api\": 7 components, 2 with known vulnerabilities"),
+        "{results}"
+    );
     assert!(results.contains("billing-api · billing-api 2.3.0 · billing-api.cdx.xml · 7 components"), "{results}");
-    assert!(results.contains("CVE-2021-44228 critical known exploited fixed in 2.15.0") || results.contains("CVE-2021-44228 critical fixed in 2.15.0"), "{results}");
+    assert!(
+        results.contains("CVE-2021-44228 critical known exploited fixed in 2.15.0")
+            || results.contains("CVE-2021-44228 critical fixed in 2.15.0"),
+        "{results}"
+    );
     assert!(!results.contains("express"), "only vulnerable components: {results}");
     let list = sec("sboms", json!({"project": project})).unwrap();
     assert_eq!(list["sboms"].as_array().unwrap().len(), 2);

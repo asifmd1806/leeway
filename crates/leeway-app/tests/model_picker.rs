@@ -58,7 +58,10 @@ fn pick_a_model_before_and_between_turns() {
         let mut r = Registry::core(config, cwd);
         let (ma, mb) = (ma.clone(), mb.clone());
         r.add_provider("first", Arc::new(move |_: &leeway_core::Config| Ok(Box::new(ma.clone()) as Box<dyn Provider>)));
-        r.add_provider("second", Arc::new(move |_: &leeway_core::Config| Ok(Box::new(mb.clone()) as Box<dyn Provider>)));
+        r.add_provider(
+            "second",
+            Arc::new(move |_: &leeway_core::Config| Ok(Box::new(mb.clone()) as Box<dyn Provider>)),
+        );
         Ok(r)
     });
     let (tx, rx) = mpsc::channel::<Value>();

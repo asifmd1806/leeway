@@ -65,7 +65,8 @@ fn host_and_dir(folder: &Path) -> (Box<dyn git::Host>, String) {
 }
 
 pub fn run(backend: &Backend, action: &str, args: &Value) -> Res<Value> {
-    let a: Args = serde_json::from_value(if args.is_null() { json!({}) } else { args.clone() }).map_err(|e| format!("bad arguments: {e}"))?;
+    let a: Args = serde_json::from_value(if args.is_null() { json!({}) } else { args.clone() })
+        .map_err(|e| format!("bad arguments: {e}"))?;
     let allowed = backend.session_folders()?;
     if action == "folders" {
         let rows: Vec<Value> = allowed
@@ -94,7 +95,17 @@ pub fn run(backend: &Backend, action: &str, args: &Value) -> Res<Value> {
         }
         "compare" => to(serde_json::to_value(repo.compare(&a.base, &a.target, merge_base).map_err(e)?)),
         "file" => to(serde_json::to_value(
-            repo.file_diff(&a.base, &a.target, merge_base, &a.path, a.old_path.as_deref(), a.context.unwrap_or(3), a.untracked, a.ignore_whitespace).map_err(e)?,
+            repo.file_diff(
+                &a.base,
+                &a.target,
+                merge_base,
+                &a.path,
+                a.old_path.as_deref(),
+                a.context.unwrap_or(3),
+                a.untracked,
+                a.ignore_whitespace,
+            )
+            .map_err(e)?,
         )),
         "log" => to(serde_json::to_value(repo.log(&a.base, a.skip.unwrap_or(0), a.limit.unwrap_or(50)).map_err(e)?)),
         other => Err(format!("unknown review action {other}")),

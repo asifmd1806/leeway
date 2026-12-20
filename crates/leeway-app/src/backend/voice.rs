@@ -98,8 +98,12 @@ impl Backend {
         let prefs = DesktopSettings::load(&home()).voice;
         let models = self.speech_models();
         let picked = match &own {
-            Some(m) => self.speech_model(m, &models).ok_or_else(|| format!("{}'s voice model {m} isn't available", p.name))?,
-            None => self.default_speech(&prefs, &models).ok_or("Add OpenAI or Google Gemini in Settings > Providers to talk")?,
+            Some(m) => {
+                self.speech_model(m, &models).ok_or_else(|| format!("{}'s voice model {m} isn't available", p.name))?
+            }
+            None => self
+                .default_speech(&prefs, &models)
+                .ok_or("Add OpenAI or Google Gemini in Settings > Providers to talk")?,
         };
         // One conversation at a time: the one running ends first.
         self.voice_stop();
@@ -111,7 +115,8 @@ impl Backend {
         let entries = catalog::provider_entries(&cfg);
         let entry = entries.iter().find(|e| e.name == picked.provider);
         let key_env = provider_key_env(&probe, &picked.provider, entry.and_then(|e| e.api_key_env.as_deref()));
-        let (reached, api) = leeway_providers::reach(&cfg, &picked.provider).ok_or_else(|| format!("{} isn't set up", picked.provider_label))?;
+        let (reached, api) = leeway_providers::reach(&cfg, &picked.provider)
+            .ok_or_else(|| format!("{} isn't set up", picked.provider_label))?;
         let api_base = reached.api_base.clone().ok_or_else(|| format!("{} has no address", picked.provider_label))?;
         let auth = leeway_providers::helper::Auth::new(&reached, key_env);
         let mut connect = endpoint_of(
@@ -130,9 +135,8 @@ impl Backend {
         if !self.pool.voice(&session, VoiceCmd::Start { model: switch, reply: tx }).map_err(err)? {
             return Err("That conversation is open in another window or the CLI.".into());
         }
-        let start: VoiceStart = rx
-            .recv_timeout(Duration::from_secs(120))
-            .map_err(|_| "The bot's chat didn't open".to_string())??;
+        let start: VoiceStart =
+            rx.recv_timeout(Duration::from_secs(120)).map_err(|_| "The bot's chat didn't open".to_string())??;
         let setup = leeway_voice::proto::Setup {
             kind: picked.kind,
             provider: picked.provider_label.clone(),
@@ -143,13 +147,19 @@ impl Backend {
             tools: start
                 .tools
                 .into_iter()
-                .map(|t| leeway_voice::proto::ToolDef { name: t.name, description: t.description, parameters: t.parameters })
+                .map(|t| leeway_voice::proto::ToolDef {
+                    name: t.name,
+                    description: t.description,
+                    parameters: t.parameters,
+                })
                 .collect(),
         };
         let (etx, erx) = std::sync::mpsc::channel();
-        let live = Arc::new(leeway_voice::live::start(setup, connect, leeway_providers::http::proxy_for(&api_base), etx));
+        let live =
+            Arc::new(leeway_voice::live::start(setup, connect, leeway_providers::http::proxy_for(&api_base), etx));
         self.forward(session.clone(), live.clone(), start.before, auth, erx);
-        *self.voice.lock().map_err(err)? = Some(VoiceRun { bot: p.id.clone(), session: session.clone(), model: picked.value.clone(), live });
+        *self.voice.lock().map_err(err)? =
+            Some(VoiceRun { bot: p.id.clone(), session: session.clone(), model: picked.value.clone(), live });
         Ok(json!({"session": session, "model": picked.value}))
     }
 
@@ -179,7 +189,13 @@ impl Backend {
                     Event::Said(text) => VoiceCmd::Said(text),
                     Event::Tool { call_id, name, arguments } => {
                         let (tx, rx) = std::sync::mpsc::channel();
-                        let cmd = VoiceCmd::Tool { call_id: call_id.clone(), name: name.clone(), arguments, text: before.clone(), reply: tx };
+                        let cmd = VoiceCmd::Tool {
+                            call_id: call_id.clone(),
+                            name: name.clone(),
+                            arguments,
+                            text: before.clone(),
+                            reply: tx,
+                        };
                         if pool.voice(&session, cmd).is_err() {
                             live.tool_result(&call_id, &name, "the tool couldn't run");
                             continue;
@@ -300,7 +316,8 @@ fn endpoint_of(
     Box::new(move || {
         let key = auth.key().map_err(|e| e.to_string())?;
         let headers = auth.headers().map_err(|e| e.to_string())?;
-        leeway_voice::proto::endpoint(kind, &api_base, &model, key.as_deref(), key_in, &headers).map_err(|e| e.replacen("The provider", &provider, 1))
+        leeway_voice::proto::endpoint(kind, &api_base, &model, key.as_deref(), key_in, &headers)
+            .map_err(|e| e.replacen("The provider", &provider, 1))
     })
 }
 
@@ -314,7 +331,9 @@ fn speech_offer(api_base: Option<&str>, api: &str, listed: &[String]) -> Vec<(St
     if let Some(kind) = official {
         out.extend(kind.models().iter().map(|(id, label)| (id.to_string(), label.to_string(), kind)));
     } else {
-        let speaks_openai = [leeway_providers::chat::NAME, leeway_providers::responses::NAME, leeway_providers::azure::NAME].contains(&api);
+        let speaks_openai =
+            [leeway_providers::chat::NAME, leeway_providers::responses::NAME, leeway_providers::azure::NAME]
+                .contains(&api);
         if !speaks_openai || !api_base.is_some_and(|b| b.trim().starts_with("https://")) {
             return out;
         }

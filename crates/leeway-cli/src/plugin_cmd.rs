@@ -133,7 +133,10 @@ pub fn run(action: &PluginCmd, cwd: &Path) -> anyhow::Result<i32> {
             }
             MarketCmd::Add { source } => {
                 let m = store.add_marketplace(source, cwd)?;
-                println!("Added the {} marketplace ({} plugins). leeway plugin browse {} lists them.", m.name, m.plugins, m.name);
+                println!(
+                    "Added the {} marketplace ({} plugins). leeway plugin browse {} lists them.",
+                    m.name, m.plugins, m.name
+                );
             }
             MarketCmd::Remove { name } => {
                 let kept = store.remove_marketplace(name)?;
@@ -208,7 +211,9 @@ pub fn run(action: &PluginCmd, cwd: &Path) -> anyhow::Result<i32> {
             return Ok(if failed > 0 { 1 } else { 0 });
         }
         PluginCmd::Enable { plugin } => println!("{} is on for new sessions.", store.set_enabled(plugin, true)?.id()),
-        PluginCmd::Disable { plugin } => println!("{} is off for new sessions.", store.set_enabled(plugin, false)?.id()),
+        PluginCmd::Disable { plugin } => {
+            println!("{} is off for new sessions.", store.set_enabled(plugin, false)?.id())
+        }
         PluginCmd::Hooks { plugin, allow, deny } => {
             let rec = store.find_installed(plugin)?;
             let row = store.installed()?.into_iter().find(|r| r.id == rec.id()).expect("installed");

@@ -21,20 +21,20 @@
 
 pub mod backend;
 pub mod bookmarks;
-pub mod browsers;
 pub mod browse;
+pub mod browsers;
 pub use leeway_workbench_shared::files;
-pub mod history;
-pub mod recommend;
 pub mod bot_messages;
 pub mod bot_post;
+pub mod history;
 pub mod host_runs;
 pub mod hostd;
 pub mod keeper;
 pub mod media;
 pub mod notifications;
-pub mod pool;
 pub mod onhost;
+pub mod pool;
+pub mod recommend;
 pub mod relay;
 pub mod remote;
 pub mod reveal;

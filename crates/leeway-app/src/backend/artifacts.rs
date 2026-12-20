@@ -40,12 +40,17 @@ impl Backend {
             return jobs_done(&args);
         }
         if action == "project" {
-            let project = args.get("project").and_then(Value::as_str).filter(|p| !p.is_empty()).ok_or("project needs a project id")?;
+            let project = args
+                .get("project")
+                .and_then(Value::as_str)
+                .filter(|p| !p.is_empty())
+                .ok_or("project needs a project id")?;
             // A project on a host (a bot's Library) has its chats there.
             let p = Projects::load(&project::default_path()).ok().and_then(|s| s.find(project).ok().cloned());
             if let Some(on) = p.as_ref().and_then(|p| self.on_its_host(p)) {
                 let (key, theirs) = on?;
-                let mut v = self.host_call(&key, "artifacts", json!({"action": "project", "args": {"project": theirs}}))?;
+                let mut v =
+                    self.host_call(&key, "artifacts", json!({"action": "project", "args": {"project": theirs}}))?;
                 v["project"] = json!(project);
                 return Ok(v);
             }
@@ -63,7 +68,8 @@ impl Backend {
                 let Some(s) = session else { return Ok(json!({"session": null, "artifacts": []})) };
                 let mut list = artifact::Index::load(&s.dir).artifacts;
                 list.reverse();
-                let missing: Vec<&str> = list.iter().filter(|a| !a.path(&s.dir).is_file()).map(|a| a.id.as_str()).collect();
+                let missing: Vec<&str> =
+                    list.iter().filter(|a| !a.path(&s.dir).is_file()).map(|a| a.id.as_str()).collect();
                 let id = s.load_meta().map(|m| m.session_id).unwrap_or_default();
                 Ok(json!({"session": id, "artifacts": list, "missing": missing}))
             }
@@ -126,7 +132,11 @@ impl Backend {
                     f.take(length).read_to_end(&mut bytes).map_err(err)?;
                 }
                 // The name the file had where it was made; the copy here is named by its content.
-                let name = Path::new(&a.source).file_name().or_else(|| path.file_name()).and_then(|n| n.to_str()).unwrap_or("artifact");
+                let name = Path::new(&a.source)
+                    .file_name()
+                    .or_else(|| path.file_name())
+                    .and_then(|n| n.to_str())
+                    .unwrap_or("artifact");
                 let sandbox = a.kind == artifact::Kind::Html || a.mime.starts_with("image/svg");
                 Ok(json!({"size": size, "data": b64(&bytes), "mime": a.mime, "sandbox": sandbox, "name": name}))
             }
@@ -165,7 +175,9 @@ impl Backend {
     pub(super) fn artifact_host(&self, args: &Value) -> Option<String> {
         let open = || self.on_host.open().map(|(key, _)| key);
         match args.get("session").and_then(Value::as_str).map(str::trim).filter(|s| !s.is_empty()) {
-            Some(id) => self.session_on_host(id).or_else(|| Session::find_exact(&Session::root(), id).is_none().then(open).flatten()),
+            Some(id) => self
+                .session_on_host(id)
+                .or_else(|| Session::find_exact(&Session::root(), id).is_none().then(open).flatten()),
             None => open(),
         }
     }
@@ -179,7 +191,11 @@ impl Backend {
             self.host_call(key, "artifacts", json!({"action": "part", "args": ask}))
         };
         let first = part(0, 0)?;
-        let name = first["name"].as_str().map(|n| Path::new(n).file_name().and_then(|n| n.to_str()).unwrap_or("").to_string()).filter(|n| !n.is_empty() && !n.starts_with('.')).unwrap_or_else(|| "artifact".into());
+        let name = first["name"]
+            .as_str()
+            .map(|n| Path::new(n).file_name().and_then(|n| n.to_str()).unwrap_or("").to_string())
+            .filter(|n| !n.is_empty() && !n.starts_with('.'))
+            .unwrap_or_else(|| "artifact".into());
         studio::save_to_downloads(&name, |from| studio::unpack(&part(from, ARTIFACT_PART)?))
     }
 
@@ -191,14 +207,18 @@ impl Backend {
         let mut parts = clean.trim_start_matches('/').split('/');
         if let (Some(session), Some(id), None) = (parts.next(), parts.next(), parts.next()) {
             if let Some(key) = self.artifact_host(&json!({"session": session})) {
-                let part = |from: u64, length: u64| self.host_call(&key, "artifacts", json!({"action": "part", "args": {"session": session, "id": id, "from": from, "length": length}}));
+                let part = |from: u64, length: u64| {
+                    self.host_call(&key, "artifacts", json!({"action": "part", "args": {"session": session, "id": id, "from": from, "length": length}}))
+                };
                 let first = match part(0, 0) {
                     Ok(v) => v,
                     Err(e) => return Reply::text(404, &e),
                 };
                 let mime = first["mime"].as_str().unwrap_or("application/octet-stream").to_string();
                 let sandbox = first["sandbox"].as_bool().unwrap_or(true);
-                return crate::media::serve_read_as(&mime, sandbox, range, |from, length| studio::unpack(&part(from, length)?));
+                return crate::media::serve_read_as(&mime, sandbox, range, |from, length| {
+                    studio::unpack(&part(from, length)?)
+                });
             }
         }
         crate::media::serve(&Session::root(), path, range)
@@ -248,7 +268,10 @@ fn jobs_done(args: &Value) -> Res<Value> {
         use leeway_workbench_studio::jobs;
         let now = jobs::clock();
         let done: Vec<Value> = match args.get("since").and_then(Value::as_f64) {
-            Some(since) => jobs::finished_since(since).into_iter().map(|(session, job)| json!({"session": session, "job": job})).collect(),
+            Some(since) => jobs::finished_since(since)
+                .into_iter()
+                .map(|(session, job)| json!({"session": session, "job": job}))
+                .collect(),
             None => vec![],
         };
         Ok(json!({"done": done, "now": now}))

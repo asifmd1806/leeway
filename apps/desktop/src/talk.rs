@@ -15,7 +15,9 @@ use std::sync::Mutex;
 use tauri::image::Image;
 use tauri::menu::{IconMenuItem, Menu, MenuItem, PredefinedMenuItem};
 use tauri::tray::TrayIconBuilder;
-use tauri::{AppHandle, Emitter, LogicalSize, Manager, PhysicalPosition, WebviewUrl, WebviewWindow, WebviewWindowBuilder};
+use tauri::{
+    AppHandle, Emitter, LogicalSize, Manager, PhysicalPosition, WebviewUrl, WebviewWindow, WebviewWindowBuilder,
+};
 use tauri_plugin_global_shortcut::{GlobalShortcutExt, ShortcutState};
 
 /// The island's window.
@@ -59,18 +61,19 @@ pub fn setup(app: &tauri::App) -> tauri::Result<()> {
     above_menu_bar(&island);
     #[cfg(not(target_os = "macos"))]
     let _ = island;
-    let mut tray = TrayIconBuilder::with_id(TRAY).tooltip("Leeway").show_menu_on_left_click(true).on_menu_event(|app, e| {
-        let id = e.id().as_ref();
-        if id == "open" {
-            if let Some(w) = app.get_webview_window("main") {
-                let _ = w.unminimize();
-                let _ = w.show();
-                let _ = w.set_focus();
+    let mut tray =
+        TrayIconBuilder::with_id(TRAY).tooltip("Leeway").show_menu_on_left_click(true).on_menu_event(|app, e| {
+            let id = e.id().as_ref();
+            if id == "open" {
+                if let Some(w) = app.get_webview_window("main") {
+                    let _ = w.unminimize();
+                    let _ = w.show();
+                    let _ = w.set_focus();
+                }
+            } else if let Some(bot) = id.strip_prefix("talk:") {
+                talk(app, Some(bot.to_string()));
             }
-        } else if let Some(bot) = id.strip_prefix("talk:") {
-            talk(app, Some(bot.to_string()));
-        }
-    });
+        });
     if let Some(icon) = app.default_window_icon() {
         tray = tray.icon(icon.clone());
     }
@@ -146,8 +149,13 @@ pub fn talk(app: &AppHandle, bot: Option<String>) {
 /// The island's look and place, each its default when Settings > Voice hasn't handed one over.
 fn panel() -> (String, String) {
     let (style, place) = PANEL.lock().map(|p| p.clone()).unwrap_or_default();
-    let style = if leeway_voice::PANEL_STYLES.contains(&style.as_str()) { style } else { leeway_voice::default_panel_style().into() };
-    let place = if leeway_voice::PANEL_PLACES.contains(&place.as_str()) { place } else { leeway_voice::PANEL_PLACES[0].into() };
+    let style = if leeway_voice::PANEL_STYLES.contains(&style.as_str()) {
+        style
+    } else {
+        leeway_voice::default_panel_style().into()
+    };
+    let place =
+        if leeway_voice::PANEL_PLACES.contains(&place.as_str()) { place } else { leeway_voice::PANEL_PLACES[0].into() };
     (style, place)
 }
 
@@ -182,9 +190,15 @@ fn place(app: &AppHandle, w: &WebviewWindow, width: f64, height: f64) {
     let under = app.cursor_position().ok().and_then(|p| app.monitor_from_point(p.x, p.y).ok().flatten());
     let Some(m) = under.or_else(|| app.primary_monitor().ok().flatten()) else { return };
     let scale = m.scale_factor();
-    let full = Rect { x: m.position().x as f64, y: m.position().y as f64, w: m.size().width as f64, h: m.size().height as f64 };
+    let full = Rect {
+        x: m.position().x as f64,
+        y: m.position().y as f64,
+        w: m.size().width as f64,
+        h: m.size().height as f64,
+    };
     let wa = m.work_area();
-    let area = Rect { x: wa.position.x as f64, y: wa.position.y as f64, w: wa.size.width as f64, h: wa.size.height as f64 };
+    let area =
+        Rect { x: wa.position.x as f64, y: wa.position.y as f64, w: wa.size.width as f64, h: wa.size.height as f64 };
     // A screen that reports no work area is used whole.
     let area = if area.w > 0.0 && area.h > 0.0 { area } else { full };
     let (style, place_at) = panel();
@@ -258,7 +272,9 @@ fn set_shortcut(app: &AppHandle, new: Option<&str>) -> Result<(), String> {
         let _ = gs.unregister(o.as_str());
     }
     let Some(new) = new else { return Ok(()) };
-    let on = |app: &AppHandle, _: &tauri_plugin_global_shortcut::Shortcut, e: tauri_plugin_global_shortcut::ShortcutEvent| {
+    let on = |app: &AppHandle,
+              _: &tauri_plugin_global_shortcut::Shortcut,
+              e: tauri_plugin_global_shortcut::ShortcutEvent| {
         if e.state == ShortcutState::Pressed {
             talk(app, None);
         }
@@ -275,7 +291,11 @@ fn set_shortcut(app: &AppHandle, new: Option<&str>) -> Result<(), String> {
                 }
             }
             let parse = new.parse::<tauri_plugin_global_shortcut::Shortcut>().is_err();
-            Err(if parse { format!("That shortcut can't be used: {e}") } else { "Another app already uses this shortcut".into() })
+            Err(if parse {
+                format!("That shortcut can't be used: {e}")
+            } else {
+                "Another app already uses this shortcut".into()
+            })
         }
     }
 }

@@ -51,9 +51,7 @@ fn split(line: &str) -> Option<(String, Vec<String>)> {
     if line.is_empty() || line.starts_with('#') {
         return None;
     }
-    let end = line
-        .find(|c: char| c.is_whitespace() || c == '=')
-        .unwrap_or(line.len());
+    let end = line.find(|c: char| c.is_whitespace() || c == '=').unwrap_or(line.len());
     let key = line[..end].to_ascii_lowercase();
     let rest = line[end..].trim_start();
     let rest = rest.strip_prefix('=').unwrap_or(rest).trim_start();
@@ -93,16 +91,10 @@ fn parse_into(text: &str, out: &mut Vec<ConfigHost>, depth: usize) {
         };
         match key.as_str() {
             "host" => {
-                current = args
-                    .into_iter()
-                    .filter(|a| !a.contains(['*', '?', '!']) && !a.is_empty())
-                    .collect();
+                current = args.into_iter().filter(|a| !a.contains(['*', '?', '!']) && !a.is_empty()).collect();
                 for name in &current {
                     if !out.iter().any(|h| h.name == *name) {
-                        out.push(ConfigHost {
-                            name: name.clone(),
-                            ..Default::default()
-                        });
+                        out.push(ConfigHost { name: name.clone(), ..Default::default() });
                     }
                 }
             }
@@ -126,9 +118,7 @@ fn parse_into(text: &str, out: &mut Vec<ConfigHost>, depth: usize) {
                         "hostname" if h.hostname.is_none() => h.hostname = Some(value.clone()),
                         "user" if h.user.is_none() => h.user = Some(value.clone()),
                         "port" if h.port.is_none() => h.port = value.parse().ok(),
-                        "identityfile" if h.identity_file.is_none() => {
-                            h.identity_file = Some(value.clone())
-                        }
+                        "identityfile" if h.identity_file.is_none() => h.identity_file = Some(value.clone()),
                         "proxyjump" if h.proxy_jump.is_none() => h.proxy_jump = Some(value.clone()),
                         _ => {}
                     }
@@ -149,21 +139,13 @@ fn expand(pattern: &str) -> Vec<PathBuf> {
     } else {
         home.join(".ssh").join(pattern)
     };
-    let name = p
-        .file_name()
-        .map(|n| n.to_string_lossy().into_owned())
-        .unwrap_or_default();
+    let name = p.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
     if !name.contains(['*', '?']) {
         return vec![p];
     }
     let Some(dir) = p.parent() else { return vec![] };
     let mut files: Vec<PathBuf> = std::fs::read_dir(dir)
-        .map(|rd| {
-            rd.flatten()
-                .filter(|e| glob(&name, &e.file_name().to_string_lossy()))
-                .map(|e| e.path())
-                .collect()
-        })
+        .map(|rd| rd.flatten().filter(|e| glob(&name, &e.file_name().to_string_lossy())).map(|e| e.path()).collect())
         .unwrap_or_default();
     files.sort();
     files
@@ -208,30 +190,19 @@ Host !nope web
   hostname web.example.com
 "#;
         let h = parse(text);
-        assert_eq!(
-            h.iter().map(|h| h.name.as_str()).collect::<Vec<_>>(),
-            ["gpu", "gpu-alt", "web"]
-        );
+        assert_eq!(h.iter().map(|h| h.name.as_str()).collect::<Vec<_>>(), ["gpu", "gpu-alt", "web"]);
         assert_eq!(h[0].hostname.as_deref(), Some("10.0.0.5"));
         assert_eq!(h[0].user.as_deref(), Some("me"));
         assert_eq!(h[0].port, Some(2222));
         assert_eq!(h[0].identity_file.as_deref(), Some("~/.ssh/my key"));
         assert_eq!(h[0].proxy_jump.as_deref(), Some("jump"));
         assert_eq!(h[1].user.as_deref(), Some("me"));
-        assert_eq!(
-            (h[2].hostname.as_deref(), h[2].user.as_deref()),
-            (Some("web.example.com"), None)
-        );
+        assert_eq!((h[2].hostname.as_deref(), h[2].user.as_deref()), (Some("web.example.com"), None));
     }
 
     #[test]
     fn globs() {
-        assert!(
-            glob("*.conf", "a.conf")
-                && glob("h?st", "host")
-                && !glob("*.conf", "a.txt")
-                && glob("*", "")
-        );
+        assert!(glob("*.conf", "a.conf") && glob("h?st", "host") && !glob("*.conf", "a.txt") && glob("*", ""));
     }
 
     #[test]
@@ -239,16 +210,10 @@ Host !nope web
         let dir = tempfile::tempdir().unwrap();
         std::fs::create_dir(dir.path().join("conf.d")).unwrap();
         std::fs::write(dir.path().join("conf.d/a.conf"), "Host inc\n  User x\n").unwrap();
-        std::fs::write(
-            dir.path().join("main"),
-            format!("Include {}/conf.d/*.conf\nHost top\n", dir.path().display()),
-        )
-        .unwrap();
+        std::fs::write(dir.path().join("main"), format!("Include {}/conf.d/*.conf\nHost top\n", dir.path().display()))
+            .unwrap();
         let h = hosts(&dir.path().join("main"));
-        assert_eq!(
-            h.iter().map(|h| h.name.as_str()).collect::<Vec<_>>(),
-            ["inc", "top"]
-        );
+        assert_eq!(h.iter().map(|h| h.name.as_str()).collect::<Vec<_>>(), ["inc", "top"]);
         assert!(hosts(&dir.path().join("missing")).is_empty());
     }
 }

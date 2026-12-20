@@ -71,10 +71,7 @@ fn fake_stdio_server() {
         let Ok(m) = serde_json::from_str::<Value>(&line) else {
             continue;
         };
-        let (Some(id), Some(method)) = (
-            m.get("id").cloned(),
-            m.get("method").and_then(Value::as_str),
-        ) else {
+        let (Some(id), Some(method)) = (m.get("id").cloned(), m.get("method").and_then(Value::as_str)) else {
             continue;
         };
         if method == "tools/call" && m["params"]["name"] == "quit" {
@@ -94,9 +91,7 @@ fn fake_stdio_server() {
         match answer(method, &m["params"]) {
             Some(r) => send(json!({"jsonrpc": "2.0", "id": id, "result": r})),
             None if method == "tools/call" => {} // "slow": never answers
-            None => send(
-                json!({"jsonrpc": "2.0", "id": id, "error": {"code": -32601, "message": "unknown method"}}),
-            ),
+            None => send(json!({"jsonrpc": "2.0", "id": id, "error": {"code": -32601, "message": "unknown method"}})),
         }
     }
 }
@@ -135,11 +130,7 @@ struct Ctx {
 
 impl Ctx {
     fn new() -> Ctx {
-        Ctx {
-            dir: tempfile::tempdir().unwrap(),
-            config: Config::default(),
-            cancel: Arc::new(AtomicBool::new(false)),
-        }
+        Ctx { dir: tempfile::tempdir().unwrap(), config: Config::default(), cancel: Arc::new(AtomicBool::new(false)) }
     }
     fn get(&self) -> ToolContext<'_> {
         ToolContext {
@@ -156,10 +147,7 @@ impl Ctx {
 }
 
 fn find<'a>(c: &'a leeway_mcp::Connected, name: &str) -> &'a leeway_mcp::McpTool {
-    c.tools
-        .iter()
-        .find(|t| t.spec().name == name)
-        .unwrap_or_else(|| panic!("no tool {name}"))
+    c.tools.iter().find(|t| t.spec().name == name).unwrap_or_else(|| panic!("no tool {name}"))
 }
 
 #[test]
@@ -169,27 +157,16 @@ fn stdio_server_tools_work() {
     let c = leeway_mcp::connect(&stdio_servers(json!({})), &cwd);
     assert!(c.failures.is_empty(), "{:?}", c.failures);
     let names: Vec<String> = c.tools.iter().map(|t| t.spec().name).collect();
-    assert_eq!(
-        names,
-        ["fake__echo", "fake__fail", "fake__image", "fake__slow"]
-    );
+    assert_eq!(names, ["fake__echo", "fake__fail", "fake__image", "fake__slow"]);
     assert_eq!(c.clients[0].client().instructions(), Some("Use echo to repeat."));
     let echo = find(&c, "fake__echo");
     assert_eq!(echo.spec().parameters["required"], json!(["text"]));
     assert!(echo.spec().description.starts_with("Repeat the text."));
 
     let ctx = Ctx::new();
-    assert_eq!(
-        echo.call(&json!({"text": "hi"}), &ctx.get()),
-        Ok("echo: hi".into())
-    );
-    assert_eq!(
-        find(&c, "fake__fail").call(&json!({}), &ctx.get()),
-        Err("it broke".into())
-    );
-    let img = find(&c, "fake__image")
-        .call(&json!({}), &ctx.get())
-        .unwrap();
+    assert_eq!(echo.call(&json!({"text": "hi"}), &ctx.get()), Ok("echo: hi".into()));
+    assert_eq!(find(&c, "fake__fail").call(&json!({}), &ctx.get()), Err("it broke".into()));
+    let img = find(&c, "fake__image").call(&json!({}), &ctx.get()).unwrap();
     assert!(img.starts_with("here\n[image image/png saved to "), "{img}");
     let saved = ctx.dir.path().join("out-1.png");
     assert_eq!(std::fs::read(saved).unwrap(), b"\x89PNG\r\n\x1a\n");
@@ -197,10 +174,7 @@ fn stdio_server_tools_work() {
 
 #[test]
 fn interrupting_a_call_returns_promptly() {
-    let c = leeway_mcp::connect(
-        &stdio_servers(json!({"tools": ["slow", "echo"]})),
-        &std::env::temp_dir(),
-    );
+    let c = leeway_mcp::connect(&stdio_servers(json!({"tools": ["slow", "echo"]})), &std::env::temp_dir());
     assert!(c.failures.is_empty(), "{:?}", c.failures);
     assert_eq!(c.tools.len(), 2);
     let ctx = Ctx::new();
@@ -215,10 +189,7 @@ fn interrupting_a_call_returns_promptly() {
     assert!(t0.elapsed() < Duration::from_secs(5));
     // The connection still works afterwards.
     ctx.cancel.store(false, Ordering::SeqCst);
-    assert_eq!(
-        find(&c, "fake__echo").call(&json!({"text": "again"}), &ctx.get()),
-        Ok("echo: again".into())
-    );
+    assert_eq!(find(&c, "fake__echo").call(&json!({"text": "again"}), &ctx.get()), Ok("echo: again".into()));
 }
 
 #[test]
@@ -230,11 +201,7 @@ fn bad_servers_are_reported_not_fatal() {
     });
     let c = leeway_mcp::connect(servers.as_object().unwrap(), &std::env::temp_dir());
     assert!(c.tools.is_empty());
-    let mut f: Vec<String> = c
-        .failures
-        .iter()
-        .map(|f| format!("{}: {}", f.server, f.error))
-        .collect();
+    let mut f: Vec<String> = c.failures.iter().map(|f| format!("{}: {}", f.server, f.error)).collect();
     f.sort();
     assert_eq!(f.len(), 2, "{f:?}");
     assert!(f[0].starts_with("empty: needs \"command\""), "{}", f[0]);
@@ -274,24 +241,18 @@ fn http_server() -> (String, Seen) {
             let method = m["method"].as_str().unwrap_or("").to_string();
             seen2.lock().unwrap().push((method.clone(), session));
             let Some(id) = m.get("id") else {
-                let _ = s.write_all(
-                    b"HTTP/1.1 202 Accepted\r\nContent-Length: 0\r\nConnection: close\r\n\r\n",
-                );
+                let _ = s.write_all(b"HTTP/1.1 202 Accepted\r\nContent-Length: 0\r\nConnection: close\r\n\r\n");
                 continue;
             };
-            let body = json!({"jsonrpc": "2.0", "id": id, "result": answer(&method, &m["params"]).unwrap_or(json!({}))});
+            let body =
+                json!({"jsonrpc": "2.0", "id": id, "result": answer(&method, &m["params"]).unwrap_or(json!({}))});
             let resp = if method == "tools/call" {
                 let note = json!({"jsonrpc": "2.0", "method": "notifications/progress", "params": {"progress": 1}});
-                let sse =
-                    format!("event: message\ndata: {note}\n\nevent: message\ndata: {body}\n\n");
+                let sse = format!("event: message\ndata: {note}\n\nevent: message\ndata: {body}\n\n");
                 format!("HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nConnection: close\r\n\r\n{sse}")
             } else {
                 let b = body.to_string();
-                let extra = if method == "initialize" {
-                    "Mcp-Session-Id: abc123\r\n"
-                } else {
-                    ""
-                };
+                let extra = if method == "initialize" { "Mcp-Session-Id: abc123\r\n" } else { "" };
                 format!("HTTP/1.1 200 OK\r\nContent-Type: application/json\r\n{extra}Content-Length: {}\r\nConnection: close\r\n\r\n{b}", b.len())
             };
             let _ = s.write_all(resp.as_bytes());
@@ -308,29 +269,12 @@ fn http_server_tools_work() {
     assert!(c.failures.is_empty(), "{:?}", c.failures);
     assert_eq!(c.tools.len(), 4);
     let ctx = Ctx::new();
-    assert_eq!(
-        find(&c, "web__echo").call(&json!({"text": "yo"}), &ctx.get()),
-        Ok("echo: yo".into())
-    );
+    assert_eq!(find(&c, "web__echo").call(&json!({"text": "yo"}), &ctx.get()), Ok("echo: yo".into()));
     let seen = seen.lock().unwrap().clone();
     let methods: Vec<&str> = seen.iter().map(|(m, _)| m.as_str()).collect();
-    assert_eq!(
-        methods,
-        [
-            "initialize",
-            "notifications/initialized",
-            "tools/list",
-            "tools/list",
-            "tools/call"
-        ]
-    );
+    assert_eq!(methods, ["initialize", "notifications/initialized", "tools/list", "tools/list", "tools/call"]);
     assert_eq!(seen[0].1, None);
-    assert!(
-        seen[1..]
-            .iter()
-            .all(|(_, s)| s.as_deref() == Some("abc123")),
-        "{seen:?}"
-    );
+    assert!(seen[1..].iter().all(|(_, s)| s.as_deref() == Some("abc123")), "{seen:?}");
 }
 
 #[test]
@@ -496,7 +440,8 @@ fn lost_servers_reconnect_and_report_when_they_stay_down() {
     }
     let dir = tempfile::tempdir().unwrap();
     let flag = dir.path().join("started");
-    let mut servers = stdio_servers(json!({"env": {"LEEWAY_FAKE_MCP": "1", "LEEWAY_FAKE_MCP_ONCE": flag.to_str().unwrap()}}));
+    let mut servers =
+        stdio_servers(json!({"env": {"LEEWAY_FAKE_MCP": "1", "LEEWAY_FAKE_MCP_ONCE": flag.to_str().unwrap()}}));
     let spec = servers.remove("fake").unwrap();
     servers.insert("flaky".into(), spec);
     let c = leeway_mcp::connect(&servers, &std::env::temp_dir());
@@ -505,7 +450,8 @@ fn lost_servers_reconnect_and_report_when_they_stay_down() {
     let ctx = Ctx::new();
     let echo = find(&c, "flaky__echo");
     let quit = |l: &leeway_mcp::Link| {
-        let r = l.client().request("tools/call", json!({"name": "quit", "arguments": {}}), Duration::from_secs(10), None);
+        let r =
+            l.client().request("tools/call", json!({"name": "quit", "arguments": {}}), Duration::from_secs(10), None);
         assert!(matches!(r, Err(leeway_mcp::client::CallError::Lost(_))), "{r:?}");
     };
 
@@ -634,7 +580,10 @@ fn find_skills_ranks_the_sessions_skills_and_sees_new_ones() {
     assert!(out.starts_with("2 skills match \"pdf\""), "{out}");
     assert!(out.contains("pdf-merge (project)"), "{out}");
 
-    assert!(find.call(&json!({"query": "book a flight to Lisbon"}), &ctx.get()).unwrap().starts_with("No skill found."));
+    assert!(find
+        .call(&json!({"query": "book a flight to Lisbon"}), &ctx.get())
+        .unwrap()
+        .starts_with("No skill found."));
     assert!(find.call(&json!({"query": " "}), &ctx.get()).is_err());
 
     // load_skill comes with it and gives a skill by name, including one added during the session.

@@ -36,7 +36,8 @@ impl Backend {
                 return self.host_call(&key, "project_page", json!({"action": action, "args": a}));
             }
         }
-        let dir = p.workdir.local_path().map(Path::to_path_buf).ok_or("this project's folder is on another computer")?;
+        let dir =
+            p.workdir.local_path().map(Path::to_path_buf).ok_or("this project's folder is on another computer")?;
         match action {
             "agents" => self.page_agents(&p, &dir),
             "run" => page_run(&p, &s("chat")?, &s("run")?),
@@ -101,7 +102,8 @@ impl Backend {
             }
             #[cfg(feature = "studio")]
             "media_pick" => {
-                let (what, value) = (s("slot")?, args.get("value").and_then(Value::as_str).unwrap_or("").trim().to_string());
+                let (what, value) =
+                    (s("slot")?, args.get("value").and_then(Value::as_str).unwrap_or("").trim().to_string());
                 let (provider, model) = value.split_once('/').unwrap_or((value.as_str(), ""));
                 let (cfg, probe) = self.probe_config()?;
                 leeway_workbench_studio::media::check_pick(&cfg, &what, provider)?;
@@ -154,7 +156,10 @@ impl Backend {
         let known = agents::load(dir, cfg.load_project_files);
         let path = match args.get("path").and_then(Value::as_str).filter(|p| !p.is_empty()) {
             Some(path) => {
-                let def = known.iter().find(|a| a.path == Path::new(path)).ok_or_else(|| format!("{path} is not one of this project's agents"))?;
+                let def = known
+                    .iter()
+                    .find(|a| a.path == Path::new(path))
+                    .ok_or_else(|| format!("{path} is not one of this project's agents"))?;
                 if def.name != name && known.iter().any(|a| a.name == name) {
                     return Err(format!("There is already an agent named {name}."));
                 }
@@ -179,9 +184,13 @@ impl Backend {
     /// agent's file is and where each run's session is kept, for the model to read.
     fn improve_text(&self, p: &Project, dir: &Path, name: &str) -> Res<Value> {
         let cfg = self.project_config(p, dir)?;
-        let def = agents::load(dir, cfg.load_project_files).into_iter().find(|a| a.name == name).ok_or_else(|| format!("no agent {name}"))?;
+        let def = agents::load(dir, cfg.load_project_files)
+            .into_iter()
+            .find(|a| a.name == name)
+            .ok_or_else(|| format!("no agent {name}"))?;
         let root = Session::root();
-        let runs: Vec<Run> = runs_in(&root, &p.id).into_iter().filter(|r| r.agent.as_deref() == Some(name)).take(10).collect();
+        let runs: Vec<Run> =
+            runs_in(&root, &p.id).into_iter().filter(|r| r.agent.as_deref() == Some(name)).take(10).collect();
         if runs.is_empty() {
             return Err(format!("{name} has no runs in this project yet."));
         }
@@ -333,7 +342,10 @@ fn runs_in(root: &Path, project: &str) -> Vec<Run> {
         }
         let title = m.title.clone().filter(|t| !t.trim().is_empty()).unwrap_or_else(|| m.session_id.clone());
         for (sub, sm) in Session::list(&s.dir.join("subagents")) {
-            let cfg: Value = std::fs::read_to_string(sub.config_path()).ok().and_then(|t| serde_json::from_str(&t).ok()).unwrap_or_default();
+            let cfg: Value = std::fs::read_to_string(sub.config_path())
+                .ok()
+                .and_then(|t| serde_json::from_str(&t).ok())
+                .unwrap_or_default();
             let task = std::fs::read_to_string(sub.task_path()).unwrap_or_default();
             out.push(Run {
                 chat: m.session_id.clone(),
@@ -379,7 +391,9 @@ fn page_run(p: &Project, chat: &str, run: &str) -> Res<Value> {
         match item {
             // The first message holds the context block before the task; the task file has the task alone.
             Item::User { .. } if i == 0 => {}
-            Item::User { .. } => steps.push(json!({"kind": "user", "text": cut(&leeway_core::session::message_text(&item))})),
+            Item::User { .. } => {
+                steps.push(json!({"kind": "user", "text": cut(&leeway_core::session::message_text(&item))}))
+            }
             Item::Assistant { text } => steps.push(json!({"kind": "assistant", "text": cut(&text)})),
             Item::ToolCall { call_id, name, arguments } => {
                 names.insert(call_id, name.clone());
@@ -443,7 +457,10 @@ mod tests {
 
         let runs = runs_in(&root, "p-1");
         assert_eq!(runs.len(), 1);
-        assert_eq!((runs[0].agent.as_deref(), runs[0].task.as_str(), runs[0].chat_title.as_str()), (Some("reviewer"), "Review it", "Fix it"));
+        assert_eq!(
+            (runs[0].agent.as_deref(), runs[0].task.as_str(), runs[0].chat_title.as_str()),
+            (Some("reviewer"), "Review it", "Fix it")
+        );
 
         let def = AgentDef {
             name: "reviewer".into(),

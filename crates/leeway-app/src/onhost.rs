@@ -132,19 +132,13 @@ impl OnHost {
 
     /// The host's id for this computer's project `local`.
     pub fn their_project(&self, local: &str) -> Option<String> {
-        self.projects
-            .lock()
-            .ok()?
-            .get(local)
-            .map(|(_, t)| t.clone())
+        self.projects.lock().ok()?.get(local).map(|(_, t)| t.clone())
     }
 
     /// This computer's id for the host's project `theirs`.
     pub fn our_project(&self, key: &str, theirs: &str) -> Option<String> {
         let p = self.projects.lock().ok()?;
-        p.iter()
-            .find(|(_, (k, t))| k == key && t == theirs)
-            .map(|(l, _)| l.clone())
+        p.iter().find(|(_, (k, t))| k == key && t == theirs).map(|(l, _)| l.clone())
     }
 
     /// Make an answer or an event from host `key` the window's: worker ids, project ids, and the sessions it names
@@ -157,17 +151,10 @@ impl OnHost {
                     o.insert("worker".into(), self.to_window(key, w).into());
                 }
                 if let Some(p) = o.get("project").and_then(Value::as_str).map(str::to_string) {
-                    o.insert(
-                        "project".into(),
-                        self.our_project(key, &p)
-                            .map(Value::String)
-                            .unwrap_or(Value::Null),
-                    );
+                    o.insert("project".into(), self.our_project(key, &p).map(Value::String).unwrap_or(Value::Null));
                 }
                 // A session row (`id`, with `status`), an opened session (`session_id`) or a `session` event.
-                let session = if o.get("kind").and_then(Value::as_str) == Some("session")
-                    || o.contains_key("status")
-                {
+                let session = if o.get("kind").and_then(Value::as_str) == Some("session") || o.contains_key("status") {
                     o.get("id")
                 } else {
                     o.get("session_id")
@@ -220,10 +207,7 @@ mod tests {
         let mut opened = json!({"worker": 2, "session_id": "s1", "project": "p-there"});
         o.localize("gpu", &mut opened);
         assert_eq!(opened["project"], "p-here");
-        assert_eq!(
-            o.from_window(opened["worker"].as_u64().unwrap()),
-            Some(("gpu".into(), 2))
-        );
+        assert_eq!(o.from_window(opened["worker"].as_u64().unwrap()), Some(("gpu".into(), 2)));
         assert_eq!(o.session_host("s1").as_deref(), Some("gpu"));
         let mut rows = json!([{"id": "s2", "status": "idle", "project": "p-other"}]);
         o.localize("gpu", &mut rows);

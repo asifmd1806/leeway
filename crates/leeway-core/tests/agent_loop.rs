@@ -26,7 +26,11 @@ fn fixture() -> Fixture {
     Fixture { root, work, _tmp: tmp }
 }
 
-fn agent(f: &Fixture, cfg: Value, script: Vec<Result<leeway_core::Response, ProviderError>>) -> (Agent, ScriptedProvider, Session) {
+fn agent(
+    f: &Fixture,
+    cfg: Value,
+    script: Vec<Result<leeway_core::Response, ProviderError>>,
+) -> (Agent, ScriptedProvider, Session) {
     let cfg = Config::layered(&[cfg]).unwrap();
     let session = Session::create(&f.root, &f.work, &cfg).unwrap();
     let provider = ScriptedProvider::new(script);
@@ -42,7 +46,11 @@ fn bash(cmd: &str) -> Value {
 #[test]
 fn runs_bash_then_finishes_with_meter_and_files() {
     let f = fixture();
-    let (mut a, p, s) = agent(&f, json!({}), vec![call("c1", "bash", bash("echo hello > out.txt; cat out.txt")), reply("Wrote out.txt.")]);
+    let (mut a, p, s) = agent(
+        &f,
+        json!({}),
+        vec![call("c1", "bash", bash("echo hello > out.txt; cat out.txt")), reply("Wrote out.txt.")],
+    );
     let (status, summary) = a.run("Write hello to out.txt").unwrap();
     assert_eq!(status, RunStatus::Done);
     assert_eq!(summary, "Wrote out.txt.");
@@ -57,14 +65,21 @@ fn runs_bash_then_finishes_with_meter_and_files() {
     let second = &reqs[1];
     // the result starts with the line naming its full output file and size, then the output
     let out_file = s.outputs_dir().join("t001_c1.txt");
-    let header = format!("[full output: {}, {} bytes]\n", out_file.display(), std::fs::metadata(&out_file).unwrap().len());
-    assert!(matches!(&second[2], Item::ToolResult { output, .. } if output.starts_with(&format!("{header}hello\n[exit 0, "))), "{:?}", second[2]);
+    let header =
+        format!("[full output: {}, {} bytes]\n", out_file.display(), std::fs::metadata(&out_file).unwrap().len());
+    assert!(
+        matches!(&second[2], Item::ToolResult { output, .. } if output.starts_with(&format!("{header}hello\n[exit 0, "))),
+        "{:?}",
+        second[2]
+    );
     assert!(matches!(&second[3], Item::Note { text } if text.starts_with("[harness] turn 1 | context 1,100 tokens")));
     // the prompt names the transcript path and the tool
     let system = p.last_system.lock().unwrap().clone();
     assert!(system.contains(&s.transcript_path().display().to_string()));
     assert!(system.contains("Tool: bash."));
-    assert!(system.contains(r#"To view an image, add it as a part {"type": "image", "path": "/absolute/path.png"} of a user item to "#));
+    assert!(system.contains(
+        r#"To view an image, add it as a part {"type": "image", "path": "/absolute/path.png"} of a user item to "#
+    ));
     assert!(!system.contains("{image_part}"));
     // files on disk
     assert!(std::fs::read_to_string(s.result_path()).unwrap().starts_with("# done\n\nWrote out.txt."));
@@ -186,11 +201,11 @@ d = json.load(open(p))
 d["items"] = d["items"][:1] + [{"type": "note", "text": "my summary of earlier work"}]
 json.dump(d, open(p, "w"))
 PY"#;
-    let (mut a, p, _s) = agent(&f, json!({"status_line": false}), vec![
-        call("c1", "bash", bash("echo noise")),
-        call("c2", "bash", bash(script)),
-        reply("done"),
-    ]);
+    let (mut a, p, _s) = agent(
+        &f,
+        json!({"status_line": false}),
+        vec![call("c1", "bash", bash("echo noise")), call("c2", "bash", bash(script)), reply("done")],
+    );
     a.run("task").unwrap();
     let last = p.requests().pop().unwrap();
     // first message, the summary note, then this turn's call and result were kept, then the harness note
@@ -204,11 +219,15 @@ PY"#;
 #[test]
 fn an_edit_after_a_failed_turn_is_used() {
     let f = fixture();
-    let (mut a, p, s) = agent(&f, json!({"status_line": false}), vec![
-        call("c1", "bash", bash("true")),
-        Err(ProviderError::Http { status: 400, body: "invalid input".into(), retry_after: None }),
-        reply("ok"),
-    ]);
+    let (mut a, p, s) = agent(
+        &f,
+        json!({"status_line": false}),
+        vec![
+            call("c1", "bash", bash("true")),
+            Err(ProviderError::Http { status: 400, body: "invalid input".into(), retry_after: None }),
+            reply("ok"),
+        ],
+    );
     // run one turn by hand so we can edit between turns
     a.submit("start", vec![]).ok();
     // submit consumed: call c1, then the 400 (no edit pending -> error). Check that path first.
@@ -226,11 +245,15 @@ fn an_edit_after_a_failed_turn_is_used() {
 #[test]
 fn rejected_edit_restores_last_good_and_retries() {
     let f = fixture();
-    let (mut a, p, s) = agent(&f, json!({"status_line": false}), vec![
-        reply("first"),
-        Err(ProviderError::Http { status: 400, body: "messages: bad".into(), retry_after: None }),
-        reply("second"),
-    ]);
+    let (mut a, p, s) = agent(
+        &f,
+        json!({"status_line": false}),
+        vec![
+            reply("first"),
+            Err(ProviderError::Http { status: 400, body: "messages: bad".into(), retry_after: None }),
+            reply("second"),
+        ],
+    );
     a.submit("one", vec![]).unwrap();
     std::fs::write(s.transcript_path(), r#"{"items": [{"type": "assistant", "text": "orphan"}]}"#).unwrap();
     let (status, reply_text) = a.submit("two", vec![]).unwrap();
@@ -243,11 +266,15 @@ fn rejected_edit_restores_last_good_and_retries() {
 #[test]
 fn retries_rate_limits() {
     let f = fixture();
-    let (mut a, p, _s) = agent(&f, json!({}), vec![
-        Err(ProviderError::Http { status: 429, body: "slow down".into(), retry_after: Some(0.05) }),
-        Err(ProviderError::Network("reset".into())),
-        reply("ok"),
-    ]);
+    let (mut a, p, _s) = agent(
+        &f,
+        json!({}),
+        vec![
+            Err(ProviderError::Http { status: 429, body: "slow down".into(), retry_after: Some(0.05) }),
+            Err(ProviderError::Network("reset".into())),
+            reply("ok"),
+        ],
+    );
     let (status, _) = a.run("x").unwrap();
     assert_eq!(status, RunStatus::Done);
     assert_eq!(p.requests().len(), 3);
@@ -256,11 +283,15 @@ fn retries_rate_limits() {
 #[test]
 fn non_retryable_errors_end_the_run() {
     let f = fixture();
-    let (mut a, _p, _s) = agent(&f, json!({}), vec![Err(ProviderError::Http {
-        status: 400,
-        body: "{\"error\": {\"code\": \"context_length_exceeded\"}}".into(),
-        retry_after: None,
-    })]);
+    let (mut a, _p, _s) = agent(
+        &f,
+        json!({}),
+        vec![Err(ProviderError::Http {
+            status: 400,
+            body: "{\"error\": {\"code\": \"context_length_exceeded\"}}".into(),
+            retry_after: None,
+        })],
+    );
     let (status, summary) = a.run("x").unwrap();
     assert_eq!(status, RunStatus::ContextFull);
     assert!(summary.contains("HTTP 400"));
@@ -270,14 +301,20 @@ fn non_retryable_errors_end_the_run() {
 fn command_hook_blocks_a_call() {
     let f = fixture();
     let hook = "python3 -c 'import json,sys; e=json.load(sys.stdin); sys.exit(1 if \"rm \" in e[\"args\"][\"command\"] else 0)' || { echo 'no deleting' >&2; exit 1; }";
-    let (mut a, p, _s) = agent(&f, json!({"hooks": {"pre_tool": hook}, "status_line": false}), vec![
-        call("c1", "bash", bash("rm -rf something")),
-        call("c2", "bash", bash("echo fine")),
-        reply("ok"),
-    ]);
+    let (mut a, p, _s) = agent(
+        &f,
+        json!({"hooks": {"pre_tool": hook}, "status_line": false}),
+        vec![call("c1", "bash", bash("rm -rf something")), call("c2", "bash", bash("echo fine")), reply("ok")],
+    );
     a.run("x").unwrap();
     let last = p.requests().pop().unwrap();
-    let results: Vec<String> = last.iter().filter_map(|i| match i { Item::ToolResult { output, .. } => Some(strip_output_header(output).to_string()), _ => None }).collect();
+    let results: Vec<String> = last
+        .iter()
+        .filter_map(|i| match i {
+            Item::ToolResult { output, .. } => Some(strip_output_header(output).to_string()),
+            _ => None,
+        })
+        .collect();
     assert_eq!(results[0], "bash: blocked by hook: no deleting");
     assert!(results[1].starts_with("fine\n"));
 }
@@ -285,22 +322,39 @@ fn command_hook_blocks_a_call() {
 #[test]
 fn bad_calls_get_explanations() {
     let f = fixture();
-    let (mut a, p, _s) = agent(&f, json!({"status_line": false}), vec![
-        call("c1", "nope", json!({})),
-        call("c2", "bash", json!({"description": "List files"})),
-        Ok(leeway_core::Response {
-            items: vec![Item::ToolCall { call_id: "c3".into(), name: "bash".into(), arguments: "{not json".into() }],
-            ..Default::default()
-        }),
-        call("c4", "bash", json!({"command": "true", "timeout_s": "soon", "description": "x"})),
-        call("c5", "bash", json!({"command": "echo no description"})),
-        reply("ok"),
-    ]);
+    let (mut a, p, _s) = agent(
+        &f,
+        json!({"status_line": false}),
+        vec![
+            call("c1", "nope", json!({})),
+            call("c2", "bash", json!({"description": "List files"})),
+            Ok(leeway_core::Response {
+                items: vec![Item::ToolCall {
+                    call_id: "c3".into(),
+                    name: "bash".into(),
+                    arguments: "{not json".into(),
+                }],
+                ..Default::default()
+            }),
+            call("c4", "bash", json!({"command": "true", "timeout_s": "soon", "description": "x"})),
+            call("c5", "bash", json!({"command": "echo no description"})),
+            reply("ok"),
+        ],
+    );
     a.run("x").unwrap();
     let last = p.requests().pop().unwrap();
-    let results: Vec<String> = last.iter().filter_map(|i| match i { Item::ToolResult { output, .. } => Some(strip_output_header(output).to_string()), _ => None }).collect();
+    let results: Vec<String> = last
+        .iter()
+        .filter_map(|i| match i {
+            Item::ToolResult { output, .. } => Some(strip_output_header(output).to_string()),
+            _ => None,
+        })
+        .collect();
     assert_eq!(results[0], "unknown tool nope");
-    assert_eq!(results[1], r#"bash: missing or invalid argument(s) command; nothing was run. Received: {"description":"List files"}"#);
+    assert_eq!(
+        results[1],
+        r#"bash: missing or invalid argument(s) command; nothing was run. Received: {"description":"List files"}"#
+    );
     assert!(results[2].starts_with("bash: arguments are not valid JSON ("), "{}", results[2]);
     assert!(!results[2].contains("was not run"));
     assert_eq!(results[3], "bash: timeout_s must be a number of seconds; nothing was run");
@@ -311,11 +365,11 @@ fn bad_calls_get_explanations() {
 #[test]
 fn stops_at_max_turns() {
     let f = fixture();
-    let (mut a, _p, _s) = agent(&f, json!({"max_turns": 2}), vec![
-        call("c1", "bash", bash("true")),
-        call("c2", "bash", bash("true")),
-        call("c3", "bash", bash("true")),
-    ]);
+    let (mut a, _p, _s) = agent(
+        &f,
+        json!({"max_turns": 2}),
+        vec![call("c1", "bash", bash("true")), call("c2", "bash", bash("true")), call("c3", "bash", bash("true"))],
+    );
     let (status, _) = a.run("x").unwrap();
     assert_eq!(status, RunStatus::StoppedMaxTurns);
 }
@@ -345,7 +399,11 @@ fn images_are_read_when_sent_and_project_files_are_listed() {
     std::fs::write(f.work.join("pic.png"), b"\x89PNG\r\n\x1a\nfake").unwrap();
     std::fs::write(f.work.join("AGENTS.md"), "Use tabs.").unwrap();
     std::fs::create_dir_all(f.work.join(".agents/skills/release")).unwrap();
-    std::fs::write(f.work.join(".agents/skills/release/SKILL.md"), "---\nname: release\ndescription: Cut a release\n---\n").unwrap();
+    std::fs::write(
+        f.work.join(".agents/skills/release/SKILL.md"),
+        "---\nname: release\ndescription: Cut a release\n---\n",
+    )
+    .unwrap();
     let (mut a, p, _s) = agent(&f, json!({}), vec![reply("seen")]);
     let img = Part::Image { path: Some("pic.png".into()), data: None, mime: None };
     a.submit("look", vec![img]).unwrap();
@@ -390,7 +448,6 @@ fn interrupt_closes_open_calls() {
     assert!(leeway_core::item::open_calls(&a.items).is_empty());
     assert!(a.items.iter().any(|i| i.text().contains("interrupted by the user")));
 }
-
 
 #[test]
 fn streamed_text_reaches_the_observer() {
@@ -473,7 +530,10 @@ fn rewind_goes_back_to_before_an_earlier_message() {
     let last = p.requests().last().unwrap().clone();
     let said: Vec<String> = last.iter().map(|i| i.text()).collect();
     assert!(said.iter().any(|t| t == "make two files"));
-    assert!(!said.iter().any(|t| t.contains("make a file") || t.contains("and a third") || t.contains("Made it")), "{said:?}");
+    assert!(
+        !said.iter().any(|t| t.contains("make a file") || t.contains("and a third") || t.contains("Made it")),
+        "{said:?}"
+    );
 
     // With no checkpoint for it, the transcript is still cut there, and the note says the files stayed.
     std::fs::remove_dir_all(s.state_dir().join("checkpoints")).unwrap();
@@ -506,8 +566,11 @@ fn automatic_compaction_summarizes_older_items() {
 #[test]
 fn manual_compaction_and_nothing_to_compact() {
     let f = fixture();
-    let (mut a, _p, _s) =
-        agent(&f, json!({"compaction": {"keep_recent_chars": 10}}), vec![reply("One."), reply("Two."), reply("Summary of one.")]);
+    let (mut a, _p, _s) = agent(
+        &f,
+        json!({"compaction": {"keep_recent_chars": 10}}),
+        vec![reply("One."), reply("Two."), reply("Summary of one.")],
+    );
     assert!(a.compact().unwrap().is_none(), "an empty transcript has nothing to compact");
     a.submit("one", vec![]).unwrap();
     a.submit("two", vec![]).unwrap();
@@ -523,9 +586,13 @@ fn memory_is_read_and_its_changes_are_kept_with_the_session() {
     std::fs::create_dir_all(&mem).unwrap();
     std::fs::write(mem.join("MEMORY.md"), "- the person likes small commits").unwrap();
     std::fs::write(f.work.join("AGENTS.md"), "Use tabs.").unwrap();
-    let write = format!("mkdir -p {0}/topics && echo hi > {0}/topics/rust.md && echo more >> {0}/MEMORY.md", mem.display());
-    let (mut a, p, s) =
-        agent(&f, json!({"memory_dir": mem, "context_window": 100000}), vec![call("c1", "bash", bash(&write)), reply("noted")]);
+    let write =
+        format!("mkdir -p {0}/topics && echo hi > {0}/topics/rust.md && echo more >> {0}/MEMORY.md", mem.display());
+    let (mut a, p, s) = agent(
+        &f,
+        json!({"memory_dir": mem, "context_window": 100000}),
+        vec![call("c1", "bash", bash(&write)), reply("noted")],
+    );
     a.submit("remember rust", vec![]).unwrap();
     let text = p.requests()[0][0].text();
     assert!(text.contains(&format!("memory folder: {}", mem.display())), "{text}");
@@ -559,11 +626,11 @@ fn memory_can_be_turned_off() {
 fn hook_stats_are_kept_with_the_turns_reply() {
     let f = fixture();
     let hooks = json!({"pre_tool": "cat >/dev/null", "post_turn": ["cat >/dev/null", "cat >/dev/null"]});
-    let (mut a, _p, s) = agent(&f, json!({"hooks": hooks, "status_line": false}), vec![
-        call("c1", "bash", bash("true")),
-        reply("Done."),
-        reply("Again."),
-    ]);
+    let (mut a, _p, s) = agent(
+        &f,
+        json!({"hooks": hooks, "status_line": false}),
+        vec![call("c1", "bash", bash("true")), reply("Done."), reply("Again.")],
+    );
     a.submit("go", vec![]).unwrap();
     let rows = &a.hook_stats().rows;
     let row = |event: &str| rows.iter().find(|r| r.event == event).cloned();
@@ -585,7 +652,8 @@ fn hook_stats_are_kept_with_the_turns_reply() {
 #[test]
 fn fork_at_keeps_the_conversation_up_to_a_reply() {
     let f = fixture();
-    let (mut a, _p, s) = agent(&f, json!({"status_line": false, "undo_files": false}), vec![reply("One."), reply("Two.")]);
+    let (mut a, _p, s) =
+        agent(&f, json!({"status_line": false, "undo_files": false}), vec![reply("One."), reply("Two.")]);
     a.submit("first", vec![]).unwrap();
     let keep = a.items.len();
     a.submit("second", vec![]).unwrap();
@@ -609,7 +677,8 @@ fn fork_at_keeps_the_conversation_up_to_a_reply() {
 #[test]
 fn fork_before_a_message_gives_it_back_to_send_again() {
     let f = fixture();
-    let (mut a, _p, s) = agent(&f, json!({"status_line": false, "undo_files": false}), vec![reply("One."), reply("Two.")]);
+    let (mut a, _p, s) =
+        agent(&f, json!({"status_line": false, "undo_files": false}), vec![reply("One."), reply("Two.")]);
     a.submit("first", vec![]).unwrap();
     let before_second = a.items.len();
     a.submit("second", vec![]).unwrap();
@@ -626,7 +695,8 @@ fn fork_before_a_message_gives_it_back_to_send_again() {
     // A fork from before the first message starts again: the first message gets the context block.
     let cfg = Config::layered(&[json!({"status_line": false, "undo_files": false})]).unwrap();
     let p2 = ScriptedProvider::new(vec![reply("Again.")]);
-    let mut b = Agent::with_provider(cfg.clone(), fresh.clone(), Registry::core(&cfg, &f.work), Box::new(p2.clone())).unwrap();
+    let mut b =
+        Agent::with_provider(cfg.clone(), fresh.clone(), Registry::core(&cfg, &f.work), Box::new(p2.clone())).unwrap();
     b.submit("first, changed", vec![]).unwrap();
     let sent = p2.requests()[0][0].text();
     assert!(sent.starts_with("<context>") && sent.ends_with("first, changed"), "{sent}");
@@ -640,11 +710,18 @@ fn fork_before_a_message_gives_it_back_to_send_again() {
 fn a_slash_command_names_a_skill() {
     let f = fixture();
     std::fs::create_dir_all(f.work.join(".agents/skills/release")).unwrap();
-    std::fs::write(f.work.join(".agents/skills/release/SKILL.md"), "---\nname: release\ndescription: Cut a release\n---\n").unwrap();
+    std::fs::write(
+        f.work.join(".agents/skills/release/SKILL.md"),
+        "---\nname: release\ndescription: Cut a release\n---\n",
+    )
+    .unwrap();
     let (mut a, p, _s) = agent(&f, json!({}), vec![reply("ok"), reply("ok")]);
     a.submit("/release 1.2", vec![]).unwrap();
     let text = p.requests()[0][0].text();
-    assert!(text.contains("Use the skill \"release\": read ") && text.contains("SKILL.md and follow it.\n\n1.2"), "{text}");
+    assert!(
+        text.contains("Use the skill \"release\": read ") && text.contains("SKILL.md and follow it.\n\n1.2"),
+        "{text}"
+    );
     // Not a skill: sent as typed.
     a.submit("/tmp/x is the folder", vec![]).unwrap();
     assert!(p.requests()[1].last().unwrap().text().contains("/tmp/x is the folder"));
@@ -665,8 +742,10 @@ impl leeway_core::permission::Gate for TestGate {
     }
 }
 
-fn gated(mode: leeway_core::permission::Mode, script: Vec<Result<leeway_core::Response, ProviderError>>)
-    -> (Fixture, Agent, ScriptedProvider, std::sync::Arc<TestGate>) {
+fn gated(
+    mode: leeway_core::permission::Mode,
+    script: Vec<Result<leeway_core::Response, ProviderError>>,
+) -> (Fixture, Agent, ScriptedProvider, std::sync::Arc<TestGate>) {
     let f = fixture();
     let cfg = Config::layered(&[json!({"status_line": false})]).unwrap();
     let session = Session::create(&f.root, &f.work, &cfg).unwrap();
@@ -680,19 +759,27 @@ fn gated(mode: leeway_core::permission::Mode, script: Vec<Result<leeway_core::Re
 
 fn results(p: &ScriptedProvider) -> Vec<String> {
     let last = p.requests().pop().unwrap();
-    last.iter().filter_map(|i| match i { Item::ToolResult { output, .. } => Some(strip_output_header(output).to_string()), _ => None }).collect()
+    last.iter()
+        .filter_map(|i| match i {
+            Item::ToolResult { output, .. } => Some(strip_output_header(output).to_string()),
+            _ => None,
+        })
+        .collect()
 }
 
 #[test]
 fn auto_mode_asks_only_before_destructive_steps() {
     use leeway_core::permission::Mode;
     // A plainly destructive command asks without a model check; reading and building run without one.
-    let (_f, mut a, p, gate) = gated(Mode::Auto, vec![
-        call("c1", "bash", bash("rm -rf build")),
-        call("c2", "bash", bash("echo fine")),
-        call("c3", "bash", bash("git status && cargo --version 2>&1 | head -1")),
-        reply("ok"),
-    ]);
+    let (_f, mut a, p, gate) = gated(
+        Mode::Auto,
+        vec![
+            call("c1", "bash", bash("rm -rf build")),
+            call("c2", "bash", bash("echo fine")),
+            call("c3", "bash", bash("git status && cargo --version 2>&1 | head -1")),
+            reply("ok"),
+        ],
+    );
     a.run("x").unwrap();
     let r = results(&p);
     assert_eq!(r[0], "bash: not run: the person declined");
@@ -701,13 +788,16 @@ fn auto_mode_asks_only_before_destructive_steps() {
     assert_eq!(p.requests().len(), 4, "no model check was made");
 
     // A command whose words don't settle it gets the check, which asks only when it finds the call destructive.
-    let (_f, mut a, p, gate) = gated(Mode::Auto, vec![
-        call("c1", "bash", bash("python3 -c 'print(1)'")),
-        reply("SAFE: runs a script"),
-        call("c2", "bash", bash("python3 -c 'print(2)'")),
-        reply("ASK: wipes the user's database"),
-        reply("ok"),
-    ]);
+    let (_f, mut a, p, gate) = gated(
+        Mode::Auto,
+        vec![
+            call("c1", "bash", bash("python3 -c 'print(1)'")),
+            reply("SAFE: runs a script"),
+            call("c2", "bash", bash("python3 -c 'print(2)'")),
+            reply("ASK: wipes the user's database"),
+            reply("ok"),
+        ],
+    );
     a.run("x").unwrap();
     let r = results(&p);
     assert_eq!(r[1], "bash: not run: the person declined");
@@ -730,21 +820,24 @@ fn auto_mode_lets_a_plain_file_edit_through_even_when_it_couldnt_check() {
     assert!(check.max_output_tokens.unwrap() >= 4096);
 
     // The check's model call fails: a command whose words show nothing destructive still runs.
-    let (f, mut a, _p, gate) = gated(Mode::Auto, vec![
-        call("c1", "bash", bash("printf 'hello\\n' > notes.md")),
-        Err(ProviderError::Other("no API key".into())),
-        reply("ok"),
-    ]);
+    let (f, mut a, _p, gate) = gated(
+        Mode::Auto,
+        vec![
+            call("c1", "bash", bash("printf 'hello\\n' > notes.md")),
+            Err(ProviderError::Other("no API key".into())),
+            reply("ok"),
+        ],
+    );
     a.run("x").unwrap();
     assert!(gate.asked.lock().unwrap().is_empty());
     assert_eq!(std::fs::read_to_string(f.work.join("notes.md")).unwrap(), "hello\n");
 
     // Another tool, whose effects its arguments don't show, is put to the person, saying the check couldn't run.
-    let (_f, mut a, _p, gate) = with_tool(Mode::Auto, Arc::new(Post), vec![
-        call("c1", "post", json!({})),
-        Err(ProviderError::Other("no API key".into())),
-        reply("ok"),
-    ]);
+    let (_f, mut a, _p, gate) = with_tool(
+        Mode::Auto,
+        Arc::new(Post),
+        vec![call("c1", "post", json!({})), Err(ProviderError::Other("no API key".into())), reply("ok")],
+    );
     a.run("x").unwrap();
     let asked = gate.asked.lock().unwrap();
     assert_eq!(asked[0].1.as_deref(), Some(format!("{COULDNT_CHECK}the model call failed (no API key)").as_str()));
@@ -754,11 +847,10 @@ fn auto_mode_lets_a_plain_file_edit_through_even_when_it_couldnt_check() {
 fn ask_and_bypass_modes() {
     use leeway_core::permission::Mode;
     // Ask: reads run; a change waits for the person.
-    let (_f, mut a, p, gate) = gated(Mode::Ask, vec![
-        call("c1", "bash", bash("echo hi")),
-        call("c2", "bash", bash("printf x > out.txt")),
-        reply("ok"),
-    ]);
+    let (_f, mut a, p, gate) = gated(
+        Mode::Ask,
+        vec![call("c1", "bash", bash("echo hi")), call("c2", "bash", bash("printf x > out.txt")), reply("ok")],
+    );
     a.run("x").unwrap();
     let r = results(&p);
     assert!(r[0].starts_with("hi\n"));
@@ -775,7 +867,8 @@ fn ask_and_bypass_modes() {
 fn the_sessions_own_bookkeeping_never_asks() {
     use leeway_core::permission::Mode;
     for mode in [Mode::Auto, Mode::Ask] {
-        let (_f, mut a, p, gate) = with_tool(mode, Arc::new(Bookkeeping), vec![call("c1", "note", json!({})), reply("ok")]);
+        let (_f, mut a, p, gate) =
+            with_tool(mode, Arc::new(Bookkeeping), vec![call("c1", "note", json!({})), reply("ok")]);
         a.run("x").unwrap();
         assert!(results(&p)[0].starts_with("noted"));
         assert!(gate.asked.lock().unwrap().is_empty(), "{mode:?}");
@@ -788,7 +881,11 @@ struct Post;
 
 impl leeway_core::tool::Tool for Post {
     fn spec(&self) -> leeway_core::tool::ToolSpec {
-        leeway_core::tool::ToolSpec { name: "post".into(), description: String::new(), parameters: json!({"type": "object"}) }
+        leeway_core::tool::ToolSpec {
+            name: "post".into(),
+            description: String::new(),
+            parameters: json!({"type": "object"}),
+        }
     }
     fn call(&self, _args: &Value, _ctx: &leeway_core::tool::ToolContext<'_>) -> Result<String, String> {
         Ok("posted".into())
@@ -800,7 +897,11 @@ struct Bookkeeping;
 
 impl leeway_core::tool::Tool for Bookkeeping {
     fn spec(&self) -> leeway_core::tool::ToolSpec {
-        leeway_core::tool::ToolSpec { name: "note".into(), description: String::new(), parameters: json!({"type": "object"}) }
+        leeway_core::tool::ToolSpec {
+            name: "note".into(),
+            description: String::new(),
+            parameters: json!({"type": "object"}),
+        }
     }
     fn call(&self, _args: &Value, _ctx: &leeway_core::tool::ToolContext<'_>) -> Result<String, String> {
         Ok("noted".into())
@@ -810,9 +911,11 @@ impl leeway_core::tool::Tool for Bookkeeping {
     }
 }
 
-fn with_tool(mode: leeway_core::permission::Mode, tool: Arc<dyn leeway_core::tool::Tool>,
-             script: Vec<Result<leeway_core::Response, ProviderError>>)
-    -> (Fixture, Agent, ScriptedProvider, Arc<TestGate>) {
+fn with_tool(
+    mode: leeway_core::permission::Mode,
+    tool: Arc<dyn leeway_core::tool::Tool>,
+    script: Vec<Result<leeway_core::Response, ProviderError>>,
+) -> (Fixture, Agent, ScriptedProvider, Arc<TestGate>) {
     let f = fixture();
     let cfg = Config::layered(&[json!({"status_line": false})]).unwrap();
     let session = Session::create(&f.root, &f.work, &cfg).unwrap();
@@ -825,8 +928,10 @@ fn with_tool(mode: leeway_core::permission::Mode, tool: Arc<dyn leeway_core::too
     (f, a, provider, gate)
 }
 
-fn sandboxed(mode: leeway_core::permission::Mode, script: Vec<Result<leeway_core::Response, ProviderError>>)
-    -> (Fixture, Agent, ScriptedProvider, std::sync::Arc<TestGate>) {
+fn sandboxed(
+    mode: leeway_core::permission::Mode,
+    script: Vec<Result<leeway_core::Response, ProviderError>>,
+) -> (Fixture, Agent, ScriptedProvider, std::sync::Arc<TestGate>) {
     let f = fixture();
     let cfg = json!({"status_line": false, "sandbox": {"enabled": true, "preset": "custom", "filesystem": {"write": ["{workdir}", "{session_tmp}"]}}});
     let cfg = Config::layered(&[cfg]).unwrap();
@@ -848,12 +953,15 @@ fn the_sandbox_keeps_writes_in_the_session_folders_and_escapes_need_the_person()
     let outside = tempfile::tempdir().unwrap();
     let target = outside.path().join("x.txt");
     let escape = json!({"command": "echo hi", "description": "test", "outside_sandbox": true});
-    let (f, mut a, p, gate) = sandboxed(Mode::Bypass, vec![
-        call("c1", "bash", bash("echo a > in.txt")),
-        call("c2", "bash", bash(&format!("echo b > {}", target.display()))),
-        call("c3", "bash", escape.clone()),
-        reply("ok"),
-    ]);
+    let (f, mut a, p, gate) = sandboxed(
+        Mode::Bypass,
+        vec![
+            call("c1", "bash", bash("echo a > in.txt")),
+            call("c2", "bash", bash(&format!("echo b > {}", target.display()))),
+            call("c3", "bash", escape.clone()),
+            reply("ok"),
+        ],
+    );
     a.run("x").unwrap();
     let r = results(&p);
     assert!(r[0].starts_with("[exit 0"), "{r:?}");
@@ -881,7 +989,11 @@ struct Overwrite;
 
 impl leeway_core::tool::Tool for Overwrite {
     fn spec(&self) -> leeway_core::tool::ToolSpec {
-        leeway_core::tool::ToolSpec { name: "overwrite".into(), description: String::new(), parameters: json!({"type": "object"}) }
+        leeway_core::tool::ToolSpec {
+            name: "overwrite".into(),
+            description: String::new(),
+            parameters: json!({"type": "object"}),
+        }
     }
     fn call(&self, _args: &Value, _ctx: &leeway_core::tool::ToolContext<'_>) -> Result<String, String> {
         Ok("written".into())
@@ -912,7 +1024,10 @@ fn a_call_that_asks_first_waits_even_in_auto_mode() {
     let (_f, mut a, p, gate) = with_overwrite(Mode::Auto);
     a.run("x").unwrap();
     assert_eq!(results(&p)[0], "overwrite: not run: the person declined");
-    assert_eq!(*gate.asked.lock().unwrap(), vec![("overwrite".to_string(), Some("It writes over cut.mp4.".to_string()))]);
+    assert_eq!(
+        *gate.asked.lock().unwrap(),
+        vec![("overwrite".to_string(), Some("It writes over cut.mp4.".to_string()))]
+    );
     assert_eq!(p.requests().len(), 2);
 
     // Bypass runs it.
@@ -930,7 +1045,11 @@ fn a_message_sent_during_a_turn_is_answered_first() {
     a.submit("Say hi", vec![]).unwrap();
     let first = &p.requests()[0];
     let n = first.len();
-    assert!(matches!(&first[n - 2], Item::Note { text } if text == leeway_core::agent::STEERED_NOTE), "{:?}", first[n - 2]);
+    assert!(
+        matches!(&first[n - 2], Item::Note { text } if text == leeway_core::agent::STEERED_NOTE),
+        "{:?}",
+        first[n - 2]
+    );
     assert_eq!(first[n - 1].text(), "also tell me the day");
     assert!(a.steer_handle().lock().unwrap().is_empty());
 }
@@ -992,19 +1111,8 @@ struct Recorder {
 }
 
 impl Recorder {
-    fn note(
-        &self,
-        event: &str,
-        detail: &str,
-        info: &leeway_core::hooks::HookInfo,
-        tool_use_id: Option<&str>,
-    ) {
-        let calls = self
-            .provider
-            .lock()
-            .unwrap()
-            .as_ref()
-            .map_or(0, |p| p.requests().len());
+    fn note(&self, event: &str, detail: &str, info: &leeway_core::hooks::HookInfo, tool_use_id: Option<&str>) {
+        let calls = self.provider.lock().unwrap().as_ref().map_or(0, |p| p.requests().len());
         self.seen.lock().unwrap().push((
             event.into(),
             detail.into(),
@@ -1014,30 +1122,10 @@ impl Recorder {
         ));
     }
     fn events(&self) -> Vec<String> {
-        self.seen
-            .lock()
-            .unwrap()
-            .iter()
-            .map(|s| s.0.clone())
-            .collect()
+        self.seen.lock().unwrap().iter().map(|s| s.0.clone()).collect()
     }
-    fn first(
-        &self,
-        event: &str,
-    ) -> (
-        String,
-        String,
-        leeway_core::hooks::HookInfo,
-        Option<String>,
-        usize,
-    ) {
-        self.seen
-            .lock()
-            .unwrap()
-            .iter()
-            .find(|s| s.0 == event)
-            .cloned()
-            .unwrap()
+    fn first(&self, event: &str) -> (String, String, leeway_core::hooks::HookInfo, Option<String>, usize) {
+        self.seen.lock().unwrap().iter().find(|s| s.0 == event).cloned().unwrap()
     }
 }
 
@@ -1055,11 +1143,7 @@ impl leeway_core::hooks::Hook for Recorder {
         self.note("pre_tool", ev.tool, ev.info, ev.tool_use_id);
         None
     }
-    fn post_tool(
-        &self,
-        ev: &leeway_core::hooks::ToolEvent<'_>,
-        o: &leeway_core::hooks::ToolOutcome<'_>,
-    ) {
+    fn post_tool(&self, ev: &leeway_core::hooks::ToolEvent<'_>, o: &leeway_core::hooks::ToolOutcome<'_>) {
         assert!(o.duration_s >= 0.0);
         self.note("post_tool", ev.tool, ev.info, ev.tool_use_id);
     }
@@ -1074,16 +1158,9 @@ impl leeway_core::hooks::Hook for Recorder {
 fn recorded(
     mode: Option<leeway_core::permission::Mode>,
     script: Vec<Result<leeway_core::Response, ProviderError>>,
-) -> (
-    Fixture,
-    Agent,
-    ScriptedProvider,
-    Session,
-    std::sync::Arc<Recorder>,
-) {
+) -> (Fixture, Agent, ScriptedProvider, Session, std::sync::Arc<Recorder>) {
     let f = fixture();
-    let cfg =
-        Config::layered(&[json!({"status_line": false, "model": "claude-opus-5-5"})]).unwrap();
+    let cfg = Config::layered(&[json!({"status_line": false, "model": "claude-opus-5-5"})]).unwrap();
     let session = Session::create(&f.root, &f.work, &cfg).unwrap();
     let provider = ScriptedProvider::new(script);
     let rec = std::sync::Arc::new(Recorder::default());
@@ -1091,10 +1168,7 @@ fn recorded(
     let mut reg = Registry::core(&cfg, &f.work);
     reg.add_hook(rec.clone());
     if let Some(mode) = mode {
-        reg.set_gate(std::sync::Arc::new(TestGate {
-            mode,
-            asked: Default::default(),
-        }));
+        reg.set_gate(std::sync::Arc::new(TestGate { mode, asked: Default::default() }));
     }
     let a = Agent::with_provider(cfg, session.clone(), reg, Box::new(provider.clone())).unwrap();
     (f, a, provider, session, rec)
@@ -1103,10 +1177,7 @@ fn recorded(
 #[test]
 fn hooks_see_every_moment_with_the_sessions_details() {
     use leeway_core::permission::Mode;
-    let (_f, mut a, p, s, rec) = recorded(
-        Some(Mode::Bypass),
-        vec![call("c1", "bash", bash("true")), reply("Done.")],
-    );
+    let (_f, mut a, p, s, rec) = recorded(Some(Mode::Bypass), vec![call("c1", "bash", bash("true")), reply("Done.")]);
     a.submit("hello", vec![]).unwrap();
     p.push(vec![reply("Again.")]);
     a.submit("again", vec![]).unwrap();
@@ -1114,47 +1185,19 @@ fn hooks_see_every_moment_with_the_sessions_details() {
     a.end_session("other");
     assert_eq!(
         rec.events(),
-        vec![
-            "start",
-            "prompt",
-            "pre_tool",
-            "post_tool",
-            "post_turn",
-            "post_turn",
-            "prompt",
-            "post_turn",
-            "end"
-        ]
+        vec!["start", "prompt", "pre_tool", "post_tool", "post_turn", "post_turn", "prompt", "post_turn", "end"]
     );
     // The person's message reaches the hooks before the model is called.
     let (_, text, info, _, calls) = rec.first("prompt");
     assert_eq!((text.as_str(), calls), ("hello", 0));
-    assert_eq!(
-        (info.context_input_tokens, info.cache_creation_tokens),
-        (None, None),
-        "no model call yet"
-    );
-    let again = rec
-        .seen
-        .lock()
-        .unwrap()
-        .iter()
-        .filter(|s| s.0 == "prompt")
-        .nth(1)
-        .cloned()
-        .unwrap();
+    assert_eq!((info.context_input_tokens, info.cache_creation_tokens), (None, None), "no model call yet");
+    let again = rec.seen.lock().unwrap().iter().filter(|s| s.0 == "prompt").nth(1).cloned().unwrap();
     assert_eq!((again.1.as_str(), again.4), ("again", 2));
-    assert_eq!(
-        (again.2.context_input_tokens, again.2.cache_creation_tokens),
-        (Some(1000), Some(0))
-    );
+    assert_eq!((again.2.context_input_tokens, again.2.cache_creation_tokens), (Some(1000), Some(0)));
     // Tool events carry the model's call id and count the session's tool calls.
     for event in ["pre_tool", "post_tool"] {
         let (_, tool, info, id, _) = rec.first(event);
-        assert_eq!(
-            (tool.as_str(), id.as_deref(), info.tool_call_seq),
-            ("bash", Some("c1"), 1)
-        );
+        assert_eq!((tool.as_str(), id.as_deref(), info.tool_call_seq), ("bash", Some("c1"), 1));
         assert_eq!(info.transcript_path, Some(s.transcript_path()));
         assert_eq!(info.mode, Some(Mode::Bypass));
         assert_eq!(info.model.as_deref(), Some("claude-opus-5-5"));
@@ -1162,10 +1205,7 @@ fn hooks_see_every_moment_with_the_sessions_details() {
     }
     assert_eq!(rec.first("start").2.tool_call_seq, 0);
     let (_, reason, info, _, _) = rec.first("end");
-    assert_eq!(
-        (reason.as_str(), info.tool_call_seq),
-        ("prompt_input_exit", 1)
-    );
+    assert_eq!((reason.as_str(), info.tool_call_seq), ("prompt_input_exit", 1));
     // Ended once; dropping the agent doesn't end it again.
     drop(a);
     assert_eq!(rec.events().iter().filter(|e| *e == "end").count(), 1);

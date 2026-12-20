@@ -81,6 +81,15 @@ get() { echo "$scope" | sed -n "s/^$1=//p"; }
 full=$(get full); ui=$(get ui); rust=$(get rust); tests=$(get test); lint=$(get lint); desktop=$(get desktop)
 deps=$(get deps); bundle=$(get bundle)
 
+# Formatting of all the Rust code, by the rules in rustfmt.toml.
+if has rustfmt; then
+  begin "Formatting: cargo fmt --check"
+  cargo fmt --check
+  pass
+else
+  skip "Formatting" "rustup component add rustfmt"
+fi
+
 # The front end: the app and `leeway serve` embed its build, so Rust needs it too.
 if [ "$ui" = true ] || [ "$rust" = true ]; then
   begin "Front end: npm ci, npm run build"

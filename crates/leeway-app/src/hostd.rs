@@ -27,11 +27,11 @@
 use crate::backend::{Backend, BaseRegistry, PluginInfo, Sink};
 use crate::relay::{self, Out};
 use serde_json::{json, Value};
+use std::collections::VecDeque;
 use std::io::{BufRead, BufReader, Read, Write};
 use std::os::unix::fs::{MetadataExt, PermissionsExt};
 use std::os::unix::net::{UnixListener, UnixStream};
 use std::path::{Path, PathBuf};
-use std::collections::VecDeque;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
@@ -155,7 +155,8 @@ fn write_line(out: &Out, line: &str) {
 
 impl Hub {
     pub fn new() -> Arc<Hub> {
-        let nanos = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_nanos()).unwrap_or(0);
+        let nanos =
+            std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_nanos()).unwrap_or(0);
         Arc::new(Hub { id: format!("{:x}-{:x}", std::process::id(), nanos), state: Mutex::default() })
     }
 

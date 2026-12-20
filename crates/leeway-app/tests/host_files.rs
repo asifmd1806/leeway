@@ -17,7 +17,10 @@ fn registry() -> BaseRegistry {
     Arc::new(move |config, cwd, _| {
         let mut r = Registry::core(config, cwd);
         let m = ScriptedProvider::new(vec![]);
-        r.add_provider("scripted", Arc::new(move |_: &leeway_core::Config| Ok(Box::new(m.clone()) as Box<dyn Provider>)));
+        r.add_provider(
+            "scripted",
+            Arc::new(move |_: &leeway_core::Config| Ok(Box::new(m.clone()) as Box<dyn Provider>)),
+        );
         Ok(r)
     })
 }
@@ -47,7 +50,15 @@ fn serve_as_files_host() {
 }
 
 fn enc(s: &str) -> String {
-    s.bytes().map(|b| if b.is_ascii_alphanumeric() || b"-_.".contains(&b) { (b as char).to_string() } else { format!("%{b:02X}") }).collect()
+    s.bytes()
+        .map(|b| {
+            if b.is_ascii_alphanumeric() || b"-_.".contains(&b) {
+                (b as char).to_string()
+            } else {
+                format!("%{b:02X}")
+            }
+        })
+        .collect()
 }
 
 #[test]
@@ -61,7 +72,11 @@ fn a_host_chats_files_are_the_hosts() {
     let clip: Vec<u8> = (0..=255u8).cycle().take(20_000).collect();
     std::fs::write(work.join("clip.mp4"), &clip).unwrap();
     std::env::set_var("LEEWAY_HOME", &here);
-    std::fs::write(here.join("config.json"), r#"{"provider":"scripted","model":"m","undo_files":false,"sandbox":{"enabled":false}}"#).unwrap();
+    std::fs::write(
+        here.join("config.json"),
+        r#"{"provider":"scripted","model":"m","undo_files":false,"sandbox":{"enabled":false}}"#,
+    )
+    .unwrap();
     let sink: Sink = Arc::new(|_: Value| {});
     let backend = Backend::new(registry(), plugins(), sink);
 
@@ -71,7 +86,10 @@ fn a_host_chats_files_are_the_hosts() {
         .env("LEEWAY_HOME", &there);
     backend.remote_hosts().adopt("testbox", host).unwrap();
     let project = backend
-        .call("create_project", json!({"name": "Remote", "workdir": {"kind": "ssh", "host": "testbox", "path": work}, "sources": []}))
+        .call(
+            "create_project",
+            json!({"name": "Remote", "workdir": {"kind": "ssh", "host": "testbox", "path": work}, "sources": []}),
+        )
         .unwrap();
     let pid = project["id"].as_str().unwrap().to_string();
     backend.call("new_session", json!({"workdir": "", "project": pid})).unwrap();
@@ -89,10 +107,15 @@ fn a_host_chats_files_are_the_hosts() {
     let read = files("read", json!({"root": 0, "path": "src/main.rs"})).unwrap();
     assert_eq!(read["text"], "fn main() {}\n");
     let v = read["version"].as_str().unwrap().to_string();
-    let saved = files("save", json!({"root": 0, "path": "src/main.rs", "text": "fn main() { run() }\n", "crlf": false, "version": v})).unwrap();
+    let saved = files(
+        "save",
+        json!({"root": 0, "path": "src/main.rs", "text": "fn main() { run() }\n", "crlf": false, "version": v}),
+    )
+    .unwrap();
     assert_eq!(saved["saved"], true);
     assert_eq!(std::fs::read_to_string(work.join("src/main.rs")).unwrap(), "fn main() { run() }\n");
-    let stale = files("save", json!({"root": 0, "path": "src/main.rs", "text": "old", "crlf": false, "version": v})).unwrap();
+    let stale =
+        files("save", json!({"root": 0, "path": "src/main.rs", "text": "old", "crlf": false, "version": v})).unwrap();
     assert_eq!(stale["conflict"], true);
     let found = files("find", json!({"query": "main"})).unwrap();
     assert_eq!(found["found"][0]["path"], "src/main.rs", "{found}");

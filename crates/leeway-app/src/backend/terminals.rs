@@ -17,7 +17,8 @@ impl Backend {
             let title = place.name();
             return Ok((place, title, None));
         }
-        let dir = DesktopSettings::load(&home()).last_workdir.filter(|d| d.is_dir()).unwrap_or_else(leeway_host::home_dir);
+        let dir =
+            DesktopSettings::load(&home()).last_workdir.filter(|d| d.is_dir()).unwrap_or_else(leeway_host::home_dir);
         let place = HostPlace::local(&dir);
         let title = place.name();
         Ok((place, title, None))
@@ -26,9 +27,19 @@ impl Backend {
     /// Open a terminal (see [`Backend::terminal_place`] for where), sized `cols`×`rows` cells. The window's
     /// Settings > Appearance > Terminal say how many lines it keeps (`scrollback`, 10,000 when unset) and its
     /// character set; a terminal in UTF-8 gets a UTF-8 locale when the app has none.
-    pub fn terminal_open(&self, project: Option<&str>, cols: u16, rows: u16, scrollback: Option<u32>, charset: Option<&str>) -> Res<TerminalInfo> {
+    pub fn terminal_open(
+        &self,
+        project: Option<&str>,
+        cols: u16,
+        rows: u16,
+        scrollback: Option<u32>,
+        charset: Option<&str>,
+    ) -> Res<TerminalInfo> {
         if let Some(p) = self.project_on_host(project)? {
-            return self.host_terminal_open(&p, json!({"cols": cols, "rows": rows, "scrollback": scrollback, "charset": charset}));
+            return self.host_terminal_open(
+                &p,
+                json!({"cols": cols, "rows": rows, "scrollback": scrollback, "charset": charset}),
+            );
         }
         let (place, title, project) = self.terminal_place(project)?;
         let utf8 = charset.is_none_or(|c| c.trim().eq_ignore_ascii_case("utf-8"));

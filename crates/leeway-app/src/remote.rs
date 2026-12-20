@@ -137,20 +137,10 @@ impl Relay {
         timeout: Duration,
         seen: Arc<AtomicU64>,
     ) -> Result<Relay, (Option<i32>, String)> {
-        cmd.stdin(Stdio::piped())
-            .stdout(Stdio::piped())
-            .stderr(Stdio::piped());
-        let mut child = cmd
-            .spawn()
-            .map_err(|e| (None, format!("could not start ssh: {e}")))?;
-        let stdin = child
-            .stdin
-            .take()
-            .ok_or((None, "no input to the relay".to_string()))?;
-        let stdout = child
-            .stdout
-            .take()
-            .ok_or((None, "no output from the relay".to_string()))?;
+        cmd.stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped());
+        let mut child = cmd.spawn().map_err(|e| (None, format!("could not start ssh: {e}")))?;
+        let stdin = child.stdin.take().ok_or((None, "no input to the relay".to_string()))?;
+        let stdout = child.stdout.take().ok_or((None, "no output from the relay".to_string()))?;
         let stderr_pipe = child.stderr.take();
         let stderr = Arc::new(Mutex::new(Vec::<String>::new()));
         if let Some(pipe) = stderr_pipe {
@@ -196,10 +186,7 @@ impl Relay {
                             let tx = pending.lock().ok().and_then(|mut p| p.remove(&id));
                             if let Some(tx) = tx {
                                 let answer = match msg.get("error") {
-                                    Some(e) => Err(e
-                                        .as_str()
-                                        .map(str::to_string)
-                                        .unwrap_or_else(|| e.to_string())),
+                                    Some(e) => Err(e.as_str().map(str::to_string).unwrap_or_else(|| e.to_string())),
                                     None => Ok(msg.get("ok").cloned().unwrap_or(Value::Null)),
                                 };
                                 let _ = tx.send(answer);
@@ -231,11 +218,7 @@ impl Relay {
                     match e {
                         mpsc::RecvTimeoutError::Timeout => format!(
                             "the relay didn't start in time{}",
-                            if why.is_empty() {
-                                String::new()
-                            } else {
-                                format!(": {why}")
-                            }
+                            if why.is_empty() { String::new() } else { format!(": {why}") }
                         ),
                         mpsc::RecvTimeoutError::Disconnected if why.is_empty() => {
                             "the relay ended before it started".into()
@@ -275,20 +258,11 @@ impl Relay {
         }
         let id = self.next.fetch_add(1, Ordering::SeqCst);
         let (tx, rx) = mpsc::channel();
-        self.pending
-            .lock()
-            .map_err(|e| e.to_string())?
-            .insert(id, tx);
+        self.pending.lock().map_err(|e| e.to_string())?.insert(id, tx);
         let line = json!({"id": id, "cmd": cmd, "args": args}).to_string();
-        let written = self
-            .stdin
-            .lock()
-            .map_err(|e| e.to_string())
-            .and_then(|mut w| {
-                writeln!(w, "{line}")
-                    .and_then(|_| w.flush())
-                    .map_err(|_| "the connection to the host closed".to_string())
-            });
+        let written = self.stdin.lock().map_err(|e| e.to_string()).and_then(|mut w| {
+            writeln!(w, "{line}").and_then(|_| w.flush()).map_err(|_| "the connection to the host closed".to_string())
+        });
         if let Err(e) = written {
             self.pending.lock().ok().map(|mut p| p.remove(&id));
             return Err(e);
@@ -310,10 +284,7 @@ impl Relay {
         let Ok(done) = self.done.lock() else {
             return !self.is_alive();
         };
-        matches!(
-            done.recv_timeout(timeout),
-            Ok(()) | Err(mpsc::RecvTimeoutError::Disconnected)
-        )
+        matches!(done.recv_timeout(timeout), Ok(()) | Err(mpsc::RecvTimeoutError::Disconnected))
     }
 
     /// End the connection.
@@ -326,12 +297,7 @@ impl Relay {
 
     /// How the connection ended: `ssh`'s exit code (255: the connection failed) and its last lines.
     pub fn ending(&self) -> (Option<i32>, String) {
-        let code = self
-            .child
-            .lock()
-            .ok()
-            .and_then(|mut c| c.wait().ok())
-            .and_then(|s| s.code());
+        let code = self.child.lock().ok().and_then(|mut c| c.wait().ok()).and_then(|s| s.code());
         (code, tail(&self.stderr))
     }
 }
@@ -370,17 +336,13 @@ fn last_line(stderr: &str) -> String {
 
 pub fn classify(stderr: &str) -> Refusal {
     let lower = stderr.to_ascii_lowercase();
-    if lower.contains("identification has changed")
-        || lower.contains("host key for") && lower.contains("has changed")
-    {
+    if lower.contains("identification has changed") || lower.contains("host key for") && lower.contains("has changed") {
         Refusal::KeyChanged("the host's key is not the one ssh knows for it".into())
     } else if lower.contains("host key verification failed")
         || lower.contains("no matching host key") && lower.contains("known")
     {
         Refusal::Untrusted("ssh doesn't know this host's key yet".into())
-    } else if lower.contains("permission denied")
-        || lower.contains("too many authentication failures")
-    {
+    } else if lower.contains("permission denied") || lower.contains("too many authentication failures") {
         Refusal::Denied(last_line(stderr))
     } else {
         Refusal::Offline(last_line(stderr))
@@ -444,12 +406,7 @@ pub fn relay_version() -> Option<String> {
 
 /// Where hosts download `version` from: the address in Settings, else the GitHub release.
 pub fn download_url(file: &hosts::HostsFile, version: &str) -> String {
-    install::download_url(
-        file.downloads
-            .as_deref()
-            .unwrap_or(install::DEFAULT_DOWNLOADS),
-        version,
-    )
+    install::download_url(file.downloads.as_deref().unwrap_or(install::DEFAULT_DOWNLOADS), version)
 }
 
 type EventHook = Arc<dyn Fn(&str, Value) + Send + Sync>;
@@ -531,10 +488,7 @@ impl Hosts {
         let slot = Arc::new(Slot {
             target: Mutex::new(target.to_string()),
             state: Mutex::new(SlotState {
-                status: HostStatus {
-                    name: k.clone(),
-                    ..Default::default()
-                },
+                status: HostStatus { name: k.clone(), ..Default::default() },
                 want,
                 ..Default::default()
             }),
@@ -546,9 +500,7 @@ impl Hosts {
         slots.insert(k.clone(), slot.clone());
         let weak = Arc::downgrade(&self.inner);
         let s = slot.clone();
-        let _ = std::thread::Builder::new()
-            .name(format!("leeway-host-{k}"))
-            .spawn(move || run(weak, s));
+        let _ = std::thread::Builder::new().name(format!("leeway-host-{k}")).spawn(move || run(weak, s));
         slot
     }
 
@@ -560,10 +512,7 @@ impl Hosts {
         let weak = Arc::downgrade(&self.inner);
         let k = key(target);
         let on_event = move |ev: Value| {
-            if let Some(hook) = weak
-                .upgrade()
-                .and_then(|i| i.on_event.lock().ok().and_then(|h| h.clone()))
-            {
+            if let Some(hook) = weak.upgrade().and_then(|i| i.on_event.lock().ok().and_then(|h| h.clone())) {
                 hook(&k, ev);
             }
         };
@@ -582,16 +531,7 @@ impl Hosts {
     /// Every host's status.
     pub fn statuses(&self) -> Vec<HostStatus> {
         let slots = self.inner.slots.lock().unwrap_or_else(|e| e.into_inner());
-        slots
-            .values()
-            .map(|s| {
-                s.state
-                    .lock()
-                    .unwrap_or_else(|e| e.into_inner())
-                    .status
-                    .clone()
-            })
-            .collect()
+        slots.values().map(|s| s.state.lock().unwrap_or_else(|e| e.into_inner()).status.clone()).collect()
     }
 
     /// One host's status; idle when it has no slot.
@@ -600,17 +540,8 @@ impl Hosts {
         let slots = self.inner.slots.lock().unwrap_or_else(|e| e.into_inner());
         slots
             .get(&k)
-            .map(|s| {
-                s.state
-                    .lock()
-                    .unwrap_or_else(|e| e.into_inner())
-                    .status
-                    .clone()
-            })
-            .unwrap_or(HostStatus {
-                name: k,
-                ..Default::default()
-            })
+            .map(|s| s.state.lock().unwrap_or_else(|e| e.into_inner()).status.clone())
+            .unwrap_or(HostStatus { name: k, ..Default::default() })
     }
 
     /// The running relay on a host, if it has one.
@@ -667,13 +598,7 @@ impl Hosts {
     /// Stop the relay and stay disconnected until Connect.
     pub fn stop(&self, target: &str) {
         self.act(target, |st| st.want = false);
-        if let Some(slot) = self
-            .inner
-            .slots
-            .lock()
-            .ok()
-            .and_then(|s| s.get(&key(target)).cloned())
-        {
+        if let Some(slot) = self.inner.slots.lock().ok().and_then(|s| s.get(&key(target)).cloned()) {
             if let Some(r) = slot.relay.lock().ok().and_then(|r| r.clone()) {
                 r.stop();
             }
@@ -682,12 +607,7 @@ impl Hosts {
 
     /// Take a host off the list: stop it and end its thread.
     pub fn forget(&self, target: &str) {
-        let slot = self
-            .inner
-            .slots
-            .lock()
-            .ok()
-            .and_then(|mut s| s.remove(&key(target)));
+        let slot = self.inner.slots.lock().ok().and_then(|mut s| s.remove(&key(target)));
         if let Some(slot) = slot {
             if let Ok(mut st) = slot.state.lock() {
                 st.gone = true;
@@ -710,10 +630,7 @@ fn update(inner: &Arc<Inner>, slot: &Slot, f: impl FnOnce(&mut HostStatus)) {
     if let Ok(mut st) = slot.state.lock() {
         f(&mut st.status);
     }
-    Hosts {
-        inner: inner.clone(),
-    }
-    .publish();
+    Hosts { inner: inner.clone() }.publish();
 }
 
 /// What one try came to.
@@ -787,10 +704,7 @@ fn run(weak: Weak<Inner>, slot: Arc<Slot>) {
 }
 
 fn wanted(slot: &Slot) -> bool {
-    slot.state
-        .lock()
-        .map(|st| st.want && !st.gone)
-        .unwrap_or(false)
+    slot.state.lock().map(|st| st.want && !st.gone).unwrap_or(false)
 }
 
 fn refused(inner: &Arc<Inner>, slot: &Slot, why: Refusal) -> Outcome {
@@ -807,9 +721,7 @@ fn refused(inner: &Arc<Inner>, slot: &Slot, why: Refusal) -> Outcome {
     if hold {
         Outcome::Hold
     } else {
-        Outcome::Retry {
-            ran: Duration::ZERO,
-        }
+        Outcome::Retry { ran: Duration::ZERO }
     }
 }
 
@@ -819,11 +731,7 @@ fn attempt(inner: &Arc<Inner>, slot: &Arc<Slot>) -> Outcome {
         s.connection = Connection::Connecting;
         s.error = None;
     });
-    let trust = slot
-        .state
-        .lock()
-        .map(|mut st| std::mem::take(&mut st.trust))
-        .unwrap_or(false);
+    let trust = slot.state.lock().map(|mut st| std::mem::take(&mut st.trust)).unwrap_or(false);
     if trust {
         if let Err(why) = accept_key(&target) {
             return refused(inner, slot, why);
@@ -833,10 +741,7 @@ fn attempt(inner: &Arc<Inner>, slot: &Arc<Slot>) -> Outcome {
     let Some(version) = relay_version() else {
         update(inner, slot, |s| {
             s.relay = RelayState::Failed;
-            s.error = Some(
-                "this build of Leeway isn't a release, so there is nothing to install on hosts"
-                    .into(),
-            );
+            s.error = Some("this build of Leeway isn't a release, so there is nothing to install on hosts".into());
         });
         return Outcome::Hold;
     };
@@ -858,11 +763,7 @@ fn attempt(inner: &Arc<Inner>, slot: &Arc<Slot>) -> Outcome {
     update(inner, slot, |s| {
         s.connection = Connection::Connected;
         s.os = Some(probe.os.clone()).filter(|o| !o.is_empty());
-        s.relay = if probe.path.is_some() {
-            RelayState::Starting
-        } else {
-            RelayState::NotInstalled
-        };
+        s.relay = if probe.path.is_some() { RelayState::Starting } else { RelayState::NotInstalled };
     });
     if !wanted(slot) {
         return Outcome::Stopped;
@@ -917,9 +818,7 @@ fn attempt(inner: &Arc<Inner>, slot: &Arc<Slot>) -> Outcome {
                 s.relay = RelayState::Failed;
                 s.error = Some(last_line(&e));
             });
-            return Outcome::Retry {
-                ran: Duration::ZERO,
-            };
+            return Outcome::Retry { ran: Duration::ZERO };
         }
     };
     let hello = relay.hello.clone();
@@ -932,14 +831,8 @@ fn attempt(inner: &Arc<Inner>, slot: &Arc<Slot>) -> Outcome {
         s.connection = Connection::Connected;
         s.relay = RelayState::Running;
         s.error = None;
-        s.version = hello
-            .get("version")
-            .and_then(Value::as_str)
-            .map(str::to_string);
-        s.home = hello
-            .get("home")
-            .and_then(Value::as_str)
-            .map(str::to_string);
+        s.version = hello.get("version").and_then(Value::as_str).map(str::to_string);
+        s.home = hello.get("home").and_then(Value::as_str).map(str::to_string);
         if let Some(os) = hello.get("os").and_then(Value::as_str) {
             s.os = Some(os.to_string());
         }
@@ -968,21 +861,13 @@ fn attempt(inner: &Arc<Inner>, slot: &Arc<Slot>) -> Outcome {
         update(inner, slot, |s| {
             s.connection = Connection::Offline;
             s.relay = RelayState::Unknown;
-            s.error = Some(if stderr.trim().is_empty() {
-                "the connection dropped".into()
-            } else {
-                last_line(&stderr)
-            });
+            s.error = Some(if stderr.trim().is_empty() { "the connection dropped".into() } else { last_line(&stderr) });
         });
     } else {
         update(inner, slot, |s| {
             s.connection = Connection::Offline;
             s.relay = RelayState::Stopped;
-            s.error = Some(if stderr.trim().is_empty() {
-                "the relay ended".into()
-            } else {
-                last_line(&stderr)
-            });
+            s.error = Some(if stderr.trim().is_empty() { "the relay ended".into() } else { last_line(&stderr) });
         });
     }
     Outcome::Retry { ran }
@@ -1002,11 +887,8 @@ fn attach(inner: &Arc<Inner>, slot: &Slot, relay: &Relay) {
         slot.seen.store(0, Ordering::SeqCst);
     }
     let last = slot.seen.load(Ordering::SeqCst);
-    let answer = relay.call(
-        "attach",
-        json!({"client": "app", "last_seq": last, "daemon_id": before}),
-        Duration::from_secs(30),
-    );
+    let answer =
+        relay.call("attach", json!({"client": "app", "last_seq": last, "daemon_id": before}), Duration::from_secs(30));
     let replayed = answer.as_ref().ok().and_then(|a| a.get("replayed")).and_then(Value::as_bool).unwrap_or(false);
     let same = before.as_deref() == Some(now.as_str());
     let hook = inner.on_event.lock().ok().and_then(|h| h.clone());
@@ -1019,15 +901,9 @@ fn attach(inner: &Arc<Inner>, slot: &Slot, relay: &Relay) {
 /// know yet (`accept-new`), never one that changed.
 fn accept_key(target: &str) -> Result<(), Refusal> {
     let mut cmd = ssh::command(target, false);
-    cmd.args(["-o", "StrictHostKeyChecking=accept-new"])
-        .arg(target)
-        .arg("true");
-    cmd.stdin(Stdio::null())
-        .stdout(Stdio::null())
-        .stderr(Stdio::piped());
-    let mut child = cmd
-        .spawn()
-        .map_err(|e| Refusal::Offline(format!("could not start ssh: {e}")))?;
+    cmd.args(["-o", "StrictHostKeyChecking=accept-new"]).arg(target).arg("true");
+    cmd.stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::piped());
+    let mut child = cmd.spawn().map_err(|e| Refusal::Offline(format!("could not start ssh: {e}")))?;
     let mut err = String::new();
     if let Some(mut e) = child.stderr.take() {
         let _ = e.read_to_string(&mut err);
@@ -1055,7 +931,9 @@ mod tests {
             Refusal::Untrusted(_)
         ));
         assert!(matches!(
-            classify("@@@@@@@\n@    WARNING: REMOTE HOST IDENTIFICATION HAS CHANGED!     @\nHost key verification failed."),
+            classify(
+                "@@@@@@@\n@    WARNING: REMOTE HOST IDENTIFICATION HAS CHANGED!     @\nHost key verification failed."
+            ),
             Refusal::KeyChanged(_)
         ));
         assert_eq!(
@@ -1066,10 +944,7 @@ mod tests {
             classify("ssh: connect to host box port 22: Connection refused"),
             Refusal::Offline("ssh: connect to host box port 22: Connection refused".into())
         );
-        assert_eq!(
-            classify(""),
-            Refusal::Offline("ssh could not connect".into())
-        );
+        assert_eq!(classify(""), Refusal::Offline("ssh could not connect".into()));
     }
 
     #[test]
@@ -1113,19 +988,9 @@ done"#;
         )
         .unwrap();
         assert_eq!(r.hello["version"], "9.9.9");
-        assert_eq!(
-            rx.recv_timeout(Duration::from_secs(5)).unwrap()["text"],
-            "hi"
-        );
-        assert_eq!(
-            r.call("ping", Value::Null, Duration::from_secs(5)).unwrap(),
-            "pong"
-        );
-        assert_eq!(
-            r.call("fail", Value::Null, Duration::from_secs(5))
-                .unwrap_err(),
-            "no"
-        );
+        assert_eq!(rx.recv_timeout(Duration::from_secs(5)).unwrap()["text"], "hi");
+        assert_eq!(r.call("ping", Value::Null, Duration::from_secs(5)).unwrap(), "pong");
+        assert_eq!(r.call("fail", Value::Null, Duration::from_secs(5)).unwrap_err(), "no");
         r.stop();
         assert!(r.wait(Duration::from_secs(5)));
         assert!(r.call("ping", Value::Null, Duration::from_secs(1)).is_err());
@@ -1134,11 +999,8 @@ done"#;
     #[test]
     fn a_relay_that_ends_early_says_why() {
         let mut c = Command::new("sh");
-        c.arg("-c")
-            .arg("echo 'leeway-install: could not download x' >&2; exit 5");
-        let (code, e) = Relay::spawn(c, |_| {}, Duration::from_secs(5))
-            .err()
-            .unwrap();
+        c.arg("-c").arg("echo 'leeway-install: could not download x' >&2; exit 5");
+        let (code, e) = Relay::spawn(c, |_| {}, Duration::from_secs(5)).err().unwrap();
         assert_eq!(code, Some(5));
         assert!(e.contains("could not download"), "{e}");
     }

@@ -143,7 +143,10 @@ impl DirPlugin {
         let t = s.trim_start();
         match t.strip_prefix("./") {
             Some(rest) => {
-                let (word, tail) = rest.split_once(char::is_whitespace).map(|(w, t)| (w, format!(" {t}"))).unwrap_or((rest, String::new()));
+                let (word, tail) = rest
+                    .split_once(char::is_whitespace)
+                    .map(|(w, t)| (w, format!(" {t}")))
+                    .unwrap_or((rest, String::new()));
                 let full = self.dir.join(word).display().to_string().replace('\'', "'\\''");
                 format!("'{full}'{tail}")
             }
@@ -165,7 +168,9 @@ impl DirPlugin {
                 None => {}
             }
             if let Some(args) = v.get("args").and_then(Value::as_array).cloned() {
-                v["args"] = Value::Array(args.iter().map(|a| a.as_str().map(|s| json!(self.local(s))).unwrap_or(a.clone())).collect());
+                v["args"] = Value::Array(
+                    args.iter().map(|a| a.as_str().map(|s| json!(self.local(s))).unwrap_or(a.clone())).collect(),
+                );
             }
             out.insert(name.clone(), v);
         }
@@ -211,7 +216,8 @@ impl DirPlugin {
                 }
                 _ => anyhow::bail!("{at}: needs \"command\" (a list, or a shell string)"),
             };
-            let mut parameters = t.get("parameters").cloned().unwrap_or_else(|| json!({"type": "object", "properties": {}}));
+            let mut parameters =
+                t.get("parameters").cloned().unwrap_or_else(|| json!({"type": "object", "properties": {}}));
             if parameters.get("type").is_none() {
                 parameters["type"] = json!("object");
             }

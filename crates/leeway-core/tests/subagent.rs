@@ -38,7 +38,11 @@ fn a_subagent_runs_on_the_model_and_effort_it_picks_and_its_reply_comes_back() {
     reg.add_provider("main", Arc::new(|_: &Config| -> anyhow::Result<Box<dyn Provider>> { anyhow::bail!("not used") }));
 
     let parent = ScriptedProvider::new(vec![
-        call("c1", "subagent", json!({"task": "Find where the config is read.", "model": "cheap/small", "effort": "medium"})),
+        call(
+            "c1",
+            "subagent",
+            json!({"task": "Find where the config is read.", "model": "cheap/small", "effort": "medium"}),
+        ),
         reply("Done."),
     ]);
     let session = Session::create(&tmp.path().join("sessions"), &work, &cfg).unwrap();
@@ -49,7 +53,8 @@ fn a_subagent_runs_on_the_model_and_effort_it_picks_and_its_reply_comes_back() {
     let d = &spec.description;
     assert!(d.contains(leeway_core::models_file::RULE), "{d}");
     assert!(d.contains("default: main/big, effort max"), "{d}");
-    let (small, big) = (d.find("cheap/small | minimal, low |").unwrap(), d.find("main/big | low, high, max |").unwrap());
+    let (small, big) =
+        (d.find("cheap/small | minimal, low |").unwrap(), d.find("main/big | low, high, max |").unwrap());
     assert!(small < big, "{d}");
     assert_eq!(spec.parameters["properties"]["model"]["enum"], json!(["cheap/small", "main/big"]));
     assert!(spec.parameters["properties"].get("tier").is_none());
@@ -76,10 +81,13 @@ fn a_subagent_runs_on_the_model_and_effort_it_picks_and_its_reply_comes_back() {
             _ => None,
         })
         .unwrap();
-    let result = result.split_once('\n').map(|(header, rest)| {
-        assert!(header.starts_with("[full output: ") && header.ends_with(" bytes]"), "{header}");
-        rest.to_string()
-    }).unwrap();
+    let result = result
+        .split_once('\n')
+        .map(|(header, rest)| {
+            assert!(header.starts_with("[full output: ") && header.ends_with(" bytes]"), "{header}");
+            rest.to_string()
+        })
+        .unwrap();
     assert!(result.starts_with("[subagent on cheap/small, effort low (cheap/small doesn't take effort \"medium\", so it got \"low\"): done, 1 model call(s)"), "{result}");
     assert!(result.ends_with("The config lives in src/config.rs."), "{result}");
 }
@@ -102,13 +110,23 @@ fn a_task_handed_to_a_named_agent_runs_by_its_instructions_and_is_recorded() {
     let work = tmp.path().join("work");
     let agents = leeway_core::agents::project_dir(&work);
     std::fs::create_dir_all(&agents).unwrap();
-    std::fs::write(agents.join("reviewer.md"), leeway_core::agents::render("reviewer", "Reviews diffs", Some("main/small"), None, "Look for bugs only.")).unwrap();
-    let cfg = Config::layered(&[json!({"provider": "main", "model": "big", "providers": {"main": {"picker": ["big", "small"]}}})]).unwrap();
+    std::fs::write(
+        agents.join("reviewer.md"),
+        leeway_core::agents::render("reviewer", "Reviews diffs", Some("main/small"), None, "Look for bugs only."),
+    )
+    .unwrap();
+    let cfg = Config::layered(&[
+        json!({"provider": "main", "model": "big", "providers": {"main": {"picker": ["big", "small"]}}}),
+    ])
+    .unwrap();
 
     let child = ScriptedProvider::new(vec![reply("No bugs.")]);
     let mut reg = Registry::core(&cfg, &work);
     let c = child.clone();
-    reg.add_provider("main", Arc::new(move |_: &Config| -> anyhow::Result<Box<dyn Provider>> { Ok(Box::new(c.clone())) }));
+    reg.add_provider(
+        "main",
+        Arc::new(move |_: &Config| -> anyhow::Result<Box<dyn Provider>> { Ok(Box::new(c.clone())) }),
+    );
     let parent = ScriptedProvider::new(vec![
         call("c1", "subagent", json!({"task": "Review the change.", "model": "main/big", "agent": "reviewer"})),
         reply("Done."),
@@ -123,7 +141,9 @@ fn a_task_handed_to_a_named_agent_runs_by_its_instructions_and_is_recorded() {
     let dirs: Vec<_> = std::fs::read_dir(session.dir.join("subagents")).unwrap().flatten().collect();
     let child_session = Session::open(&dirs[0].path()).unwrap();
     assert_eq!(child_session.load_meta().unwrap().agent.as_deref(), Some("reviewer"));
-    assert!(std::fs::read_to_string(child_session.prompt_path()).unwrap().ends_with("# Your role: reviewer\n\nLook for bugs only.\n"));
+    assert!(std::fs::read_to_string(child_session.prompt_path())
+        .unwrap()
+        .ends_with("# Your role: reviewer\n\nLook for bugs only.\n"));
     // The agent's own model wins over the one asked for.
     let cfg: Config = serde_json::from_str(&std::fs::read_to_string(child_session.config_path()).unwrap()).unwrap();
     assert_eq!(cfg.model, "small");
@@ -154,23 +174,15 @@ fn a_subagents_task_is_not_the_persons_message() {
     let c = child.clone();
     reg.add_provider(
         "main",
-        Arc::new(move |_: &Config| -> anyhow::Result<Box<dyn Provider>> {
-            Ok(Box::new(c.clone()))
-        }),
+        Arc::new(move |_: &Config| -> anyhow::Result<Box<dyn Provider>> { Ok(Box::new(c.clone())) }),
     );
     let hook = Arc::new(Prompts::default());
     reg.add_hook(hook.clone());
-    let parent = ScriptedProvider::new(vec![
-        call("c1", "subagent", json!({"task": "Look around."})),
-        reply("Done."),
-    ]);
+    let parent = ScriptedProvider::new(vec![call("c1", "subagent", json!({"task": "Look around."})), reply("Done.")]);
     let session = Session::create(&tmp.path().join("sessions"), &work, &cfg).unwrap();
     let mut agent = Agent::with_provider(cfg, session, reg, Box::new(parent)).unwrap();
     agent.run("Find it").unwrap();
     assert_eq!(child.requests().len(), 1, "the subagent ran");
     drop(agent);
-    assert_eq!(
-        *hook.0.lock().unwrap(),
-        vec!["prompt Find it".to_string(), "end other".to_string()]
-    );
+    assert_eq!(*hook.0.lock().unwrap(), vec!["prompt Find it".to_string(), "end other".to_string()]);
 }

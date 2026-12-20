@@ -124,7 +124,12 @@ pub fn post_json(url: &str, headers: &[(&str, String)], body: &Value, timeout_s:
 }
 
 /// POST a form (`application/x-www-form-urlencoded`), for OAuth token endpoints.
-pub fn post_form(url: &str, headers: &[(&str, String)], form: &[(&str, &str)], timeout_s: u64) -> Result<Value, ProviderError> {
+pub fn post_form(
+    url: &str,
+    headers: &[(&str, String)],
+    form: &[(&str, &str)],
+    timeout_s: u64,
+) -> Result<Value, ProviderError> {
     let agent = agent_for(url, Some(timeout_s), None);
     let mut req = agent.post(url).set("Accept", "application/json");
     for (k, v) in headers {

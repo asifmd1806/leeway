@@ -73,7 +73,11 @@ fn uid() -> u32 {
 fn daemon(socket: &Path, owner: u32) -> Arc<Hub> {
     let registry: BaseRegistry = Arc::new(|config, cwd, _| Ok(Registry::core(config, cwd)));
     let hub = Hub::new();
-    let backend = Arc::new(Backend::new(registry, vec![PluginInfo { name: "none".into(), description: String::new() }], hub.sink()));
+    let backend = Arc::new(Backend::new(
+        registry,
+        vec![PluginInfo { name: "none".into(), description: String::new() }],
+        hub.sink(),
+    ));
     let listener = UnixListener::bind(socket).unwrap();
     let h = hub.clone();
     std::thread::spawn(move || hostd::accept(listener, h, backend, owner));
@@ -81,7 +85,10 @@ fn daemon(socket: &Path, owner: u32) -> Arc<Hub> {
 }
 
 /// A bridge to `socket` running on its own thread: its input, its output, and the thread.
-fn bridge(socket: &Path, start: impl Fn() -> std::io::Result<()> + Send + 'static) -> (mpsc::Sender<String>, Out, std::thread::JoinHandle<std::io::Result<()>>) {
+fn bridge(
+    socket: &Path,
+    start: impl Fn() -> std::io::Result<()> + Send + 'static,
+) -> (mpsc::Sender<String>, Out, std::thread::JoinHandle<std::io::Result<()>>) {
     let (tx, rx) = mpsc::channel::<String>();
     let out = Out::default();
     let (o, s) = (out.clone(), socket.to_path_buf());
@@ -118,7 +125,8 @@ fn two_apps_share_one_daemon_which_stays_after_the_last() {
     a_in.send(json!({"id": 1, "cmd": "ping"}).to_string()).unwrap();
     b_in.send(json!({"id": 9, "cmd": "ping"}).to_string()).unwrap();
     eventually("both answers", || {
-        a_out.lines().iter().any(|l| l["id"] == 1 && l["ok"] == "pong") && b_out.lines().iter().any(|l| l["id"] == 9 && l["ok"] == "pong")
+        a_out.lines().iter().any(|l| l["id"] == 1 && l["ok"] == "pong")
+            && b_out.lines().iter().any(|l| l["id"] == 9 && l["ok"] == "pong")
     });
     assert!(!a_out.lines().iter().any(|l| l["id"] == 9), "an answer goes only to the app that asked");
     eventually("two apps connected", || hub.connected() == 2);
@@ -154,7 +162,10 @@ fn an_app_that_comes_back_gets_what_it_missed() {
     let (a_in, a_out, a) = bridge(&socket, no_start);
     eventually("the hello", || !a_out.lines().is_empty());
     sink(json!({"n": 0}));
-    a_in.send(json!({"id": 1, "cmd": "attach", "args": {"client": "app", "last_seq": 0, "daemon_id": null}}).to_string()).unwrap();
+    a_in.send(
+        json!({"id": 1, "cmd": "attach", "args": {"client": "app", "last_seq": 0, "daemon_id": null}}).to_string(),
+    )
+    .unwrap();
     eventually("the answer", || a_out.lines().iter().any(|l| l["id"] == 1));
     assert!(events(&a_out).is_empty(), "a new app gets no old events: {:?}", events(&a_out));
     for n in 1..=3 {
@@ -173,7 +184,10 @@ fn an_app_that_comes_back_gets_what_it_missed() {
     // It comes back with the last number it saw: it gets the two, before the answer, and then new ones.
     let (b_in, b_out, b) = bridge(&socket, no_start);
     eventually("the hello", || !b_out.lines().is_empty());
-    b_in.send(json!({"id": 2, "cmd": "attach", "args": {"client": "app", "last_seq": last, "daemon_id": id}}).to_string()).unwrap();
+    b_in.send(
+        json!({"id": 2, "cmd": "attach", "args": {"client": "app", "last_seq": last, "daemon_id": id}}).to_string(),
+    )
+    .unwrap();
     eventually("the answer", || b_out.lines().iter().any(|l| l["id"] == 2));
     let lines = b_out.lines();
     let answer = lines.iter().position(|l| l["id"] == 2).unwrap();
@@ -188,7 +202,10 @@ fn an_app_that_comes_back_gets_what_it_missed() {
     // An app that saw another daemon gets nothing old, and is told so.
     let (c_in, c_out, c) = bridge(&socket, no_start);
     eventually("the hello", || !c_out.lines().is_empty());
-    c_in.send(json!({"id": 3, "cmd": "attach", "args": {"client": "app", "last_seq": 1, "daemon_id": "another"}}).to_string()).unwrap();
+    c_in.send(
+        json!({"id": 3, "cmd": "attach", "args": {"client": "app", "last_seq": 1, "daemon_id": "another"}}).to_string(),
+    )
+    .unwrap();
     eventually("the answer", || c_out.lines().iter().any(|l| l["id"] == 3));
     assert_eq!(c_out.lines().iter().find(|l| l["id"] == 3).unwrap()["ok"]["replayed"], false);
     assert!(events(&c_out).is_empty());
@@ -210,7 +227,10 @@ fn an_app_away_too_long_is_told_to_read_again() {
     }
     let (tx, out, running) = bridge(&socket, no_start);
     eventually("the hello", || !out.lines().is_empty());
-    tx.send(json!({"id": 1, "cmd": "attach", "args": {"client": "app", "last_seq": 1, "daemon_id": hub.id()}}).to_string()).unwrap();
+    tx.send(
+        json!({"id": 1, "cmd": "attach", "args": {"client": "app", "last_seq": 1, "daemon_id": hub.id()}}).to_string(),
+    )
+    .unwrap();
     eventually("the answer", || out.lines().iter().any(|l| l["id"] == 1));
     assert_eq!(out.lines().iter().find(|l| l["id"] == 1).unwrap()["ok"]["replayed"], false);
     assert!(events(&out).is_empty(), "nothing half replayed");
@@ -260,5 +280,9 @@ fn the_run_folder_is_closed_to_others() {
     assert_eq!(std::fs::metadata(&dir).unwrap().permissions().mode() & 0o777, 0o700);
     std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(0o755)).unwrap();
     hostd::private_dir(&dir).unwrap();
-    assert_eq!(std::fs::metadata(&dir).unwrap().permissions().mode() & 0o777, 0o700, "a folder opened to others is closed again");
+    assert_eq!(
+        std::fs::metadata(&dir).unwrap().permissions().mode() & 0o777,
+        0o700,
+        "a folder opened to others is closed again"
+    );
 }

@@ -58,16 +58,19 @@ pub fn chat_body(req: &Request<'_>) -> Value {
 
 impl Vertex {
     pub fn new(c: &Config) -> Vertex {
-        let region = cloud::setting(c, "vertex", "region", &["CLOUD_ML_REGION", "GOOGLE_CLOUD_LOCATION", "GOOGLE_CLOUD_REGION"])
-            .unwrap_or_else(|| DEFAULT_REGION.into());
+        let region =
+            cloud::setting(c, "vertex", "region", &["CLOUD_ML_REGION", "GOOGLE_CLOUD_LOCATION", "GOOGLE_CLOUD_REGION"])
+                .unwrap_or_else(|| DEFAULT_REGION.into());
         let location = match cloud::google_project(c) {
             Some(p) => {
                 let base = http::base_url(c.api_base.as_ref(), &format!("https://{}", host(&region)));
                 Ok(format!("{base}/v1/projects/{p}/locations/{region}"))
             }
-            None => Err("no Google Cloud project: set \"vertex\": {\"project\": …} in config.json, set GOOGLE_CLOUD_PROJECT, \
+            None => Err(
+                "no Google Cloud project: set \"vertex\": {\"project\": …} in config.json, set GOOGLE_CLOUD_PROJECT, \
                          or run `gcloud config set project …`"
-                .into()),
+                    .into(),
+            ),
         };
         Vertex { location, tokens: TokenCache::default(), auth: crate::helper::Auth::new(c, "") }
     }
@@ -78,7 +81,11 @@ impl Vertex {
 
     fn claude_url(&self, model: &str, stream: bool) -> Result<String, ProviderError> {
         let verb = if stream { "streamRawPredict" } else { "rawPredict" };
-        Ok(format!("{}/publishers/anthropic/models/{}:{verb}", self.location()?, model.trim_start_matches("anthropic/")))
+        Ok(format!(
+            "{}/publishers/anthropic/models/{}:{verb}",
+            self.location()?,
+            model.trim_start_matches("anthropic/")
+        ))
     }
 
     fn chat_url(&self) -> Result<String, ProviderError> {
@@ -90,7 +97,9 @@ impl Vertex {
         let extra = self.auth.headers()?;
         match self.auth.key()?.filter(|_| self.auth.key_from_command()) {
             Some(t) => f(&http::with_extra(vec![("Authorization", format!("Bearer {t}"))], &extra)),
-            None => self.tokens.with(cloud::google_token, |t| f(&http::with_extra(vec![("Authorization", format!("Bearer {t}"))], &extra))),
+            None => self.tokens.with(cloud::google_token, |t| {
+                f(&http::with_extra(vec![("Authorization", format!("Bearer {t}"))], &extra))
+            }),
         }
     }
 }

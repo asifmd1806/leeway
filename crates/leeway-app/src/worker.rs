@@ -24,33 +24,76 @@ use std::time::Duration;
 #[derive(Clone, Debug, Serialize)]
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub enum UiEvent {
-    ModelCall { turn: u64 },
-    Delta { text: String, reasoning: bool },
-    Assistant { text: String },
+    ModelCall {
+        turn: u64,
+    },
+    Delta {
+        text: String,
+        reasoning: bool,
+    },
+    Assistant {
+        text: String,
+    },
     /// The person's message, sent into the open session from somewhere other than its message box (the voice
     /// panel, a side panel): the window shows it as theirs.
-    Sent { text: String },
-    ToolStart { name: String, args: Value, output_path: String },
-    ToolEnd { name: String, ok: bool, output: String },
+    Sent {
+        text: String,
+    },
+    ToolStart {
+        name: String,
+        args: Value,
+        output_path: String,
+    },
+    ToolEnd {
+        name: String,
+        ok: bool,
+        output: String,
+    },
     /// `verbose`: a note the harness wrote for the model, shown only in the Verbose view.
-    Note { text: String, verbose: bool },
-    Retry { reason: String, wait_s: f64, attempt: u32 },
-    TranscriptEdit { before: usize, after: usize },
-    Meter { line: String },
+    Note {
+        text: String,
+        verbose: bool,
+    },
+    Retry {
+        reason: String,
+        wait_s: f64,
+        attempt: u32,
+    },
+    TranscriptEdit {
+        before: usize,
+        after: usize,
+    },
+    Meter {
+        line: String,
+    },
     /// What the session has spent and where it stands against the spend limits (see [`leeway_core::spend`]).
-    Spend { spend: leeway_core::spend::SpendReport },
+    Spend {
+        spend: leeway_core::spend::SpendReport,
+    },
     /// Reports from the session's threads came in as a message (they start a turn when the session was idle): each
     /// a [`crate::history::Entry::Report`].
-    Report { reports: Vec<crate::history::Entry> },
+    Report {
+        reports: Vec<crate::history::Entry>,
+    },
     /// The session's plan changed (see [`leeway_core::plan`]); None: it has none now.
-    Plan { plan: Option<leeway_core::plan::Plan> },
+    Plan {
+        plan: Option<leeway_core::plan::Plan>,
+    },
     /// Files became the session's artifacts (see [`leeway_core::artifact`]).
-    Artifacts { added: Vec<leeway_core::artifact::Entry> },
+    Artifacts {
+        added: Vec<leeway_core::artifact::Entry>,
+    },
     /// Hook handlers ran for one event: one row each (see [`leeway_core::hooks::HandlerRun`]), and what they said
     /// for the person (system messages, failure notices, why the turn stopped).
-    Hook { event: String, runs: Vec<leeway_core::hooks::HandlerRun>, messages: Vec<String> },
+    Hook {
+        event: String,
+        runs: Vec<leeway_core::hooks::HandlerRun>,
+        messages: Vec<String>,
+    },
     /// A hook with a `statusMessage` is running: shown as the activity line until a `None`.
-    HookStatus { text: Option<String> },
+    HookStatus {
+        text: Option<String>,
+    },
     /// A tool call waits for the person. `reason` is the Auto mode's check (None in the Ask mode). For a browser
     /// call, `summary` says what it does in words (names in **bold**) and `picture` shows the page with the element
     /// it acts on (see `leeway_browser::browser::Browsers::preview`).
@@ -63,23 +106,52 @@ pub enum UiEvent {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         picture: Option<Value>,
     },
-    ApprovalDone { allowed: bool },
-    Session { id: String, title: Option<String>, dir: String },
+    ApprovalDone {
+        allowed: bool,
+    },
+    Session {
+        id: String,
+        title: Option<String>,
+        dir: String,
+    },
     /// The model the session uses now, after a switch from the message box.
-    Model { provider: String, model: String },
+    Model {
+        provider: String,
+        model: String,
+    },
     /// The model named the session (once, after its first reply).
-    Title { id: String, title: String },
-    TurnEnd { status: String, ok: bool, summary: String, meter: String },
+    Title {
+        id: String,
+        title: String,
+    },
+    TurnEnd {
+        status: String,
+        ok: bool,
+        summary: String,
+        meter: String,
+    },
     /// A likely next message, offered in the message box when prompt suggestions are on.
-    Suggestion { text: String, meter: String },
+    Suggestion {
+        text: String,
+        meter: String,
+    },
     /// The whole chat again, after an undo changed it.
-    History { entries: Vec<Entry>, meter: String },
+    History {
+        entries: Vec<Entry>,
+        meter: String,
+    },
     /// An undo or compaction finished; the session is ready for the next message.
-    Idle { meter: String },
+    Idle {
+        meter: String,
+    },
     /// What the activity panel shows: the session's instructions, memory, folders and context use (see
     /// [`leeway_core::activity`]). Sent when a session opens and after every turn, undo and compaction.
-    Activity { activity: Value },
-    Error { message: String },
+    Activity {
+        activity: Value,
+    },
+    Error {
+        message: String,
+    },
 }
 
 impl From<&Event> for UiEvent {
@@ -93,7 +165,9 @@ impl From<&Event> for UiEvent {
                 args: args.clone(),
                 output_path: output_path.display().to_string(),
             },
-            Event::ToolEnd { name, ok, output } => UiEvent::ToolEnd { name: name.clone(), ok: *ok, output: output.clone() },
+            Event::ToolEnd { name, ok, output } => {
+                UiEvent::ToolEnd { name: name.clone(), ok: *ok, output: output.clone() }
+            }
             Event::Note { text } => UiEvent::Note { text: text.clone(), verbose: crate::history::verbose_note(text) },
             Event::Retry { reason, wait_s, attempt } => {
                 UiEvent::Retry { reason: reason.clone(), wait_s: *wait_s, attempt: *attempt }
@@ -241,10 +315,20 @@ impl Gate for AppGate {
                 since: leeway_core::util::now(),
             });
         }
-        let sid = session.as_ref().and_then(|s| s.dir.file_name()).map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+        let sid = session
+            .as_ref()
+            .and_then(|s| s.dir.file_name())
+            .map(|n| n.to_string_lossy().into_owned())
+            .unwrap_or_default();
         leeway_browser::tools::before_ask(&sid, tool, args, &|| self.shared.cancelled());
         let (summary, picture) = crate::browsers::describe(&sid, tool, args);
-        let ev = UiEvent::Approval { tool: tool.to_string(), args: args.clone(), reason: reason.map(str::to_string), summary, picture };
+        let ev = UiEvent::Approval {
+            tool: tool.to_string(),
+            args: args.clone(),
+            reason: reason.map(str::to_string),
+            summary,
+            picture,
+        };
         *self.shared.asking.lock().unwrap_or_else(|e| e.into_inner()) = serde_json::to_value(&ev).ok();
         (self.shared.emit)(ev);
         let answer = loop {
@@ -295,7 +379,11 @@ pub enum Cmd {
     /// Send the person's message number `message` (from 0; `text` is the message as the window shows it, see
     /// [`crate::history::message_point`]) again as `new_text`, in place: first go back to just before it, the
     /// transcript and the files as undo does, dropping it and everything after it.
-    Edit { message: usize, text: String, new_text: String },
+    Edit {
+        message: usize,
+        text: String,
+        new_text: String,
+    },
     /// Summarize the older part of the context now.
     Compact,
     /// Use another model from the next model call on.
@@ -584,7 +672,10 @@ fn run(start: Start, rx: Receiver<Cmd>, shared: Arc<Shared>, make_registry: Regi
                     // The window has already cut its copy of the chat and shows the new message; the turn follows.
                     Ok(u) => {
                         if let (None, Some(n)) = (&u.files, &u.files_note) {
-                            emit(UiEvent::Note { text: format!("Went back to before your message. Note: {n}."), verbose: false });
+                            emit(UiEvent::Note {
+                                text: format!("Went back to before your message. Note: {n}."),
+                                verbose: false,
+                            });
                         }
                         (new_text, false)
                     }
@@ -606,7 +697,9 @@ fn run(start: Start, rx: Receiver<Cmd>, shared: Arc<Shared>, make_registry: Regi
                         let cfg = switched(&a.config, &switch);
                         match a.registry.provider(&cfg).and_then(|p| a.reconfigure(cfg, p)) {
                             Ok(()) => publish_activity(a, &shared),
-                            Err(e) => emit(UiEvent::Error { message: format!("could not switch to {}: {e:#}", switch.model) }),
+                            Err(e) => {
+                                emit(UiEvent::Error { message: format!("could not switch to {}: {e:#}", switch.model) })
+                            }
                         }
                         emit(UiEvent::Model { provider: a.config.provider.clone(), model: a.config.model.clone() });
                     }
@@ -712,7 +805,12 @@ fn voice(agent: Option<&mut Agent>, shared: &Shared, cmd: VoiceCmd) {
             }
             emit(UiEvent::Model { provider: a.config.provider.clone(), model: a.config.model.clone() });
             publish_activity(a, shared);
-            let start = VoiceStart { instructions: a.voice_instructions(), history: a.voice_history(), tools: a.tool_specs(), before };
+            let start = VoiceStart {
+                instructions: a.voice_instructions(),
+                history: a.voice_history(),
+                tools: a.tool_specs(),
+                before,
+            };
             let _ = reply.send(Ok(start));
         }
         VoiceCmd::Heard(_) | VoiceCmd::Typed { .. } => {
@@ -758,7 +856,9 @@ fn voice(agent: Option<&mut Agent>, shared: &Shared, cmd: VoiceCmd) {
                 let cfg = switched(&a.config, &back);
                 match a.registry.provider(&cfg).and_then(|p| a.reconfigure(cfg, p)) {
                     Ok(()) => {}
-                    Err(e) => emit(UiEvent::Error { message: format!("could not switch back to {}: {e:#}", back.model) }),
+                    Err(e) => {
+                        emit(UiEvent::Error { message: format!("could not switch back to {}: {e:#}", back.model) })
+                    }
                 }
                 emit(UiEvent::Model { provider: a.config.provider.clone(), model: a.config.model.clone() });
             }
@@ -846,10 +946,8 @@ fn idle(agent: &Option<Agent>, shared: &Shared) {
         publish_activity(a, shared);
         (shared.emit)(UiEvent::Spend { spend: a.spend_report() });
     }
-    let meter = agent
-        .as_ref()
-        .map(|a| a.meta.meter.status_line(a.context_limit(), a.meta.meter.elapsed_s))
-        .unwrap_or_default();
+    let meter =
+        agent.as_ref().map(|a| a.meta.meter.status_line(a.context_limit(), a.meta.meter.elapsed_s)).unwrap_or_default();
     shared.busy.store(false, Ordering::SeqCst);
     (shared.emit)(UiEvent::Idle { meter });
 }

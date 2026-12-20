@@ -12,7 +12,8 @@ use std::net::TcpListener;
 use std::sync::atomic::AtomicBool;
 use std::sync::{Arc, Mutex};
 
-const REFUSAL: &str = "{\"error\":{\"message\":\"error, status code: 400, status: , message: process error: Function tools \
+const REFUSAL: &str =
+    "{\"error\":{\"message\":\"error, status code: 400, status: , message: process error: Function tools \
 with reasoning_effort are not supported for gpt-6.1-sol in /v1/chat/completions. To use function tools, use \
 /v1/responses or set reasoning_effort to 'none'.\",\"type\":\"invalid_request_error\"}}";
 
@@ -31,7 +32,11 @@ enum Gateway {
 type Log = Arc<Mutex<Vec<(String, Value)>>>;
 
 fn reply(s: &mut std::net::TcpStream, status: &str, ctype: &str, body: &str) {
-    let _ = write!(s, "HTTP/1.1 {status}\r\nContent-Type: {ctype}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}", body.len());
+    let _ = write!(
+        s,
+        "HTTP/1.1 {status}\r\nContent-Type: {ctype}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+        body.len()
+    );
 }
 
 fn serve(gateway: Gateway) -> (String, Log) {

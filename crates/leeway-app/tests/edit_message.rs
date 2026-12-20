@@ -41,7 +41,10 @@ fn an_earlier_message_is_sent_again_in_place() {
     let registry: BaseRegistry = Arc::new(move |config, cwd, _| {
         let mut r = Registry::core(config, cwd);
         let m = m.clone();
-        r.add_provider("scripted", Arc::new(move |_: &leeway_core::Config| Ok(Box::new(m.clone()) as Box<dyn Provider>)));
+        r.add_provider(
+            "scripted",
+            Arc::new(move |_: &leeway_core::Config| Ok(Box::new(m.clone()) as Box<dyn Provider>)),
+        );
         Ok(r)
     });
     let (tx, rx) = mpsc::channel::<Value>();
@@ -61,7 +64,10 @@ fn an_earlier_message_is_sent_again_in_place() {
     }
     let sid = sid.unwrap();
 
-    assert!(call("edit_message", json!({"message": 1, "text": "two", "new_text": "  "})).is_err(), "an empty message isn't sent");
+    assert!(
+        call("edit_message", json!({"message": 1, "text": "two", "new_text": "  "})).is_err(),
+        "an empty message isn't sent"
+    );
     call("edit_message", json!({"message": 1, "text": "two", "new_text": "two, changed"})).unwrap();
     let events = wait_turn(&rx, &mut Some(sid.clone()));
     assert!(!events.iter().any(|e| e["kind"] == "error"), "{events:?}");
@@ -76,7 +82,8 @@ fn an_earlier_message_is_sent_again_in_place() {
     // The same session, saved that way: resuming it shows one, First., the changed message and its reply.
     let opened = call("resume_session", json!({"id": sid})).unwrap();
     assert_eq!(opened["session_id"], sid);
-    let said: Vec<String> = opened["history"].as_array().unwrap().iter().filter_map(|e| e["text"].as_str().map(str::to_string)).collect();
+    let said: Vec<String> =
+        opened["history"].as_array().unwrap().iter().filter_map(|e| e["text"].as_str().map(str::to_string)).collect();
     let said: Vec<&str> = said.iter().map(String::as_str).filter(|t| !t.starts_with("[harness]")).collect();
     assert_eq!(said, ["one", "First.", "two, changed", "Two, again."], "{said:?}");
 

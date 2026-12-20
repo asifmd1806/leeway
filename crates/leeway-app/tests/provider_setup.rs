@@ -17,9 +17,14 @@ fn serve() -> String {
             let mut buf = [0u8; 8192];
             let n = s.read(&mut buf).unwrap_or(0);
             let req = String::from_utf8_lossy(&buf[..n]).to_ascii_lowercase();
-            let allowed = req.contains("authorization: bearer k-123") && req.contains("x-team: search") && req.contains("x-secret: s3");
+            let allowed = req.contains("authorization: bearer k-123")
+                && req.contains("x-team: search")
+                && req.contains("x-secret: s3");
             let (status, body) = if allowed {
-                ("200 OK", r#"{"object":"list","data":[{"id":"small-1","name":"Small One"},{"id":"big-2","name":"Big Two"}]}"#)
+                (
+                    "200 OK",
+                    r#"{"object":"list","data":[{"id":"small-1","name":"Small One"},{"id":"big-2","name":"Big Two"}]}"#,
+                )
             } else {
                 ("401 Unauthorized", r#"{"error":{"message":"missing credentials"}}"#)
             };
@@ -62,9 +67,14 @@ fn add_test_pick_adjust_and_remove_providers() {
     let base = serve();
 
     let sink: Sink = Arc::new(|_| {});
-    let backend = Backend::new(leeway_app::standard_registry(Vec::new), vec![PluginInfo { name: "none".into(), description: String::new() }], sink);
+    let backend = Backend::new(
+        leeway_app::standard_registry(Vec::new),
+        vec![PluginInfo { name: "none".into(), description: String::new() }],
+        sink,
+    );
     let call = |cmd: &str, args: Value| backend.call(cmd, args);
-    let find = |info: &Value, name: &str| info["providers"].as_array().unwrap().iter().find(|p| p["name"] == name).cloned();
+    let find =
+        |info: &Value, name: &str| info["providers"].as_array().unwrap().iter().find(|p| p["name"] == name).cloned();
 
     // A fresh setup lists no provider, not even the default model's or a cloud one, and the model picker offers only
     // the open session's model.
@@ -72,12 +82,18 @@ fn add_test_pick_adjust_and_remove_providers() {
     let listed: Vec<&Value> = fresh["providers"].as_array().unwrap().iter().filter(|p| p["listed"] == true).collect();
     assert!(listed.is_empty(), "{listed:?}");
 
-    let entry = json!({"type": "openai-chat", "label": "Acme gateway", "api_base": base, "headers": {"X-Team": "search"}});
+    let entry =
+        json!({"type": "openai-chat", "label": "Acme gateway", "api_base": base, "headers": {"X-Team": "search"}});
     // Testing reads the unsaved key and headers, and says why it fails without them.
-    let ok = call("test_provider", json!({"name": "acme", "entry": entry, "key": "k-123", "secret_headers": {"X-Secret": "s3"}})).unwrap();
+    let ok = call(
+        "test_provider",
+        json!({"name": "acme", "entry": entry, "key": "k-123", "secret_headers": {"X-Secret": "s3"}}),
+    )
+    .unwrap();
     assert_eq!(ok["ok"], true, "{ok}");
     assert_eq!(ok["count"], 2);
-    let no_key = call("test_provider", json!({"name": "acme", "entry": entry, "secret_headers": {"X-Secret": "s3"}})).unwrap();
+    let no_key =
+        call("test_provider", json!({"name": "acme", "entry": entry, "secret_headers": {"X-Secret": "s3"}})).unwrap();
     assert_eq!(no_key["ok"], false);
     assert!(no_key["error"].as_str().unwrap().contains("401"), "{no_key}");
     // Nothing was saved by testing.
@@ -90,7 +106,11 @@ fn add_test_pick_adjust_and_remove_providers() {
 
     let mut saved = entry.clone();
     saved["picker"] = json!(["big-2"]);
-    let info = call("save_provider", json!({"name": "acme", "entry": saved, "key": "k-123", "secret_headers": {"X-Secret": "s3"}})).unwrap();
+    let info = call(
+        "save_provider",
+        json!({"name": "acme", "entry": saved, "key": "k-123", "secret_headers": {"X-Secret": "s3"}}),
+    )
+    .unwrap();
     let acme = find(&info, "acme").unwrap();
     assert_eq!(acme["custom"], true);
     assert_eq!(acme["added"], true);
@@ -127,13 +147,16 @@ fn add_test_pick_adjust_and_remove_providers() {
     let manual = json!({"type": "openai-chat", "label": "Local", "api_base": format!("{host}/v1"), "list_models": false, "models": {"m1": {}}});
     let info = call("save_provider", json!({"name": "local", "entry": manual})).unwrap();
     assert_eq!(find(&info, "local").unwrap()["discover"], false);
-    let again = call("save_provider", json!({"name": "local", "entry": {"type": "openai-chat", "list_models": null}})).unwrap_err();
+    let again = call("save_provider", json!({"name": "local", "entry": {"type": "openai-chat", "list_models": null}}))
+        .unwrap_err();
     assert!(again.contains("already a provider named local"), "{again}");
-    let info = call("save_provider", json!({"name": "local", "original": "local", "entry": {"list_models": null}})).unwrap();
+    let info =
+        call("save_provider", json!({"name": "local", "original": "local", "entry": {"list_models": null}})).unwrap();
     let local = find(&info, "local").unwrap();
     assert_eq!(local["discover"], true);
     assert_eq!(local["own_models"][0]["id"], "m1", "the models entered by hand are kept: {local}");
-    let info = call("save_provider", json!({"name": "local", "original": "local", "entry": {"list_models": false}})).unwrap();
+    let info =
+        call("save_provider", json!({"name": "local", "original": "local", "entry": {"list_models": false}})).unwrap();
     assert_eq!(find(&info, "local").unwrap()["discover"], false);
     // The edit form's Save does the same with every field it shows.
     let form = json!({"label": "Local", "headers": {}, "list_models": null, "models_url": ""});
@@ -144,11 +167,19 @@ fn add_test_pick_adjust_and_remove_providers() {
     // adding one by hand and switching to discovery still change the provider in place.
     let info = call("save_provider", json!({"name": "local", "entry": {"list_models": false}})).unwrap();
     assert_eq!(find(&info, "local").unwrap()["discover"], false);
-    let info = call("save_provider", json!({"name": "local", "entry": {"models": {"m1": {}, "m2": {}}, "picker": ["m1", "m2"]}})).unwrap();
+    let info = call(
+        "save_provider",
+        json!({"name": "local", "entry": {"models": {"m1": {}, "m2": {}}, "picker": ["m1", "m2"]}}),
+    )
+    .unwrap();
     assert_eq!(find(&info, "local").unwrap()["picker"], json!(["m1", "m2"]));
     let info = call("save_provider", json!({"name": "local", "entry": {"picker": ["m2"]}})).unwrap();
     assert_eq!(find(&info, "local").unwrap()["picker"], json!(["m2"]));
-    let info = call("save_provider", json!({"name": "local", "entry": {"label": "Local", "headers": {}, "list_models": null}})).unwrap();
+    let info = call(
+        "save_provider",
+        json!({"name": "local", "entry": {"label": "Local", "headers": {}, "list_models": null}}),
+    )
+    .unwrap();
     let local = find(&info, "local").unwrap();
     assert_eq!(local["discover"], true);
     assert_eq!(local["kind"], "openai-chat", "{local}");
@@ -157,23 +188,35 @@ fn add_test_pick_adjust_and_remove_providers() {
     let list = call("provider_models", json!({"provider": "local", "refresh": true})).unwrap();
     assert!(list["error"].as_str().unwrap_or("").contains("404"), "{list}");
     let url = format!("{host}/catalog/list");
-    let tried = call("test_provider", json!({"name": "local", "original": "local", "entry": {"models_url": url}})).unwrap();
+    let tried =
+        call("test_provider", json!({"name": "local", "original": "local", "entry": {"models_url": url}})).unwrap();
     assert_eq!(tried["count"], 3, "{tried}");
-    assert!(call("save_provider", json!({"name": "local", "original": "local", "entry": {"models_url": "catalog/list"}})).unwrap_err().contains("http"));
-    let info = call("save_provider", json!({"name": "local", "original": "local", "entry": {"models_url": url}})).unwrap();
+    assert!(call(
+        "save_provider",
+        json!({"name": "local", "original": "local", "entry": {"models_url": "catalog/list"}})
+    )
+    .unwrap_err()
+    .contains("http"));
+    let info =
+        call("save_provider", json!({"name": "local", "original": "local", "entry": {"models_url": url}})).unwrap();
     assert_eq!(find(&info, "local").unwrap()["models_url"], url);
     let list = call("provider_models", json!({"provider": "local", "refresh": true})).unwrap();
     assert!(list["error"].is_null(), "{list}");
     let ids: Vec<&str> = list["models"].as_array().unwrap().iter().filter_map(|m| m["id"].as_str()).collect();
     assert!(ids.contains(&"cat-1") && ids.contains(&"cat-3") && ids.contains(&"m1"), "{ids:?}");
     // Emptying the field goes back to the base URL's list.
-    let info = call("save_provider", json!({"name": "local", "original": "local", "entry": {"models_url": ""}})).unwrap();
+    let info =
+        call("save_provider", json!({"name": "local", "original": "local", "entry": {"models_url": ""}})).unwrap();
     assert!(find(&info, "local").unwrap()["models_url"].is_null());
     assert!(!std::fs::read_to_string(home.join("config.json")).unwrap().contains("models_url"));
     call("remove_provider", json!({"provider": "local"})).unwrap();
 
     // A built-in keeps its API; its address can change.
-    let info = call("save_provider", json!({"name": "groq", "entry": {"type": "anthropic", "api_base": "https://gw.example.com/v1"}})).unwrap();
+    let info = call(
+        "save_provider",
+        json!({"name": "groq", "entry": {"type": "anthropic", "api_base": "https://gw.example.com/v1"}}),
+    )
+    .unwrap();
     let groq = find(&info, "groq").unwrap();
     assert_eq!(groq["kind"], "openai-chat");
     assert_eq!(groq["custom"], false);

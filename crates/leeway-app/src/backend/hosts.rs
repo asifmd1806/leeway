@@ -193,8 +193,10 @@ impl Backend {
         let extra: Vec<Value> = statuses
             .iter()
             .filter(|s| !named.contains(&s.name))
-            .map(|s| json!({"name": s.name, "leeway": false, "ssh_config": false, "hostname": s.name, "auth": "key",
-                            "entry": {"name": s.name}, "status": s, "password_saved": false}))
+            .map(|s| {
+                json!({"name": s.name, "leeway": false, "ssh_config": false, "hostname": s.name, "auth": "key",
+                            "entry": {"name": s.name}, "status": s, "password_saved": false})
+            })
             .collect();
         let version = crate::remote::relay_version();
         Ok(json!({

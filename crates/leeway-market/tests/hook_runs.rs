@@ -11,7 +11,8 @@ use leeway_core::session::Session;
 use leeway_core::testing::{call, reply, ScriptedProvider};
 use leeway_core::{Agent, Config};
 use leeway_market::hooks::{
-    canonical_model, config_hooks, fits_if, hook_rules, matches_on, plugin_server, session_end_limit, their_tool_name, PluginHooks,
+    canonical_model, config_hooks, fits_if, hook_rules, matches_on, plugin_server, session_end_limit, their_tool_name,
+    PluginHooks,
 };
 use leeway_market::util::Vars;
 use serde_json::{json, Value};
@@ -131,7 +132,9 @@ fn listing(hooks: Value) -> Vec<HookListing> {
 #[test]
 fn the_hooks_for_one_event_run_at_the_same_time() {
     let tmp = tempfile::tempdir().unwrap();
-    let slow = |n: &str| script(tmp.path(), n, &format!("cat >/dev/null; sleep 1; echo {n} >> '{}'", tmp.path().join("log").display()));
+    let slow = |n: &str| {
+        script(tmp.path(), n, &format!("cat >/dev/null; sleep 1; echo {n} >> '{}'", tmp.path().join("log").display()))
+    };
     let (a, b) = (slow("a"), slow("b"));
     let hooks = on("Stop", None, vec![cmd(&a), cmd(&b)]);
     let mut r = session(tmp.path(), json!({}), &[hooks], vec![], vec![reply("Done.")]);
@@ -169,7 +172,8 @@ fn hooks_from_both_config_files_run() {
 
 #[test]
 fn each_event_has_its_default_timeout() {
-    let all = ["PreToolUse", "Stop", "UserPromptSubmit", "Interrupt", "PreModelSwitch", "PostModelSwitch", "SessionEnd"];
+    let all =
+        ["PreToolUse", "Stop", "UserPromptSubmit", "Interrupt", "PreModelSwitch", "PostModelSwitch", "SessionEnd"];
     let mut hooks = serde_json::Map::new();
     for e in all {
         hooks.insert(e.into(), json!([{"hooks": [cmd("./h.sh")]}]));
@@ -206,8 +210,13 @@ fn session_end_hooks_share_a_short_budget() {
     assert_eq!(session_end_limit(Some(10.0), Some(10.0), Some(5.0)), 5.0);
 
     let tmp = tempfile::tempdir().unwrap();
-    let slow = script(tmp.path(), "slow.sh", &format!("cat >/dev/null; sleep 5; echo late >> '{}'", tmp.path().join("log").display()));
-    let mut r = session(tmp.path(), json!({}), &[on("SessionEnd", None, vec![cmd(&slow)])], vec![], vec![reply("Done.")]);
+    let slow = script(
+        tmp.path(),
+        "slow.sh",
+        &format!("cat >/dev/null; sleep 5; echo late >> '{}'", tmp.path().join("log").display()),
+    );
+    let mut r =
+        session(tmp.path(), json!({}), &[on("SessionEnd", None, vec![cmd(&slow)])], vec![], vec![reply("Done.")]);
     r.agent.submit("hi", vec![]).unwrap();
     let hooks_log = r.agent.session.hooks_log_path();
     let start = Instant::now();
@@ -221,9 +230,16 @@ fn session_end_hooks_share_a_short_budget() {
 #[test]
 fn a_hook_that_times_out_lets_the_action_go_ahead() {
     let tmp = tempfile::tempdir().unwrap();
-    let slow = script(tmp.path(), "slow.sh", "cat >/dev/null; sleep 5; echo '{\"decision\":\"block\",\"reason\":\"no\"}'");
+    let slow =
+        script(tmp.path(), "slow.sh", "cat >/dev/null; sleep 5; echo '{\"decision\":\"block\",\"reason\":\"no\"}'");
     let hooks = on("PreToolUse", Some("Bash"), vec![with(&slow, json!({"timeout": 0.3}))]);
-    let mut r = session(tmp.path(), json!({}), &[hooks], vec![], vec![call("c1", "bash", json!({"command": "echo ran-it"})), reply("Done.")]);
+    let mut r = session(
+        tmp.path(),
+        json!({}),
+        &[hooks],
+        vec![],
+        vec![call("c1", "bash", json!({"command": "echo ran-it"})), reply("Done.")],
+    );
     r.agent.submit("go", vec![]).unwrap();
     assert!(r.last_request().contains("ran-it"), "{}", r.last_request());
 }
@@ -231,7 +247,8 @@ fn a_hook_that_times_out_lets_the_action_go_ahead() {
 #[test]
 fn an_async_hook_does_not_hold_the_turn_and_its_context_comes_next_call() {
     let tmp = tempfile::tempdir().unwrap();
-    let answer = json!({"hookSpecificOutput": {"hookEventName": "PostToolUse", "additionalContext": "The tests passed."}});
+    let answer =
+        json!({"hookSpecificOutput": {"hookEventName": "PostToolUse", "additionalContext": "The tests passed."}});
     let bg = script(tmp.path(), "bg.sh", &format!("cat >/dev/null; sleep 0.3; echo 'starting'; echo '{answer}'"));
     let hooks = on("PostToolUse", Some("Bash"), vec![with(&bg, json!({"async": true}))]);
     let script = vec![
@@ -254,10 +271,18 @@ fn an_async_rewake_hook_that_exits_2_tells_the_model() {
     let tmp = tempfile::tempdir().unwrap();
     let bg = script(tmp.path(), "bg.sh", "cat >/dev/null; echo 'lint found 3 errors' >&2; exit 2");
     let hooks = on("PostToolUse", Some("Bash"), vec![with(&bg, json!({"asyncRewake": true}))]);
-    let script = vec![call("c1", "bash", json!({"command": "true"})), call("c2", "bash", json!({"command": "sleep 0.5"})), reply("Done.")];
+    let script = vec![
+        call("c1", "bash", json!({"command": "true"})),
+        call("c2", "bash", json!({"command": "sleep 0.5"})),
+        reply("Done."),
+    ];
     let mut r = session(tmp.path(), json!({}), &[hooks], vec![], script);
     r.agent.submit("go", vec![]).unwrap();
-    assert!(r.last_request().contains("running in the background exited with code 2:\\nlint found 3 errors"), "{}", r.last_request());
+    assert!(
+        r.last_request().contains("running in the background exited with code 2:\\nlint found 3 errors"),
+        "{}",
+        r.last_request()
+    );
 }
 
 #[test]
@@ -265,7 +290,11 @@ fn an_async_rewake_hook_keeps_its_timeout() {
     let tmp = tempfile::tempdir().unwrap();
     let bg = script(tmp.path(), "bg.sh", "cat >/dev/null; sleep 5; exit 2");
     let hooks = on("PostToolUse", Some("Bash"), vec![with(&bg, json!({"asyncRewake": true, "timeout": 0.3}))]);
-    let script = vec![call("c1", "bash", json!({"command": "true"})), call("c2", "bash", json!({"command": "sleep 1"})), reply("Done.")];
+    let script = vec![
+        call("c1", "bash", json!({"command": "true"})),
+        call("c2", "bash", json!({"command": "sleep 1"})),
+        reply("Done."),
+    ];
     let mut r = session(tmp.path(), json!({}), &[hooks], vec![], script);
     r.agent.submit("go", vec![]).unwrap();
     let hooks_log = r.agent.session.hooks_log_path();
@@ -277,7 +306,11 @@ fn an_async_rewake_hook_keeps_its_timeout() {
 #[test]
 fn background_hooks_still_running_stop_when_the_session_ends() {
     let tmp = tempfile::tempdir().unwrap();
-    let bg = script(tmp.path(), "bg.sh", &format!("cat >/dev/null; sleep 30; echo late >> '{}'", tmp.path().join("log").display()));
+    let bg = script(
+        tmp.path(),
+        "bg.sh",
+        &format!("cat >/dev/null; sleep 30; echo late >> '{}'", tmp.path().join("log").display()),
+    );
     let hooks = on("UserPromptSubmit", None, vec![with(&bg, json!({"async": true}))]);
     let mut r = session(tmp.path(), json!({}), &[hooks], vec![], vec![reply("Done.")]);
     r.agent.submit("go", vec![]).unwrap();
@@ -408,7 +441,10 @@ fn hooks_get_the_effort_level() {
     };
     let (pre, prompt) = (keep("pre"), keep("prompt"));
     let mut hooks = on("PreToolUse", Some("Bash"), vec![cmd(&pre)]);
-    hooks.as_object_mut().unwrap().extend(on("UserPromptSubmit", None, vec![cmd(&prompt)]).as_object().cloned().unwrap());
+    hooks
+        .as_object_mut()
+        .unwrap()
+        .extend(on("UserPromptSubmit", None, vec![cmd(&prompt)]).as_object().cloned().unwrap());
     let script = vec![call("c1", "bash", json!({"command": "true"})), reply("Done.")];
     let mut r = session(tmp.path(), json!({"reasoning_effort": "high"}), &[hooks], vec![], script);
     r.agent.submit("go", vec![]).unwrap();

@@ -26,7 +26,10 @@ pub struct Confine {
 
 impl std::fmt::Debug for Confine {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.debug_struct("Confine").field("resolved", &self.resolved).field("backend", &self.backend).finish_non_exhaustive()
+        f.debug_struct("Confine")
+            .field("resolved", &self.resolved)
+            .field("backend", &self.backend)
+            .finish_non_exhaustive()
     }
 }
 
@@ -206,7 +209,8 @@ mod tests {
     #[test]
     fn limits_narrow_the_network() {
         use sb::{NetMode, Network};
-        let l: Vec<Arc<dyn NetLimit>> = vec![Arc::new(Fixed(Ok(vec!["app.example.com".into(), "!pay.example.com".into()])))];
+        let l: Vec<Arc<dyn NetLimit>> =
+            vec![Arc::new(Fixed(Ok(vec!["app.example.com".into(), "!pay.example.com".into()])))];
         let mut n = Network { mode: NetMode::All, allow: vec!["github.com".into()] };
         narrow(&mut n, "p", &l);
         assert_eq!(n.mode, NetMode::Allowlist);

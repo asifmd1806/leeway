@@ -54,7 +54,8 @@ fn a_thread_runs_apart_and_its_report_wakes_the_parent() {
         reply("I started a thread for the login fix."),
     ]);
     let ps = Session::create(&root, &work, &cfg).unwrap();
-    let mut parent = Agent::with_provider(cfg.clone(), ps.clone(), reg.clone(), Box::new(parent_model.clone())).unwrap();
+    let mut parent =
+        Agent::with_provider(cfg.clone(), ps.clone(), reg.clone(), Box::new(parent_model.clone())).unwrap();
     let names: Vec<String> = parent.tool_specs().into_iter().map(|t| t.name).collect();
     for t in thread::TOOLS {
         assert!(names.contains(&t.to_string()), "{t} missing from {names:?}");
@@ -74,7 +75,8 @@ fn a_thread_runs_apart_and_its_report_wakes_the_parent() {
     assert_eq!(tm.title.as_deref(), Some("Fix the login"));
     let tcfg: Config = serde_json::from_str(&std::fs::read_to_string(ts.config_path()).unwrap()).unwrap();
     assert!(!tcfg.threads);
-    let thread_model = ScriptedProvider::new(vec![reply("Done: the form keeps the email now (src/login.ts)."), reply("Renamed it.")]);
+    let thread_model =
+        ScriptedProvider::new(vec![reply("Done: the form keeps the email now (src/login.ts)."), reply("Renamed it.")]);
     let mut th = Agent::with_provider(tcfg, ts.clone(), reg.clone(), Box::new(thread_model.clone())).unwrap();
     assert!(th.tool_specs().iter().all(|t| !thread::TOOLS.contains(&t.name.as_str())));
     assert!(th.prompt().contains("You are a thread"));
@@ -91,11 +93,14 @@ fn a_thread_runs_apart_and_its_report_wakes_the_parent() {
     // A thread that keeps a plan shows how far it is, to the parent's tools and the app.
     leeway_core::plan::Plan::store(
         &ts.dir,
-        Some(&leeway_core::plan::Plan::parse(&json!({"steps": [
-            {"text": "Find the form", "status": "done"},
-            {"text": "Keep the email", "status": "in_progress"},
-            {"text": "Test it", "status": "pending"}
-        ]})).unwrap()),
+        Some(
+            &leeway_core::plan::Plan::parse(&json!({"steps": [
+                {"text": "Find the form", "status": "done"},
+                {"text": "Keep the email", "status": "in_progress"},
+                {"text": "Test it", "status": "pending"}
+            ]}))
+            .unwrap(),
+        ),
     )
     .unwrap();
     let p = thread::list(&ps.dir)[0].plan.clone().expect("progress");

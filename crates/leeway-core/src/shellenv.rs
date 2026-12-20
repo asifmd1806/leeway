@@ -7,7 +7,18 @@ use serde_json::Value;
 use std::collections::BTreeMap;
 
 pub const CORE_ENV: &[&str] = &[
-    "HOME", "LANG", "LC_ALL", "LC_CTYPE", "LOGNAME", "PATH", "SHELL", "TERM", "TMPDIR", "USER", "TZ", "LEEWAY_HOME",
+    "HOME",
+    "LANG",
+    "LC_ALL",
+    "LC_CTYPE",
+    "LOGNAME",
+    "PATH",
+    "SHELL",
+    "TERM",
+    "TMPDIR",
+    "USER",
+    "TZ",
+    "LEEWAY_HOME",
     "LEEWAY_SESSION",
 ];
 pub const DEFAULT_EXCLUDES: &[&str] = &["*KEY*", "*SECRET*", "*TOKEN*"];
@@ -27,7 +38,9 @@ pub fn filter_env(env: BTreeMap<String, String>, policy: Option<&Value>) -> BTre
         excludes.extend(DEFAULT_EXCLUDES.iter().map(|s| s.to_string()));
     }
     let strs = |k: &str| -> Vec<String> {
-        p.get(k).and_then(Value::as_array).map(|a| a.iter().filter_map(Value::as_str).map(str::to_uppercase).collect())
+        p.get(k)
+            .and_then(Value::as_array)
+            .map(|a| a.iter().filter_map(Value::as_str).map(str::to_uppercase).collect())
             .unwrap_or_default()
     };
     excludes.extend(strs("exclude"));

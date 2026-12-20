@@ -55,8 +55,12 @@ pub fn profile(r: &Resolved) -> String {
         p.push_str(&format!("(deny file-write*\n  {})\n", secrets.join("\n  ")));
     }
     if r.network != NetMode::All {
-        let mut allowed: Vec<String> =
-            r.loopback_ports.iter().chain(r.proxy_port.iter()).map(|port| format!("(remote ip \"localhost:{port}\")")).collect();
+        let mut allowed: Vec<String> = r
+            .loopback_ports
+            .iter()
+            .chain(r.proxy_port.iter())
+            .map(|port| format!("(remote ip \"localhost:{port}\")"))
+            .collect();
         if allowed.is_empty() {
             p.push_str("(deny network-outbound (remote ip \"*:*\"))\n");
         } else {
@@ -96,7 +100,12 @@ mod tests {
     fn profile_denies_writes_outside_and_reads_of_secrets() {
         let p = profile(&resolved(NetMode::All));
         assert!(p.starts_with("(version 1)\n(allow default)\n"), "{p}");
-        assert!(p.contains("(require-all (subpath \"/Users/a/proj\") (require-not (subpath \"/Users/a/proj/.git/hooks\")))"), "{p}");
+        assert!(
+            p.contains(
+                "(require-all (subpath \"/Users/a/proj\") (require-not (subpath \"/Users/a/proj/.git/hooks\")))"
+            ),
+            "{p}"
+        );
         assert!(p.contains("(subpath \"/Users/a/.leeway/memory\")"), "{p}");
         assert!(p.contains("(deny file-read*\n  (subpath \"/Users/a/.ssh\")"), "{p}");
         assert!(p.contains("\"/Users/a/we\\\"ird\""), "quotes are escaped: {p}");
@@ -119,7 +128,10 @@ mod tests {
         let mut r = resolved(NetMode::Allowlist);
         r.proxy_port = Some(6000);
         let p = profile(&r);
-        assert!(p.contains("(require-not (require-any (remote ip \"localhost:5555\") (remote ip \"localhost:6000\")))"), "{p}");
+        assert!(
+            p.contains("(require-not (require-any (remote ip \"localhost:5555\") (remote ip \"localhost:6000\")))"),
+            "{p}"
+        );
         assert_eq!(p.matches('(').count(), p.matches(')').count());
     }
 }

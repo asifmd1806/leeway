@@ -19,10 +19,16 @@ use crate::engagement::{Engagement, Target};
 /// What a target value covers.
 #[derive(Clone, Debug, PartialEq)]
 enum Pattern {
-    Host { host: String, wildcard: bool },
+    Host {
+        host: String,
+        wildcard: bool,
+    },
     Net(Net),
     /// A repository at a URL: only addresses on `host` under `path`.
-    RepoUrl { host: String, path: String },
+    RepoUrl {
+        host: String,
+        path: String,
+    },
     /// Nothing on the network.
     Name(String),
 }
@@ -112,7 +118,13 @@ pub fn registrable(host: &str) -> String {
     }
     let n = labels.len();
     let second = labels[n - 2];
-    let take = if labels[n - 1].len() == 2 && ["co", "com", "org", "net", "gov", "ac", "edu", "ltd", "plc"].contains(&second) { 3 } else { 2 };
+    let take = if labels[n - 1].len() == 2
+        && ["co", "com", "org", "net", "gov", "ac", "edu", "ltd", "plc"].contains(&second)
+    {
+        3
+    } else {
+        2
+    };
     labels[n - take.min(n)..].join(".")
 }
 
@@ -176,7 +188,10 @@ fn pattern(t: &Target) -> Pattern {
 #[derive(Clone, Debug, PartialEq)]
 pub enum Named {
     /// A host, with the path when it came from a URL.
-    Host { host: String, path: Option<String> },
+    Host {
+        host: String,
+        path: Option<String>,
+    },
     Net(Net),
 }
 
@@ -214,7 +229,9 @@ pub fn names_in(text: &str) -> Vec<Named> {
     let mut push = |n: Named| {
         let seen = match &n {
             // A host already found in a URL.
-            Named::Host { host, path: None } => out.iter().any(|o| matches!(o, Named::Host { host: h, .. } if h == host)),
+            Named::Host { host, path: None } => {
+                out.iter().any(|o| matches!(o, Named::Host { host: h, .. } if h == host))
+            }
             _ => out.contains(&n),
         };
         if !seen {
@@ -225,8 +242,16 @@ pub fn names_in(text: &str) -> Vec<Named> {
     let mut from = 0;
     while let Some(i) = text[from..].find("://") {
         let at = from + i;
-        let start = text[..at].rfind(|c: char| !(c.is_ascii_alphanumeric() || c == '+' || c == '.' || c == '-')).map(|j| j + 1).unwrap_or(0);
-        let end = text[at..].find(|c: char| c.is_whitespace() || matches!(c, '"' | '\'' | '<' | '>' | '`' | ')' | ']' | '}' | '|' | '\\')).map(|j| at + j).unwrap_or(text.len());
+        let start = text[..at]
+            .rfind(|c: char| !(c.is_ascii_alphanumeric() || c == '+' || c == '.' || c == '-'))
+            .map(|j| j + 1)
+            .unwrap_or(0);
+        let end = text[at..]
+            .find(|c: char| {
+                c.is_whitespace() || matches!(c, '"' | '\'' | '<' | '>' | '`' | ')' | ']' | '}' | '|' | '\\')
+            })
+            .map(|j| at + j)
+            .unwrap_or(text.len());
         if start < at {
             if let Some((host, path)) = split_url(&text[start..end]) {
                 match parse_net(&host) {
@@ -249,7 +274,8 @@ pub fn names_in(text: &str) -> Vec<Named> {
         if let Some(s0) = start.take() {
             let tok = &text[s0..i];
             let before = text[..s0].chars().next_back();
-            let version = matches!(before, Some('=' | 'v' | 'V' | '@' | '~' | '^')) || c.is_ascii_alphabetic() || c == '-';
+            let version =
+                matches!(before, Some('=' | 'v' | 'V' | '@' | '~' | '^')) || c.is_ascii_alphabetic() || c == '-';
             if !version && tok.matches('.').count() >= 3 {
                 if let Some(n) = parse_net(tok) {
                     push(Named::Net(n));
@@ -270,7 +296,9 @@ pub fn names_in(text: &str) -> Vec<Named> {
 /// at all (None).
 fn covers(p: &Pattern, n: &Named) -> Option<bool> {
     match (p, n) {
-        (Pattern::Host { host, wildcard }, Named::Host { host: h, .. }) => (h == host || (*wildcard && h.ends_with(&format!(".{host}")))).then_some(true),
+        (Pattern::Host { host, wildcard }, Named::Host { host: h, .. }) => {
+            (h == host || (*wildcard && h.ends_with(&format!(".{host}")))).then_some(true)
+        }
         (Pattern::Net(t), Named::Net(c)) => {
             if t.contains(*c) {
                 Some(true)
@@ -393,10 +421,16 @@ impl Scope {
                 match self.verdict(&n) {
                     Verdict::Out(t) => {
                         let shown = n.show();
-                        let under = if shown.eq_ignore_ascii_case(&t) { String::new() } else { format!(" (it falls under {t})") };
+                        let under = if shown.eq_ignore_ascii_case(&t) {
+                            String::new()
+                        } else {
+                            format!(" (it falls under {t})")
+                        };
                         return Some(format!("{shown} is out of scope for this engagement{under}"));
                     }
-                    Verdict::Unlisted if unlisted.is_none() => unlisted = Some(format!("{} isn't one of this engagement's in-scope targets", n.show())),
+                    Verdict::Unlisted if unlisted.is_none() => {
+                        unlisted = Some(format!("{} isn't one of this engagement's in-scope targets", n.show()))
+                    }
                     _ => {}
                 }
             }
@@ -466,7 +500,10 @@ mod tests {
     #[test]
     fn finds_names_in_commands() {
         let n = names_in("curl -s https://user@app.northwind.example:8443/login?x=1 && ping 10.20.0.7; cat notes.txt");
-        assert!(n.contains(&Named::Host { host: "app.northwind.example".into(), path: Some("/login".into()) }), "{n:?}");
+        assert!(
+            n.contains(&Named::Host { host: "app.northwind.example".into(), path: Some("/login".into()) }),
+            "{n:?}"
+        );
         assert!(n.contains(&Named::Net(parse_net("10.20.0.7").unwrap())), "{n:?}");
         assert!(n.contains(&Named::Host { host: "notes.txt".into(), path: None }), "{n:?}");
         assert!(names_in("version 1.2.3 and 2.0").is_empty());
@@ -489,7 +526,10 @@ mod tests {
         // Not targets: public sites, other repositories on the same host, loopback, file names.
         assert_eq!(v("https://nvd.nist.gov/vuln/detail/CVE-2020-11023"), Verdict::Other);
         assert_eq!(v("https://github.com/someone/else"), Verdict::Other);
-        assert_eq!(v("https://github.com/northwind/billing.git"), Verdict::In("https://github.com/northwind/billing".into()));
+        assert_eq!(
+            v("https://github.com/northwind/billing.git"),
+            Verdict::In("https://github.com/northwind/billing".into())
+        );
         assert_eq!(v("http://127.0.0.1:3000"), Verdict::Other);
         assert_eq!(v("notes.md"), Verdict::Other);
     }
@@ -497,17 +537,27 @@ mod tests {
     #[test]
     fn stop_names_the_reason() {
         let s = scope();
-        assert_eq!(s.stop(&["curl https://payments.northwind.example/login"]).unwrap(), "payments.northwind.example is out of scope for this engagement");
+        assert_eq!(
+            s.stop(&["curl https://payments.northwind.example/login"]).unwrap(),
+            "payments.northwind.example is out of scope for this engagement"
+        );
         assert!(s.stop(&["ping 10.20.0.100", "open https://payments.northwind.example"]).unwrap().contains("payments"));
         assert_eq!(s.stop(&["ping 172.16.0.1"]).unwrap(), "172.16.0.1 isn't one of this engagement's in-scope targets");
-        assert_eq!(s.stop(&["curl https://app.northwind.example", "git clone https://github.com/northwind/billing"]), None);
+        assert_eq!(
+            s.stop(&["curl https://app.northwind.example", "git clone https://github.com/northwind/billing"]),
+            None
+        );
         assert_eq!(s.stop(&["cargo test && cat README.md"]), None);
     }
 
     #[test]
     fn checks_repository_names() {
-        let s = Scope::new(&Engagement { targets: vec![t("northwind/billing", "repository", true)], ..Default::default() });
-        assert_eq!(s.check("northwind/billing"), vec![("northwind/billing".to_string(), Verdict::In("northwind/billing".into()))]);
+        let s =
+            Scope::new(&Engagement { targets: vec![t("northwind/billing", "repository", true)], ..Default::default() });
+        assert_eq!(
+            s.check("northwind/billing"),
+            vec![("northwind/billing".to_string(), Verdict::In("northwind/billing".into()))]
+        );
         assert_eq!(s.check("northwind/payments")[0].1, Verdict::Unlisted);
     }
 

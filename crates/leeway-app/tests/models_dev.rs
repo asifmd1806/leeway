@@ -49,9 +49,14 @@ fn prices_come_from_models_dev() {
     std::env::set_var("LEEWAY_MODELS_DEV_URL", format!("{addr}/api.json"));
 
     let sink: Sink = Arc::new(|_| {});
-    let backend = Backend::new(leeway_app::standard_registry(Vec::new), vec![PluginInfo { name: "none".into(), description: String::new() }], sink);
+    let backend = Backend::new(
+        leeway_app::standard_registry(Vec::new),
+        vec![PluginInfo { name: "none".into(), description: String::new() }],
+        sink,
+    );
     let call = |cmd: &str, args: Value| backend.call(cmd, args);
-    call("save_provider", json!({"name": "gw", "entry": {"type": "openai-chat", "api_base": format!("{addr}/v1")}})).unwrap();
+    call("save_provider", json!({"name": "gw", "entry": {"type": "openai-chat", "api_base": format!("{addr}/v1")}}))
+        .unwrap();
     let list = call("provider_models", json!({"provider": "gw", "refresh": true})).unwrap();
     assert!(home.join("cache").join("models.dev.json").exists());
     let find = |id: &str| list["models"].as_array().unwrap().iter().find(|m| m["id"] == id).cloned().unwrap();

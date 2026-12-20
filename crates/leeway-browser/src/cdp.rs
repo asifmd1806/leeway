@@ -62,7 +62,12 @@ impl Conn {
         on_event: Box<dyn Fn(Event) + Send>,
         on_close: Box<dyn FnOnce() + Send>,
     ) -> Conn {
-        let inner = Arc::new(Inner { sender: Mutex::new(sender), next: AtomicU64::new(0), waiting: Mutex::new(HashMap::new()), closed: AtomicBool::new(false) });
+        let inner = Arc::new(Inner {
+            sender: Mutex::new(sender),
+            next: AtomicU64::new(0),
+            waiting: Mutex::new(HashMap::new()),
+            closed: AtomicBool::new(false),
+        });
         let (ev_tx, ev_rx) = mpsc::channel::<Event>();
         let _ = std::thread::Builder::new().name("leeway-cdp-events".into()).spawn(move || {
             for ev in ev_rx {
@@ -79,7 +84,13 @@ impl Conn {
                     if let Some(w) = waiter {
                         let answer = match v.get("error") {
                             // CDP: `error: {message}`; WebDriver BiDi (see `bidi`): `error: "code", message`.
-                            Some(e) => Err(e.get("message").or(v.get("message")).and_then(Value::as_str).or(e.as_str()).unwrap_or("the browser refused the command").to_string()),
+                            Some(e) => Err(e
+                                .get("message")
+                                .or(v.get("message"))
+                                .and_then(Value::as_str)
+                                .or(e.as_str())
+                                .unwrap_or("the browser refused the command")
+                                .to_string()),
                             None => Ok(v.get("result").cloned().unwrap_or(Value::Null)),
                         };
                         let _ = w.send(answer);
@@ -125,7 +136,13 @@ impl Conn {
         self.call_timeout(session, method, params, DEFAULT_TIMEOUT)
     }
 
-    pub fn call_timeout(&self, session: Option<&str>, method: &str, params: Value, timeout: Duration) -> Result<Value, String> {
+    pub fn call_timeout(
+        &self,
+        session: Option<&str>,
+        method: &str,
+        params: Value,
+        timeout: Duration,
+    ) -> Result<Value, String> {
         let id = self.inner.next.fetch_add(1, Ordering::SeqCst) + 1;
         let (tx, rx) = mpsc::channel();
         self.inner.waiting.lock().map_err(|e| e.to_string())?.insert(id, tx);
@@ -148,7 +165,13 @@ impl Conn {
 
     /// Like `call`, but stops waiting once `stop` says so (checked every 50 ms) and answers `Null` then. For input
     /// that may open a dialog: Chrome answers that input only once the dialog closes.
-    pub fn call_unless(&self, session: Option<&str>, method: &str, params: Value, stop: &dyn Fn() -> bool) -> Result<Value, String> {
+    pub fn call_unless(
+        &self,
+        session: Option<&str>,
+        method: &str,
+        params: Value,
+        stop: &dyn Fn() -> bool,
+    ) -> Result<Value, String> {
         let id = self.inner.next.fetch_add(1, Ordering::SeqCst) + 1;
         let (tx, rx) = mpsc::channel();
         self.inner.waiting.lock().map_err(|e| e.to_string())?.insert(id, tx);

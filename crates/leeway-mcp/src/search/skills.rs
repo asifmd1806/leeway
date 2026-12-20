@@ -80,7 +80,14 @@ fn text_of(s: &Skill) -> String {
 }
 
 /// Score `skills` against `query` and keep those at or above the threshold, best first.
-pub fn search(skills: &[Skill], query: &str, settings: &Settings, model: &ModelState, home: &Path, cwd: &Path) -> SkillResults {
+pub fn search(
+    skills: &[Skill],
+    query: &str,
+    settings: &Settings,
+    model: &ModelState,
+    home: &Path,
+    cwd: &Path,
+) -> SkillResults {
     let texts: Vec<String> = skills.iter().map(text_of).collect();
     let (scores, used) = score_texts(&texts, query, model);
     let mut hits: Vec<SkillHit> = skills
@@ -137,7 +144,15 @@ pub fn render(r: &SkillResults) -> String {
             pct(r.threshold)
         ));
         for (i, h) in r.hits.iter().enumerate() {
-            out.push_str(&format!("{}. {} ({}), match {}\n   {}\n   File: {}\n", i + 1, h.name, h.source, pct(h.score), h.description, h.path));
+            out.push_str(&format!(
+                "{}. {} ({}), match {}\n   {}\n   File: {}\n",
+                i + 1,
+                h.name,
+                h.source,
+                pct(h.score),
+                h.description,
+                h.path
+            ));
         }
     }
     if let Some(n) = &r.note {
@@ -266,13 +281,13 @@ fn closest(skills: &[Skill], name: &str, home: &Path, cwd: &Path) -> Vec<String>
 /// ones the model may use; `hidden` are the ones kept for the person, named so the answer can say why.
 pub fn load(skills: &[Skill], hidden: &[Skill], name: &str, home: &Path, cwd: &Path) -> String {
     let name = name.trim().trim_start_matches('/');
-    let found = skills
-        .iter()
-        .find(|s| s.name == name)
-        .or_else(|| skills.iter().find(|s| s.name.eq_ignore_ascii_case(name)));
+    let found =
+        skills.iter().find(|s| s.name == name).or_else(|| skills.iter().find(|s| s.name.eq_ignore_ascii_case(name)));
     let Some(skill) = found else {
         if hidden.iter().any(|s| s.name.eq_ignore_ascii_case(name)) {
-            return format!("The skill {name} is kept for the person to start themselves (/{name}); it can't be loaded.");
+            return format!(
+                "The skill {name} is kept for the person to start themselves (/{name}); it can't be loaded."
+            );
         }
         let near = closest(skills, name, home, cwd);
         return if near.is_empty() {
@@ -295,7 +310,10 @@ pub fn load(skills: &[Skill], hidden: &[Skill], name: &str, home: &Path, cwd: &P
     if let Some(dir) = skill.path.parent() {
         let (files, more) = folder_files(dir, &skill.path);
         if !files.is_empty() {
-            out.push_str(&format!("\n\nOther files in the skill's folder {} (read one when the skill calls for it):\n", dir.display()));
+            out.push_str(&format!(
+                "\n\nOther files in the skill's folder {} (read one when the skill calls for it):\n",
+                dir.display()
+            ));
             for (path, size) in &files {
                 out.push_str(&format!("- {path} ({})\n", size_text(*size)));
             }
@@ -369,7 +387,12 @@ mod tests {
     use std::path::PathBuf;
 
     fn skill(name: &str, desc: &str) -> Skill {
-        Skill { name: name.into(), description: desc.into(), path: PathBuf::from(format!("/w/.agents/skills/{name}/SKILL.md")), model_invocation: true }
+        Skill {
+            name: name.into(),
+            description: desc.into(),
+            path: PathBuf::from(format!("/w/.agents/skills/{name}/SKILL.md")),
+            model_invocation: true,
+        }
     }
 
     fn sample() -> Vec<Skill> {
@@ -393,7 +416,8 @@ mod tests {
         assert_eq!(r.hits.first().map(|h| h.name.as_str()), Some("review:checklist"), "{}", render(&r));
         assert!(r.hits.iter().all(|h| h.score >= 0.4));
         assert_eq!(r.searched, 4);
-        let none = search(&sample(), "book a flight to Lisbon", &words_only(), &ModelState::Off, &home, Path::new("/w"));
+        let none =
+            search(&sample(), "book a flight to Lisbon", &words_only(), &ModelState::Off, &home, Path::new("/w"));
         assert!(none.hits.is_empty());
         assert!(render(&none).starts_with("No skill found."), "{}", render(&none));
     }
@@ -407,7 +431,8 @@ mod tests {
         let names: Vec<&str> = r.hits.iter().map(|h| h.name.as_str()).collect();
         assert_eq!(names.len(), 2, "{names:?}");
         assert!(names.contains(&"pdf-forms") && names.contains(&"pdf-merge"), "{names:?}");
-        let one = search(&list, "pdf", &Settings { limit: 1, ..words_only() }, &ModelState::Off, &home, Path::new("/w"));
+        let one =
+            search(&list, "pdf", &Settings { limit: 1, ..words_only() }, &ModelState::Off, &home, Path::new("/w"));
         assert_eq!(one.hits.len(), 1);
     }
 
@@ -415,12 +440,35 @@ mod tests {
     fn meaning_finds_skills_words_miss() {
         let tmp = tempfile::tempdir().unwrap();
         // "changelog" and "release notes" share a direction; nothing else does.
-        let vocab = ["[PAD]", "[UNK]", "changelog", "release", "notes", "write", "pdf", "forms", "review", "pull", "request", "spreadsheet", "chart"];
+        let vocab = [
+            "[PAD]",
+            "[UNK]",
+            "changelog",
+            "release",
+            "notes",
+            "write",
+            "pdf",
+            "forms",
+            "review",
+            "pull",
+            "request",
+            "spreadsheet",
+            "chart",
+        ];
         let rows = vec![
-            vec![0.0, 0.0, 0.0], vec![0.0, 0.0, 0.0],
-            vec![1.0, 0.0, 0.0], vec![1.0, 0.1, 0.0], vec![0.9, 0.0, 0.1], vec![0.2, 0.2, 0.2],
-            vec![0.0, 1.0, 0.0], vec![0.0, 1.0, 0.1], vec![0.0, 0.1, 1.0], vec![0.0, 0.0, 1.0],
-            vec![0.0, 0.0, 1.0], vec![0.0, 0.7, 0.7], vec![0.0, 0.7, 0.7],
+            vec![0.0, 0.0, 0.0],
+            vec![0.0, 0.0, 0.0],
+            vec![1.0, 0.0, 0.0],
+            vec![1.0, 0.1, 0.0],
+            vec![0.9, 0.0, 0.1],
+            vec![0.2, 0.2, 0.2],
+            vec![0.0, 1.0, 0.0],
+            vec![0.0, 1.0, 0.1],
+            vec![0.0, 0.1, 1.0],
+            vec![0.0, 0.0, 1.0],
+            vec![0.0, 0.0, 1.0],
+            vec![0.0, 0.7, 0.7],
+            vec![0.0, 0.7, 0.7],
         ];
         embed::write_test_model(tmp.path(), &vocab, &rows).unwrap();
         let m = ModelState::Ready(Arc::new(Embedder::load(tmp.path()).unwrap()));
@@ -434,8 +482,18 @@ mod tests {
     fn rendered_results_name_the_source_and_file() {
         let home = PathBuf::from("/h");
         let mut list = sample();
-        list.push(Skill { name: "mine".into(), description: "Fill PDF tax forms.".into(), path: home.join("skills/mine/SKILL.md"), model_invocation: true });
-        list.push(Skill { name: "dev-test".into(), description: "Run the PDF tests.".into(), path: home.join("workbenches/dev/skills/t/SKILL.md"), model_invocation: true });
+        list.push(Skill {
+            name: "mine".into(),
+            description: "Fill PDF tax forms.".into(),
+            path: home.join("skills/mine/SKILL.md"),
+            model_invocation: true,
+        });
+        list.push(Skill {
+            name: "dev-test".into(),
+            description: "Run the PDF tests.".into(),
+            path: home.join("workbenches/dev/skills/t/SKILL.md"),
+            model_invocation: true,
+        });
         let r = search(&list, "pdf forms", &words_only(), &ModelState::Off, &home, Path::new("/w"));
         let text = render(&r);
         assert!(text.contains("pdf-forms (project), match "), "{text}");
@@ -455,12 +513,26 @@ mod tests {
         let dir = tmp.path().join(".agents/skills/pdf-forms");
         std::fs::create_dir_all(dir.join("scripts")).unwrap();
         std::fs::create_dir_all(dir.join(".git")).unwrap();
-        std::fs::write(dir.join("SKILL.md"), "---\nname: pdf-forms\ndescription: Fill PDF forms.\n---\nRun scripts/fill.py.\n").unwrap();
+        std::fs::write(
+            dir.join("SKILL.md"),
+            "---\nname: pdf-forms\ndescription: Fill PDF forms.\n---\nRun scripts/fill.py.\n",
+        )
+        .unwrap();
         std::fs::write(dir.join("scripts/fill.py"), "print(1)\n").unwrap();
         std::fs::write(dir.join("reference.md"), "x".repeat(2048)).unwrap();
         std::fs::write(dir.join(".git/HEAD"), "x").unwrap();
-        let k = Skill { name: "pdf-forms".into(), description: "Fill PDF forms.".into(), path: dir.join("SKILL.md"), model_invocation: true };
-        let hidden = Skill { name: "sign-pdf".into(), description: "Sign.".into(), path: dir.join("SKILL.md"), model_invocation: false };
+        let k = Skill {
+            name: "pdf-forms".into(),
+            description: "Fill PDF forms.".into(),
+            path: dir.join("SKILL.md"),
+            model_invocation: true,
+        };
+        let hidden = Skill {
+            name: "sign-pdf".into(),
+            description: "Sign.".into(),
+            path: dir.join("SKILL.md"),
+            model_invocation: false,
+        };
         let skills = vec![k, skill("release-notes", "Write release notes.")];
         let out = load(&skills, std::slice::from_ref(&hidden), "pdf-forms", Path::new("/h"), tmp.path());
         assert!(out.starts_with("Skill pdf-forms (project), file "), "{out}");

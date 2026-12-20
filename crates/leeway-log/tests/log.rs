@@ -4,7 +4,10 @@
 fn lines_land_in_the_days_file_without_secrets() {
     std::env::remove_var("LEEWAY_LOG");
     let d = tempfile::tempdir().unwrap();
-    leeway_log::init_in(d.path().join("logs"), leeway_log::Options { app: "test".into(), level: Some("info".into()), ..Default::default() });
+    leeway_log::init_in(
+        d.path().join("logs"),
+        leeway_log::Options { app: "test".into(), level: Some("info".into()), ..Default::default() },
+    );
     leeway_log::redact::remember("ACME_API_KEY", "acme-key-0123456789");
 
     tracing::warn!(target: "mcp", server = "github", session = "s-42", "could not start: sent acme-key-0123456789");
@@ -29,6 +32,10 @@ fn lines_land_in_the_days_file_without_secrets() {
     assert_eq!(said, ["started", "could not start: sent [redacted:ACME_API_KEY]", "now at debug"], "{text}");
     assert_eq!(all[0].fields["app"], "test");
     assert_eq!(all[1].fields["server"], "github");
-    let warn = leeway_log::read(&leeway_log::Query { level: Some("warn".into()), session: Some("s-4".into()), ..Default::default() });
+    let warn = leeway_log::read(&leeway_log::Query {
+        level: Some("warn".into()),
+        session: Some("s-4".into()),
+        ..Default::default()
+    });
     assert_eq!(warn.len(), 1);
 }

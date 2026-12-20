@@ -11,13 +11,13 @@
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 
-pub mod proto;
 #[cfg(feature = "engine")]
 mod audio;
 #[cfg(feature = "engine")]
 mod echo;
 #[cfg(feature = "engine")]
 pub mod live;
+pub mod proto;
 
 // ---- The models ------------------------------------------------------------------------------------------------
 
@@ -34,7 +34,8 @@ pub enum Kind {
 impl Kind {
     /// The kind of live API a provider at `api_base` offers, if it has one: OpenAI's own address, or Google's.
     pub fn of_base(api_base: &str) -> Option<Kind> {
-        let host = api_base.split("://").nth(1).unwrap_or(api_base).split(['/', ':']).next().unwrap_or("").to_lowercase();
+        let host =
+            api_base.split("://").nth(1).unwrap_or(api_base).split(['/', ':']).next().unwrap_or("").to_lowercase();
         match host.as_str() {
             "api.openai.com" => Some(Kind::OpenAi),
             "generativelanguage.googleapis.com" => Some(Kind::Gemini),
@@ -45,7 +46,9 @@ impl Kind {
     /// The speech-to-speech models it has, best first.
     pub fn models(self) -> &'static [(&'static str, &'static str)] {
         match self {
-            Kind::OpenAi => &[("gpt-realtime-2.1", "GPT Realtime 2.1"), ("gpt-realtime-2.1-mini", "GPT Realtime 2.1 mini")],
+            Kind::OpenAi => {
+                &[("gpt-realtime-2.1", "GPT Realtime 2.1"), ("gpt-realtime-2.1-mini", "GPT Realtime 2.1 mini")]
+            }
             Kind::Gemini => &[
                 ("gemini-3.8-live", "Gemini 3.8 Live"),
                 ("gemini-3.8-live-extended-thinking", "Gemini 3.8 Live (extended thinking)"),
@@ -108,7 +111,11 @@ pub const PANEL_PLACES: [&str; 3] = ["top-centre", "top-right", "bottom-centre"]
 
 /// The island's look until one is picked: the notch on a Mac, a rounded panel elsewhere.
 pub fn default_panel_style() -> &'static str {
-    if cfg!(target_os = "macos") { "notch" } else { "rounded" }
+    if cfg!(target_os = "macos") {
+        "notch"
+    } else {
+        "rounded"
+    }
 }
 
 impl Default for Prefs {

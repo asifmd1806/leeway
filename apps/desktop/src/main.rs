@@ -10,8 +10,8 @@ mod shellpath;
 mod talk;
 
 use leeway_app::backend::{
-    AccountInfo, AppInfo, BookmarkRow, HookStatsReply, McpServerInfo, Opened, ProjectRow, ProviderEdit, ReviewList, SessionQuery, SessionRow, SessionThreads,
-    WaitingItem,
+    AccountInfo, AppInfo, BookmarkRow, HookStatsReply, McpServerInfo, Opened, ProjectRow, ProviderEdit, ReviewList,
+    SessionQuery, SessionRow, SessionThreads, WaitingItem,
 };
 use leeway_app::bookmarks::Bookmark;
 use leeway_app::settings::DesktopSettings;
@@ -24,8 +24,8 @@ use serde_json::Value;
 use std::collections::BTreeMap;
 use std::path::Path;
 use std::sync::{Arc, OnceLock};
-use tauri::{AppHandle, Emitter, Manager, State};
 use talk::{island_fit, island_hide, talk_setup, talk_shortcut, talk_start};
+use tauri::{AppHandle, Emitter, Manager, State};
 
 /// The event every session update arrives on in the window.
 const EVENT: &str = "leeway://event";
@@ -47,7 +47,11 @@ fn get_app_info(backend: State<'_, Backend>) -> Res<AppInfo> {
 
 /// Save the Settings panel. `keys` maps a key's variable name to a new key; an empty value removes the saved key.
 #[tauri::command]
-fn save_settings(backend: State<'_, Backend>, settings: DesktopSettings, keys: BTreeMap<String, String>) -> Res<AppInfo> {
+fn save_settings(
+    backend: State<'_, Backend>,
+    settings: DesktopSettings,
+    keys: BTreeMap<String, String>,
+) -> Res<AppInfo> {
     backend.save_settings(settings, keys)
 }
 
@@ -268,7 +272,13 @@ fn list_bookmarks(backend: State<'_, Backend>) -> Res<Vec<BookmarkRow>> {
 }
 
 #[tauri::command(rename_all = "snake_case")]
-fn add_bookmark(backend: State<'_, Backend>, session_id: String, turn: usize, text: String, message: Option<String>) -> Res<Bookmark> {
+fn add_bookmark(
+    backend: State<'_, Backend>,
+    session_id: String,
+    turn: usize,
+    text: String,
+    message: Option<String>,
+) -> Res<Bookmark> {
     backend.add_bookmark(&session_id, turn, &text, message.as_deref().unwrap_or(""))
 }
 
@@ -347,7 +357,12 @@ fn memory_file(backend: State<'_, Backend>, path: String) -> Res<String> {
 
 /// Save the user's edit of a memory file or of an instruction file the open session was sent.
 #[tauri::command(rename_all = "snake_case")]
-fn save_activity_file(backend: State<'_, Backend>, memory: Option<String>, path: Option<String>, text: String) -> Res<()> {
+fn save_activity_file(
+    backend: State<'_, Backend>,
+    memory: Option<String>,
+    path: Option<String>,
+    text: String,
+) -> Res<()> {
     backend.save_activity_file(memory.as_deref(), path.as_deref(), &text)
 }
 
@@ -534,7 +549,13 @@ async fn save_provider(
     key: Option<String>,
     secret_headers: Option<BTreeMap<String, String>>,
 ) -> Res<AppInfo> {
-    backend.save_provider(ProviderEdit { name, original, entry: entry.unwrap_or_default(), key, secret_headers: secret_headers.unwrap_or_default() })
+    backend.save_provider(ProviderEdit {
+        name,
+        original,
+        entry: entry.unwrap_or_default(),
+        key,
+        secret_headers: secret_headers.unwrap_or_default(),
+    })
 }
 
 /// Settings > Providers: take a provider off the list.
@@ -553,7 +574,13 @@ async fn test_provider(
     key: Option<String>,
     secret_headers: Option<BTreeMap<String, String>>,
 ) -> Res<Value> {
-    backend.test_provider(ProviderEdit { name, original, entry: entry.unwrap_or_default(), key, secret_headers: secret_headers.unwrap_or_default() })
+    backend.test_provider(ProviderEdit {
+        name,
+        original,
+        entry: entry.unwrap_or_default(),
+        key,
+        secret_headers: secret_headers.unwrap_or_default(),
+    })
 }
 
 /// Settings > Plugins: marketplaces and the plugins installed from them (off the main thread: fetching can take a
@@ -726,7 +753,12 @@ fn browser_tabs(session: String) -> Vec<Value> {
 }
 
 #[tauri::command]
-async fn browser_open(session: Option<String>, key: Option<String>, project: Option<String>, url: Option<String>) -> Res<Value> {
+async fn browser_open(
+    session: Option<String>,
+    key: Option<String>,
+    project: Option<String>,
+    url: Option<String>,
+) -> Res<Value> {
     leeway_app::browsers::open(session.as_deref(), key.as_deref(), project.as_deref(), url.as_deref())
 }
 
@@ -791,7 +823,8 @@ async fn browser_choose_files(app: AppHandle, tab: String, multiple: bool) -> Re
     use tauri_plugin_dialog::DialogExt;
     let d = app.dialog().file();
     let picked: Option<Vec<String>> = if multiple {
-        d.blocking_pick_files().map(|f| f.into_iter().filter_map(|p| p.into_path().ok()).map(|p| p.display().to_string()).collect())
+        d.blocking_pick_files()
+            .map(|f| f.into_iter().filter_map(|p| p.into_path().ok()).map(|p| p.display().to_string()).collect())
     } else {
         d.blocking_pick_file().and_then(|p| p.into_path().ok()).map(|p| vec![p.display().to_string()])
     };
@@ -822,7 +855,12 @@ async fn pick_folder(app: AppHandle, start: Option<String>, title: Option<String
 // Review comments on diffs (docs/review-comments.md). `workdir` is optional: the open session's working folder.
 
 #[tauri::command(rename_all = "snake_case")]
-fn review_threads(backend: State<'_, Backend>, workdir: Option<String>, diff: Option<DiffRef>, include_resolved: Option<bool>) -> Res<ReviewList> {
+fn review_threads(
+    backend: State<'_, Backend>,
+    workdir: Option<String>,
+    diff: Option<DiffRef>,
+    include_resolved: Option<bool>,
+) -> Res<ReviewList> {
     backend.review_threads(workdir.as_deref(), diff.as_ref(), include_resolved.unwrap_or(false))
 }
 
@@ -837,12 +875,23 @@ fn review_reply(backend: State<'_, Backend>, workdir: Option<String>, thread: St
 }
 
 #[tauri::command(rename_all = "snake_case")]
-fn review_edit(backend: State<'_, Backend>, workdir: Option<String>, thread: String, comment: String, body: String) -> Res<Thread> {
+fn review_edit(
+    backend: State<'_, Backend>,
+    workdir: Option<String>,
+    thread: String,
+    comment: String,
+    body: String,
+) -> Res<Thread> {
     backend.review_edit(workdir.as_deref(), &thread, &comment, &body)
 }
 
 #[tauri::command(rename_all = "snake_case")]
-fn review_delete(backend: State<'_, Backend>, workdir: Option<String>, thread: String, comment: String) -> Res<Option<Thread>> {
+fn review_delete(
+    backend: State<'_, Backend>,
+    workdir: Option<String>,
+    thread: String,
+    comment: String,
+) -> Res<Option<Thread>> {
     backend.review_delete(workdir.as_deref(), &thread, &comment)
 }
 
@@ -852,7 +901,12 @@ fn review_resolve(backend: State<'_, Backend>, workdir: Option<String>, thread: 
 }
 
 #[tauri::command(rename_all = "snake_case")]
-fn review_send(backend: State<'_, Backend>, workdir: Option<String>, threads: Option<Vec<String>>, diff: Option<DiffRef>) -> Res<usize> {
+fn review_send(
+    backend: State<'_, Backend>,
+    workdir: Option<String>,
+    threads: Option<Vec<String>>,
+    diff: Option<DiffRef>,
+) -> Res<usize> {
     backend.review_send(workdir.as_deref(), threads.as_deref(), diff.as_ref())
 }
 
@@ -880,7 +934,8 @@ fn main() {
             let _ = app.emit(EVENT, v);
         }
     });
-    let plugins = catalog().iter().map(|p| PluginInfo { name: p.name().into(), description: p.description().into() }).collect();
+    let plugins =
+        catalog().iter().map(|p| PluginInfo { name: p.name().into(), description: p.description().into() }).collect();
     let backend = Backend::new(leeway_app::standard_registry(catalog), plugins, sink);
     // Scheduled sessions run while the app is open (and, with `leeway scheduler install`, while it is closed).
     backend.start_scheduler("app");
@@ -930,7 +985,8 @@ fn main() {
             if window.label() == "main" && matches!(event, tauri::WindowEvent::Destroyed) {
                 window.app_handle().exit(0);
             }
-            if cfg!(target_os = "macos") && window.label() == "main" && matches!(event, tauri::WindowEvent::Resized(_)) {
+            if cfg!(target_os = "macos") && window.label() == "main" && matches!(event, tauri::WindowEvent::Resized(_))
+            {
                 if let Ok(title) = window.title() {
                     let _ = window.set_title(&title);
                 }
@@ -1103,11 +1159,34 @@ mod tests {
     fn registry_has_the_cli_providers() {
         let base = leeway_app::standard_registry(catalog);
         let r = base(&Config::default(), Path::new("."), Use::Probe).unwrap();
-        assert_eq!(r.provider_names(), vec![
-            "anthropic", "azure-openai", "bedrock", "chatgpt", "cohere", "deepgram", "deepseek", "elevenlabs", "fal",
-            "fireworks", "gemini", "groq", "lmstudio", "mistral", "ollama", "openai-chat", "openai-responses", "openrouter",
-            "replicate", "runway", "together", "vertex", "xai",
-        ]);
+        assert_eq!(
+            r.provider_names(),
+            vec![
+                "anthropic",
+                "azure-openai",
+                "bedrock",
+                "chatgpt",
+                "cohere",
+                "deepgram",
+                "deepseek",
+                "elevenlabs",
+                "fal",
+                "fireworks",
+                "gemini",
+                "groq",
+                "lmstudio",
+                "mistral",
+                "ollama",
+                "openai-chat",
+                "openai-responses",
+                "openrouter",
+                "replicate",
+                "runway",
+                "together",
+                "vertex",
+                "xai",
+            ]
+        );
         let c = Config { plugins: vec!["nope".into()], ..Default::default() };
         assert!(base(&c, Path::new("."), Use::Probe).is_err());
     }

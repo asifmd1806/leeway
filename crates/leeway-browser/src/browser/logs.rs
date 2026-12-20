@@ -63,7 +63,12 @@ fn console_line(p: &Value) -> String {
         .flatten()
         .map(|a| match &a["value"] {
             Value::String(s) => s.clone(),
-            Value::Null => a["description"].as_str().or(a["unserializableValue"].as_str()).or(a["type"].as_str()).unwrap_or("").to_string(),
+            Value::Null => a["description"]
+                .as_str()
+                .or(a["unserializableValue"].as_str())
+                .or(a["type"].as_str())
+                .unwrap_or("")
+                .to_string(),
             v => v.to_string(),
         })
         .collect();
@@ -132,7 +137,11 @@ impl Browsers {
                 let id = p["requestId"].as_str().unwrap_or("");
                 if let Some(q) = logs.requests.iter_mut().find(|q| q.id == id) {
                     let why = p["blockedReason"].as_str().or(p["errorText"].as_str()).unwrap_or("failed");
-                    q.failed = Some(if why.contains("BLOCKED_BY_CLIENT") || why == "inspector" { "blocked by the site list".into() } else { why.to_string() });
+                    q.failed = Some(if why.contains("BLOCKED_BY_CLIENT") || why == "inspector" {
+                        "blocked by the site list".into()
+                    } else {
+                        why.to_string()
+                    });
                 }
             }
             _ => {}
@@ -143,7 +152,12 @@ impl Browsers {
     pub fn console(&self, tab: &str, problems: bool, clear: bool) -> Vec<String> {
         let mut st = self.lock();
         let logs = st.logs.entry(tab.to_string()).or_default();
-        let lines = logs.console.iter().filter(|l| !problems || l.starts_with("error") || l.starts_with("warn") || l.starts_with("assert")).cloned().collect();
+        let lines = logs
+            .console
+            .iter()
+            .filter(|l| !problems || l.starts_with("error") || l.starts_with("warn") || l.starts_with("assert"))
+            .cloned()
+            .collect();
         if clear {
             logs.console.clear();
         }
@@ -174,12 +188,33 @@ impl Browsers {
         let id = id.trim().trim_start_matches('[').trim_end_matches(']');
         let (cdp, line, sent, received, mime) = {
             let st = self.lock();
-            let q = st.logs.get(tab).and_then(|l| l.requests.iter().find(|q| q.id == id)).ok_or_else(|| anyhow!("No request {id} in this tab's list; see browser_network."))?;
-            (q.cdp.clone(), format!("{} {} → {}", q.method, q.url, q.status.map(|s| s.to_string()).or(q.failed.clone()).unwrap_or_else(|| "pending".into())), q.sent.clone(), q.received.clone(), q.mime.clone())
+            let q = st
+                .logs
+                .get(tab)
+                .and_then(|l| l.requests.iter().find(|q| q.id == id))
+                .ok_or_else(|| anyhow!("No request {id} in this tab's list; see browser_network."))?;
+            (
+                q.cdp.clone(),
+                format!(
+                    "{} {} → {}",
+                    q.method,
+                    q.url,
+                    q.status.map(|s| s.to_string()).or(q.failed.clone()).unwrap_or_else(|| "pending".into())
+                ),
+                q.sent.clone(),
+                q.received.clone(),
+                q.mime.clone(),
+            )
         };
-        let mut out = format!("{line}\n\nRequest headers (without cookies and authorization):\n{}\n", serde_json::to_string_pretty(&sent).unwrap_or_default());
+        let mut out = format!(
+            "{line}\n\nRequest headers (without cookies and authorization):\n{}\n",
+            serde_json::to_string_pretty(&sent).unwrap_or_default()
+        );
         if !received.is_null() {
-            out.push_str(&format!("\nResponse headers (without cookies):\n{}\n", serde_json::to_string_pretty(&received).unwrap_or_default()));
+            out.push_str(&format!(
+                "\nResponse headers (without cookies):\n{}\n",
+                serde_json::to_string_pretty(&received).unwrap_or_default()
+            ));
         }
         let conn = {
             let st = self.lock();
@@ -188,7 +223,11 @@ impl Browsers {
         let Some(conn) = conn else { bail!("That browser tab is closed.") };
         match conn.call(Some(&cdp), "Network.getResponseBody", json!({"requestId": id})) {
             Ok(b) if b["base64Encoded"].as_bool() == Some(true) => {
-                out.push_str(&format!("\nBody: {} bytes of {}, not text.\n", b["body"].as_str().map(|s| s.len() * 3 / 4).unwrap_or(0), if mime.is_empty() { "data" } else { &mime }));
+                out.push_str(&format!(
+                    "\nBody: {} bytes of {}, not text.\n",
+                    b["body"].as_str().map(|s| s.len() * 3 / 4).unwrap_or(0),
+                    if mime.is_empty() { "data" } else { &mime }
+                ));
             }
             Ok(b) => {
                 let body = b["body"].as_str().unwrap_or("");
@@ -198,7 +237,9 @@ impl Browsers {
                 }
                 out.push_str(&format!("\nBody:\n{shown}\n"));
             }
-            Err(_) => out.push_str("\nBody: not kept (the browser keeps bodies only for a while, and not for every kind of request).\n"),
+            Err(_) => out.push_str(
+                "\nBody: not kept (the browser keeps bodies only for a while, and not for every kind of request).\n",
+            ),
         }
         Ok(out)
     }
@@ -210,7 +251,8 @@ mod tests {
 
     #[test]
     fn sign_in_headers_are_dropped() {
-        let h = keep_headers(&json!({"Cookie": "a=b", "Authorization": "Bearer x", "Accept": "*/*", "set-cookie": "c=d"}));
+        let h =
+            keep_headers(&json!({"Cookie": "a=b", "Authorization": "Bearer x", "Accept": "*/*", "set-cookie": "c=d"}));
         assert_eq!(h, json!({"Accept": "*/*"}));
     }
 

@@ -11,9 +11,9 @@ pub mod details;
 pub mod edit;
 pub mod engine;
 pub mod fonts;
+mod host;
 pub mod panel;
 pub mod preview;
-mod host;
 pub mod render;
 pub use leeway_providers::media;
 pub mod speech;
@@ -41,7 +41,14 @@ pub const CUTLASS_VERSION: &str = "0.8.0";
 pub fn probe(path: &Path) -> Result<String> {
     use cutlass_agent::Media;
     let info = host::Probe.probe(&path.to_string_lossy()).map_err(|e| anyhow::anyhow!("{e}"))?;
-    Ok(format!("type={} duration={} width={} height={} streams={}", info.kind, info.duration_us, info.width, info.height, info.streams.join(",")))
+    Ok(format!(
+        "type={} duration={} width={} height={} streams={}",
+        info.kind,
+        info.duration_us,
+        info.width,
+        info.height,
+        info.streams.join(",")
+    ))
 }
 
 /// What a media file holds, read from its header without decoding it.
@@ -63,7 +70,14 @@ pub fn facts(path: &Path) -> Result<Facts> {
     use cutlass_agent::Media;
     let info = host::Probe.probe(&path.to_string_lossy()).map_err(|e| anyhow::anyhow!("{e}"))?;
     let has = |s: &str| info.streams.iter().any(|x| x == s);
-    Ok(Facts { sound: has("audio"), picture: has("video"), kind: info.kind, duration_us: info.duration_us, width: info.width, height: info.height })
+    Ok(Facts {
+        sound: has("audio"),
+        picture: has("video"),
+        kind: info.kind,
+        duration_us: info.duration_us,
+        width: info.width,
+        height: info.height,
+    })
 }
 
 /// Movies being written now: the file, the edit's folder it is written from, and how far along it is (0 to 1).

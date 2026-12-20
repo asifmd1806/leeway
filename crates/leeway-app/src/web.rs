@@ -175,7 +175,12 @@ impl Server {
             },
             ("POST", p) if p.starts_with("/api/") => {
                 if !req.header("x-leeway-token").is_some_and(|t| same(t, &self.token)) {
-                    return respond(&mut out, 401, "application/json", br#"{"error":"missing or wrong token; open the address leeway serve printed"}"#);
+                    return respond(
+                        &mut out,
+                        401,
+                        "application/json",
+                        br#"{"error":"missing or wrong token; open the address leeway serve printed"}"#,
+                    );
                 }
                 let cmd = &p["/api/".len()..];
                 if cmd == "events" {
@@ -186,7 +191,14 @@ impl Server {
                 } else {
                     match serde_json::from_slice(&req.body) {
                         Ok(v) => v,
-                        Err(e) => return respond(&mut out, 400, "application/json", json!({"error": format!("bad JSON: {e}")}).to_string().as_bytes()),
+                        Err(e) => {
+                            return respond(
+                                &mut out,
+                                400,
+                                "application/json",
+                                json!({"error": format!("bad JSON: {e}")}).to_string().as_bytes(),
+                            )
+                        }
                     }
                 };
                 let backend = self.backend.clone();
@@ -253,7 +265,8 @@ fn read_request(r: &mut impl BufRead) -> std::io::Result<Option<Request>> {
             headers.push((k.trim().to_ascii_lowercase(), v.trim().to_string()));
         }
     }
-    let len = headers.iter().find(|(k, _)| k == "content-length").and_then(|(_, v)| v.parse::<usize>().ok()).unwrap_or(0);
+    let len =
+        headers.iter().find(|(k, _)| k == "content-length").and_then(|(_, v)| v.parse::<usize>().ok()).unwrap_or(0);
     if len > MAX_BODY {
         return Ok(None);
     }

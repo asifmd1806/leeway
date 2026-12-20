@@ -100,7 +100,10 @@ impl Provider for Renewing {
         self.inner.name()
     }
 
-    fn complete(&self, req: &leeway_core::provider::Request<'_>) -> Result<leeway_core::provider::Response, leeway_core::provider::ProviderError> {
+    fn complete(
+        &self,
+        req: &leeway_core::provider::Request<'_>,
+    ) -> Result<leeway_core::provider::Response, leeway_core::provider::ProviderError> {
         match self.inner.complete(req) {
             Err(e) if helper::refused(&e) => {
                 self.auth.forget();
@@ -165,8 +168,18 @@ const OPENAI_MODELS: &[&str] = &["gpt-6.2-astra", "gpt-6.2-sol", "gpt-6-astra", 
 const CLAUDE_MODELS: &[&str] = &["claude-fable-5-2", "claude-opus-5-5", "claude-sonnet-5-5", "claude-haiku-5-5"];
 
 #[allow(clippy::too_many_arguments)]
-fn builtin(kind: &str, label: &str, make: Make, list: Option<List>, base: Option<&str>, key_env: Option<&str>, auth: &str,
-           default_model: &str, featured: &[&str], note: &str) -> (String, Factory) {
+fn builtin(
+    kind: &str,
+    label: &str,
+    make: Make,
+    list: Option<List>,
+    base: Option<&str>,
+    key_env: Option<&str>,
+    auth: &str,
+    default_model: &str,
+    featured: &[&str],
+    note: &str,
+) -> (String, Factory) {
     let meta = ProviderMeta {
         name: kind.into(),
         label: label.into(),
@@ -182,7 +195,19 @@ fn builtin(kind: &str, label: &str, make: Make, list: Option<List>, base: Option
         media_only: false,
         known: media::notes(kind),
     };
-    (kind.to_string(), Factory { make, list, api_base: None, key_env: None, models_url: None, headers: Default::default(), commands: Commands::default(), meta })
+    (
+        kind.to_string(),
+        Factory {
+            make,
+            list,
+            api_base: None,
+            key_env: None,
+            models_url: None,
+            headers: Default::default(),
+            commands: Commands::default(),
+            meta,
+        },
+    )
 }
 
 fn list_responses(c: &Config) -> Result<Vec<ModelInfo>, String> {
@@ -233,12 +258,28 @@ fn builtins() -> Vec<(String, Factory)> {
 
 /// Well-known Chat Completions services, each with its own address and key variable.
 /// (name, label, base URL, key variable, auth, default model, featured models)
-type Preset = (&'static str, &'static str, &'static str, &'static str, &'static str, &'static str, &'static [&'static str]);
+type Preset =
+    (&'static str, &'static str, &'static str, &'static str, &'static str, &'static str, &'static [&'static str]);
 const PRESETS: &[Preset] = &[
     ("openrouter", "OpenRouter", "https://openrouter.ai/api/v1", "OPENROUTER_API_KEY", "key", "", &[]),
-    ("gemini", "Google Gemini API", "https://generativelanguage.googleapis.com/v1beta/openai", "GEMINI_API_KEY", "key", "gemini-4-carbon",
-     &["gemini-4-carbon", "gemini-2.5-pro", "gemini-2.5-flash"]),
-    ("deepseek", "DeepSeek", "https://api.deepseek.com/v1", "DEEPSEEK_API_KEY", "key", "deepseek-chat", &["deepseek-chat", "deepseek-reasoner"]),
+    (
+        "gemini",
+        "Google Gemini API",
+        "https://generativelanguage.googleapis.com/v1beta/openai",
+        "GEMINI_API_KEY",
+        "key",
+        "gemini-4-carbon",
+        &["gemini-4-carbon", "gemini-2.5-pro", "gemini-2.5-flash"],
+    ),
+    (
+        "deepseek",
+        "DeepSeek",
+        "https://api.deepseek.com/v1",
+        "DEEPSEEK_API_KEY",
+        "key",
+        "deepseek-chat",
+        &["deepseek-chat", "deepseek-reasoner"],
+    ),
     ("xai", "xAI", "https://api.x.ai/v1", "XAI_API_KEY", "key", "grok-4", &["grok-4"]),
     ("mistral", "Mistral", "https://api.mistral.ai/v1", "MISTRAL_API_KEY", "key", "", &[]),
     ("groq", "Groq", "https://api.groq.com/openai/v1", "GROQ_API_KEY", "key", "", &[]),
@@ -250,8 +291,17 @@ const PRESETS: &[Preset] = &[
 
 /// A provider that speaks `base`'s API with its own address, key variable and models.
 #[allow(clippy::too_many_arguments)]
-fn alias(name: &str, base: &Factory, label: &str, api_base: Option<String>, key_env: Option<String>, auth: Option<&str>,
-         default_model: Option<String>, featured: Vec<String>, custom: bool) -> Factory {
+fn alias(
+    name: &str,
+    base: &Factory,
+    label: &str,
+    api_base: Option<String>,
+    key_env: Option<String>,
+    auth: Option<&str>,
+    default_model: Option<String>,
+    featured: Vec<String>,
+    custom: bool,
+) -> Factory {
     let meta = ProviderMeta {
         name: name.into(),
         label: label.into(),
@@ -267,7 +317,16 @@ fn alias(name: &str, base: &Factory, label: &str, api_base: Option<String>, key_
         media_only: base.meta.media_only,
         known: if custom { vec![] } else { media::notes(name) },
     };
-    Factory { make: base.make, list: base.list, api_base, key_env, models_url: None, headers: base.headers.clone(), commands: base.commands.clone(), meta }
+    Factory {
+        make: base.make,
+        list: base.list,
+        api_base,
+        key_env,
+        models_url: None,
+        headers: base.headers.clone(),
+        commands: base.commands.clone(),
+        meta,
+    }
 }
 
 /// A service that makes media only (ElevenLabs, fal...): a provider with its address and key, and no chat.
@@ -289,7 +348,19 @@ fn media_service(k: &media::Known) -> (String, Factory) {
         known: media::notes(k.id),
     };
     let make: Make = |c| anyhow::bail!("{} makes media, not chat; pick its models in Settings > Studio", c.provider);
-    (k.id.to_string(), Factory { make, list: Some(media::list), api_base: None, key_env: None, models_url: None, headers: Default::default(), commands: Commands::default(), meta })
+    (
+        k.id.to_string(),
+        Factory {
+            make,
+            list: Some(media::list),
+            api_base: None,
+            key_env: None,
+            models_url: None,
+            headers: Default::default(),
+            commands: Commands::default(),
+            meta,
+        },
+    )
 }
 
 /// Every provider this plugin registers for `config`: the built-ins, the presets, the media services, then those
@@ -298,8 +369,17 @@ pub(crate) fn all(config: &Config) -> Vec<(String, Factory)> {
     let mut out = builtins();
     let chat = out.iter().find(|(n, _)| n == chat::NAME).map(|(_, f)| f.clone()).expect("openai-chat is built in");
     for (name, label, base, env, auth, default, featured) in PRESETS {
-        let mut f = alias(name, &chat, label, Some(base.to_string()), Some(env.to_string()), Some(auth),
-                          (!default.is_empty()).then(|| default.to_string()), strings(featured), false);
+        let mut f = alias(
+            name,
+            &chat,
+            label,
+            Some(base.to_string()),
+            Some(env.to_string()),
+            Some(auth),
+            (!default.is_empty()).then(|| default.to_string()),
+            strings(featured),
+            false,
+        );
         f.meta.note = Some(format!("Chat Completions at {base}, with the key in {env}."));
         if *name == "gemini" {
             f.list = Some(list_gemini);
@@ -339,9 +419,22 @@ pub(crate) fn all(config: &Config) -> Vec<(String, Factory)> {
         };
         let Some(base) = out.iter().find(|(n, _)| n == kind).map(|(_, f)| f.clone()) else { continue };
         let featured: Vec<String> = e.models.iter().filter(|m| m.is_chat()).map(|m| m.id.clone()).collect();
-        let default = e.default_model.clone().or_else(|| featured.first().cloned()).or_else(|| base.meta.default_model.clone().filter(|_| e.api_base.is_none()));
-        let mut f = alias(&e.name, &base, e.label.as_deref().unwrap_or(&e.name), e.api_base.clone().or(base.api_base.clone()),
-                          e.api_key_env.clone().or(base.key_env.clone()), None, default, featured, true);
+        let default = e
+            .default_model
+            .clone()
+            .or_else(|| featured.first().cloned())
+            .or_else(|| base.meta.default_model.clone().filter(|_| e.api_base.is_none()));
+        let mut f = alias(
+            &e.name,
+            &base,
+            e.label.as_deref().unwrap_or(&e.name),
+            e.api_base.clone().or(base.api_base.clone()),
+            e.api_key_env.clone().or(base.key_env.clone()),
+            None,
+            default,
+            featured,
+            true,
+        );
         f.meta.note = Some(format!("Defined in config.json; speaks {}.", base.meta.kind));
         if f.meta.media_only {
             f.meta.default_model = None;
@@ -373,7 +466,8 @@ pub fn reach(config: &Config, name: &str) -> Option<(Config, String)> {
     c.headers = Default::default();
     let mut c = f.config(&c);
     if f.meta.kind == "azure-openai" {
-        let endpoint = c.api_base.clone().or_else(|| cloud::setting(&c, "azure", "endpoint", &["AZURE_OPENAI_ENDPOINT"]));
+        let endpoint =
+            c.api_base.clone().or_else(|| cloud::setting(&c, "azure", "endpoint", &["AZURE_OPENAI_ENDPOINT"]));
         c.api_base = endpoint.map(|e| azure::v1_base(&e));
     }
     Some((c, f.meta.kind.clone()))
@@ -445,13 +539,22 @@ mod tests {
             assert!(names.contains(&n.to_string()), "{n} in {names:?}");
         }
         let or = r.provider_meta("openrouter").unwrap();
-        assert_eq!((or.kind.as_str(), or.api_base.as_deref(), or.key_env.as_deref()), ("openai-chat", Some("https://openrouter.ai/api/v1"), Some("OPENROUTER_API_KEY")));
+        assert_eq!(
+            (or.kind.as_str(), or.api_base.as_deref(), or.key_env.as_deref()),
+            ("openai-chat", Some("https://openrouter.ai/api/v1"), Some("OPENROUTER_API_KEY"))
+        );
         assert!(or.lists_models && !or.custom);
         let work = r.provider_meta("work").unwrap();
-        assert_eq!((work.label.as_str(), work.default_model.as_deref(), work.custom), ("Work gateway", Some("big"), true));
+        assert_eq!(
+            (work.label.as_str(), work.default_model.as_deref(), work.custom),
+            ("Work gateway", Some("big"), true)
+        );
         // A config entry can take a preset's place and keep its address.
         let groq = r.provider_meta("groq").unwrap();
-        assert_eq!((groq.api_base.as_deref(), groq.key_env.as_deref()), (Some("https://openrouter.ai/api/v1"), Some("MY_GROQ")));
+        assert_eq!(
+            (groq.api_base.as_deref(), groq.key_env.as_deref()),
+            (Some("https://openrouter.ai/api/v1"), Some("MY_GROQ"))
+        );
         // The provider is built: a model call isn't made here.
         let mut c = config.clone();
         c.provider = "work".into();
@@ -472,7 +575,11 @@ mod tests {
         .unwrap();
         let r = registry(&config);
         let eleven = r.provider_meta("elevenlabs").unwrap();
-        assert!(eleven.media_only && eleven.default_model.is_none() && eleven.key_env.as_deref() == Some("ELEVENLABS_API_KEY"));
+        assert!(
+            eleven.media_only
+                && eleven.default_model.is_none()
+                && eleven.key_env.as_deref() == Some("ELEVENLABS_API_KEY")
+        );
         let mut c = config.clone();
         c.provider = "elevenlabs".into();
         assert!(r.provider(&c).err().unwrap().to_string().contains("makes media, not chat"));
@@ -488,7 +595,10 @@ mod tests {
         assert!(list.models.iter().any(|m| m.id == "big" && m.is_chat()));
         let media = media::models(&config, "work", false);
         assert_eq!(media.len(), 1);
-        assert_eq!((media[0].input.clone().unwrap(), media[0].output.as_deref()), (vec!["text".to_string(), "image".to_string()], Some("video")));
+        assert_eq!(
+            (media[0].input.clone().unwrap(), media[0].output.as_deref()),
+            (vec!["text".to_string(), "image".to_string()], Some("video"))
+        );
         // Which providers make media, and what.
         let makers: Vec<String> = media::providers(&config).into_iter().map(|(n, _)| n).collect();
         for n in ["openai-responses", "gemini", "groq", "elevenlabs", "deepgram", "fal", "work"] {
@@ -496,15 +606,24 @@ mod tests {
         }
         assert!(!makers.contains(&"anthropic".to_string()) && !makers.contains(&"openrouter".to_string()));
         assert_eq!(media::kinds_of(&config, "groq"), vec![media::Kind::SpeechToText]);
-        assert_eq!(media::models_for(&config, "openai-responses", media::Kind::ImageToImage, false), vec!["gpt-image-1", "gpt-image-1-mini"]);
+        assert_eq!(
+            media::models_for(&config, "openai-responses", media::Kind::ImageToImage, false),
+            vec!["gpt-image-1", "gpt-image-1-mini"]
+        );
         // Reached as its other calls are: Gemini's media goes to Google's API itself, not its OpenAI-compatible address.
         http::set_api_key("GEMINI_API_KEY", Some("g".into()));
         let g = media::endpoint(&config, "gemini").unwrap();
-        assert_eq!((g.protocol, g.base.as_str(), g.key.as_str()), (media::Protocol::Gemini, "https://generativelanguage.googleapis.com/v1beta", "g"));
+        assert_eq!(
+            (g.protocol, g.base.as_str(), g.key.as_str()),
+            (media::Protocol::Gemini, "https://generativelanguage.googleapis.com/v1beta", "g")
+        );
         http::set_api_key("GEMINI_API_KEY", None);
         http::set_api_key("MY_FAL_KEY", None);
         if std::env::var("MY_FAL_KEY").is_err() {
-            assert_eq!(media::endpoint(&config, "my-fal").unwrap_err(), "There's no My fal API key yet. Add one in Settings > Providers.");
+            assert_eq!(
+                media::endpoint(&config, "my-fal").unwrap_err(),
+                "There's no My fal API key yet. Add one in Settings > Providers."
+            );
         }
         http::set_api_key("MY_FAL_KEY", Some("f".into()));
         let f = media::endpoint(&config, "my-fal").unwrap();
@@ -536,7 +655,10 @@ mod tests {
         assert_eq!(c.api_key_command.as_deref(), Some("corp-token"));
         assert_eq!(c.headers.get("OpenAI-Project").map(String::as_str), Some("proj-1"));
         let (c, kind) = reach(&config, "az").unwrap();
-        assert_eq!((kind.as_str(), c.api_base.as_deref()), ("azure-openai", Some("https://res.openai.azure.com/openai/v1")));
+        assert_eq!(
+            (kind.as_str(), c.api_base.as_deref()),
+            ("azure-openai", Some("https://res.openai.azure.com/openai/v1"))
+        );
         let (c, _) = reach(&config, "gemini").unwrap();
         assert_eq!(c.api_key_env.as_deref(), Some("GEMINI_API_KEY"));
         assert!(reach(&config, "nowhere").is_none());

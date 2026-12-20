@@ -73,7 +73,12 @@ fn held_path() -> PathBuf {
 }
 
 /// Start this program's post office (once: a second call keeps the first).
-pub fn start(hosts: Hosts, on_host: Arc<OnHost>, registry: BaseRegistry, threads: Arc<dyn ThreadHost>) -> Arc<PostOffice> {
+pub fn start(
+    hosts: Hosts,
+    on_host: Arc<OnHost>,
+    registry: BaseRegistry,
+    threads: Arc<dyn ThreadHost>,
+) -> Arc<PostOffice> {
     let mut running = RUNNING.lock().unwrap_or_else(|e| e.into_inner());
     if let Some(p) = running.as_ref() {
         return p.clone();
@@ -124,7 +129,8 @@ impl PostOffice {
             self.handle(letter, None);
         }
         let store = Projects::load(&project::default_path()).unwrap_or_default();
-        let machines: BTreeSet<String> = store.projects.iter().filter(|p| p.is_bot()).filter_map(|p| p.workdir.machine()).collect();
+        let machines: BTreeSet<String> =
+            store.projects.iter().filter(|p| p.is_bot()).filter_map(|p| p.workdir.machine()).collect();
         for (key, relay) in self.hosts.relays() {
             if !machines.contains(&key) {
                 continue;

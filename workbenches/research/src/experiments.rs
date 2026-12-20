@@ -71,7 +71,17 @@ pub struct Experiment {
 
 impl Experiment {
     fn page(&self) -> Page {
-        Page { id: self.id.clone(), title: self.title.clone(), kind: "experiment".into(), version: self.version, blocks: self.blocks.clone(), next: self.next, created: self.created, updated: self.updated, ..Default::default() }
+        Page {
+            id: self.id.clone(),
+            title: self.title.clone(),
+            kind: "experiment".into(),
+            version: self.version,
+            blocks: self.blocks.clone(),
+            next: self.next,
+            created: self.created,
+            updated: self.updated,
+            ..Default::default()
+        }
     }
 
     fn take_blocks(&mut self, page: Page) {
@@ -129,7 +139,11 @@ pub fn list(home: &Path, project: &str) -> Vec<Experiment> {
         .filter_map(|b| serde_json::from_slice::<Experiment>(&b).ok())
         .filter(|x| !x.id.is_empty())
         .collect();
-    out.sort_by(|a, b| (b.status == "running").cmp(&(a.status == "running")).then(b.updated.partial_cmp(&a.updated).unwrap_or(std::cmp::Ordering::Equal)));
+    out.sort_by(|a, b| {
+        (b.status == "running")
+            .cmp(&(a.status == "running"))
+            .then(b.updated.partial_cmp(&a.updated).unwrap_or(std::cmp::Ordering::Equal))
+    });
     out
 }
 
@@ -149,7 +163,9 @@ fn new_id(home: &Path, project: &str) -> Result<String, String> {
     use std::hash::{BuildHasher, Hasher};
     loop {
         let mut h = std::collections::hash_map::RandomState::new().build_hasher();
-        h.write_u128(std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_nanos()).unwrap_or(0));
+        h.write_u128(
+            std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_nanos()).unwrap_or(0),
+        );
         let id = format!("x{:011x}", h.finish() & 0xfff_ffff_ffff);
         if !file(home, project, &id)?.exists() {
             return Ok(id);
@@ -179,12 +195,20 @@ fn set_status_of(x: &mut Experiment, status: &str) {
     if status == "running" && x.started.is_none() {
         x.started = Some(t);
     }
-    x.finished = matches!(status, "done" | "failed").then(|| if x.status == status { x.finished.unwrap_or(t) } else { t });
+    x.finished =
+        matches!(status, "done" | "failed").then(|| if x.status == status { x.finished.unwrap_or(t) } else { t });
     x.status = status.to_string();
 }
 
 /// Make an experiment of `project` with `make` filling it in (its blocks, say) before it is first saved.
-pub fn create(home: &Path, project: &str, title: &str, question: &str, by: &str, make: impl FnOnce(&mut Experiment) -> Result<(), String>) -> Result<Experiment, String> {
+pub fn create(
+    home: &Path,
+    project: &str,
+    title: &str,
+    question: &str,
+    by: &str,
+    make: impl FnOnce(&mut Experiment) -> Result<(), String>,
+) -> Result<Experiment, String> {
     let title = line(title, "the title")?;
     if title.is_empty() {
         return Err("an experiment needs a title".into());
@@ -192,7 +216,16 @@ pub fn create(home: &Path, project: &str, title: &str, question: &str, by: &str,
     let d = dir(home, project)?;
     lock_in(&d, "the project's experiments", || {
         let t = now();
-        let mut x = Experiment { id: new_id(home, project)?, title, question: line(question, "the question")?, status: "planned".into(), created: t, updated: t, version: 1, ..Default::default() };
+        let mut x = Experiment {
+            id: new_id(home, project)?,
+            title,
+            question: line(question, "the question")?,
+            status: "planned".into(),
+            created: t,
+            updated: t,
+            version: 1,
+            ..Default::default()
+        };
         make(&mut x)?;
         x.touched(by);
         save(home, project, &x)?;
@@ -201,7 +234,13 @@ pub fn create(home: &Path, project: &str, title: &str, question: &str, by: &str,
 }
 
 /// Change experiment `id` of `project` with `f`, holding the lock, and save it as a new version by `by`.
-pub fn change<T>(home: &Path, project: &str, id: &str, by: &str, f: impl FnOnce(&mut Experiment) -> Result<T, String>) -> Result<(Experiment, T), String> {
+pub fn change<T>(
+    home: &Path,
+    project: &str,
+    id: &str,
+    by: &str,
+    f: impl FnOnce(&mut Experiment) -> Result<T, String>,
+) -> Result<(Experiment, T), String> {
     let d = dir(home, project)?;
     lock_in(&d, "the project's experiments", || {
         let mut x = get(home, project, id)?;
@@ -215,7 +254,15 @@ pub fn change<T>(home: &Path, project: &str, id: &str, by: &str, f: impl FnOnce(
 }
 
 /// Set the status, and optionally the note and runs.
-pub fn set_status(home: &Path, project: &str, id: &str, status: &str, note: Option<&str>, runs: Option<Runs>, by: &str) -> Result<Experiment, String> {
+pub fn set_status(
+    home: &Path,
+    project: &str,
+    id: &str,
+    status: &str,
+    note: Option<&str>,
+    runs: Option<Runs>,
+    by: &str,
+) -> Result<Experiment, String> {
     let status = status_of(status)?;
     let note = note.map(|n| line(n, "the note")).transpose()?;
     change(home, project, id, by, |x| {
@@ -232,7 +279,14 @@ pub fn set_status(home: &Path, project: &str, id: &str, status: &str, note: Opti
 }
 
 /// Change the title or question.
-pub fn edit(home: &Path, project: &str, id: &str, title: Option<&str>, question: Option<&str>, by: &str) -> Result<Experiment, String> {
+pub fn edit(
+    home: &Path,
+    project: &str,
+    id: &str,
+    title: Option<&str>,
+    question: Option<&str>,
+    by: &str,
+) -> Result<Experiment, String> {
     let title = title.map(|t| line(t, "the title")).transpose()?;
     if title.as_deref() == Some("") {
         return Err("an experiment needs a title".into());
@@ -253,7 +307,9 @@ pub fn edit(home: &Path, project: &str, id: &str, title: Option<&str>, question:
 pub fn remove(home: &Path, project: &str, id: &str) -> Result<(), String> {
     let f = file(home, project, id)?;
     let d = dir(home, project)?;
-    lock_in(&d, "the project's experiments", || std::fs::remove_file(&f).map_err(|_| format!("this project has no experiment {:?}", id.trim())))
+    lock_in(&d, "the project's experiments", || {
+        std::fs::remove_file(&f).map_err(|_| format!("this project has no experiment {:?}", id.trim()))
+    })
 }
 
 /// Experiment `x` as the app shows it: each media block and artifact table filled in from the project's artifacts
@@ -281,8 +337,15 @@ fn home() -> PathBuf {
 /// The session's project and its id, or why a chat without one can't keep experiments.
 fn whose(session_dir: &Path) -> Result<(String, String), String> {
     let meta = leeway_core::session::Session { dir: session_dir.to_path_buf() }.load_meta().ok();
-    let session = meta.as_ref().map(|m| m.session_id.clone()).filter(|s| !s.is_empty()).unwrap_or_else(|| session_dir.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default());
-    let project = meta.and_then(|m| m.project).filter(|p| !p.is_empty()).ok_or("experiments belong to a project, and this chat has none")?;
+    let session = meta
+        .as_ref()
+        .map(|m| m.session_id.clone())
+        .filter(|s| !s.is_empty())
+        .unwrap_or_else(|| session_dir.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default());
+    let project = meta
+        .and_then(|m| m.project)
+        .filter(|p| !p.is_empty())
+        .ok_or("experiments belong to a project, and this chat has none")?;
     Ok((project, session))
 }
 
@@ -302,7 +365,10 @@ fn runs_of(args: &Value, old: Option<Runs>) -> Option<Runs> {
 
 /// Experiments don't take plan blocks: a plan is one chat's.
 fn no_plan<'a>(blocks: impl IntoIterator<Item = &'a Value>) -> Result<(), String> {
-    if blocks.into_iter().any(|b| b.get("type").and_then(Value::as_str).is_some_and(|t| t.trim().eq_ignore_ascii_case("plan"))) {
+    if blocks
+        .into_iter()
+        .any(|b| b.get("type").and_then(Value::as_str).is_some_and(|t| t.trim().eq_ignore_ascii_case("plan")))
+    {
         return Err("an experiment can't hold a plan block (a plan is one chat's); use a checklist".into());
     }
     Ok(())
@@ -340,9 +406,14 @@ impl Tool for List {
     fn call(&self, args: &Value, ctx: &ToolContext<'_>) -> Result<String, String> {
         let (project, _) = whose(ctx.session_dir).map_err(|e| format!("experiment_list: {e}"))?;
         let want = s(args, "status").to_ascii_lowercase();
-        let all: Vec<Experiment> = list(&home(), &project).into_iter().filter(|x| want.is_empty() || x.status == want).collect();
+        let all: Vec<Experiment> =
+            list(&home(), &project).into_iter().filter(|x| want.is_empty() || x.status == want).collect();
         if all.is_empty() {
-            return Ok(if want.is_empty() { "This project has no experiments yet.".into() } else { format!("No {want} experiments.") });
+            return Ok(if want.is_empty() {
+                "This project has no experiments yet.".into()
+            } else {
+                format!("No {want} experiments.")
+            });
         }
         Ok(all.iter().map(summary).collect::<Vec<_>>().join("\n"))
     }
@@ -525,7 +596,8 @@ impl Tool for Edit {
         if ops.is_some() && blocks.is_some() {
             return Err(format!("{name}: give `ops` or `blocks`, not both"));
         }
-        let given: Vec<&Value> = blocks.iter().flatten().chain(ops.iter().flatten().filter_map(|o| o.get("block"))).collect();
+        let given: Vec<&Value> =
+            blocks.iter().flatten().chain(ops.iter().flatten().filter_map(|o| o.get("block"))).collect();
         no_plan(given).map_err(|e| format!("{name}: {e}"))?;
         let title = title.map(|t| line(t, "the title")).transpose().map_err(|e| format!("{name}: {e}"))?;
         if title.as_deref() == Some("") {
@@ -598,7 +670,8 @@ impl Tool for SetStatus {
         let id = s(args, "experiment");
         let old = get(&home, &project, id).map_err(|e| format!("{name}: {e}"))?;
         let note = args.get("note").and_then(Value::as_str);
-        let x = set_status(&home, &project, id, s(args, "status"), note, runs_of(args, old.runs), &by).map_err(|e| format!("{name}: {e}"))?;
+        let x = set_status(&home, &project, id, s(args, "status"), note, runs_of(args, old.runs), &by)
+            .map_err(|e| format!("{name}: {e}"))?;
         Ok(format!("Experiment {} {:?} is {}.", x.id, x.title, x.state()))
     }
 }
@@ -667,7 +740,15 @@ mod tests {
         let h = home.path();
         let x = create(h, "p", "T", "Q", "s1", |x| {
             let mut page = x.page();
-            canvas::set_blocks(&mut page, &[json!({"type": "facts", "items": [{"label": "Setup", "value": "5 samples"}]}), json!({"type": "callout", "text": "Too early"})], &ctx, "s1")?;
+            canvas::set_blocks(
+                &mut page,
+                &[
+                    json!({"type": "facts", "items": [{"label": "Setup", "value": "5 samples"}]}),
+                    json!({"type": "callout", "text": "Too early"}),
+                ],
+                &ctx,
+                "s1",
+            )?;
             x.take_blocks(page);
             Ok(())
         })
@@ -676,7 +757,12 @@ mod tests {
         assert_eq!(x.blocks[1]["by"], json!("s1"));
         let (x, done) = change(h, "p", &x.id, "s2", |x| {
             let mut page = x.page();
-            let (d, _) = canvas::edit_blocks(&mut page, &[json!({"op": "replace_text", "id": "b2", "find": "Too early", "with": "Boltz wins", "v": 1})], &ctx, "s2")?;
+            let (d, _) = canvas::edit_blocks(
+                &mut page,
+                &[json!({"op": "replace_text", "id": "b2", "find": "Too early", "with": "Boltz wins", "v": 1})],
+                &ctx,
+                "s2",
+            )?;
             x.take_blocks(page);
             Ok(d)
         })

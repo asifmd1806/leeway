@@ -43,10 +43,7 @@ pub fn allowed(activity: &Value, path: &str) -> Result<PathBuf, String> {
     if !want.is_dir() {
         return Err(format!("{path} is not a folder"));
     }
-    let inside = roots(activity)
-        .iter()
-        .filter_map(|r| std::fs::canonicalize(r).ok())
-        .any(|r| want.starts_with(&r));
+    let inside = roots(activity).iter().filter_map(|r| std::fs::canonicalize(r).ok()).any(|r| want.starts_with(&r));
     if !inside {
         return Err(format!("{path} is not one of this session's folders"));
     }
@@ -90,7 +87,8 @@ mod tests {
             std::fs::create_dir_all(&d).unwrap();
             d
         };
-        let (work, src, session, memory, home, other) = (p("work"), p("src"), p("s/1"), p("mem"), p("home"), p("other"));
+        let (work, src, session, memory, home, other) =
+            (p("work"), p("src"), p("s/1"), p("mem"), p("home"), p("other"));
         let nested = p("work/a/b");
         std::fs::write(home.join("AGENTS.md"), "x").unwrap();
         std::fs::write(work.join("file.txt"), "x").unwrap();

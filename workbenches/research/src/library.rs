@@ -103,7 +103,11 @@ fn notes_path(home: &Path, id: &str) -> PathBuf {
 }
 
 fn valid_id(id: &str) -> Result<(), String> {
-    if !id.is_empty() && id.len() <= 80 && id.chars().all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_' || c == '.') && !id.starts_with('.') {
+    if !id.is_empty()
+        && id.len() <= 80
+        && id.chars().all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_' || c == '.')
+        && !id.starts_with('.')
+    {
         Ok(())
     } else {
         Err(format!("{id:?} is not a paper in the library"))
@@ -112,7 +116,11 @@ fn valid_id(id: &str) -> Result<(), String> {
 
 /// Every paper, newest last.
 pub fn papers(home: &Path) -> Vec<Paper> {
-    std::fs::read_to_string(file(home)).ok().and_then(|t| serde_json::from_str::<File>(&t).ok()).map(|f| f.papers).unwrap_or_default()
+    std::fs::read_to_string(file(home))
+        .ok()
+        .and_then(|t| serde_json::from_str::<File>(&t).ok())
+        .map(|f| f.papers)
+        .unwrap_or_default()
 }
 
 pub fn get(home: &Path, id: &str) -> Result<Paper, String> {
@@ -122,7 +130,8 @@ pub fn get(home: &Path, id: &str) -> Result<Paper, String> {
 pub(crate) fn write_atomic(path: &Path, bytes: &[u8]) -> Result<(), String> {
     let parent = path.parent().ok_or("no folder")?;
     std::fs::create_dir_all(parent).map_err(|e| format!("can't make {}: {e}", parent.display()))?;
-    let tmp = parent.join(format!(".{}.{}.tmp", path.file_name().unwrap_or_default().to_string_lossy(), std::process::id()));
+    let tmp =
+        parent.join(format!(".{}.{}.tmp", path.file_name().unwrap_or_default().to_string_lossy(), std::process::id()));
     std::fs::write(&tmp, bytes).map_err(|e| format!("can't write {}: {e}", tmp.display()))?;
     std::fs::rename(&tmp, path).map_err(|e| format!("can't write {}: {e}", path.display()))
 }
@@ -142,7 +151,11 @@ pub(crate) fn lock_in<T>(d: &Path, what: &str, f: impl FnOnce() -> Result<T, Str
         match std::fs::create_dir(&lock) {
             Ok(()) => break,
             Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {
-                let stale = std::fs::metadata(&lock).and_then(|m| m.modified()).ok().and_then(|t| t.elapsed().ok()).is_some_and(|a| a > Duration::from_secs(30));
+                let stale = std::fs::metadata(&lock)
+                    .and_then(|m| m.modified())
+                    .ok()
+                    .and_then(|t| t.elapsed().ok())
+                    .is_some_and(|a| a > Duration::from_secs(30));
                 if stale {
                     let _ = std::fs::remove_dir(&lock);
                 } else if start.elapsed() > Duration::from_secs(10) {
@@ -174,7 +187,8 @@ fn new_id(arxiv: &str) -> String {
         return format!("arxiv-{}", arxiv.replace('/', "_"));
     }
     let t = now();
-    let nanos = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.subsec_nanos()).unwrap_or(0);
+    let nanos =
+        std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.subsec_nanos()).unwrap_or(0);
     format!("p-{}-{:06x}", t as u64, (nanos ^ std::process::id()) & 0xffffff)
 }
 
@@ -182,7 +196,12 @@ fn new_id(arxiv: &str) -> String {
 fn make_key(d: &Details, taken: &[String]) -> String {
     let family = d.authors.first().map(|a| family_name(a)).unwrap_or_default();
     let clean = |s: &str| s.chars().filter(|c| c.is_ascii_alphanumeric()).collect::<String>().to_lowercase();
-    let word = d.title.split_whitespace().map(clean).find(|w| w.len() > 3 && !["with", "from", "that", "this", "into", "towards", "toward"].contains(&w.as_str())).unwrap_or_default();
+    let word = d
+        .title
+        .split_whitespace()
+        .map(clean)
+        .find(|w| w.len() > 3 && !["with", "from", "that", "this", "into", "towards", "toward"].contains(&w.as_str()))
+        .unwrap_or_default();
     let mut base = format!("{}{}{}", clean(&family), d.year.map(|y| y.to_string()).unwrap_or_default(), word);
     if base.is_empty() {
         base = "paper".into();
@@ -209,14 +228,28 @@ fn family_name(author: &str) -> String {
 
 /// The library entry that is the same paper as `d` (same arXiv id or DOI), if there is one.
 fn same(list: &[Paper], d: &Details) -> Option<usize> {
-    list.iter().position(|p| (!d.arxiv.is_empty() && p.arxiv.eq_ignore_ascii_case(&d.arxiv)) || (!d.doi.is_empty() && p.doi.eq_ignore_ascii_case(&d.doi)))
+    list.iter().position(|p| {
+        (!d.arxiv.is_empty() && p.arxiv.eq_ignore_ascii_case(&d.arxiv))
+            || (!d.doi.is_empty() && p.doi.eq_ignore_ascii_case(&d.doi))
+    })
 }
 
 /// Add a paper, with its PDF when given, and pin it in `pin` (a project id) when given. A paper already in the
 /// library (same arXiv id or DOI) is kept, and gets the PDF and the pin. Returns the paper and whether it was new.
-pub fn add(home: &Path, mut d: Details, source: &str, pdf: Option<&[u8]>, pin: Option<&str>) -> Result<(Paper, bool), String> {
+pub fn add(
+    home: &Path,
+    mut d: Details,
+    source: &str,
+    pdf: Option<&[u8]>,
+    pin: Option<&str>,
+) -> Result<(Paper, bool), String> {
     d.title = d.title.split_whitespace().collect::<Vec<_>>().join(" ");
-    d.authors = d.authors.iter().map(|a| a.split_whitespace().collect::<Vec<_>>().join(" ")).filter(|a| !a.is_empty()).collect();
+    d.authors = d
+        .authors
+        .iter()
+        .map(|a| a.split_whitespace().collect::<Vec<_>>().join(" "))
+        .filter(|a| !a.is_empty())
+        .collect();
     if d.title.is_empty() {
         return Err("a paper needs a title".into());
     }
@@ -412,7 +445,17 @@ pub fn search(home: &Path, query: &str, project: Option<&str>) -> Vec<Paper> {
     let mut list: Vec<Paper> = papers(home)
         .into_iter()
         .filter(|p| {
-            let hay = format!("{} {} {} {} {} {} {}", p.title, p.authors.join(" "), p.venue, p.year.map(|y| y.to_string()).unwrap_or_default(), p.arxiv, p.doi, p.key).to_lowercase();
+            let hay = format!(
+                "{} {} {} {} {} {} {}",
+                p.title,
+                p.authors.join(" "),
+                p.venue,
+                p.year.map(|y| y.to_string()).unwrap_or_default(),
+                p.arxiv,
+                p.doi,
+                p.key
+            )
+            .to_lowercase();
             words.iter().all(|w| hay.contains(w.as_str()))
         })
         .collect();
@@ -423,7 +466,9 @@ pub fn search(home: &Path, query: &str, project: Option<&str>) -> Vec<Paper> {
 /// Pinned in `project` first, then the rest; newest first within each.
 pub fn sort(list: &mut [Paper], project: Option<&str>) {
     let pinned = |p: &Paper| project.is_some_and(|pr| p.pins.iter().any(|x| x == pr));
-    list.sort_by(|a, b| pinned(b).cmp(&pinned(a)).then(b.added.partial_cmp(&a.added).unwrap_or(std::cmp::Ordering::Equal)));
+    list.sort_by(|a, b| {
+        pinned(b).cmp(&pinned(a)).then(b.added.partial_cmp(&a.added).unwrap_or(std::cmp::Ordering::Equal))
+    });
 }
 
 /// "Vaswani et al.", "Buttenschoen, Morris, Deane", "Chai Discovery".
@@ -439,7 +484,13 @@ pub fn short_authors(authors: &[String]) -> String {
 // ---- BibTeX ---------------------------------------------------------------------------------------------------------
 
 fn bib_escape(s: &str) -> String {
-    s.replace('\\', "\\textbackslash{}").replace('{', "\\{").replace('}', "\\}").replace('&', "\\&").replace('%', "\\%").replace('#', "\\#").replace('_', "\\_")
+    s.replace('\\', "\\textbackslash{}")
+        .replace('{', "\\{")
+        .replace('}', "\\}")
+        .replace('&', "\\&")
+        .replace('%', "\\%")
+        .replace('#', "\\#")
+        .replace('_', "\\_")
 }
 
 /// The paper as a BibTeX entry.
@@ -447,7 +498,10 @@ pub fn bibtex(p: &Paper) -> String {
     let kind = if p.venue.is_empty() || p.venue.eq_ignore_ascii_case("arxiv") { "misc" } else { "article" };
     let mut fields = vec![("title".to_string(), format!("{{{}}}", bib_escape(&p.title)))];
     if !p.authors.is_empty() {
-        fields.push(("author".into(), format!("{{{}}}", p.authors.iter().map(|a| bib_escape(a)).collect::<Vec<_>>().join(" and "))));
+        fields.push((
+            "author".into(),
+            format!("{{{}}}", p.authors.iter().map(|a| bib_escape(a)).collect::<Vec<_>>().join(" and ")),
+        ));
     }
     if let Some(y) = p.year {
         fields.push(("year".into(), format!("{{{y}}}")));
@@ -500,27 +554,52 @@ pub fn parse_ref(s: &str) -> Option<Ref> {
         .unwrap_or(s);
     let id = tail.trim().trim_end_matches(".pdf").split(['?', '#']).next().unwrap_or("");
     let id = match id.rfind('v') {
-        Some(i) if i > 0 && id[i + 1..].chars().all(|c| c.is_ascii_digit()) && !id[i + 1..].is_empty() && id[..i].chars().last().is_some_and(|c| c.is_ascii_digit()) => &id[..i],
+        Some(i)
+            if i > 0
+                && id[i + 1..].chars().all(|c| c.is_ascii_digit())
+                && !id[i + 1..].is_empty()
+                && id[..i].chars().last().is_some_and(|c| c.is_ascii_digit()) =>
+        {
+            &id[..i]
+        }
         _ => id,
     };
     let new_style = {
         let mut parts = id.split('.');
         let (a, b) = (parts.next().unwrap_or(""), parts.next().unwrap_or(""));
-        parts.next().is_none() && a.len() == 4 && a.chars().all(|c| c.is_ascii_digit()) && (4..=5).contains(&b.len()) && b.chars().all(|c| c.is_ascii_digit())
+        parts.next().is_none()
+            && a.len() == 4
+            && a.chars().all(|c| c.is_ascii_digit())
+            && (4..=5).contains(&b.len())
+            && b.chars().all(|c| c.is_ascii_digit())
     };
-    let old_style = id.split_once('/').is_some_and(|(a, b)| !a.is_empty() && a.chars().all(|c| c.is_ascii_lowercase() || c == '-' || c == '.') && b.len() == 7 && b.chars().all(|c| c.is_ascii_digit()));
+    let old_style = id.split_once('/').is_some_and(|(a, b)| {
+        !a.is_empty()
+            && a.chars().all(|c| c.is_ascii_lowercase() || c == '-' || c == '.')
+            && b.len() == 7
+            && b.chars().all(|c| c.is_ascii_digit())
+    });
     (new_style || old_style).then(|| Ref::Arxiv(id.to_string()))
 }
 
 /// Where arXiv and Crossref are: `LEEWAY_ARXIV_URL` and `LEEWAY_CROSSREF_URL` change them (for tests).
 fn arxiv_api() -> String {
-    std::env::var("LEEWAY_ARXIV_URL").ok().filter(|u| !u.trim().is_empty()).unwrap_or_else(|| "https://export.arxiv.org".into())
+    std::env::var("LEEWAY_ARXIV_URL")
+        .ok()
+        .filter(|u| !u.trim().is_empty())
+        .unwrap_or_else(|| "https://export.arxiv.org".into())
 }
 fn arxiv_pdf_base() -> String {
-    std::env::var("LEEWAY_ARXIV_URL").ok().filter(|u| !u.trim().is_empty()).unwrap_or_else(|| "https://arxiv.org".into())
+    std::env::var("LEEWAY_ARXIV_URL")
+        .ok()
+        .filter(|u| !u.trim().is_empty())
+        .unwrap_or_else(|| "https://arxiv.org".into())
 }
 fn crossref_api() -> String {
-    std::env::var("LEEWAY_CROSSREF_URL").ok().filter(|u| !u.trim().is_empty()).unwrap_or_else(|| "https://api.crossref.org".into())
+    std::env::var("LEEWAY_CROSSREF_URL")
+        .ok()
+        .filter(|u| !u.trim().is_empty())
+        .unwrap_or_else(|| "https://api.crossref.org".into())
 }
 
 fn agent(url: &str, timeout_s: u64) -> ureq::Agent {
@@ -533,10 +612,17 @@ fn agent(url: &str, timeout_s: u64) -> ureq::Agent {
 }
 
 fn fetch(url: &str, timeout_s: u64, limit: u64) -> Result<Vec<u8>, String> {
-    match agent(url, timeout_s).get(url).set("User-Agent", &format!("leeway-research-workbench/{}", leeway_core::VERSION)).call() {
+    match agent(url, timeout_s)
+        .get(url)
+        .set("User-Agent", &format!("leeway-research-workbench/{}", leeway_core::VERSION))
+        .call()
+    {
         Ok(r) => {
             let mut bytes = vec![];
-            r.into_reader().take(limit + 1).read_to_end(&mut bytes).map_err(|e| format!("the answer from {url} broke off: {e}"))?;
+            r.into_reader()
+                .take(limit + 1)
+                .read_to_end(&mut bytes)
+                .map_err(|e| format!("the answer from {url} broke off: {e}"))?;
             if bytes.len() as u64 > limit {
                 return Err(format!("{url} is too big to keep"));
             }
@@ -570,7 +656,14 @@ fn between<'a>(xml: &'a str, tag: &str) -> Vec<&'a str> {
 }
 
 fn unxml(s: &str) -> String {
-    s.replace("&lt;", "<").replace("&gt;", ">").replace("&quot;", "\"").replace("&apos;", "'").replace("&amp;", "&").split_whitespace().collect::<Vec<_>>().join(" ")
+    s.replace("&lt;", "<")
+        .replace("&gt;", ">")
+        .replace("&quot;", "\"")
+        .replace("&apos;", "'")
+        .replace("&amp;", "&")
+        .split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ")
 }
 
 /// A paper's details from arXiv's Atom answer.
@@ -580,7 +673,8 @@ pub fn arxiv_details(xml: &str, id: &str) -> Result<Details, String> {
     if title.is_empty() || title.eq_ignore_ascii_case("error") {
         return Err(format!("arXiv has no paper {id}"));
     }
-    let authors = between(entry, "author").iter().filter_map(|a| between(a, "name").first().map(|n| unxml(n))).collect();
+    let authors =
+        between(entry, "author").iter().filter_map(|a| between(a, "name").first().map(|n| unxml(n))).collect();
     let year = between(entry, "published").first().and_then(|d| d.trim().get(..4)).and_then(|y| y.parse().ok());
     let venue = between(entry, "arxiv:journal_ref").first().map(|j| unxml(j)).unwrap_or_else(|| "arXiv".into());
     let doi = between(entry, "arxiv:doi").first().map(|d| unxml(d)).unwrap_or_default();
@@ -590,7 +684,14 @@ pub fn arxiv_details(xml: &str, id: &str) -> Result<Details, String> {
 /// A paper's details from Crossref's answer for a DOI.
 pub fn crossref_details(v: &Value, doi: &str) -> Result<Details, String> {
     let m = v.get("message").ok_or_else(|| format!("Crossref has no paper {doi}"))?;
-    let first = |k: &str| m.get(k).and_then(|x| x.as_array()).and_then(|a| a.first()).and_then(Value::as_str).map(unxml).unwrap_or_default();
+    let first = |k: &str| {
+        m.get(k)
+            .and_then(|x| x.as_array())
+            .and_then(|a| a.first())
+            .and_then(Value::as_str)
+            .map(unxml)
+            .unwrap_or_default()
+    };
     let title = first("title");
     if title.is_empty() {
         return Err(format!("Crossref has no title for {doi}"));
@@ -602,7 +703,8 @@ pub fn crossref_details(v: &Value, doi: &str) -> Result<Details, String> {
             a.iter()
                 .filter_map(|x| {
                     let given = x.get("given").and_then(Value::as_str).unwrap_or("");
-                    let family = x.get("family").and_then(Value::as_str).or_else(|| x.get("name").and_then(Value::as_str))?;
+                    let family =
+                        x.get("family").and_then(Value::as_str).or_else(|| x.get("name").and_then(Value::as_str))?;
                     Some(format!("{given} {family}").trim().to_string())
                 })
                 .collect()
@@ -612,7 +714,15 @@ pub fn crossref_details(v: &Value, doi: &str) -> Result<Details, String> {
         .iter()
         .find_map(|k| m.get(*k)?.get("date-parts")?.get(0)?.get(0)?.as_u64())
         .and_then(|y| u32::try_from(y).ok());
-    Ok(Details { title, authors, year, venue: first("container-title"), arxiv: String::new(), doi: doi.to_string(), url: format!("https://doi.org/{doi}") })
+    Ok(Details {
+        title,
+        authors,
+        year,
+        venue: first("container-title"),
+        arxiv: String::new(),
+        doi: doi.to_string(),
+        url: format!("https://doi.org/{doi}"),
+    })
 }
 
 /// Look a reference up: arXiv's API for an arXiv id, Crossref for a DOI.
@@ -625,7 +735,8 @@ pub fn lookup(r: &Ref) -> Result<Details, String> {
         }
         Ref::Doi(doi) => {
             let url = format!("{}/works/{}", crossref_api(), doi.replace(' ', "%20"));
-            let v: Value = serde_json::from_slice(&fetch(&url, 20, 4 * 1024 * 1024)?).map_err(|e| format!("Crossref's answer: {e}"))?;
+            let v: Value = serde_json::from_slice(&fetch(&url, 20, 4 * 1024 * 1024)?)
+                .map_err(|e| format!("Crossref's answer: {e}"))?;
             crossref_details(&v, doi)
         }
     }
@@ -646,7 +757,12 @@ mod tests {
     use super::*;
 
     fn d(title: &str, authors: &[&str], year: u32) -> Details {
-        Details { title: title.into(), authors: authors.iter().map(|a| a.to_string()).collect(), year: Some(year), ..Details::default() }
+        Details {
+            title: title.into(),
+            authors: authors.iter().map(|a| a.to_string()).collect(),
+            year: Some(year),
+            ..Details::default()
+        }
     }
 
     #[test]
@@ -656,7 +772,10 @@ mod tests {
         assert_eq!(parse_ref("arxiv.org/pdf/1706.03762.pdf"), Some(Ref::Arxiv("1706.03762".into())));
         assert_eq!(parse_ref("https://www.alphaxiv.org/abs/2502.12345"), Some(Ref::Arxiv("2502.12345".into())));
         assert_eq!(parse_ref("arXiv:hep-th/9901001"), Some(Ref::Arxiv("hep-th/9901001".into())));
-        assert_eq!(parse_ref("https://doi.org/10.1038/s41586-024-07487-w"), Some(Ref::Doi("10.1038/s41586-024-07487-w".into())));
+        assert_eq!(
+            parse_ref("https://doi.org/10.1038/s41586-024-07487-w"),
+            Some(Ref::Doi("10.1038/s41586-024-07487-w".into()))
+        );
         assert_eq!(parse_ref("10.1126/science.ade2574"), Some(Ref::Doi("10.1126/science.ade2574".into())));
         assert_eq!(parse_ref("protein folding"), None);
         assert_eq!(parse_ref("1234.5"), None);
@@ -666,7 +785,8 @@ mod tests {
     fn papers_are_added_once_pinned_per_project_and_cited() {
         let h = tempfile::tempdir().unwrap();
         let home = h.path();
-        let mut a = d("Attention is all you need", &["Ashish Vaswani", "Noam Shazeer", "Niki Parmar", "Jakob Uszkoreit"], 2017);
+        let mut a =
+            d("Attention is all you need", &["Ashish Vaswani", "Noam Shazeer", "Niki Parmar", "Jakob Uszkoreit"], 2017);
         a.arxiv = "1706.03762".into();
         a.venue = "NeurIPS".into();
         let (p, fresh) = add(home, a.clone(), "arxiv", None, Some("proj-1")).unwrap();
@@ -680,7 +800,14 @@ mod tests {
         assert_eq!(again.pins, vec!["proj-1", "proj-2"]);
         assert!(again.pdf && pdf_path(home, &p.id).is_file());
 
-        let (b, _) = add(home, d("Highly accurate protein structure prediction with AlphaFold", &["John Jumper"], 2021), "manual", None, None).unwrap();
+        let (b, _) = add(
+            home,
+            d("Highly accurate protein structure prediction with AlphaFold", &["John Jumper"], 2021),
+            "manual",
+            None,
+            None,
+        )
+        .unwrap();
         assert_eq!(papers(home).len(), 2);
         // Pinned in the project first, then newest first.
         let order: Vec<String> = search(home, "", Some("proj-1")).into_iter().map(|p| p.id).collect();
@@ -741,7 +868,10 @@ mod tests {
         let v = json!({"message": {"title": ["Evolutionary-scale prediction"], "author": [{"given": "Zeming", "family": "Lin"}],
             "issued": {"date-parts": [[2023, 3]]}, "container-title": ["Science"]}});
         let c = crossref_details(&v, "10.1126/science.ade2574").unwrap();
-        assert_eq!((c.title.as_str(), c.year, c.venue.as_str()), ("Evolutionary-scale prediction", Some(2023), "Science"));
+        assert_eq!(
+            (c.title.as_str(), c.year, c.venue.as_str()),
+            ("Evolutionary-scale prediction", Some(2023), "Science")
+        );
         assert_eq!(c.authors, vec!["Zeming Lin"]);
     }
 }

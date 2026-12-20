@@ -118,7 +118,8 @@ fn tab_for(args: &Value, owner: &Owner) -> Result<String, String> {
         b.select(&owner.session, id).map_err(|e| e.to_string())?;
         return Ok(id.to_string());
     }
-    b.current(&owner.session).ok_or_else(|| "No browser tab is open in this chat; open a page with browser_navigate first.".into())
+    b.current(&owner.session)
+        .ok_or_else(|| "No browser tab is open in this chat; open a page with browser_navigate first.".into())
 }
 
 fn tab_param() -> Value {
@@ -130,7 +131,11 @@ fn after_load(tab: &str, ctx: &ToolContext<'_>) -> Result<String, String> {
     let b = global();
     b.wait_loaded(tab, LOAD_WAIT, &ctx.cancel);
     let t = b.tab(tab).ok_or("The tab closed.")?;
-    let head = if t.loading { format!("Tab {}: {} is still loading; this is what it shows so far.\n", t.id, t.url) } else { format!("Tab {}: {}\n", t.id, t.url) };
+    let head = if t.loading {
+        format!("Tab {}: {} is still loading; this is what it shows so far.\n", t.id, t.url)
+    } else {
+        format!("Tab {}: {}\n", t.id, t.url)
+    };
     Ok(format!("{head}{}{}", downloaded(tab, ctx), b.snapshot(tab).map_err(|e| e.to_string())?))
 }
 
@@ -138,7 +143,9 @@ fn after_load(tab: &str, ctx: &ToolContext<'_>) -> Result<String, String> {
 /// nothing. One that Chrome hasn't announced yet comes with the next call.
 fn downloaded(tab: &str, ctx: &ToolContext<'_>) -> String {
     let new = global().new_downloads(tab, Duration::ZERO, Duration::from_secs(30), &ctx.cancel);
-    new.iter().map(|d| format!("Downloaded: {}. Copy it into the project with browser_downloads.\n", d.line())).collect()
+    new.iter()
+        .map(|d| format!("Downloaded: {}. Copy it into the project with browser_downloads.\n", d.line()))
+        .collect()
 }
 
 /// After acting in a page: wait for a page it opened, or a moment for the page to answer, then read it.
@@ -155,7 +162,12 @@ fn after_act(tab: &str, ctx: &ToolContext<'_>, done: &str) -> Result<String, Str
 
 /// The tab to act in, once the person has handed it back and no dialog is in the way, with the panel saying
 /// what the agent does there.
-fn act_on(args: &Value, ctx: &ToolContext<'_>, name: &str, dialog_ok: bool) -> Result<(String, crate::browser::Busy), String> {
+fn act_on(
+    args: &Value,
+    ctx: &ToolContext<'_>,
+    name: &str,
+    dialog_ok: bool,
+) -> Result<(String, crate::browser::Busy), String> {
     let owner = owner(ctx)?;
     let tab = tab_for(args, &owner)?;
     let b = global();
@@ -207,7 +219,12 @@ impl Tool for Navigate {
     }
 
     fn call(&self, args: &Value, ctx: &ToolContext<'_>) -> Result<String, String> {
-        let url = args.get("url").and_then(Value::as_str).map(str::trim).filter(|u| !u.is_empty()).ok_or("browser_navigate needs a url")?;
+        let url = args
+            .get("url")
+            .and_then(Value::as_str)
+            .map(str::trim)
+            .filter(|u| !u.is_empty())
+            .ok_or("browser_navigate needs a url")?;
         let owner = owner(ctx)?;
         let b = global();
         let new_tab = args.get("new_tab").and_then(Value::as_bool).unwrap_or(false);
@@ -229,7 +246,11 @@ impl Tool for History {
             "browser_forward" => "Go forward again in a browser tab",
             _ => "Reload the page in a browser tab",
         };
-        ToolSpec { name: self.0.into(), description: format!("{what}, and read the page it shows."), parameters: json!({"type": "object", "properties": {"tab": tab_param()}}) }
+        ToolSpec {
+            name: self.0.into(),
+            description: format!("{what}, and read the page it shows."),
+            parameters: json!({"type": "object", "properties": {"tab": tab_param()}}),
+        }
     }
 
     fn call(&self, args: &Value, ctx: &ToolContext<'_>) -> Result<String, String> {
@@ -319,7 +340,11 @@ impl Tool for Wait {
         let b = global();
         let appear = args.get("text").and_then(Value::as_str).filter(|s| !s.is_empty());
         let gone = args.get("gone").and_then(Value::as_str).filter(|s| !s.is_empty());
-        let secs = args.get("seconds").and_then(Value::as_f64).unwrap_or(if appear.is_some() || gone.is_some() { 10.0 } else { 2.0 }).clamp(0.0, 30.0);
+        let secs = args
+            .get("seconds")
+            .and_then(Value::as_f64)
+            .unwrap_or(if appear.is_some() || gone.is_some() { 10.0 } else { 2.0 })
+            .clamp(0.0, 30.0);
         let deadline = Instant::now() + Duration::from_secs_f64(secs);
         let mut met = appear.is_none() && gone.is_none();
         while Instant::now() < deadline && !ctx.cancel.load(Ordering::Relaxed) {
@@ -405,7 +430,11 @@ impl Tool for Tabs {
                     .map(|t| {
                         let id = t["id"].as_str().unwrap_or("");
                         let mark = if current.as_deref() == Some(id) { " (in use)" } else { "" };
-                        format!("{id}{mark}: {} — {}", t["title"].as_str().unwrap_or(""), t["url"].as_str().unwrap_or(""))
+                        format!(
+                            "{id}{mark}: {} — {}",
+                            t["title"].as_str().unwrap_or(""),
+                            t["url"].as_str().unwrap_or("")
+                        )
                     })
                     .collect::<Vec<_>>()
                     .join("\n"))
@@ -516,16 +545,23 @@ impl Tool for Act {
                     let button = args.get("button").and_then(Value::as_str).unwrap_or("left");
                     let button = if ["left", "right", "middle"].contains(&button) { button } else { "left" };
                     let double = args.get("double").and_then(Value::as_bool).unwrap_or(false);
-                    let mods = args.get("modifiers").and_then(Value::as_array).into_iter().flatten().filter_map(Value::as_str).fold(0, |m, k| {
-                        m | match k {
-                            "Alt" => 1,
-                            "Control" => 2,
-                            "Meta" => 4,
-                            "Shift" => 8,
-                            _ => 0,
-                        }
-                    });
-                    let r = b.click(&tab, str_arg(args, "ref")?, button, if double { 2 } else { 1 }, mods).map_err(e)?;
+                    let mods = args
+                        .get("modifiers")
+                        .and_then(Value::as_array)
+                        .into_iter()
+                        .flatten()
+                        .filter_map(Value::as_str)
+                        .fold(0, |m, k| {
+                            m | match k {
+                                "Alt" => 1,
+                                "Control" => 2,
+                                "Meta" => 4,
+                                "Shift" => 8,
+                                _ => 0,
+                            }
+                        });
+                    let r =
+                        b.click(&tab, str_arg(args, "ref")?, button, if double { 2 } else { 1 }, mods).map_err(e)?;
                     format!("{} {}.", if double { "Double-clicked" } else { "Clicked" }, said(&r))
                 }
                 "browser_hover" => format!("Pointing at {}.", said(&b.hover(&tab, str_arg(args, "ref")?).map_err(e)?)),
@@ -556,15 +592,28 @@ impl Tool for Act {
                         let rf = b.find_ref(&tab, r).map_err(e)?;
                         let line = match rf.role.as_str() {
                             "checkbox" | "radio" | "switch" | "menuitemcheckbox" | "menuitemradio" => {
-                                let on = matches!(value.trim().to_lowercase().as_str(), "true" | "yes" | "on" | "1" | "checked");
+                                let on = matches!(
+                                    value.trim().to_lowercase().as_str(),
+                                    "true" | "yes" | "on" | "1" | "checked"
+                                );
                                 let (rf, changed) = b.set_checked(&tab, r, on).map_err(e)?;
-                                format!("{} {}{}", if on { "ticked" } else { "unticked" }, said(&rf), if changed { "" } else { " (already)" })
+                                format!(
+                                    "{} {}{}",
+                                    if on { "ticked" } else { "unticked" },
+                                    said(&rf),
+                                    if changed { "" } else { " (already)" }
+                                )
                             }
-                            "combobox" | "listbox" | "PopUpButton" => match b.pick(&tab, r, std::slice::from_ref(&value)) {
-                                Ok((rf, picked)) => format!("picked {:?} in {}", picked.join(", "), said(&rf)),
-                                // A combobox that's a text field with suggestions: type into it.
-                                Err(_) => format!("filled {}", said(&b.type_into(&tab, r, &value, false, false).map_err(e)?)),
-                            },
+                            "combobox" | "listbox" | "PopUpButton" => {
+                                match b.pick(&tab, r, std::slice::from_ref(&value)) {
+                                    Ok((rf, picked)) => format!("picked {:?} in {}", picked.join(", "), said(&rf)),
+                                    // A combobox that's a text field with suggestions: type into it.
+                                    Err(_) => format!(
+                                        "filled {}",
+                                        said(&b.type_into(&tab, r, &value, false, false).map_err(e)?)
+                                    ),
+                                }
+                            }
                             _ => format!("filled {}", said(&b.type_into(&tab, r, &value, false, false).map_err(e)?)),
                         };
                         lines.push(line);
@@ -572,12 +621,22 @@ impl Tool for Act {
                     format!("Filled in the form: {}.", lines.join("; "))
                 }
                 "browser_select" => {
-                    let values: Vec<String> = args.get("values").and_then(Value::as_array).into_iter().flatten().map(|v| v.as_str().map(str::to_string).unwrap_or_else(|| v.to_string())).collect();
+                    let values: Vec<String> = args
+                        .get("values")
+                        .and_then(Value::as_array)
+                        .into_iter()
+                        .flatten()
+                        .map(|v| v.as_str().map(str::to_string).unwrap_or_else(|| v.to_string()))
+                        .collect();
                     if values.is_empty() {
                         return Err("browser_select needs values".into());
                     }
                     let (r, picked) = b.pick(&tab, str_arg(args, "ref")?, &values).map_err(e)?;
-                    format!("Picked {} in {}.", picked.iter().map(|p| format!("{p:?}")).collect::<Vec<_>>().join(", "), said(&r))
+                    format!(
+                        "Picked {} in {}.",
+                        picked.iter().map(|p| format!("{p:?}")).collect::<Vec<_>>().join(", "),
+                        said(&r)
+                    )
                 }
                 "browser_press_key" => {
                     let key = str_arg(args, "key")?;
@@ -625,12 +684,21 @@ impl Tool for Act {
 
 /// The files to upload: in the project's folders or this chat's downloads, and only those.
 fn upload_files(args: &Value, owner: &Owner, ctx: &ToolContext<'_>) -> Result<Vec<std::path::PathBuf>, String> {
-    let names: Vec<&str> = args.get("files").and_then(Value::as_array).into_iter().flatten().filter_map(Value::as_str).map(str::trim).filter(|f| !f.is_empty()).collect();
+    let names: Vec<&str> = args
+        .get("files")
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+        .filter_map(Value::as_str)
+        .map(str::trim)
+        .filter(|f| !f.is_empty())
+        .collect();
     if names.is_empty() {
         return Err("browser_upload needs files".into());
     }
     let downloads = crate::browser::files_folder(&owner.session);
-    let roots: Vec<std::path::PathBuf> = owner.folders.iter().chain(std::iter::once(&downloads)).filter_map(|d| d.canonicalize().ok()).collect();
+    let roots: Vec<std::path::PathBuf> =
+        owner.folders.iter().chain(std::iter::once(&downloads)).filter_map(|d| d.canonicalize().ok()).collect();
     names
         .iter()
         .map(|f| {
@@ -690,9 +758,10 @@ impl Tool for Downloads {
     fn spec(&self) -> ToolSpec {
         ToolSpec {
             name: "browser_downloads".into(),
-            description: "The files pages downloaded in this chat (they're kept in the chat's own folder, up to 200 MB \
+            description:
+                "The files pages downloaded in this chat (they're kept in the chat's own folder, up to 200 MB \
                           each), or copy one into the project with action save."
-                .into(),
+                    .into(),
             parameters: json!({"type": "object", "properties": {
                 "action": {"type": "string", "enum": ["list", "save"], "description": "list (if left out) or save."},
                 "name": {"type": "string", "description": "For save: the download's name, as the list gives it."},
@@ -711,11 +780,19 @@ impl Tool for Downloads {
             return Ok(all.iter().map(|d| format!("- {}", d.line())).collect::<Vec<_>>().join("\n"));
         }
         let name = str_arg(args, "name")?;
-        let d = all.iter().rev().find(|d| d.state == "done" && (d.name == name || d.path.as_ref().is_some_and(|p| p.file_name().is_some_and(|n| n == name))));
-        let from = d.and_then(|d| d.path.clone()).filter(|p| p.is_file()).ok_or_else(|| format!("No finished download named {name}; browser_downloads lists them."))?;
+        let d = all.iter().rev().find(|d| {
+            d.state == "done"
+                && (d.name == name || d.path.as_ref().is_some_and(|p| p.file_name().is_some_and(|n| n == name)))
+        });
+        let from = d
+            .and_then(|d| d.path.clone())
+            .filter(|p| p.is_file())
+            .ok_or_else(|| format!("No finished download named {name}; browser_downloads lists them."))?;
         let to = args.get("to").and_then(Value::as_str).map(str::trim).filter(|s| !s.is_empty()).unwrap_or(name);
         let rel = std::path::Path::new(to);
-        if rel.is_absolute() || rel.components().any(|c| !matches!(c, std::path::Component::Normal(_) | std::path::Component::CurDir)) {
+        if rel.is_absolute()
+            || rel.components().any(|c| !matches!(c, std::path::Component::Normal(_) | std::path::Component::CurDir))
+        {
             return Err("to is a path inside the project's folder, like docs/report.pdf.".into());
         }
         let dest = ctx.workdir.join(rel);
@@ -726,7 +803,10 @@ impl Tool for Downloads {
             std::fs::create_dir_all(parent).map_err(|e| e.to_string())?;
         }
         std::fs::copy(&from, &dest).map_err(|e| format!("Couldn't copy it: {e}"))?;
-        Ok(format!("Copied {} to {to} in the project.", from.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default()))
+        Ok(format!(
+            "Copied {} to {to} in the project.",
+            from.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default()
+        ))
     }
 
     fn reads_only(&self, args: &Value) -> bool {
@@ -763,7 +843,11 @@ impl Tool for Script {
         let b = global();
         let r = args.get("ref").and_then(Value::as_str).filter(|s| !s.trim().is_empty());
         let v = b.run_script(&tab, code, r).map_err(|e| format!("The script failed: {e}"))?;
-        let mut out = if v.is_null() { "undefined (or null)".to_string() } else { serde_json::to_string_pretty(&v).unwrap_or_default() };
+        let mut out = if v.is_null() {
+            "undefined (or null)".to_string()
+        } else {
+            serde_json::to_string_pretty(&v).unwrap_or_default()
+        };
         if out.len() > 20_000 {
             let mut cut = 20_000;
             while !out.is_char_boundary(cut) {
@@ -822,7 +906,12 @@ impl Tool for Emulate {
         let scheme = args.get("color_scheme").and_then(Value::as_str);
         b.emulate(&tab, size, scheme).map_err(|e| e.to_string())?;
         let mut done = match size {
-            Some(s) => format!("The page is {}×{}{} now.", s.width, s.height, if s.mobile { " with touch, like a phone or tablet" } else { "" }),
+            Some(s) => format!(
+                "The page is {}×{}{} now.",
+                s.width,
+                s.height,
+                if s.mobile { " with touch, like a phone or tablet" } else { "" }
+            ),
             None => "The page takes the panel's size again.".into(),
         };
         if let Some(s) = scheme {
@@ -861,10 +950,12 @@ impl Tool for Screenshot {
         // Under .state, so the picture isn't kept as one of the chat's artifacts.
         let dir = ctx.session_dir.join(".state").join("browser");
         std::fs::create_dir_all(&dir).map_err(|e| format!("couldn't keep the picture: {e}"))?;
-        let stamp = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_millis()).unwrap_or(0);
+        let stamp =
+            std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_millis()).unwrap_or(0);
         let path = dir.join(format!("{tab}-{stamp}.png"));
         std::fs::write(&path, &png).map_err(|e| format!("couldn't keep the picture: {e}"))?;
-        leeway_core::artifact::attach(ctx.session_dir, &[path.display().to_string()]).map_err(|e| format!("couldn't show the picture: {e}"))?;
+        leeway_core::artifact::attach(ctx.session_dir, &[path.display().to_string()])
+            .map_err(|e| format!("couldn't show the picture: {e}"))?;
         let (w, h) = png_size(&png).unwrap_or((0, 0));
         let t = b.tab(&tab).ok_or("The tab closed.")?;
         let what = match (r, full) {
@@ -955,7 +1046,11 @@ impl Tool for Network {
         let filter = args.get("filter").and_then(Value::as_str).unwrap_or("");
         let lines = b.network(&tab, filter);
         if lines.is_empty() {
-            return Ok(format!("Tab {}: no requests{}.", t.id, if filter.is_empty() { String::new() } else { format!(" to addresses with {filter:?}") }));
+            return Ok(format!(
+                "Tab {}: no requests{}.",
+                t.id,
+                if filter.is_empty() { String::new() } else { format!(" to addresses with {filter:?}") }
+            ));
         }
         let shown = lines.len().min(150);
         let mut out = lines[lines.len() - shown..].join("\n");
@@ -973,10 +1068,15 @@ impl Tool for Network {
 // ---- what a call is about to do, in words --------------------------------------------------------------------------
 
 fn host_of(url: &str) -> String {
-    url::Url::parse(url).ok().and_then(|u| u.host_str().map(|h| match u.port() {
-        Some(p) => format!("{h}:{p}"),
-        None => h.to_string(),
-    })).unwrap_or_else(|| url.to_string())
+    url::Url::parse(url)
+        .ok()
+        .and_then(|u| {
+            u.host_str().map(|h| match u.port() {
+                Some(p) => format!("{h}:{p}"),
+                None => h.to_string(),
+            })
+        })
+        .unwrap_or_else(|| url.to_string())
 }
 
 fn quoted(s: &str, n: usize) -> String {
@@ -1008,7 +1108,11 @@ pub fn describe_text(session: &str, tool: &str, args: &Value) -> Option<String> 
     };
     let s = |k: &str| args.get(k).and_then(Value::as_str).unwrap_or("");
     Some(match tool {
-        "browser_navigate" => format!("Open **{}**{}", quoted(s("url"), 120), if args.get("new_tab").and_then(Value::as_bool).unwrap_or(false) { " in a new tab" } else { "" }),
+        "browser_navigate" => format!(
+            "Open **{}**{}",
+            quoted(s("url"), 120),
+            if args.get("new_tab").and_then(Value::as_bool).unwrap_or(false) { " in a new tab" } else { "" }
+        ),
         "browser_back" => format!("Go back{on}"),
         "browser_forward" => format!("Go forward{on}"),
         "browser_reload" => format!("Reload the page{on}"),
@@ -1041,31 +1145,72 @@ pub fn describe_text(session: &str, tool: &str, args: &Value) -> Option<String> 
             if args.get("submit").and_then(Value::as_bool).unwrap_or(false) { ", then press Enter" } else { "" }
         ),
         "browser_fill_form" => {
-            let names: Vec<String> = args.get("fields").and_then(Value::as_array).into_iter().flatten().map(|f| {
-                let r = f["ref"].as_str().unwrap_or("");
-                t.as_ref().and_then(|t| t.refs.iter().find(|x| x.id == r)).map(|x| if x.name.is_empty() { x.id.clone() } else { quoted(&x.name, 40) }).unwrap_or_else(|| r.to_string())
-            }).collect();
-            format!("Fill in {}{on}", if names.is_empty() { "a form".into() } else { format!("**{}**", names.join(", ")) })
+            let names: Vec<String> = args
+                .get("fields")
+                .and_then(Value::as_array)
+                .into_iter()
+                .flatten()
+                .map(|f| {
+                    let r = f["ref"].as_str().unwrap_or("");
+                    t.as_ref()
+                        .and_then(|t| t.refs.iter().find(|x| x.id == r))
+                        .map(|x| if x.name.is_empty() { x.id.clone() } else { quoted(&x.name, 40) })
+                        .unwrap_or_else(|| r.to_string())
+                })
+                .collect();
+            format!(
+                "Fill in {}{on}",
+                if names.is_empty() { "a form".into() } else { format!("**{}**", names.join(", ")) }
+            )
         }
         "browser_select" => {
-            let v: Vec<String> = args.get("values").and_then(Value::as_array).into_iter().flatten().filter_map(Value::as_str).map(|v| quoted(v, 40)).collect();
+            let v: Vec<String> = args
+                .get("values")
+                .and_then(Value::as_array)
+                .into_iter()
+                .flatten()
+                .filter_map(Value::as_str)
+                .map(|v| quoted(v, 40))
+                .collect();
             format!("Pick **{}** in {}{on}", v.join(", "), name("ref"))
         }
         "browser_press_key" => format!("Press **{}**{on}", quoted(s("key"), 30)),
         "browser_scroll" => format!("Scroll the page{on}"),
         "browser_dialog" => {
-            let kind = t.as_ref().and_then(|t| t.pending.as_ref()).map(|d| d.kind.clone()).unwrap_or_else(|| "dialog".into());
-            format!("Answer the page's {kind} with **{}**{on}", if args.get("accept").and_then(Value::as_bool).unwrap_or(false) { "OK" } else { "Cancel" })
+            let kind =
+                t.as_ref().and_then(|t| t.pending.as_ref()).map(|d| d.kind.clone()).unwrap_or_else(|| "dialog".into());
+            format!(
+                "Answer the page's {kind} with **{}**{on}",
+                if args.get("accept").and_then(Value::as_bool).unwrap_or(false) { "OK" } else { "Cancel" }
+            )
         }
         "browser_upload" => {
-            let files: Vec<String> = args.get("files").and_then(Value::as_array).into_iter().flatten().filter_map(Value::as_str).map(|f| {
-                quoted(std::path::Path::new(f).file_name().map(|n| n.to_string_lossy().into_owned()).as_deref().unwrap_or(f), 40)
-            }).collect();
+            let files: Vec<String> = args
+                .get("files")
+                .and_then(Value::as_array)
+                .into_iter()
+                .flatten()
+                .filter_map(Value::as_str)
+                .map(|f| {
+                    quoted(
+                        std::path::Path::new(f)
+                            .file_name()
+                            .map(|n| n.to_string_lossy().into_owned())
+                            .as_deref()
+                            .unwrap_or(f),
+                        40,
+                    )
+                })
+                .collect();
             let into = if s("ref").is_empty() { String::new() } else { format!(" into {}", name("ref")) };
             format!("Upload **{}**{into}{on}", files.join(", "))
         }
         "browser_downloads" => match s("action") {
-            "save" => format!("Copy the download **{}** into the project{}", quoted(s("name"), 60), if s("to").is_empty() { String::new() } else { format!(" as {}", quoted(s("to"), 80)) }),
+            "save" => format!(
+                "Copy the download **{}** into the project{}",
+                quoted(s("name"), 60),
+                if s("to").is_empty() { String::new() } else { format!(" as {}", quoted(s("to"), 80)) }
+            ),
             _ => "Look at this chat's downloads".into(),
         },
         "browser_eval" => format!("Run JavaScript in the page{on}"),
@@ -1081,7 +1226,8 @@ pub fn describe_text(session: &str, tool: &str, args: &Value) -> Option<String> 
 /// A call in words as the panel's strip says it, while it runs in the tab: "Clicking Pay $24.00".
 pub fn doing(words: &str) -> String {
     // The strip is short: what's typed stays on the card, the strip names the field.
-    if let Some(after) = words.strip_prefix("Type “").and_then(|w| w.find("” into ").map(|i| &w[i + "” into ".len()..])) {
+    if let Some(after) = words.strip_prefix("Type “").and_then(|w| w.find("” into ").map(|i| &w[i + "” into ".len()..]))
+    {
         return doing(&format!("Type into {after}"));
     }
     let plain = words.replace("**", "");
@@ -1114,7 +1260,10 @@ pub fn doing(words: &str) -> String {
 /// with the element it acts on outlined (see [`crate::browser::Browsers::preview`]).
 pub fn describe(session: &str, tool: &str, args: &Value) -> (Option<String>, Option<Value>) {
     let text = describe_text(session, tool, args);
-    if text.is_none() || tool == "browser_navigate" || (tool == "browser_tabs" && args.get("action").and_then(Value::as_str) == Some("new")) {
+    if text.is_none()
+        || tool == "browser_navigate"
+        || (tool == "browser_tabs" && args.get("action").and_then(Value::as_str) == Some("new"))
+    {
         return (text, None);
     }
     let b = global();
@@ -1122,7 +1271,10 @@ pub fn describe(session: &str, tool: &str, args: &Value) -> (Option<String>, Opt
     if t.blocked.is_some() || t.url == "about:blank" {
         return (text, None);
     }
-    let r = ["ref", "from"].iter().find_map(|k| args.get(*k).and_then(Value::as_str)).or_else(|| args.get("fields").and_then(|f| f[0]["ref"].as_str()));
+    let r = ["ref", "from"]
+        .iter()
+        .find_map(|k| args.get(*k).and_then(Value::as_str))
+        .or_else(|| args.get("fields").and_then(|f| f[0]["ref"].as_str()));
     (text, b.preview(&t.id, r))
 }
 
@@ -1179,7 +1331,10 @@ mod tests {
     #[test]
     fn the_strip_says_what_is_going_on() {
         assert_eq!(doing("Click **Pay $24.00** on localhost:5173"), "Clicking Pay $24.00");
-        assert_eq!(doing("Type “hi” into **Email** on shop.example, then press Enter"), "Typing into Email and pressing Enter");
+        assert_eq!(
+            doing("Type “hi” into **Email** on shop.example, then press Enter"),
+            "Typing into Email and pressing Enter"
+        );
         assert_eq!(doing("Type “a on b” into **Email** on shop.example"), "Typing into Email");
         assert_eq!(doing("Drag **A** onto **B** on x.dev"), "Dragging A onto B");
         assert_eq!(doing("Run JavaScript in the page on x.dev"), "Running JavaScript in the page");
@@ -1189,11 +1344,25 @@ mod tests {
 
     #[test]
     fn calls_read_as_words_without_a_tab() {
-        assert_eq!(describe_text("nobody", "browser_navigate", &json!({"url": "example.com"})).unwrap(), "Open **example.com**");
+        assert_eq!(
+            describe_text("nobody", "browser_navigate", &json!({"url": "example.com"})).unwrap(),
+            "Open **example.com**"
+        );
         assert_eq!(describe_text("nobody", "browser_press_key", &json!({"key": "Enter"})).unwrap(), "Press **Enter**");
         assert_eq!(describe_text("nobody", "bash", &json!({})), None);
-        assert_eq!(describe_text("nobody", "browser_upload", &json!({"files": ["docs/cv.pdf"]})).unwrap(), "Upload **cv.pdf**");
-        assert_eq!(describe_text("nobody", "browser_downloads", &json!({"action": "save", "name": "a.pdf", "to": "docs/a.pdf"})).unwrap(), "Copy the download **a.pdf** into the project as docs/a.pdf");
+        assert_eq!(
+            describe_text("nobody", "browser_upload", &json!({"files": ["docs/cv.pdf"]})).unwrap(),
+            "Upload **cv.pdf**"
+        );
+        assert_eq!(
+            describe_text(
+                "nobody",
+                "browser_downloads",
+                &json!({"action": "save", "name": "a.pdf", "to": "docs/a.pdf"})
+            )
+            .unwrap(),
+            "Copy the download **a.pdf** into the project as docs/a.pdf"
+        );
     }
 
     #[test]

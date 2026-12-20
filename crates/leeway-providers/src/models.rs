@@ -18,8 +18,19 @@ const TIMEOUT_S: u64 = 30;
 
 /// Names of OpenAI models that aren't for chat (embeddings, speech, images...), left out of OpenAI's own list.
 const NOT_CHAT: &[&str] = &[
-    "embedding", "tts", "whisper", "dall-e", "davinci", "babbage", "moderation", "transcribe", "realtime", "audio",
-    "image", "sora", "search-api",
+    "embedding",
+    "tts",
+    "whisper",
+    "dall-e",
+    "davinci",
+    "babbage",
+    "moderation",
+    "transcribe",
+    "realtime",
+    "audio",
+    "image",
+    "sora",
+    "search-api",
 ];
 
 /// Whether an id from OpenAI's own list (which says nothing about what a model does) is a chat model.
@@ -29,8 +40,10 @@ pub fn looks_like_chat(id: &str) -> bool {
 }
 
 fn u(v: Option<&Value>) -> Option<u64> {
-    v.and_then(|x| x.as_u64().or_else(|| x.as_f64().filter(|f| *f >= 1.0).map(|f| f as u64)).or_else(|| x.as_str()?.parse().ok()))
-        .filter(|n| *n > 0)
+    v.and_then(|x| {
+        x.as_u64().or_else(|| x.as_f64().filter(|f| *f >= 1.0).map(|f| f as u64)).or_else(|| x.as_str()?.parse().ok())
+    })
+    .filter(|n| *n > 0)
 }
 
 fn first_u(m: &Value, paths: &[&[&str]]) -> Option<u64> {
@@ -95,11 +108,23 @@ pub fn parse_openai_model(m: &Value) -> Option<ModelInfo> {
     info.description = info.description.filter(|d: &String| !d.is_empty());
     info.context_window = first_u(
         m,
-        &[&["context_length"], &["context_window"], &["max_context_length"], &["max_model_len"], &["max_input_tokens"], &["top_provider", "context_length"]],
+        &[
+            &["context_length"],
+            &["context_window"],
+            &["max_context_length"],
+            &["max_model_len"],
+            &["max_input_tokens"],
+            &["top_provider", "context_length"],
+        ],
     );
     info.max_output_tokens = first_u(
         m,
-        &[&["top_provider", "max_completion_tokens"], &["max_completion_tokens"], &["max_output_tokens"], &["max_tokens"]],
+        &[
+            &["top_provider", "max_completion_tokens"],
+            &["max_completion_tokens"],
+            &["max_output_tokens"],
+            &["max_tokens"],
+        ],
     );
     let params = m.get("supported_parameters");
     let caps = m.get("capabilities");
@@ -195,7 +220,11 @@ pub fn parse_anthropic_models(v: &Value) -> Vec<ModelInfo> {
         info.context_window = first_u(m, &[&["max_input_tokens"], &["context_window"]]);
         info.max_output_tokens = first_u(m, &[&["max_tokens"], &["max_output_tokens"]]);
         if let Some(c) = m.get("capabilities") {
-            let yes = |k: &str| c.get(k).map(|x| x.as_bool().unwrap_or_else(|| x.get("supported").and_then(Value::as_bool).unwrap_or(false)));
+            let yes = |k: &str| {
+                c.get(k).map(|x| {
+                    x.as_bool().unwrap_or_else(|| x.get("supported").and_then(Value::as_bool).unwrap_or(false))
+                })
+            };
             info.reasoning = yes("thinking").or_else(|| yes("extended_thinking"));
             // `effort: {"supported", "low": {"supported"}, ..}`; a model that thinks without it takes a budget.
             if let Some(e) = c.get("effort").filter(|e| e.is_object()) {
@@ -235,7 +264,12 @@ pub fn rfc3339_secs(s: &str) -> Option<i64> {
     let doy = (153 * mp + 2) / 5 + dd - 1;
     let doe = yoe * 365 + yoe / 4 - yoe / 100 + doy;
     let days = era * 146_097 + doe - 719_468;
-    Some(days * 86_400 + t.first().copied().unwrap_or(0) * 3600 + t.get(1).copied().unwrap_or(0) * 60 + t.get(2).copied().unwrap_or(0))
+    Some(
+        days * 86_400
+            + t.first().copied().unwrap_or(0) * 3600
+            + t.get(1).copied().unwrap_or(0) * 60
+            + t.get(2).copied().unwrap_or(0),
+    )
 }
 
 /// Bedrock's foundation models that answer in text, and its inference profiles (the `global.`/`us.` ids most
@@ -254,7 +288,11 @@ pub fn parse_bedrock_models(foundation: &Value, profiles: Option<&Value>) -> Vec
     }
     for m in foundation.get("modelSummaries").and_then(Value::as_array).into_iter().flatten() {
         let Some(id) = m.get("modelId").and_then(Value::as_str) else { continue };
-        let modes = |k: &str| m.get(k).and_then(Value::as_array).map(|a| a.iter().filter_map(Value::as_str).map(str::to_string).collect::<Vec<_>>());
+        let modes = |k: &str| {
+            m.get(k)
+                .and_then(Value::as_array)
+                .map(|a| a.iter().filter_map(Value::as_str).map(str::to_string).collect::<Vec<_>>())
+        };
         if !modes("outputModalities").unwrap_or_default().iter().any(|o| o == "TEXT") {
             continue;
         }
@@ -268,7 +306,13 @@ pub fn parse_bedrock_models(foundation: &Value, profiles: Option<&Value>) -> Vec
         }
         let mut info = ModelInfo::new(id);
         let provider = m.get("providerName").and_then(Value::as_str).unwrap_or("");
-        info.name = m.get("modelName").and_then(Value::as_str).map(|n| if provider.is_empty() { n.to_string() } else { format!("{provider} {n}") });
+        info.name = m.get("modelName").and_then(Value::as_str).map(|n| {
+            if provider.is_empty() {
+                n.to_string()
+            } else {
+                format!("{provider} {n}")
+            }
+        });
         info.vision = modes("inputModalities").map(|i| i.iter().any(|x| x == "IMAGE"));
         if !out.iter().any(|x| x.id == info.id) {
             out.push(info);
@@ -295,7 +339,10 @@ static MODELS_DEV_FAILED: std::sync::Mutex<f64> = std::sync::Mutex::new(0.0);
 /// Fetch models.dev's catalog when the cached one is a day old, or now with `force`. A failure keeps the cached copy,
 /// and isn't retried for ten minutes unless forced.
 pub fn refresh_models_dev(force: bool) -> Result<(), String> {
-    let url = std::env::var("LEEWAY_MODELS_DEV_URL").ok().filter(|u| !u.trim().is_empty()).unwrap_or_else(|| MODELS_DEV_URL.into());
+    let url = std::env::var("LEEWAY_MODELS_DEV_URL")
+        .ok()
+        .filter(|u| !u.trim().is_empty())
+        .unwrap_or_else(|| MODELS_DEV_URL.into());
     if url.trim() == "off" {
         return Ok(());
     }
@@ -305,7 +352,9 @@ pub fn refresh_models_dev(force: bool) -> Result<(), String> {
     if !force && (fresh || now - failed < 600.0) {
         return Ok(());
     }
-    let got = http::get_json(&url, &[], 15).map_err(|e| e.to_string()).and_then(|v| catalog::write_models_dev(&v, now).map_err(|e| e.to_string()));
+    let got = http::get_json(&url, &[], 15)
+        .map_err(|e| e.to_string())
+        .and_then(|v| catalog::write_models_dev(&v, now).map_err(|e| e.to_string()));
     if got.is_err() {
         *MODELS_DEV_FAILED.lock().unwrap_or_else(|e| e.into_inner()) = now;
     }
@@ -356,7 +405,8 @@ pub fn list_openai(config: &Config, default_base: &str, default_key_env: &str) -
 fn next_page(list: &str, next: &str) -> Option<String> {
     let next = next.trim();
     let list = list.split('?').next().unwrap_or(list);
-    let origin_end = list.find("://").map(|i| i + 3).and_then(|i| list[i..].find('/').map(|j| i + j)).unwrap_or(list.len());
+    let origin_end =
+        list.find("://").map(|i| i + 3).and_then(|i| list[i..].find('/').map(|j| i + j)).unwrap_or(list.len());
     let origin = &list[..origin_end];
     if next.is_empty() {
         None
@@ -416,7 +466,17 @@ pub fn list_bedrock(config: &Config) -> Result<Vec<ModelInfo>, String> {
         let url = format!("https://{host}{path}?{query}");
         let headers: Vec<(String, String)> = match (&key, &creds) {
             (Some(k), _) => vec![("Authorization".into(), format!("Bearer {k}"))],
-            (None, Some(c)) => sigv4::sign(c, &region, "bedrock", "GET", path, query, &[("host", host.clone())], b"", cloud::now_secs()),
+            (None, Some(c)) => sigv4::sign(
+                c,
+                &region,
+                "bedrock",
+                "GET",
+                path,
+                query,
+                &[("host", host.clone())],
+                b"",
+                cloud::now_secs(),
+            ),
             (None, None) => vec![],
         };
         let h: Vec<(&str, String)> = headers.iter().map(|(k, v)| (k.as_str(), v.clone())).collect();
@@ -454,9 +514,15 @@ mod tests {
     #[test]
     fn next_pages_stay_on_the_api_host() {
         let base = "https://openrouter.ai/api/v1/models";
-        assert_eq!(next_page(base, "/api/v1/models?offset=500").as_deref(), Some("https://openrouter.ai/api/v1/models?offset=500"));
+        assert_eq!(
+            next_page(base, "/api/v1/models?offset=500").as_deref(),
+            Some("https://openrouter.ai/api/v1/models?offset=500")
+        );
         assert_eq!(next_page(base, "?offset=500").as_deref(), Some("https://openrouter.ai/api/v1/models?offset=500"));
-        assert_eq!(next_page(base, "https://openrouter.ai/api/v1/models?offset=2").as_deref(), Some("https://openrouter.ai/api/v1/models?offset=2"));
+        assert_eq!(
+            next_page(base, "https://openrouter.ai/api/v1/models?offset=2").as_deref(),
+            Some("https://openrouter.ai/api/v1/models?offset=2")
+        );
         assert_eq!(next_page(base, "https://example.com/models"), None);
         assert_eq!(next_page(base, "//example.com/models"), None);
         assert_eq!(next_page(base, ""), None);
@@ -496,30 +562,44 @@ mod tests {
         assert_eq!((m.context_window, m.max_output_tokens), (Some(1_000_000), Some(128_000)));
         assert_eq!((m.reasoning, m.tools, m.vision), (Some(true), Some(true), Some(true)));
         let p = m.pricing.as_ref().unwrap();
-        assert!((p.input - 4e-6).abs() < 1e-15 && (p.cached_input - 2e-7).abs() < 1e-15 && (p.output - 2e-5).abs() < 1e-15);
+        assert!(
+            (p.input - 4e-6).abs() < 1e-15 && (p.cached_input - 2e-7).abs() < 1e-15 && (p.output - 2e-5).abs() < 1e-15
+        );
     }
 
     #[test]
     fn other_gateways_fields_are_read() {
         // Groq
-        let g = parse_openai_models(&json!({"data": [{"id": "llama-x", "context_window": 131072, "max_completion_tokens": 32768, "active": true},
-                                                     {"id": "old", "active": false}]}), false);
+        let g = parse_openai_models(
+            &json!({"data": [{"id": "llama-x", "context_window": 131072, "max_completion_tokens": 32768, "active": true},
+                                                     {"id": "old", "active": false}]}),
+            false,
+        );
         assert_eq!((g.len(), g[0].context_window, g[0].max_output_tokens), (1, Some(131_072), Some(32_768)));
         // Mistral
-        let m = parse_openai_models(&json!({"data": [
-            {"id": "mistral-large-latest", "max_context_length": 131072, "capabilities": {"completion_chat": true, "function_calling": true, "vision": false}},
-            {"id": "mistral-embed", "capabilities": {"completion_chat": false}}
-        ]}), false);
+        let m = parse_openai_models(
+            &json!({"data": [
+                {"id": "mistral-large-latest", "max_context_length": 131072, "capabilities": {"completion_chat": true, "function_calling": true, "vision": false}},
+                {"id": "mistral-embed", "capabilities": {"completion_chat": false}}
+            ]}),
+            false,
+        );
         assert_eq!((m.len(), m[0].tools, m[0].vision), (1, Some(true), Some(false)));
         // Together: a bare list, prices per million, and a type
-        let t = parse_openai_models(&json!([
-            {"id": "meta/llama", "type": "chat", "context_length": 8192, "pricing": {"input": 0.88, "output": 0.88}},
-            {"id": "bge", "type": "embedding"}
-        ]), false);
+        let t = parse_openai_models(
+            &json!([
+                {"id": "meta/llama", "type": "chat", "context_length": 8192, "pricing": {"input": 0.88, "output": 0.88}},
+                {"id": "bge", "type": "embedding"}
+            ]),
+            false,
+        );
         assert_eq!(t.len(), 1);
         assert!((t[0].pricing.as_ref().unwrap().input - 0.88e-6).abs() < 1e-15);
         // Gemini's compatible endpoint
-        let gm = parse_openai_models(&json!({"data": [{"id": "models/gemini-2.5-pro", "object": "model", "owned_by": "google"}]}), false);
+        let gm = parse_openai_models(
+            &json!({"data": [{"id": "models/gemini-2.5-pro", "object": "model", "owned_by": "google"}]}),
+            false,
+        );
         assert_eq!(gm[0].id, "gemini-2.5-pro");
     }
 

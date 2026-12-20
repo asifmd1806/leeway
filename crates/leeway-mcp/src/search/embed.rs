@@ -118,7 +118,8 @@ impl Embedder {
     /// Load the model in `dir`.
     pub fn load(dir: &Path) -> anyhow::Result<Embedder> {
         let read_json = |f: &str| -> anyhow::Result<Value> {
-            let text = std::fs::read_to_string(dir.join(f)).map_err(|e| anyhow::anyhow!("{}: {e}", dir.join(f).display()))?;
+            let text =
+                std::fs::read_to_string(dir.join(f)).map_err(|e| anyhow::anyhow!("{}: {e}", dir.join(f).display()))?;
             Ok(serde_json::from_str(&text)?)
         };
         let config = read_json("config.json").unwrap_or(Value::Null);
@@ -314,7 +315,8 @@ fn pre_tokenize(text: &str) -> Vec<String> {
 }
 
 fn is_punct(c: char) -> bool {
-    c.is_ascii_punctuation() || (!c.is_alphanumeric() && !c.is_whitespace() && !c.is_control() && (c as u32) > 127 && !is_cjk(c))
+    c.is_ascii_punctuation()
+        || (!c.is_alphanumeric() && !c.is_whitespace() && !c.is_control() && (c as u32) > 127 && !is_cjk(c))
 }
 
 fn is_cjk(c: char) -> bool {
@@ -349,7 +351,10 @@ impl<'a> SafeTensors<'a> {
             anyhow::bail!("model.safetensors is too short");
         }
         let n = u64::from_le_bytes(bytes[..8].try_into().expect("8 bytes")) as usize;
-        let end = 8usize.checked_add(n).filter(|e| *e <= bytes.len()).ok_or_else(|| anyhow::anyhow!("model.safetensors has a bad header"))?;
+        let end = 8usize
+            .checked_add(n)
+            .filter(|e| *e <= bytes.len())
+            .ok_or_else(|| anyhow::anyhow!("model.safetensors has a bad header"))?;
         let header: Value = serde_json::from_slice(&bytes[8..end])?;
         Ok(SafeTensors { header, data: &bytes[end..] })
     }
@@ -357,7 +362,8 @@ impl<'a> SafeTensors<'a> {
     fn raw(&self, name: &str) -> anyhow::Result<(String, Vec<usize>, &'a [u8])> {
         let t = self.header.get(name).ok_or_else(|| anyhow::anyhow!("model.safetensors has no {name}"))?;
         let dtype = t["dtype"].as_str().unwrap_or("").to_string();
-        let shape: Vec<usize> = t["shape"].as_array().into_iter().flatten().filter_map(|d| d.as_u64().map(|d| d as usize)).collect();
+        let shape: Vec<usize> =
+            t["shape"].as_array().into_iter().flatten().filter_map(|d| d.as_u64().map(|d| d as usize)).collect();
         let off = t["data_offsets"].as_array().ok_or_else(|| anyhow::anyhow!("{name} has no data_offsets"))?;
         let (a, b) = (off[0].as_u64().unwrap_or(0) as usize, off[1].as_u64().unwrap_or(0) as usize);
         if a > b || b > self.data.len() {
@@ -371,7 +377,9 @@ impl<'a> SafeTensors<'a> {
         let v = match dtype.as_str() {
             "F32" => b.chunks_exact(4).map(|c| f32::from_le_bytes(c.try_into().expect("4 bytes"))).collect(),
             "F16" => b.chunks_exact(2).map(|c| f16_to_f32(u16::from_le_bytes([c[0], c[1]]))).collect(),
-            "BF16" => b.chunks_exact(2).map(|c| f32::from_bits((u16::from_le_bytes([c[0], c[1]]) as u32) << 16)).collect(),
+            "BF16" => {
+                b.chunks_exact(2).map(|c| f32::from_bits((u16::from_le_bytes([c[0], c[1]]) as u32) << 16)).collect()
+            }
             "F64" => b.chunks_exact(8).map(|c| f64::from_le_bytes(c.try_into().expect("8 bytes")) as f32).collect(),
             other => anyhow::bail!("{name} is {other}; only F32, F16, BF16 and F64 tables are supported"),
         };
@@ -382,7 +390,9 @@ impl<'a> SafeTensors<'a> {
         let (dtype, _, b) = self.raw(name)?;
         Ok(match dtype.as_str() {
             "I32" | "U32" => b.chunks_exact(4).map(|c| u32::from_le_bytes(c.try_into().expect("4 bytes"))).collect(),
-            "I64" | "U64" => b.chunks_exact(8).map(|c| u64::from_le_bytes(c.try_into().expect("8 bytes")) as u32).collect(),
+            "I64" | "U64" => {
+                b.chunks_exact(8).map(|c| u64::from_le_bytes(c.try_into().expect("8 bytes")) as u32).collect()
+            }
             other => anyhow::bail!("{name} is {other}, not an integer table"),
         })
     }
@@ -413,7 +423,8 @@ fn f16_to_f32(h: u16) -> f32 {
 /// Write a tiny model to `dir` (tests): a WordPiece vocabulary and an F32 table with the given rows.
 pub fn write_test_model(dir: &Path, vocab: &[&str], rows: &[Vec<f32>]) -> std::io::Result<()> {
     std::fs::create_dir_all(dir)?;
-    let v: serde_json::Map<String, Value> = vocab.iter().enumerate().map(|(i, w)| (w.to_string(), Value::from(i))).collect();
+    let v: serde_json::Map<String, Value> =
+        vocab.iter().enumerate().map(|(i, w)| (w.to_string(), Value::from(i))).collect();
     let tok = serde_json::json!({
         "normalizer": {"type": "BertNormalizer", "lowercase": true, "strip_accents": null, "handle_chinese_chars": true},
         "pre_tokenizer": {"type": "BertPreTokenizer"},

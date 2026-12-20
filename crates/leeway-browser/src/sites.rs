@@ -65,7 +65,9 @@ impl Default for Settings {
 }
 
 fn strings(v: &Value) -> Vec<String> {
-    v.as_array().map(|a| a.iter().filter_map(Value::as_str).map(|s| s.trim().to_string()).filter(|s| !s.is_empty()).collect()).unwrap_or_default()
+    v.as_array()
+        .map(|a| a.iter().filter_map(Value::as_str).map(|s| s.trim().to_string()).filter(|s| !s.is_empty()).collect())
+        .unwrap_or_default()
 }
 
 impl Settings {
@@ -122,7 +124,8 @@ fn saved() -> Settings {
             return s.clone();
         }
     }
-    let v: Value = std::fs::read_to_string(&path).ok().and_then(|t| serde_json::from_str(&t).ok()).unwrap_or(Value::Null);
+    let v: Value =
+        std::fs::read_to_string(&path).ok().and_then(|t| serde_json::from_str(&t).ok()).unwrap_or(Value::Null);
     let s = Settings::from_json(&v["browser"]);
     *cache = Some((mtime, s.clone()));
     s
@@ -163,7 +166,9 @@ fn parse_pattern(s: &str) -> Option<Pattern> {
         (h.to_string(), after.strip_prefix(':').and_then(|p| p.parse().ok()))
     } else {
         match hostport.rsplit_once(':') {
-            Some((h, p)) if p.chars().all(|c| c.is_ascii_digit()) && !h.contains(':') => (h.to_string(), p.parse().ok()),
+            Some((h, p)) if p.chars().all(|c| c.is_ascii_digit()) && !h.contains(':') => {
+                (h.to_string(), p.parse().ok())
+            }
             _ => (hostport.to_string(), None),
         }
     };
@@ -185,7 +190,9 @@ impl Pattern {
         let port_ok = self.port.is_none() || self.port == port;
         let path_ok = match &self.path {
             None => true,
-            Some(p) => path == p || path.starts_with(&format!("{p}/")) || (path.starts_with(p.as_str()) && p.ends_with('/')),
+            Some(p) => {
+                path == p || path.starts_with(&format!("{p}/")) || (path.starts_with(p.as_str()) && p.ends_with('/'))
+            }
         };
         host_ok && port_ok && path_ok
     }
@@ -195,10 +202,13 @@ fn any_match(list: &[String], host: &str, port: Option<u16>, path: &str) -> bool
     list.iter().filter_map(|s| parse_pattern(s)).any(|p| p.matches(host, port, path))
 }
 
-const METADATA_HOSTS: &[&str] = &["169.254.169.254", "metadata.google.internal", "metadata", "fd00:ec2::254", "100.100.100.200"];
+const METADATA_HOSTS: &[&str] =
+    &["169.254.169.254", "metadata.google.internal", "metadata", "fd00:ec2::254", "100.100.100.200"];
 
 pub fn is_loopback_host(host: &str) -> bool {
-    host == "localhost" || host.ends_with(".localhost") || host.parse::<IpAddr>().is_ok_and(|ip| canonical(ip).is_loopback())
+    host == "localhost"
+        || host.ends_with(".localhost")
+        || host.parse::<IpAddr>().is_ok_and(|ip| canonical(ip).is_loopback())
 }
 
 fn canonical(ip: IpAddr) -> IpAddr {
@@ -213,7 +223,13 @@ pub fn is_local_network(ip: IpAddr) -> bool {
     match canonical(ip) {
         IpAddr::V4(v4) => {
             let o = v4.octets();
-            v4.is_private() || v4.is_link_local() || v4.is_unspecified() || v4.is_broadcast() || v4.is_multicast() || (o[0] == 100 && (64..128).contains(&o[1])) || o[0] == 0
+            v4.is_private()
+                || v4.is_link_local()
+                || v4.is_unspecified()
+                || v4.is_broadcast()
+                || v4.is_multicast()
+                || (o[0] == 100 && (64..128).contains(&o[1]))
+                || o[0] == 0
         }
         IpAddr::V6(v6) => {
             let s = v6.segments()[0];
@@ -223,7 +239,11 @@ pub fn is_local_network(ip: IpAddr) -> bool {
 }
 
 fn is_metadata(host: &str) -> bool {
-    METADATA_HOSTS.contains(&host) || host.parse::<IpAddr>().is_ok_and(|ip| canonical(ip) == IpAddr::V4(Ipv4Addr::new(169, 254, 169, 254)) || ip == IpAddr::V6(Ipv6Addr::new(0xfd00, 0xec2, 0, 0, 0, 0, 0, 0x254)))
+    METADATA_HOSTS.contains(&host)
+        || host.parse::<IpAddr>().is_ok_and(|ip| {
+            canonical(ip) == IpAddr::V4(Ipv4Addr::new(169, 254, 169, 254))
+                || ip == IpAddr::V6(Ipv6Addr::new(0xfd00, 0xec2, 0, 0, 0, 0, 0, 0x254))
+        })
 }
 
 /// Judge `url` against the settings. `folders` are the chat's folders, where `file://` may read.
@@ -302,7 +322,11 @@ mod tests {
         Settings { blocked: blocked.iter().map(|s| s.to_string()).collect(), ..Settings::default() }
     }
     fn block_all(allowed: &[&str]) -> Settings {
-        Settings { mode: Mode::BlockAll, allowed: allowed.iter().map(|s| s.to_string()).collect(), ..Settings::default() }
+        Settings {
+            mode: Mode::BlockAll,
+            allowed: allowed.iter().map(|s| s.to_string()).collect(),
+            ..Settings::default()
+        }
     }
 
     #[test]

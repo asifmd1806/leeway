@@ -198,7 +198,12 @@ pub fn normalize_url(input: &str) -> String {
     }
     let host = s.split(['/', '?', '#']).next().unwrap_or("");
     let bare = host.rsplit_once(':').map(|(h, _)| h).unwrap_or(host);
-    if bare == "localhost" || bare.ends_with(".localhost") || bare.starts_with("127.") || bare == "[::1]" || bare.parse::<std::net::IpAddr>().is_ok_and(sites::is_local_network) {
+    if bare == "localhost"
+        || bare.ends_with(".localhost")
+        || bare.starts_with("127.")
+        || bare == "[::1]"
+        || bare.parse::<std::net::IpAddr>().is_ok_and(sites::is_local_network)
+    {
         format!("http://{s}")
     } else {
         format!("https://{s}")
@@ -320,8 +325,17 @@ impl Browsers {
         let on_event: Box<dyn Fn(Event) + Send> = Box::new(move |ev| self.on_event(&k1, ev));
         let on_close: Box<dyn FnOnce() + Send> = Box::new(move || self.on_close(&k2, gen));
         let launched = match browser.kind.engine() {
-            Engine::Cdp => crate::chrome::launch(&browser.path, &crate::chrome::profile_dir(key), window, on_event, on_close)?,
-            Engine::Bidi => crate::firefox::launch(&browser.path, &crate::firefox::profile_dir(key), &downloads, window, on_event, on_close)?,
+            Engine::Cdp => {
+                crate::chrome::launch(&browser.path, &crate::chrome::profile_dir(key), window, on_event, on_close)?
+            }
+            Engine::Bidi => crate::firefox::launch(
+                &browser.path,
+                &crate::firefox::profile_dir(key),
+                &downloads,
+                window,
+                on_event,
+                on_close,
+            )?,
         };
         let conn = launched.conn;
         let ready = (|| -> Result<Vec<String>> {
@@ -331,14 +345,31 @@ impl Browsers {
             conn.call(None, "Browser.setDownloadBehavior", json!({"behavior": "allowAndName", "downloadPath": downloads.display().to_string(), "eventsEnabled": true}))
                 .map_err(|e| anyhow!("The browser didn't take the downloads folder: {e}"))?;
             let targets = conn.call(None, "Target.getTargets", json!({})).map_err(|e| anyhow!(e))?;
-            let initial = targets["targetInfos"].as_array().into_iter().flatten().filter(|t| t["type"] == "page").filter_map(|t| t["targetId"].as_str().map(str::to_string)).collect();
+            let initial = targets["targetInfos"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .filter(|t| t["type"] == "page")
+                .filter_map(|t| t["targetId"].as_str().map(str::to_string))
+                .collect();
             conn.call(None, "Target.setDiscoverTargets", json!({"discover": true})).map_err(|e| anyhow!(e))?;
-            conn.call(None, "Target.setAutoAttach", json!({"autoAttach": true, "waitForDebuggerOnStart": true, "flatten": true})).map_err(|e| anyhow!(e))?;
+            conn.call(
+                None,
+                "Target.setAutoAttach",
+                json!({"autoAttach": true, "waitForDebuggerOnStart": true, "flatten": true}),
+            )
+            .map_err(|e| anyhow!(e))?;
             Ok(initial)
         })();
         let mut child = launched.child;
         match ready {
-            Ok(initial) => Ok(Arc::new(Running { gen, conn, child: Mutex::new(child), initial: Mutex::new(initial), idle_since: Mutex::new(Some(Instant::now())) })),
+            Ok(initial) => Ok(Arc::new(Running {
+                gen,
+                conn,
+                child: Mutex::new(child),
+                initial: Mutex::new(initial),
+                idle_since: Mutex::new(Some(Instant::now())),
+            })),
             Err(e) => {
                 let _ = child.kill();
                 let _ = child.wait();
@@ -379,7 +410,8 @@ impl Browsers {
     /// Open a blank page in `chrome` and get its target and CDP session: the one Chrome attaches on its own, or, if
     /// that doesn't come soon, one Leeway attaches itself.
     fn new_target(&self, chrome: &Running) -> Result<(String, String)> {
-        let created = chrome.conn.call(None, "Target.createTarget", json!({"url": "about:blank"})).map_err(|e| anyhow!(e))?;
+        let created =
+            chrome.conn.call(None, "Target.createTarget", json!({"url": "about:blank"})).map_err(|e| anyhow!(e))?;
         let target = created["targetId"].as_str().ok_or_else(|| anyhow!("The browser didn't open a tab"))?.to_string();
         if let Some(cdp) = self.wait_pending(&target, ATTACH_WAIT) {
             return Ok((target, cdp));
@@ -393,7 +425,10 @@ impl Browsers {
             return Ok((target, cdp));
         }
         let cdp = match attached {
-            Ok(a) => a["sessionId"].as_str().map(str::to_string).ok_or_else(|| anyhow!("The browser opened a tab but Leeway couldn't connect to it"))?,
+            Ok(a) => a["sessionId"]
+                .as_str()
+                .map(str::to_string)
+                .ok_or_else(|| anyhow!("The browser opened a tab but Leeway couldn't connect to it"))?,
             Err(e) => bail!("The browser opened a tab but Leeway couldn't connect to it: {e}"),
         };
         prepare(&chrome.conn, &cdp, "page");
@@ -411,7 +446,11 @@ impl Browsers {
             if Instant::now() >= deadline {
                 return None;
             }
-            st = self.changed.wait_timeout(st, Duration::from_millis(50)).map(|(g, _)| g).unwrap_or_else(|e| e.into_inner().0);
+            st = self
+                .changed
+                .wait_timeout(st, Duration::from_millis(50))
+                .map(|(g, _)| g)
+                .unwrap_or_else(|e| e.into_inner().0);
         }
     }
 
@@ -510,7 +549,8 @@ impl Browsers {
             bail!("There's no page to go {action} to.");
         };
         self.update(tab, |t| t.loading = true);
-        conn.call(Some(&cdp), "Page.navigateToHistoryEntry", json!({"entryId": entry["id"]})).map_err(|e| anyhow!(e))?;
+        conn.call(Some(&cdp), "Page.navigateToHistoryEntry", json!({"entryId": entry["id"]}))
+            .map_err(|e| anyhow!(e))?;
         Ok(())
     }
 
@@ -526,7 +566,11 @@ impl Browsers {
             if Instant::now() > deadline || cancel.load(std::sync::atomic::Ordering::Relaxed) {
                 break;
             }
-            st = self.changed.wait_timeout(st, Duration::from_millis(100)).map(|(g, _)| g).unwrap_or_else(|e| e.into_inner().0);
+            st = self
+                .changed
+                .wait_timeout(st, Duration::from_millis(100))
+                .map(|(g, _)| g)
+                .unwrap_or_else(|e| e.into_inner().0);
         }
         drop(st);
         std::thread::sleep(Duration::from_millis(300));
@@ -539,7 +583,8 @@ impl Browsers {
         let Some(conn) = self.lock().chromes.get(&t.chrome).map(|c| c.conn.clone()) else { return };
         if let Ok(info) = conn.call(None, "Target.getTargetInfo", json!({"targetId": t.target})) {
             let info = &info["targetInfo"];
-            let (title, url) = (info["title"].as_str().unwrap_or("").to_string(), info["url"].as_str().unwrap_or("").to_string());
+            let (title, url) =
+                (info["title"].as_str().unwrap_or("").to_string(), info["url"].as_str().unwrap_or("").to_string());
             self.update(tab, |t| {
                 t.title = title;
                 if !url.is_empty() {
@@ -557,7 +602,10 @@ impl Browsers {
         }
         // Chrome reads nothing from a page while it shows a confirm or prompt: say so, keeping the last refs.
         if let Some(d) = &t.pending {
-            let body = format!("(the page is waiting on a {}: \"{}\"; answer it with browser_dialog before anything else)\n", d.kind, d.message);
+            let body = format!(
+                "(the page is waiting on a {}: \"{}\"; answer it with browser_dialog before anything else)\n",
+                d.kind, d.message
+            );
             return Ok(snapshot::wrap(&t.url, &t.title, &body));
         }
         let (conn, cdp) = self.conn_of(tab)?;
@@ -574,7 +622,10 @@ impl Browsers {
             body.push_str(&format!("(the page showed a dialog: {d})\n"));
         }
         if let Some(d) = &t.pending {
-            body.push_str(&format!("(the page is waiting on a {}: \"{}\"; answer it with browser_dialog)\n", d.kind, d.message));
+            body.push_str(&format!(
+                "(the page is waiting on a {}: \"{}\"; answer it with browser_dialog)\n",
+                d.kind, d.message
+            ));
         }
         Ok(snapshot::wrap(&t.url, &t.title, &body))
     }
@@ -585,7 +636,13 @@ impl Browsers {
             bail!("The page is waiting on a {}: \"{}\". Answer it with browser_dialog first.", d.kind, d.message);
         }
         let (conn, cdp) = self.conn_of(tab)?;
-        let r = conn.call(Some(&cdp), "Runtime.evaluate", json!({"expression": expression, "returnByValue": true, "awaitPromise": true, "timeout": 10_000})).map_err(|e| anyhow!(e))?;
+        let r = conn
+            .call(
+                Some(&cdp),
+                "Runtime.evaluate",
+                json!({"expression": expression, "returnByValue": true, "awaitPromise": true, "timeout": 10_000}),
+            )
+            .map_err(|e| anyhow!(e))?;
         if let Some(ex) = r.get("exceptionDetails") {
             let msg = ex["exception"]["description"].as_str().or(ex["text"].as_str()).unwrap_or("the script failed");
             bail!("{}", msg.lines().next().unwrap_or(msg));
@@ -618,7 +675,11 @@ impl Browsers {
         if let Some(id) = st.current.get(session).filter(|id| st.tabs.contains_key(*id)) {
             return Some(id.clone());
         }
-        st.tabs.values().filter(|t| t.owner.session == session).max_by_key(|t| t.id[1..].parse::<u64>().unwrap_or(0)).map(|t| t.id.clone())
+        st.tabs
+            .values()
+            .filter(|t| t.owner.session == session)
+            .max_by_key(|t| t.id[1..].parse::<u64>().unwrap_or(0))
+            .map(|t| t.id.clone())
     }
 
     pub fn select(&self, session: &str, tab: &str) -> Result<()> {
@@ -638,7 +699,11 @@ impl Browsers {
         self.update(tab, |t| t.panel = Some((pw, ph, scale)));
         // A tab the agent made a phone or a tablet keeps that size; the panel shows it scaled down.
         let (w, h, metrics) = match self.tab(tab).and_then(|t| t.emulate) {
-            Some(e) => (e.width, e.height, json!({"width": e.width, "height": e.height, "deviceScaleFactor": e.scale, "mobile": e.mobile, "screenWidth": e.width, "screenHeight": e.height})),
+            Some(e) => (
+                e.width,
+                e.height,
+                json!({"width": e.width, "height": e.height, "deviceScaleFactor": e.scale, "mobile": e.mobile, "screenWidth": e.width, "screenHeight": e.height}),
+            ),
             None => (pw, ph, json!({"width": pw, "height": ph, "deviceScaleFactor": scale, "mobile": false})),
         };
         // In a window the page keeps the window's size; the panel shows it scaled.
@@ -741,7 +806,10 @@ impl Browsers {
             "Target.targetInfoChanged" => {
                 let info = &p["targetInfo"];
                 if let Some(id) = info["targetId"].as_str().and_then(|t| self.tab_of_target(t)) {
-                    let (title, url) = (info["title"].as_str().unwrap_or("").to_string(), info["url"].as_str().unwrap_or("").to_string());
+                    let (title, url) = (
+                        info["title"].as_str().unwrap_or("").to_string(),
+                        info["url"].as_str().unwrap_or("").to_string(),
+                    );
                     self.update(&id, |t| {
                         t.title = title;
                         if !url.is_empty() {
@@ -862,12 +930,20 @@ impl Browsers {
         let folders = tab.as_deref().and_then(|t| self.tab(t)).map(|t| t.owner.folders).unwrap_or_default();
         let url = p["request"]["url"].as_str().unwrap_or("").to_string();
         let request = p["requestId"].clone();
-        let is_page = p["resourceType"] == "Document" && tab.as_deref().and_then(|t| self.tab(t)).is_some_and(|t| p["frameId"].as_str() == Some(t.target.as_str()));
+        let is_page = p["resourceType"] == "Document"
+            && tab
+                .as_deref()
+                .and_then(|t| self.tab(t))
+                .is_some_and(|t| p["frameId"].as_str() == Some(t.target.as_str()));
         let decide = move |allowed: bool, site: String| {
             if allowed {
                 conn.post(Some(&cdp), "Fetch.continueRequest", json!({"requestId": request}));
             } else {
-                conn.post(Some(&cdp), "Fetch.failRequest", json!({"requestId": request, "errorReason": "BlockedByClient"}));
+                conn.post(
+                    Some(&cdp),
+                    "Fetch.failRequest",
+                    json!({"requestId": request, "errorReason": "BlockedByClient"}),
+                );
             }
             if is_page {
                 if let Some(t) = &tab {
@@ -951,7 +1027,6 @@ impl Browsers {
             stop(&c);
         }
     }
-
 }
 
 /// Set up a page, frame or worker Chrome attached, then let it run (it waits until then): its requests pass the
@@ -967,7 +1042,12 @@ fn prepare(conn: &Conn, cdp: &str, kind: &str) {
     match kind {
         "page" | "iframe" => {
             let _ = conn.call_timeout(s, "Fetch.enable", json!({"patterns": [{"urlPattern": "*"}]}), wait);
-            let _ = conn.call_timeout(s, "Target.setAutoAttach", json!({"autoAttach": true, "waitForDebuggerOnStart": true, "flatten": true}), wait);
+            let _ = conn.call_timeout(
+                s,
+                "Target.setAutoAttach",
+                json!({"autoAttach": true, "waitForDebuggerOnStart": true, "flatten": true}),
+                wait,
+            );
             conn.post(s, "Page.enable", json!({}));
             if kind == "page" {
                 conn.post(s, "Page.setInterceptFileChooserDialog", json!({"enabled": true}));
@@ -1039,13 +1119,24 @@ mod tests {
                 Ok(self.0.recv().ok())
             }
         }
-        let b: &'static Browsers = Box::leak(Box::new(Browsers { state: Mutex::new(State::default()), changed: Condvar::new(), sink: Mutex::new(None) }));
+        let b: &'static Browsers = Box::leak(Box::new(Browsers {
+            state: Mutex::new(State::default()),
+            changed: Condvar::new(),
+            sink: Mutex::new(None),
+        }));
         let (tx, rx) = std::sync::mpsc::channel();
         let sent = Arc::new(Mutex::new(Vec::new()));
         let out = Out { tx, sent: sent.clone(), attaches };
-        let conn = Conn::start(Box::new(out), Box::new(In(rx)), Box::new(move |ev| b.on_event("k", ev)), Box::new(|| {}));
+        let conn =
+            Conn::start(Box::new(out), Box::new(In(rx)), Box::new(move |ev| b.on_event("k", ev)), Box::new(|| {}));
         let child = std::process::Command::new("true").spawn().unwrap();
-        let chrome = Arc::new(Running { gen: 1, conn, child: Mutex::new(child), initial: Mutex::new(vec![]), idle_since: Mutex::new(None) });
+        let chrome = Arc::new(Running {
+            gen: 1,
+            conn,
+            child: Mutex::new(child),
+            initial: Mutex::new(vec![]),
+            idle_since: Mutex::new(None),
+        });
         b.lock().chromes.insert("k".into(), chrome.clone());
         (b, chrome, sent)
     }

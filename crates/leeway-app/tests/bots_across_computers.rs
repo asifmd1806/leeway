@@ -51,7 +51,10 @@ fn registry(router: Router) -> BaseRegistry {
     Arc::new(move |config, cwd, _| {
         let mut r = Registry::core(config, cwd);
         let m = router.clone();
-        r.add_provider("scripted", Arc::new(move |_: &leeway_core::Config| Ok(Box::new(m.clone()) as Box<dyn Provider>)));
+        r.add_provider(
+            "scripted",
+            Arc::new(move |_: &leeway_core::Config| Ok(Box::new(m.clone()) as Box<dyn Provider>)),
+        );
         Ok(r)
     })
 }
@@ -87,7 +90,9 @@ fn json_file(path: PathBuf) -> Value {
 /// `bots_reach_each_other_across_computers` started it.
 #[test]
 fn serve_as_host() {
-    let (Ok(home), Ok(desktop)) = (std::env::var("LEEWAY_TEST_ACROSS_HOST_HOME"), std::env::var("LEEWAY_TEST_ACROSS_DESKTOP_HOME")) else {
+    let (Ok(home), Ok(desktop)) =
+        (std::env::var("LEEWAY_TEST_ACROSS_HOST_HOME"), std::env::var("LEEWAY_TEST_ACROSS_DESKTOP_HOME"))
+    else {
         return;
     };
     std::env::set_var("LEEWAY_HOME", &home);
@@ -126,10 +131,18 @@ fn bots_reach_each_other_across_computers() {
     }
     std::env::set_var("LEEWAY_HOME", &here);
     std::env::set_var("HOME", tmp.path());
-    std::fs::write(here.join("config.json"), r#"{"provider":"scripted","model":"m","undo_files":false,"sandbox":{"enabled":false}}"#).unwrap();
+    std::fs::write(
+        here.join("config.json"),
+        r#"{"provider":"scripted","model":"m","undo_files":false,"sandbox":{"enabled":false}}"#,
+    )
+    .unwrap();
     let ledger_model = ScriptedProvider::new(vec![
         reply("Hi, I'm Ledger."),
-        call("l1", "message_bot", json!({"bot": "Scout", "message": "What does Globex charge?", "title": "Globex price"})),
+        call(
+            "l1",
+            "message_bot",
+            json!({"bot": "Scout", "message": "What does Globex charge?", "title": "Globex price"}),
+        ),
         reply("I asked Scout."),
         reply("Scout says Globex charges $35."),
         reply("Scout adds that Initech charges $30."),
@@ -146,7 +159,8 @@ fn bots_reach_each_other_across_computers() {
     let sink: Sink = Arc::new(|_| {});
     let backend = Backend::new(registry(router), plugins(), sink);
     let call = |cmd: &str, args: Value| backend.call(cmd, args);
-    call("save_settings", json!({"settings": {"session": {"titles": false, "suggestions": false}}, "keys": {}})).unwrap();
+    call("save_settings", json!({"settings": {"session": {"titles": false, "suggestions": false}}, "keys": {}}))
+        .unwrap();
 
     let ledger = call("create_bot", json!({"name": "Ledger", "purpose": "Keeps the books."})).unwrap();
     let ledger_chat = ledger["chat"].as_str().unwrap().to_string();
@@ -158,8 +172,11 @@ fn bots_reach_each_other_across_computers() {
         .env("LEEWAY_TEST_ACROSS_DESKTOP_HOME", &here)
         .env("LEEWAY_HOME", &there);
     backend.remote_hosts().adopt("testbox", host).unwrap();
-    let scout = call("create_bot", json!({"name": "Scout", "purpose": "Watches pricing pages.",
-        "workdir": {"kind": "ssh", "host": "testbox", "path": ""}}))
+    let scout = call(
+        "create_bot",
+        json!({"name": "Scout", "purpose": "Watches pricing pages.",
+        "workdir": {"kind": "ssh", "host": "testbox", "path": ""}}),
+    )
     .unwrap();
     let scout_chat = scout["chat"].as_str().unwrap().to_string();
     eventually("Scout's greeting on the host", || transcript(&there, &scout_chat).contains("Scout."));
@@ -179,7 +196,9 @@ fn bots_reach_each_other_across_computers() {
     // comes back to Ledger as a report.
     call("resume_session", json!({"id": ledger_chat})).unwrap();
     call("send_message", json!({"text": "What does Globex charge?"})).unwrap();
-    eventually("Scout's answer back in Ledger's chat", || transcript(&here, &ledger_chat).contains("Scout says Globex charges $35."));
+    eventually("Scout's answer back in Ledger's chat", || {
+        transcript(&here, &ledger_chat).contains("Scout says Globex charges $35.")
+    });
     let links = json_file(there.join("sessions").join(&scout_chat).join(".state/threads.json"));
     let thread = links["threads"][0]["id"].as_str().unwrap().to_string();
     assert_eq!(links["threads"][0]["title"], "Ledger: Globex price");
@@ -214,7 +233,9 @@ fn bots_reach_each_other_across_computers() {
     eventually("Ledger's turn to end", || call("running_sessions", json!({})).unwrap().as_array().unwrap().is_empty());
     call("resume_session", json!({"id": scout_chat})).unwrap();
     call("send_message", json!({"text": "Ask Ledger whether the books balance."})).unwrap();
-    eventually("Ledger's answer back in Scout's chat", || transcript(&there, &scout_chat).contains("Ledger says the books balance."));
+    eventually("Ledger's answer back in Scout's chat", || {
+        transcript(&there, &scout_chat).contains("Ledger says the books balance.")
+    });
     let links = json_file(here.join("sessions").join(&ledger_chat).join(".state/threads.json"));
     assert_eq!(links["threads"][0]["title"], "Scout: Books");
     let mine = links["threads"][0]["id"].as_str().unwrap().to_string();

@@ -29,7 +29,9 @@ pub enum Item {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum Part {
-    Text { text: String },
+    Text {
+        text: String,
+    },
     /// An image: either a file `path` (read when the request is sent) or base64 `data` with its `mime` type.
     Image {
         #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -54,7 +56,9 @@ impl Item {
     /// images the harness adds for the model after `artifact_read` or a screenshot (see [`crate::artifact::IMAGES_NOTE`]).
     pub fn is_message(&self) -> bool {
         match self {
-            Item::User { content } => !matches!(content.first(), Some(Part::Text { text }) if text.starts_with(crate::artifact::IMAGES_NOTE) || text.starts_with(crate::artifact::IMAGES_NOTE_OLD)),
+            Item::User { content } => {
+                !matches!(content.first(), Some(Part::Text { text }) if text.starts_with(crate::artifact::IMAGES_NOTE) || text.starts_with(crate::artifact::IMAGES_NOTE_OLD))
+            }
             _ => false,
         }
     }

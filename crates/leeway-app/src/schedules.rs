@@ -122,7 +122,8 @@ fn weekday(name: &str) -> Option<Weekday> {
 /// `HH:MM` (24-hour) as a time of day.
 pub fn parse_time(text: &str) -> anyhow::Result<Time> {
     let t = text.trim();
-    let (h, m) = t.split_once(':').ok_or_else(|| anyhow::anyhow!("{t:?} is not a time; write it as HH:MM, like 09:30"))?;
+    let (h, m) =
+        t.split_once(':').ok_or_else(|| anyhow::anyhow!("{t:?} is not a time; write it as HH:MM, like 09:30"))?;
     let h: i8 = h.trim().parse().map_err(|_| anyhow::anyhow!("{t:?} is not a time; write it as HH:MM"))?;
     let m: i8 = m.trim().parse().map_err(|_| anyhow::anyhow!("{t:?} is not a time; write it as HH:MM"))?;
     if !(0..24).contains(&h) || !(0..60).contains(&m) {
@@ -153,7 +154,10 @@ impl Recurrence {
                 if minutes > 31 * 24 * 60 {
                     anyhow::bail!("the longest interval is 31 days; use a monthly schedule for longer");
                 }
-                Recurrence::Interval { minutes, from: if from > 0.0 { from.floor() } else { (now() / 60.0).ceil() * 60.0 } }
+                Recurrence::Interval {
+                    minutes,
+                    from: if from > 0.0 { from.floor() } else { (now() / 60.0).ceil() * 60.0 },
+                }
             }
             Recurrence::Hourly { minute } => {
                 if minute > 59 {
@@ -167,9 +171,15 @@ impl Recurrence {
                     anyhow::bail!("pick at least one day of the week");
                 }
                 for d in &days {
-                    weekday(d).ok_or_else(|| anyhow::anyhow!("{d:?} is not a day of the week (mon, tue, wed, thu, fri, sat, sun)"))?;
+                    weekday(d).ok_or_else(|| {
+                        anyhow::anyhow!("{d:?} is not a day of the week (mon, tue, wed, thu, fri, sat, sun)")
+                    })?;
                 }
-                let days = DAYS.iter().filter(|(_, w, _)| days.iter().any(|d| weekday(d) == Some(*w))).map(|(s, _, _)| s.to_string()).collect();
+                let days = DAYS
+                    .iter()
+                    .filter(|(_, w, _)| days.iter().any(|d| weekday(d) == Some(*w)))
+                    .map(|(s, _, _)| s.to_string())
+                    .collect();
                 Recurrence::Weekly { days, times: fmt(times_of(&times)?) }
             }
             Recurrence::Monthly { mut days, times } => {
@@ -687,7 +697,11 @@ impl Schedules {
             anyhow::bail!("give the schedule a name");
         }
         if self.schedules.iter().any(|o| o.bot == s.bot && o.name.eq_ignore_ascii_case(&s.name)) {
-            anyhow::bail!("there is already a {} named {:?}", if s.bot.is_some() { "routine" } else { "schedule" }, s.name);
+            anyhow::bail!(
+                "there is already a {} named {:?}",
+                if s.bot.is_some() { "routine" } else { "schedule" },
+                s.name
+            );
         }
         s.next_run = s.next_after(at);
         self.schedules.push(s.clone());
@@ -703,7 +717,11 @@ impl Schedules {
         }
         if let Some(n) = &d.name {
             if self.schedules.iter().any(|o| o.id != id && o.bot == bot && o.name.eq_ignore_ascii_case(n.trim())) {
-                anyhow::bail!("there is already a {} named {:?}", if bot.is_some() { "routine" } else { "schedule" }, n.trim());
+                anyhow::bail!(
+                    "there is already a {} named {:?}",
+                    if bot.is_some() { "routine" } else { "schedule" },
+                    n.trim()
+                );
             }
         }
         let s = self.schedules.iter_mut().find(|s| s.id == id).expect("found");
@@ -749,7 +767,10 @@ impl Schedules {
         let mut n = 0;
         for s in &mut self.schedules {
             for r in &mut s.runs {
-                if r.status == "running" && !r.runner.as_ref().is_some_and(|id| live.contains(id)) && at - r.started > RUNNER_STALE_S {
+                if r.status == "running"
+                    && !r.runner.as_ref().is_some_and(|id| live.contains(id))
+                    && at - r.started > RUNNER_STALE_S
+                {
                     // A run an older version copied from a host that ran the bot's routines by itself.
                     let host = r.runner.as_deref().is_some_and(|id| id.starts_with(HOST_RUNNER));
                     r.status = "stopped".into();
@@ -842,8 +863,12 @@ pub fn parse_end(text: &str, tz: &TimeZone) -> anyhow::Result<f64> {
     }
     let end_of_day = |d: Date| d.to_datetime(Time::new(23, 59, 59, 0).expect("a time"));
     let date_only = !t.contains(['T', 't', ' ']);
-    let civil = if date_only { t.parse::<Date>().ok().map(end_of_day) } else { t.replacen(' ', "T", 1).parse::<jiff::civil::DateTime>().ok() }
-        .ok_or_else(|| anyhow::anyhow!("{t:?} is not an end time; write it as YYYY-MM-DDTHH:MM, like 2026-12-31T18:00"))?;
+    let civil = if date_only {
+        t.parse::<Date>().ok().map(end_of_day)
+    } else {
+        t.replacen(' ', "T", 1).parse::<jiff::civil::DateTime>().ok()
+    }
+    .ok_or_else(|| anyhow::anyhow!("{t:?} is not an end time; write it as YYYY-MM-DDTHH:MM, like 2026-12-31T18:00"))?;
     Ok(civil.to_zoned_datetime(tz.clone())?.timestamp().as_second() as f64)
 }
 
@@ -872,26 +897,43 @@ mod tests {
         assert_eq!(daily, Recurrence::Daily { times: vec!["09:00".into(), "17:00".into()] });
         let at = ts("2026-12-10T08:00", "Asia/Kolkata");
         assert_eq!(daily.next_after(&tz, at), Some(ts("2026-12-10T09:00", "Asia/Kolkata")));
-        assert_eq!(daily.next_after(&tz, ts("2026-12-10T09:00", "Asia/Kolkata")), Some(ts("2026-12-10T17:00", "Asia/Kolkata")));
-        assert_eq!(daily.next_after(&tz, ts("2026-12-10T18:00", "Asia/Kolkata")), Some(ts("2026-12-11T09:00", "Asia/Kolkata")));
+        assert_eq!(
+            daily.next_after(&tz, ts("2026-12-10T09:00", "Asia/Kolkata")),
+            Some(ts("2026-12-10T17:00", "Asia/Kolkata"))
+        );
+        assert_eq!(
+            daily.next_after(&tz, ts("2026-12-10T18:00", "Asia/Kolkata")),
+            Some(ts("2026-12-11T09:00", "Asia/Kolkata"))
+        );
 
         // 2026-12-10 is a Thursday.
-        let weekly = Recurrence::Weekly { days: vec!["fri".into(), "Monday".into()], times: vec!["9:30".into()] }.normalized().unwrap();
+        let weekly = Recurrence::Weekly { days: vec!["fri".into(), "Monday".into()], times: vec!["9:30".into()] }
+            .normalized()
+            .unwrap();
         assert_eq!(weekly, Recurrence::Weekly { days: vec!["mon".into(), "fri".into()], times: vec!["09:30".into()] });
         assert_eq!(weekly.next_after(&tz, at), Some(ts("2026-12-11T09:30", "Asia/Kolkata")));
-        assert_eq!(weekly.next_after(&tz, ts("2026-12-11T10:00", "Asia/Kolkata")), Some(ts("2026-12-14T09:30", "Asia/Kolkata")));
+        assert_eq!(
+            weekly.next_after(&tz, ts("2026-12-11T10:00", "Asia/Kolkata")),
+            Some(ts("2026-12-14T09:30", "Asia/Kolkata"))
+        );
         assert_eq!(weekly.describe(), "every Mon and Fri at 09:30");
 
         let monthly = Recurrence::Monthly { days: vec![31], times: vec!["06:00".into()] };
         assert_eq!(monthly.next_after(&tz, at), Some(ts("2026-12-31T06:00", "Asia/Kolkata")));
         // February has no 31st: its last day.
-        assert_eq!(monthly.next_after(&tz, ts("2027-01-31T07:00", "Asia/Kolkata")), Some(ts("2027-02-28T06:00", "Asia/Kolkata")));
+        assert_eq!(
+            monthly.next_after(&tz, ts("2027-01-31T07:00", "Asia/Kolkata")),
+            Some(ts("2027-02-28T06:00", "Asia/Kolkata"))
+        );
 
         // Several days of the month, and an older file's single `day`.
         let twice = Recurrence::Monthly { days: vec![15, 1, 15], times: vec!["06:00".into()] }.normalized().unwrap();
         assert_eq!(twice, Recurrence::Monthly { days: vec![1, 15], times: vec!["06:00".into()] });
         assert_eq!(twice.next_after(&tz, at), Some(ts("2026-12-15T06:00", "Asia/Kolkata")));
-        assert_eq!(twice.next_after(&tz, ts("2026-12-15T07:00", "Asia/Kolkata")), Some(ts("2027-01-01T06:00", "Asia/Kolkata")));
+        assert_eq!(
+            twice.next_after(&tz, ts("2026-12-15T07:00", "Asia/Kolkata")),
+            Some(ts("2027-01-01T06:00", "Asia/Kolkata"))
+        );
         assert_eq!(twice.describe(), "monthly on the 1st and 15th at 06:00");
         let old: Recurrence = serde_json::from_str(r#"{"every":"monthly","day":3,"times":["06:00"]}"#).unwrap();
         assert_eq!(old, Recurrence::Monthly { days: vec![3], times: vec!["06:00".into()] });
@@ -903,9 +945,18 @@ mod tests {
         // Kolkata is UTC+5:30, so :15 there is :45 in UTC: the minute is on the schedule's clock.
         let tz = TimeZone::get("Asia/Kolkata").unwrap();
         let hourly = Recurrence::Hourly { minute: 15 }.normalized().unwrap();
-        assert_eq!(hourly.next_after(&tz, ts("2026-12-10T08:00", "Asia/Kolkata")), Some(ts("2026-12-10T08:15", "Asia/Kolkata")));
-        assert_eq!(hourly.next_after(&tz, ts("2026-12-10T08:15", "Asia/Kolkata")), Some(ts("2026-12-10T09:15", "Asia/Kolkata")));
-        assert_eq!(hourly.next_after(&tz, ts("2026-12-10T23:50", "Asia/Kolkata")), Some(ts("2026-12-11T00:15", "Asia/Kolkata")));
+        assert_eq!(
+            hourly.next_after(&tz, ts("2026-12-10T08:00", "Asia/Kolkata")),
+            Some(ts("2026-12-10T08:15", "Asia/Kolkata"))
+        );
+        assert_eq!(
+            hourly.next_after(&tz, ts("2026-12-10T08:15", "Asia/Kolkata")),
+            Some(ts("2026-12-10T09:15", "Asia/Kolkata"))
+        );
+        assert_eq!(
+            hourly.next_after(&tz, ts("2026-12-10T23:50", "Asia/Kolkata")),
+            Some(ts("2026-12-11T00:15", "Asia/Kolkata"))
+        );
         assert_eq!(hourly.describe(), "every hour at 15 past");
         assert_eq!(Recurrence::Hourly { minute: 0 }.describe(), "every hour, on the hour");
         assert!(Recurrence::Hourly { minute: 60 }.normalized().is_err());
@@ -956,13 +1007,22 @@ mod tests {
         assert_eq!(s.name, "Morning triage");
         assert!(s.next_run.unwrap() > now());
         assert!(Schedules::update(&path, |all| all.create(draft)).is_err(), "same name twice");
-        let paused = Schedules::update(&path, |all| all.edit("morning TRIAGE", Draft { paused: Some(true), ..Draft::default() })).unwrap();
+        let paused = Schedules::update(&path, |all| {
+            all.edit("morning TRIAGE", Draft { paused: Some(true), ..Draft::default() })
+        })
+        .unwrap();
         assert!(paused.paused && paused.next_run.is_none());
-        let back = Schedules::update(&path, |all| all.edit(&s.id[..10], Draft { paused: Some(false), ..Draft::default() })).unwrap();
+        let back =
+            Schedules::update(&path, |all| all.edit(&s.id[..10], Draft { paused: Some(false), ..Draft::default() }))
+                .unwrap();
         assert!(back.next_run.is_some());
         assert!(s.timezone.is_empty(), "it follows the computer's zone");
         assert!(s.project.is_none(), "without a project it runs in the home folder");
-        let missing = Draft { name: Some("x".into()), when: Some(Recurrence::Daily { times: vec!["9:00".into()] }), ..Draft::default() };
+        let missing = Draft {
+            name: Some("x".into()),
+            when: Some(Recurrence::Daily { times: vec!["9:00".into()] }),
+            ..Draft::default()
+        };
         assert!(Schedules::update(&path, |all| all.create(missing)).is_err(), "no instructions");
         Schedules::update(&path, |all| all.remove(&s.id)).unwrap();
         assert!(Schedules::load(&path).unwrap().schedules.is_empty());
@@ -1004,9 +1064,14 @@ mod tests {
         assert!(soon.ended(now()) && soon.next_after(now()).is_none());
 
         // Taking the end away runs it again; an edit that leaves it alone keeps it.
-        let kept = Schedules::update(&path, |all| all.edit(&s.id, Draft { description: Some("x".into()), ..Draft::default() })).unwrap();
+        let kept = Schedules::update(&path, |all| {
+            all.edit(&s.id, Draft { description: Some("x".into()), ..Draft::default() })
+        })
+        .unwrap();
         assert_eq!(kept.ends_at, s.ends_at);
-        let open = Schedules::update(&path, |all| all.edit(&s.id, Draft { ends: Some(String::new()), ..Draft::default() })).unwrap();
+        let open =
+            Schedules::update(&path, |all| all.edit(&s.id, Draft { ends: Some(String::new()), ..Draft::default() }))
+                .unwrap();
         assert_eq!(open.ends_at, None);
         assert!(open.next_run.is_some() && !open.ended(end + 1.0));
         // A file without the key reads as no end.
@@ -1035,15 +1100,28 @@ mod tests {
             created: 0.0,
             updated: 0.0,
             next_run: None,
-            runs: vec![Run { status: "running".into(), started: now() - 1000.0, runner: Some("app-1-0".into()), ..Run::default() }],
+            runs: vec![Run {
+                status: "running".into(),
+                started: now() - 1000.0,
+                runner: Some("app-1-0".into()),
+                ..Run::default()
+            }],
             extra: Map::new(),
         });
         assert_eq!(all.settle_orphans(), 1);
         assert_eq!(all.schedules[0].runs[0].status, "stopped");
 
         // A run an older version copied from a host that ran the routine by itself is settled too.
-        all.schedules[0].runs.push(Run { status: "running".into(), started: now() - 1000.0, runner: Some("host:gpu".into()), ..Run::default() });
+        all.schedules[0].runs.push(Run {
+            status: "running".into(),
+            started: now() - 1000.0,
+            runner: Some("host:gpu".into()),
+            ..Run::default()
+        });
         assert_eq!(all.settle_orphans(), 1);
-        assert!(all.schedules[0].runs[1].summary.as_deref().is_some_and(|s| s.contains("routines now run from this computer")));
+        assert!(all.schedules[0].runs[1]
+            .summary
+            .as_deref()
+            .is_some_and(|s| s.contains("routines now run from this computer")));
     }
 }

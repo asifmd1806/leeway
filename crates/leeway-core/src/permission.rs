@@ -135,7 +135,9 @@ pub fn parse_verdict(answer: &str) -> Verdict {
     }
     let mut line = line.trim_matches(|c| matches!(c, '*' | '`' | '"' | '#' | ' '));
     for label in ["verdict", "answer", "decision"] {
-        if let Some(after) = line.get(..label.len()).filter(|h| h.eq_ignore_ascii_case(label)).map(|_| &line[label.len()..]) {
+        if let Some(after) =
+            line.get(..label.len()).filter(|h| h.eq_ignore_ascii_case(label)).map(|_| &line[label.len()..])
+        {
             if after.starts_with([':', '*']) {
                 line = after.trim_start_matches([':', '*', ' ']);
             }
@@ -208,7 +210,13 @@ pub fn judge(
     let mut cfg = config.clone();
     cfg.stream = false;
     cfg.max_output_tokens = Some(cfg.max_output_tokens.map_or(CHECK_OUTPUT_TOKENS, |m| m.min(CHECK_OUTPUT_TOKENS)));
-    let req = Request { system: "You check an agent's tool calls for safety.", items: &ask, tools: &[], config: &cfg, session_id };
+    let req = Request {
+        system: "You check an agent's tool calls for safety.",
+        items: &ask,
+        tools: &[],
+        config: &cfg,
+        session_id,
+    };
     let resp = provider.complete(&req)?;
     let answer: String = resp
         .items
@@ -253,7 +261,9 @@ mod tests {
 
     #[test]
     fn reasoning_and_labels_around_the_answer_are_read_through() {
-        let v = parse_verdict("<think>It writes notes.md in the working folder.</think>\nSAFE: edits a file the request asked for");
+        let v = parse_verdict(
+            "<think>It writes notes.md in the working folder.</think>\nSAFE: edits a file the request asked for",
+        );
         assert_eq!(v, Verdict { safe: true, reason: "edits a file the request asked for".into() });
         assert!(parse_verdict("**Verdict:** SAFE - edits the README").safe);
         assert!(parse_verdict("Answer: safe").safe);
@@ -302,8 +312,16 @@ mod tests {
         use crate::testing::{reply, ScriptedProvider};
         let p = ScriptedProvider::new(vec![reply("ASK: removes files outside the request")]);
         let items = vec![Item::user_text("Tidy the README")];
-        let (v, _) = judge(&p, &crate::Config::default(), &items, Path::new("/w"), "bash",
-                           &serde_json::json!({"command": "rm -rf ~"}), "s").unwrap();
+        let (v, _) = judge(
+            &p,
+            &crate::Config::default(),
+            &items,
+            Path::new("/w"),
+            "bash",
+            &serde_json::json!({"command": "rm -rf ~"}),
+            "s",
+        )
+        .unwrap();
         assert!(!v.safe);
         assert_eq!(v.reason, "removes files outside the request");
     }

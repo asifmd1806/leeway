@@ -8,7 +8,9 @@
 
 use crate::config::Config;
 use crate::eval::{Evaluation, RunOutcome};
-use crate::hooks::{Hook, HookInfo, HookResponse, HookStats, Permission, SessionEvent, ToolEvent, ToolOutcome, TurnEvent};
+use crate::hooks::{
+    Hook, HookInfo, HookResponse, HookStats, Permission, SessionEvent, ToolEvent, ToolOutcome, TurnEvent,
+};
 use crate::item::{self, Item, Part};
 use crate::meter::{self, Meter, Pricing};
 use crate::plugin::Registry;
@@ -95,31 +97,70 @@ impl RunStatus {
 /// What the loop is doing, for a display.
 #[derive(Clone, Debug)]
 pub enum Event {
-    ModelCall { turn: u64 },
+    ModelCall {
+        turn: u64,
+    },
     /// A piece of the reply while it streams. `reasoning` marks thinking text. The whole reply follows as
     /// [`Event::Assistant`]; a [`Event::Retry`] means the pieces so far are void.
-    Delta { text: String, reasoning: bool },
-    Assistant { text: String },
-    ToolStart { name: String, args: Value, output_path: PathBuf },
-    ToolEnd { name: String, ok: bool, output: String },
-    Note { text: String },
-    Retry { reason: String, wait_s: f64, attempt: u32 },
-    TranscriptEdit { when: String, before: usize, after: usize },
+    Delta {
+        text: String,
+        reasoning: bool,
+    },
+    Assistant {
+        text: String,
+    },
+    ToolStart {
+        name: String,
+        args: Value,
+        output_path: PathBuf,
+    },
+    ToolEnd {
+        name: String,
+        ok: bool,
+        output: String,
+    },
+    Note {
+        text: String,
+    },
+    Retry {
+        reason: String,
+        wait_s: f64,
+        attempt: u32,
+    },
+    TranscriptEdit {
+        when: String,
+        before: usize,
+        after: usize,
+    },
     /// The session spent more: where it stands against the spend limits now. Only sent by an agent with a spend
     /// book ([`Agent::set_spend_book`]).
-    Spend { report: crate::spend::SpendReport },
+    Spend {
+        report: crate::spend::SpendReport,
+    },
     /// Reports from the session's threads entered the transcript, as one message (see [`crate::thread`]).
-    Report { text: String },
+    Report {
+        text: String,
+    },
     /// The session's plan changed (see [`crate::plan`]); None: it has none now.
-    Plan { plan: Option<crate::plan::Plan> },
+    Plan {
+        plan: Option<crate::plan::Plan>,
+    },
     /// Files became artifacts of the session, saved by the model or picked up after its tool calls (see
     /// [`crate::artifact`]).
-    Artifacts { added: Vec<crate::artifact::Entry> },
+    Artifacts {
+        added: Vec<crate::artifact::Entry>,
+    },
     /// Hooks ran for `event`: each command's run, and what the person should see (messages
     /// from hooks, hooks that failed, why a hook stopped the turn or dropped a message).
-    Hook { event: String, runs: Vec<crate::hooks::HandlerRun>, messages: Vec<String> },
+    Hook {
+        event: String,
+        runs: Vec<crate::hooks::HandlerRun>,
+        messages: Vec<String>,
+    },
     /// A hook with a `statusMessage` is running: show `text` in place of the usual activity line until a `None`.
-    HookStatus { text: Option<String> },
+    HookStatus {
+        text: Option<String>,
+    },
 }
 
 /// How many times in a row `Stop` hooks may keep the agent going before it stops anyway. A tool call starts the
@@ -404,7 +445,12 @@ impl Agent {
     /// [`Agent::reconfigure`], for a switch asked for from `source` (`picker`, `command` or `sdk`, as hooks are
     /// told). When the model changes, `PreModelSwitch` hooks may refuse it (an error, and nothing changes) and
     /// `PostModelSwitch` hooks may add context for the next request.
-    pub fn reconfigure_from(&mut self, mut config: Config, provider: Box<dyn Provider>, source: &str) -> anyhow::Result<()> {
+    pub fn reconfigure_from(
+        &mut self,
+        mut config: Config,
+        provider: Box<dyn Provider>,
+        source: &str,
+    ) -> anyhow::Result<()> {
         config.workdir = Some(self.workdir.clone());
         let (from, to) = (self.config.model.clone(), config.model.clone());
         let switching = from != to || self.provider.name() != provider.name();
@@ -417,7 +463,9 @@ impl Agent {
             let refused = match r.permission {
                 Some(Permission::Deny) => Some(r.permission_reason.clone().unwrap_or_default()),
                 // A switch can't wait on a question, so an ask is a refusal.
-                Some(Permission::Ask) => Some(r.permission_reason.clone().unwrap_or_else(|| "a hook asks to confirm the switch".into())),
+                Some(Permission::Ask) => {
+                    Some(r.permission_reason.clone().unwrap_or_else(|| "a hook asks to confirm the switch".into()))
+                }
                 _ => r.block.clone(),
             };
             if let Some(why) = refused {
@@ -584,8 +632,10 @@ impl Agent {
                 self.edited_pending = true;
                 self.meta.transcript_edits += 1;
                 self.plan_unseen = true;
-                self.notes.push(format!("[harness] loaded your edited transcript.json ({before} -> {after} items{kept})."));
-                self.session.journal("transcript_edit", json!({"when": when, "items_before": before, "items_after": after}));
+                self.notes
+                    .push(format!("[harness] loaded your edited transcript.json ({before} -> {after} items{kept})."));
+                self.session
+                    .journal("transcript_edit", json!({"when": when, "items_before": before, "items_after": after}));
                 self.observe(Event::TranscriptEdit { when: when.into(), before, after });
             }
         }
@@ -786,8 +836,12 @@ impl Agent {
         let woke = if self.meta.thread_of.is_some() {
             let (state, reply) = match status {
                 s if s.ok() => (crate::thread::State::Done, summary.clone()),
-                RunStatus::Interrupted => (crate::thread::State::Stopped, "The person stopped this thread.".to_string()),
-                RunStatus::StoppedMaxTurns | RunStatus::StoppedMaxCost => (crate::thread::State::Stopped, summary.clone()),
+                RunStatus::Interrupted => {
+                    (crate::thread::State::Stopped, "The person stopped this thread.".to_string())
+                }
+                RunStatus::StoppedMaxTurns | RunStatus::StoppedMaxCost => {
+                    (crate::thread::State::Stopped, summary.clone())
+                }
                 _ => (crate::thread::State::Failed, summary.clone()),
             };
             crate::thread::report(&self.session, &mut self.meta, state, &reply)
@@ -876,7 +930,11 @@ impl Agent {
         if !self.config.artifacts {
             return Default::default();
         }
-        crate::artifact::Index::load(&self.session.dir).artifacts.into_iter().map(|a| format!("{}:{}", a.id, a.hash)).collect()
+        crate::artifact::Index::load(&self.session.dir)
+            .artifacts
+            .into_iter()
+            .map(|a| format!("{}:{}", a.id, a.hash))
+            .collect()
     }
 
     /// Whether a batch of tool calls could make files to pick up as artifacts: picking up is on and the batch has a
@@ -885,7 +943,9 @@ impl Agent {
         self.config.artifacts
             && self.config.artifacts_auto
             && calls.iter().any(|(_, n, _)| {
-                n != crate::plan::TOOL && !crate::artifact::TOOLS.contains(&n.as_str()) && !crate::canvas::TOOLS.contains(&n.as_str())
+                n != crate::plan::TOOL
+                    && !crate::artifact::TOOLS.contains(&n.as_str())
+                    && !crate::canvas::TOOLS.contains(&n.as_str())
             })
     }
 
@@ -896,7 +956,12 @@ impl Agent {
 
     /// After a batch of tool calls: keep the media it made and the documents it created as artifacts (when that is
     /// on) and tell the window about new artifacts.
-    fn keep_artifacts(&mut self, calls: &[(String, String, String)], since: std::time::SystemTime, before: &std::collections::HashSet<String>) {
+    fn keep_artifacts(
+        &mut self,
+        calls: &[(String, String, String)],
+        since: std::time::SystemTime,
+        before: &std::collections::HashSet<String>,
+    ) {
         use crate::artifact;
         if !self.config.artifacts {
             return;
@@ -906,12 +971,16 @@ impl Agent {
                 title: None,
                 kind: None,
                 how: artifact::How::Auto,
-                made_by: artifact::MadeBy { session: self.meta.session_id.clone(), thread_of: self.meta.thread_of.clone() },
+                made_by: artifact::MadeBy {
+                    session: self.meta.session_id.clone(),
+                    thread_of: self.meta.thread_of.clone(),
+                },
                 turn: self.meta.meter.turn,
                 copy_max: artifact::copy_max(&self.config),
             };
             let docs_before = self.docs_before.take().unwrap_or_default();
-            let (got, docs_now) = artifact::capture(&self.session.dir, &self.artifact_roots(), since, &docs_before, &opts);
+            let (got, docs_now) =
+                artifact::capture(&self.session.dir, &self.artifact_roots(), since, &docs_before, &opts);
             self.docs_before = Some(docs_now);
             if !got.is_empty() {
                 let lines: Vec<String> = got.iter().map(|e| format!("- {}", e.line())).collect();
@@ -924,8 +993,11 @@ impl Agent {
                 ));
             }
         }
-        let added: Vec<artifact::Entry> =
-            artifact::Index::load(&self.session.dir).artifacts.into_iter().filter(|a| !before.contains(&format!("{}:{}", a.id, a.hash))).collect();
+        let added: Vec<artifact::Entry> = artifact::Index::load(&self.session.dir)
+            .artifacts
+            .into_iter()
+            .filter(|a| !before.contains(&format!("{}:{}", a.id, a.hash)))
+            .collect();
         if !added.is_empty() {
             self.observe(Event::Artifacts { added });
         }
@@ -977,7 +1049,9 @@ impl Agent {
             let mut cfg = crate::catalog::subagent_config(&self.config, &choice);
             let pricing = model_details(&mut cfg);
             if let Ok(provider) = self.registry.provider(&cfg) {
-                if let Ok((text, usage)) = crate::suggest::suggest(provider.as_ref(), &cfg, &self.items, &self.meta.session_id) {
+                if let Ok((text, usage)) =
+                    crate::suggest::suggest(provider.as_ref(), &cfg, &self.items, &self.meta.session_id)
+                {
                     self.charge_on(crate::meter::kind::SUGGESTIONS, &cfg.model, &usage, pricing.as_ref());
                     self.save_meta();
                     return Ok(text);
@@ -1100,7 +1174,12 @@ impl Agent {
             }
         }
         let m = &self.meta.meter;
-        let (calls, input, output, cost) = (m.turn, m.input_tokens - before.0.min(m.input_tokens), m.output_tokens - before.1.min(m.output_tokens), m.cost_usd - before.2);
+        let (calls, input, output, cost) = (
+            m.turn,
+            m.input_tokens - before.0.min(m.input_tokens),
+            m.output_tokens - before.1.min(m.output_tokens),
+            m.cost_usd - before.2,
+        );
         self.trace.close_to(depth + 1);
         self.trace.set("leeway.last_call", calls);
         self.trace.set("gen_ai.usage.input_tokens", input);
@@ -1227,7 +1306,9 @@ impl Agent {
                 .items
                 .iter()
                 .filter_map(|i| match i {
-                    Item::ToolCall { call_id, name, arguments } => Some((call_id.clone(), name.clone(), arguments.clone())),
+                    Item::ToolCall { call_id, name, arguments } => {
+                        Some((call_id.clone(), name.clone(), arguments.clone()))
+                    }
                     _ => None,
                 })
                 .collect();
@@ -1241,13 +1322,18 @@ impl Agent {
                     self.stop_failure("unknown", None, shown);
                     return Ok((RunStatus::Error, shown.into()));
                 }
-                self.observe(Event::Retry { reason: "the model sent an empty reply".into(), wait_s: 0.2, attempt: empty_replies });
+                self.observe(Event::Retry {
+                    reason: "the model sent an empty reply".into(),
+                    wait_s: 0.2,
+                    attempt: empty_replies,
+                });
                 std::thread::sleep(Duration::from_millis(200));
                 continue;
             }
             empty_replies = 0;
             let keep_reasoning = self.config.keep_reasoning;
-            self.items.extend(resp.items.into_iter().filter(|i| keep_reasoning || !matches!(i, Item::Reasoning { .. })));
+            self.items
+                .extend(resp.items.into_iter().filter(|i| keep_reasoning || !matches!(i, Item::Reasoning { .. })));
             self.sent_chars = self.request_chars();
             if let Some(why) = &resp.incomplete {
                 self.notes.push(format!("[harness] the model response was cut off: {why}"));
@@ -1267,7 +1353,10 @@ impl Agent {
                 }
                 if self.hook_stop.is_some() {
                     // A hook ended the turn: the calls after it don't run.
-                    self.items.push(Item::ToolResult { call_id: call_id.clone(), output: format!("{name}: not run: a hook ended the turn") });
+                    self.items.push(Item::ToolResult {
+                        call_id: call_id.clone(),
+                        output: format!("{name}: not run: a hook ended the turn"),
+                    });
                     continue;
                 }
                 let output = self.run_tool(k + 1, call_id, name, arguments);
@@ -1405,9 +1494,16 @@ impl Agent {
             self.save_transcript(false)?;
             return Ok(true);
         }
-        let unpaired = ["tool_use` ids were found without `tool_result", "no tool output found for function call",
-            "must be followed by tool messages", "tool_call_id"];
-        if status == 400 && unpaired.iter().any(|p| body.contains(p)) && item::pair_calls(&mut self.items, NO_RESULT) > 0 {
+        let unpaired = [
+            "tool_use` ids were found without `tool_result",
+            "no tool output found for function call",
+            "must be followed by tool messages",
+            "tool_call_id",
+        ];
+        if status == 400
+            && unpaired.iter().any(|p| body.contains(p))
+            && item::pair_calls(&mut self.items, NO_RESULT) > 0
+        {
             self.save_transcript(false)?;
             return Ok(true);
         }
@@ -1427,7 +1523,9 @@ impl Agent {
             && ["reasoning", "encrypted", "thinking", "signature"].iter().any(|w| body.contains(w))
             && item::strip_reasoning(&mut self.items) > 0
         {
-            self.notes.push("[harness] the API rejected earlier reasoning items, so they were removed from your transcript.".into());
+            self.notes.push(
+                "[harness] the API rejected earlier reasoning items, so they were removed from your transcript.".into(),
+            );
             self.save_transcript(false)?;
             return Ok(true);
         }
@@ -1519,7 +1617,12 @@ impl Agent {
                                "cached_tokens": r.usage.cached_tokens, "output_tokens": r.usage.output_tokens}),
                     );
                     // How fast this model answers, for the models file's speed column.
-                    crate::models_file::record_speed(&self.config.provider, &self.config.model, r.usage.output_tokens, dur);
+                    crate::models_file::record_speed(
+                        &self.config.provider,
+                        &self.config.model,
+                        r.usage.output_tokens,
+                        dur,
+                    );
                     return Ok(r);
                 }
                 Err(e) if e.retryable() && attempt < limit && !self.cancel.load(Ordering::SeqCst) => {
@@ -1565,9 +1668,15 @@ impl Agent {
                         .iter()
                         .map(|p| match p {
                             Part::Image { path: Some(path), data: None, .. } => {
-                                let pb = if Path::new(path).is_absolute() { PathBuf::from(path) } else { self.workdir.join(path) };
+                                let pb = if Path::new(path).is_absolute() {
+                                    PathBuf::from(path)
+                                } else {
+                                    self.workdir.join(path)
+                                };
                                 match crate::util::load_image(&pb, max) {
-                                    Ok((mime, data)) => Part::Image { path: Some(path.clone()), data: Some(data), mime: Some(mime) },
+                                    Ok((mime, data)) => {
+                                        Part::Image { path: Some(path.clone()), data: Some(data), mime: Some(mime) }
+                                    }
                                     Err(e) => Part::Text { text: format!("[image not attached: {e}]") },
                                 }
                             }
@@ -1620,13 +1729,19 @@ fn message_chars(item: &Item, limit: Option<usize>) -> u64 {
 fn provider_error_type(e: &ProviderError) -> &'static str {
     match e {
         ProviderError::Cancelled => "cancelled",
-        ProviderError::Network(m) if m.to_lowercase().contains("timed out") || m.to_lowercase().contains("timeout") => "timeout",
+        ProviderError::Network(m) if m.to_lowercase().contains("timed out") || m.to_lowercase().contains("timeout") => {
+            "timeout"
+        }
         ProviderError::Network(_) => "network",
         ProviderError::Http { status: 429, .. } => "rate_limited",
         ProviderError::Http { status: 529 | 503, .. } => "overloaded",
         ProviderError::Http { status: 401 | 403, .. } => "auth",
         ProviderError::Http { status: 408 | 504, .. } => "timeout",
-        ProviderError::Http { body, .. } if body.to_lowercase().contains("context") && body.to_lowercase().contains("length") => "context_overflow",
+        ProviderError::Http { body, .. }
+            if body.to_lowercase().contains("context") && body.to_lowercase().contains("length") =>
+        {
+            "context_overflow"
+        }
         ProviderError::Http { status: 400..=499, .. } => "bad_request",
         ProviderError::Http { .. } => "overloaded",
         ProviderError::Other(_) => "internal",
@@ -1644,7 +1759,9 @@ fn error_kind(e: &ProviderError) -> &'static str {
         ProviderError::Http { status: 402, .. } => "billing_error",
         ProviderError::Http { status: 404, .. } => "model_not_found",
         ProviderError::Http { status, .. } if *status >= 500 => "server_error",
-        ProviderError::Http { .. } if body.contains("model") && (body.contains("not found") || body.contains("does not exist")) => {
+        ProviderError::Http { .. }
+            if body.contains("model") && (body.contains("not found") || body.contains("does not exist")) =>
+        {
             "model_not_found"
         }
         ProviderError::Http { status: 400 | 413 | 422, .. } => "invalid_request",
@@ -1783,7 +1900,8 @@ pub fn context_block(config: &Config, workdir: &Path, registry: &Registry) -> St
         if let Ok(mut text) = std::fs::read_to_string(&f) {
             let max = if tag == "memory" { crate::memory::INDEX_MAX_CHARS } else { 40_000 };
             if text.chars().count() > max {
-                text = text.chars().take(max).collect::<String>() + &format!("\n…[truncated; full file: {}]", f.display());
+                text =
+                    text.chars().take(max).collect::<String>() + &format!("\n…[truncated; full file: {}]", f.display());
             }
             parts.push(format!("<{tag} path=\"{}\">\n{}\n</{tag}>", f.display(), text.trim()));
         }

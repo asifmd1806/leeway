@@ -16,14 +16,20 @@ fn default_threshold_finds_skills_and_drops_unrelated_queries() {
         eprintln!("skipped: set LEEWAY_TOOL_SEARCH_MODEL to the model's folder");
         return;
     };
-    let set: Value = serde_json::from_str(include_str!("data/skill_search_set.json")).expect("skill_search_set.json reads");
+    let set: Value =
+        serde_json::from_str(include_str!("data/skill_search_set.json")).expect("skill_search_set.json reads");
     let list: Vec<Skill> = set["skills"]
         .as_array()
         .unwrap()
         .iter()
         .map(|s| {
             let name = s["name"].as_str().unwrap().to_string();
-            Skill { path: PathBuf::from(format!("/s/{name}/SKILL.md")), name, description: s["description"].as_str().unwrap().into(), model_invocation: true }
+            Skill {
+                path: PathBuf::from(format!("/s/{name}/SKILL.md")),
+                name,
+                description: s["description"].as_str().unwrap().into(),
+                model_invocation: true,
+            }
         })
         .collect();
     let model = ModelState::Ready(Arc::new(Embedder::load(Path::new(&dir)).expect("the model loads")));
@@ -47,7 +53,10 @@ fn default_threshold_finds_skills_and_drops_unrelated_queries() {
             }
         }
     }
-    eprintln!("found {found} of {wanted} ({first} ranked first) at threshold {}; {stray} unrelated queries returned a skill", settings.threshold);
+    eprintln!(
+        "found {found} of {wanted} ({first} ranked first) at threshold {}; {stray} unrelated queries returned a skill",
+        settings.threshold
+    );
     assert_eq!(stray, 0, "a query no skill fits returned skills");
     assert!(found * 10 >= wanted * 7, "only {found} of {wanted} queries found their skill");
 }

@@ -1,5 +1,7 @@
 fn main() {
-    warn_if_stale(&std::path::PathBuf::from(std::env::var_os("CARGO_MANIFEST_DIR").expect("CARGO_MANIFEST_DIR")).join("ui"));
+    warn_if_stale(
+        &std::path::PathBuf::from(std::env::var_os("CARGO_MANIFEST_DIR").expect("CARGO_MANIFEST_DIR")).join("ui"),
+    );
     tauri_build::build()
 }
 

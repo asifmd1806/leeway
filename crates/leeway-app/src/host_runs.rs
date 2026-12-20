@@ -48,11 +48,7 @@ pub struct Ended {
 
 impl Ended {
     fn new(status: &str, summary: impl Into<String>) -> Ended {
-        Ended {
-            status: status.into(),
-            summary: Some(summary.into()),
-            cost: None,
-        }
+        Ended { status: status.into(), summary: Some(summary.into()), cost: None }
     }
 }
 
@@ -83,22 +79,14 @@ impl HostRuns {
     /// Runs through `hosts`, the app's connections; sessions seen are noted in `on_host`, so the app opens them on
     /// their host.
     pub fn new(hosts: Hosts, on_host: Arc<OnHost>) -> Arc<HostRuns> {
-        Arc::new(HostRuns {
-            hosts,
-            on_host,
-            own: false,
-        })
+        Arc::new(HostRuns { hosts, on_host, own: false })
     }
 
     /// Connections of this program's own, each started when a run first needs it.
     pub fn own() -> Arc<HostRuns> {
         let hosts = Hosts::new(Arc::new(|_| {}));
         hosts.start(&[]);
-        Arc::new(HostRuns {
-            hosts,
-            on_host: Arc::new(OnHost::default()),
-            own: true,
-        })
+        Arc::new(HostRuns { hosts, on_host: Arc::new(OnHost::default()), own: true })
     }
 
     /// Host `target`'s relay: at once when it is connected, after a wait while it is connecting, else none.
@@ -136,10 +124,7 @@ impl HostRuns {
             return if r.trigger == "manual" {
                 Ended::new("failed", format!("{host} isn't connected."))
             } else {
-                Ended::new(
-                    "missed",
-                    format!("{host} wasn't connected when it was due."),
-                )
+                Ended::new("missed", format!("{host} wasn't connected when it was due."))
             };
         };
         match self.start(&r, &key, &relay) {
@@ -155,13 +140,7 @@ impl HostRuns {
         for problem in crate::skill_copy::sync(relay) {
             tracing::warn!(target: "scheduler", "{key}: {problem}");
         }
-        for problem in sync_projects(
-            &self.on_host,
-            key,
-            relay,
-            std::slice::from_ref(r.project),
-            &reachable_markets(),
-        ) {
+        for problem in sync_projects(&self.on_host, key, relay, std::slice::from_ref(r.project), &reachable_markets()) {
             tracing::warn!(target: "scheduler", "{key}: {problem}");
         }
         let theirs = their_project(&self.on_host, key, relay, r.project)?;
@@ -207,9 +186,7 @@ impl HostRuns {
     fn follow(&self, r: &HostRun, key: &str, host: &str, mut relay: Arc<Relay>) -> Ended {
         let daemon = relay.daemon.clone();
         let which = json!({"schedule": r.schedule.id, "run": r.run});
-        let tell = |status: &str| {
-            (r.sink)(json!({"kind": "schedules", "schedule": r.schedule.id, "status": status}))
-        };
+        let tell = |status: &str| (r.sink)(json!({"kind": "schedules", "schedule": r.schedule.id, "status": status}));
         let mut asked_stop = false;
         let mut session: Option<String> = None;
         let mut waiting: Option<Waiting> = None;
@@ -234,10 +211,7 @@ impl HostRuns {
                 Err(e) => {
                     if !relay.is_alive() {
                         let Some(daemon) = daemon.as_deref() else {
-                            return Ended::new(
-                                "failed",
-                                format!("The connection to {host} was lost during the run."),
-                            );
+                            return Ended::new("failed", format!("The connection to {host} was lost during the run."));
                         };
                         match self.reconnect(r, host, daemon, asked_stop) {
                             Ok(again) => {
@@ -255,16 +229,11 @@ impl HostRuns {
                     continue;
                 }
             };
-            if let Some(sid) = st["session"]
-                .as_str()
-                .filter(|s| session.as_deref() != Some(*s))
-            {
+            if let Some(sid) = st["session"].as_str().filter(|s| session.as_deref() != Some(*s)) {
                 session = Some(sid.to_string());
                 self.on_host.note_session(sid, key);
                 record(r, |run| run.session = Some(sid.to_string()));
-                (r.sink)(
-                    json!({"kind": "schedules", "schedule": r.schedule.id, "session": sid, "status": "running"}),
-                );
+                (r.sink)(json!({"kind": "schedules", "schedule": r.schedule.id, "session": sid, "status": "running"}));
             }
             let now_waiting: Option<Waiting> = serde_json::from_value(st["waiting"].clone()).ok();
             if now_waiting != waiting {
@@ -291,12 +260,7 @@ impl HostRuns {
 /// Change run `r`'s record here, if it is still there.
 fn record(r: &HostRun, f: impl FnOnce(&mut crate::schedules::Run)) {
     let _ = Schedules::update(r.path, |all| {
-        if let Some(run) = all
-            .schedules
-            .iter_mut()
-            .find(|s| s.id == r.schedule.id)
-            .and_then(|s| s.run_mut(r.run))
-        {
+        if let Some(run) = all.schedules.iter_mut().find(|s| s.id == r.schedule.id).and_then(|s| s.run_mut(r.run)) {
             f(run);
         }
         Ok(())
@@ -334,28 +298,22 @@ fn relay_scheduler(backend: &Backend) -> &'static Arc<Scheduler> {
 pub(crate) fn serve(backend: &Backend, cmd: &str, args: &Value) -> Result<Value, String> {
     let e = |e: anyhow::Error| format!("{e:#}");
     let s = |k: &str| -> Result<String, String> {
-        args.get(k)
-            .and_then(Value::as_str)
-            .map(str::to_string)
-            .ok_or_else(|| format!("{cmd} needs {k}"))
+        args.get(k).and_then(Value::as_str).map(str::to_string).ok_or_else(|| format!("{cmd} needs {k}"))
     };
     let sch = relay_scheduler(backend);
     match cmd {
         "scheduled_start" => {
-            let schedule: Schedule = serde_json::from_value(args["schedule"].clone())
-                .map_err(|e| format!("bad schedule: {e}"))?;
+            let schedule: Schedule =
+                serde_json::from_value(args["schedule"].clone()).map_err(|e| format!("bad schedule: {e}"))?;
             let due = args["due"].as_f64().unwrap_or_else(leeway_core::util::now);
-            sch.run_given(schedule, &s("run")?, due, &s("trigger")?)
-                .map_err(e)?;
+            sch.run_given(schedule, &s("run")?, due, &s("trigger")?).map_err(e)?;
             Ok(json!(true))
         }
         "scheduled_status" => {
             let (schedule, run) = (s("schedule")?, s("run")?);
             let all = Schedules::load(sch.path()).map_err(e)?;
-            let r = all
-                .get(&schedule)
-                .and_then(|x| x.runs.iter().rev().find(|r| r.id == run))
-                .ok_or("no such run here")?;
+            let r =
+                all.get(&schedule).and_then(|x| x.runs.iter().rev().find(|r| r.id == run)).ok_or("no such run here")?;
             Ok(json!({
                 "status": r.status,
                 "session": r.session,
@@ -388,10 +346,9 @@ mod tests {
         let project: Project = serde_json::from_value(json!({"id": "p", "name": "Remote",
             "workdir": {"kind": "ssh", "host": "away", "path": "/work"}, "created": 0.0, "updated": 0.0}))
         .unwrap();
-        let schedule: Schedule =
-            serde_json::from_value(json!({"id": "s", "name": "Nightly", "instructions": "x",
+        let schedule: Schedule = serde_json::from_value(json!({"id": "s", "name": "Nightly", "instructions": "x",
             "when": {"every": "daily", "times": ["3:00"]}, "created": 0.0, "updated": 0.0}))
-            .unwrap();
+        .unwrap();
         let sink: Sink = Arc::new(|_| {});
         let cancel = AtomicBool::new(false);
         let run = |trigger: &str| {
@@ -408,15 +365,9 @@ mod tests {
         };
         let end = run("schedule");
         assert_eq!(end.status, "missed");
-        assert_eq!(
-            end.summary.as_deref(),
-            Some("away wasn't connected when it was due.")
-        );
+        assert_eq!(end.summary.as_deref(), Some("away wasn't connected when it was due."));
         // Run now says so at once.
         let end = run("manual");
-        assert_eq!(
-            (end.status.as_str(), end.summary.as_deref()),
-            ("failed", Some("away isn't connected."))
-        );
+        assert_eq!((end.status.as_str(), end.summary.as_deref()), ("failed", Some("away isn't connected.")));
     }
 }

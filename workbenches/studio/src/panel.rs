@@ -43,25 +43,45 @@ pub fn answer(project: &Path, action: &str, args: &Value) -> Result<Value, Strin
             .collect();
         return Ok(json!({"edits": edits}));
     }
-    let options = leeway_studio::Options { render: crate::render_on(), replace: None, settings: leeway_workbench::settings_path("studio-cutlass") };
+    let options = leeway_studio::Options {
+        render: crate::render_on(),
+        replace: None,
+        settings: leeway_workbench::settings_path("studio-cutlass"),
+    };
     let edit = match args.get("file").and_then(Value::as_str) {
-        Some(file) if action != "change" => leeway_studio::preview::edit_for(&in_project(project, file)?, &options).map_err(|e| format!("{e:#}"))?,
-        _ => leeway_studio::edit::find(project, args.get("edit").and_then(Value::as_str)).map_err(|e| format!("{e:#}"))?,
+        Some(file) if action != "change" => {
+            leeway_studio::preview::edit_for(&in_project(project, file)?, &options).map_err(|e| format!("{e:#}"))?
+        }
+        _ => leeway_studio::edit::find(project, args.get("edit").and_then(Value::as_str))
+            .map_err(|e| format!("{e:#}"))?,
     };
     let int = |key: &str| args.get(key).and_then(Value::as_i64).ok_or_else(|| format!("{action} needs {key}"));
     let ask = match action {
         "state" => Ask::State,
-        "frame" => Ask::Frame { time: int("time")?, short_side: args.get("size").and_then(Value::as_u64).unwrap_or(360).clamp(16, 2160) as u32 },
+        "frame" => Ask::Frame {
+            time: int("time")?,
+            short_side: args.get("size").and_then(Value::as_u64).unwrap_or(360).clamp(16, 2160) as u32,
+        },
         "sound" => Ask::Sound { from: int("from")?, length: int("length")?.clamp(0, 10_000_000) },
         "change" => Ask::Change {
             revision: args.get("revision").and_then(Value::as_u64).ok_or("change needs revision")?,
-            change: serde_json::from_value(args.get("change").cloned().unwrap_or(Value::Null)).map_err(|e| format!("not a change: {e}"))?,
+            change: serde_json::from_value(args.get("change").cloned().unwrap_or(Value::Null))
+                .map_err(|e| format!("not a change: {e}"))?,
         },
         "looks" => Ask::Looks {
-            clips: serde_json::from_value(args.get("clips").cloned().unwrap_or_else(|| json!([]))).map_err(|e| format!("not a list of clips: {e}"))?,
-            scale: args.get("scale").and_then(Value::as_f64).filter(|s| s.is_finite() && *s > 0.0).ok_or("looks needs scale")?,
+            clips: serde_json::from_value(args.get("clips").cloned().unwrap_or_else(|| json!([])))
+                .map_err(|e| format!("not a list of clips: {e}"))?,
+            scale: args
+                .get("scale")
+                .and_then(Value::as_f64)
+                .filter(|s| s.is_finite() && *s > 0.0)
+                .ok_or("looks needs scale")?,
             height: args.get("height").and_then(Value::as_u64).unwrap_or(28).clamp(8, 160) as u32,
-            have: args.get("have").and_then(Value::as_array).map(|a| a.iter().filter_map(|k| k.as_str().map(str::to_owned)).collect()).unwrap_or_default(),
+            have: args
+                .get("have")
+                .and_then(Value::as_array)
+                .map(|a| a.iter().filter_map(|k| k.as_str().map(str::to_owned)).collect())
+                .unwrap_or_default(),
             cache: Some(leeway_core::config::home().join("cache").join("studio-film")),
         },
         other => return Err(format!("unknown studio action {other:?}")),
@@ -69,7 +89,9 @@ pub fn answer(project: &Path, action: &str, args: &Value) -> Result<Value, Strin
     let b64 = |bytes: &[u8]| base64::engine::general_purpose::STANDARD.encode(bytes);
     Ok(match leeway_studio::panel_ask(&edit, ask, options)? {
         Reply::State(state) => state,
-        Reply::Frame { jpeg, width, height, missing } => json!({"picture": format!("data:image/jpeg;base64,{}", b64(&jpeg)), "width": width, "height": height, "missing": missing}),
+        Reply::Frame { jpeg, width, height, missing } => {
+            json!({"picture": format!("data:image/jpeg;base64,{}", b64(&jpeg)), "width": width, "height": height, "missing": missing})
+        }
         Reply::Sound(wav) => json!({"sound": format!("data:audio/wav;base64,{}", b64(&wav))}),
         Reply::Looks(looks) => looks,
         Reply::Mix(_) => return Err("the panel doesn't take the edit's mix".into()),
@@ -80,7 +102,9 @@ pub fn answer(project: &Path, action: &str, args: &Value) -> Result<Value, Strin
 fn in_project(project: &Path, file: &str) -> Result<PathBuf, String> {
     let want = Path::new(file);
     let full = if want.is_absolute() { want.to_path_buf() } else { project.join(want) };
-    let (Ok(full), Ok(root)) = (full.canonicalize(), project.canonicalize()) else { return Err("the file isn't there".into()) };
+    let (Ok(full), Ok(root)) = (full.canonicalize(), project.canonicalize()) else {
+        return Err("the file isn't there".into());
+    };
     if !full.starts_with(&root) || !full.is_file() {
         return Err("that file isn't in the project's folder".into());
     }
@@ -148,7 +172,11 @@ fn walk(dir: &Path, depth: usize, found: &mut Vec<PathBuf>) {
 /// A file's row: its name and size, and what its header says.
 fn described(path: &Path, kind: &str) -> Value {
     let meta = std::fs::metadata(path).ok();
-    let modified = meta.as_ref().and_then(|m| m.modified().ok()).and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok()).map(|d| d.as_secs());
+    let modified = meta
+        .as_ref()
+        .and_then(|m| m.modified().ok())
+        .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
+        .map(|d| d.as_secs());
     let mut row = json!({
         "path": path.to_string_lossy(),
         "name": path.file_name().map(|n| n.to_string_lossy().into_owned()),
@@ -159,7 +187,13 @@ fn described(path: &Path, kind: &str) -> Value {
     });
     if let Ok(f) = leeway_studio::facts(path) {
         // A still has the length the engine would give it on the timeline, which isn't its own.
-        let kind = if kind == "picture" || (f.picture && f.duration_us <= 0) { "picture" } else if !f.picture { "sound" } else { "video" };
+        let kind = if kind == "picture" || (f.picture && f.duration_us <= 0) {
+            "picture"
+        } else if !f.picture {
+            "sound"
+        } else {
+            "video"
+        };
         row["kind"] = json!(kind);
         if f.picture {
             row["width"] = json!(f.width);
@@ -178,11 +212,23 @@ fn described(path: &Path, kind: &str) -> Value {
 
 /// The media files an edit has, read from its saved draft (the engine may have the edit open).
 fn used_media(edit: &Path) -> Vec<PathBuf> {
-    let Some(draft) = std::fs::read(edit.join("draft_info.json")).ok().and_then(|b| serde_json::from_slice::<Value>(&b).ok()) else { return Vec::new() };
+    let Some(draft) =
+        std::fs::read(edit.join("draft_info.json")).ok().and_then(|b| serde_json::from_slice::<Value>(&b).ok())
+    else {
+        return Vec::new();
+    };
     ["videos", "audios"]
         .iter()
         .flat_map(|k| draft["materials"][k].as_array().cloned().unwrap_or_default())
-        .filter_map(|m| m["path"].as_str().filter(|p| !p.is_empty()).map(|p| if Path::new(p).is_absolute() { PathBuf::from(p) } else { edit.join(p) }))
+        .filter_map(|m| {
+            m["path"].as_str().filter(|p| !p.is_empty()).map(|p| {
+                if Path::new(p).is_absolute() {
+                    PathBuf::from(p)
+                } else {
+                    edit.join(p)
+                }
+            })
+        })
         .collect()
 }
 
@@ -195,7 +241,12 @@ fn exports(project: &Path) -> Vec<Value> {
     // Which edit each file came from, and its loudness.
     let mut origin: Vec<(PathBuf, String, Option<f64>)> = Vec::new();
     for e in leeway_studio::edit::list(project) {
-        let Some(list) = std::fs::read(e.path.join(leeway_studio::EXPORTS_RECORD)).ok().and_then(|b| serde_json::from_slice::<Vec<Value>>(&b).ok()) else { continue };
+        let Some(list) = std::fs::read(e.path.join(leeway_studio::EXPORTS_RECORD))
+            .ok()
+            .and_then(|b| serde_json::from_slice::<Vec<Value>>(&b).ok())
+        else {
+            continue;
+        };
         for item in list {
             if let Some(f) = item["file"].as_str() {
                 origin.push((PathBuf::from(f), e.name.clone(), item["lufs"].as_f64()));
@@ -203,7 +254,14 @@ fn exports(project: &Path) -> Vec<Value> {
         }
     }
     let running = leeway_studio::exports_running();
-    let mut files: Vec<PathBuf> = std::fs::read_dir(&dir).map(|r| r.flatten().map(|e| e.path()).filter(|p| p.is_file() && !p.file_name().is_some_and(|n| n.to_string_lossy().starts_with('.'))).collect()).unwrap_or_default();
+    let mut files: Vec<PathBuf> = std::fs::read_dir(&dir)
+        .map(|r| {
+            r.flatten()
+                .map(|e| e.path())
+                .filter(|p| p.is_file() && !p.file_name().is_some_and(|n| n.to_string_lossy().starts_with('.')))
+                .collect()
+        })
+        .unwrap_or_default();
     for (file, _, _) in &running {
         if file.starts_with(&dir) && !files.contains(file) {
             files.push(file.clone());
@@ -249,7 +307,10 @@ mod tests {
         std::fs::create_dir_all(project.join("footage")).unwrap();
         std::fs::write(project.join("footage/a.mkv"), b"").unwrap();
         std::fs::write(tmp.path().join("b.mkv"), b"").unwrap();
-        assert_eq!(in_project(&project, "footage/a.mkv").unwrap(), project.join("footage/a.mkv").canonicalize().unwrap());
+        assert_eq!(
+            in_project(&project, "footage/a.mkv").unwrap(),
+            project.join("footage/a.mkv").canonicalize().unwrap()
+        );
         assert!(in_project(&project, "../b.mkv").is_err());
         assert!(in_project(&project, &tmp.path().join("b.mkv").to_string_lossy()).is_err());
         assert!(in_project(&project, "footage").is_err());

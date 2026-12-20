@@ -30,13 +30,19 @@ impl Backend {
     pub fn plugin_market(&self, action: &str, args: Value) -> Res<Value> {
         let store = leeway_market::Store::default();
         let s = |k: &str| -> Res<String> {
-            args.get(k).and_then(Value::as_str).map(str::trim).filter(|v| !v.is_empty()).map(str::to_string).ok_or_else(|| format!("{action} needs {k}"))
+            args.get(k)
+                .and_then(Value::as_str)
+                .map(str::trim)
+                .filter(|v| !v.is_empty())
+                .map(str::to_string)
+                .ok_or_else(|| format!("{action} needs {k}"))
         };
         let b = |k: &str| args.get(k).and_then(Value::as_bool);
         let cwd = dirs_home();
         let e = |e: anyhow::Error| format!("{e:#}");
         let to = |v: Result<Value, serde_json::Error>| v.map_err(err);
-        let project = args.get("project").and_then(Value::as_str).map(str::trim).filter(|p| !p.is_empty()).map(str::to_string);
+        let project =
+            args.get("project").and_then(Value::as_str).map(str::trim).filter(|p| !p.is_empty()).map(str::to_string);
         match action {
             "list" => {
                 let marketplaces = store.marketplaces().map_err(e)?;
@@ -87,7 +93,8 @@ impl Backend {
                 let id = store.uninstall(&s("id")?).map_err(e)?;
                 // Projects that listed it go on without it.
                 let _ = self.with_projects(|p| {
-                    let ids: Vec<String> = p.projects.iter().filter(|x| x.plugins.contains(&id)).map(|x| x.id.clone()).collect();
+                    let ids: Vec<String> =
+                        p.projects.iter().filter(|x| x.plugins.contains(&id)).map(|x| x.id.clone()).collect();
                     for pid in ids {
                         p.set_plugin(&pid, &id, false)?;
                     }
@@ -117,12 +124,7 @@ impl Backend {
     pub fn session_workbench_list(&self) -> Res<Vec<WorkbenchInfo>> {
         let open = self.pool.open.lock().map_err(err)?;
         let open = open.as_ref().ok_or("no session is open")?;
-        Ok(open
-            .workbenches
-            .iter()
-            .filter_map(|n| catalog().find(n)?.ok())
-            .map(|w| w.info())
-            .collect())
+        Ok(open.workbenches.iter().filter_map(|n| catalog().find(n)?.ok()).map(|w| w.info()).collect())
     }
 
     /// Run one of an open session's workbench panels and return what it prints (JSON for one of the built-in views).
@@ -136,7 +138,10 @@ impl Backend {
             let id = open.shared.session_id.lock().map_err(err)?.clone();
             (open.workdir.clone(), id.map(|id| Session::root().join(id)))
         };
-        let w = catalog().find(name).ok_or_else(|| format!("the {name} workbench is not installed"))?.map_err(|e| format!("{e:#}"))?;
+        let w = catalog()
+            .find(name)
+            .ok_or_else(|| format!("the {name} workbench is not installed"))?
+            .map_err(|e| format!("{e:#}"))?;
         w.run_panel(panel, &workdir, session.as_deref())
     }
 }

@@ -346,7 +346,10 @@ pub fn capped(s: &str, dir: Option<&Path>) -> String {
         std::fs::write(&path, s).ok().map(|_| path)
     });
     match saved {
-        Some(p) => format!("Hook output ({n} characters) saved to {}. First {PREVIEW_CHARS} characters:\n{preview}", p.display()),
+        Some(p) => format!(
+            "Hook output ({n} characters) saved to {}. First {PREVIEW_CHARS} characters:\n{preview}",
+            p.display()
+        ),
         None => format!("{preview}\n[hook output cut: {} more characters]", n - PREVIEW_CHARS),
     }
 }
@@ -384,7 +387,14 @@ pub fn read_env_file(path: &Path) -> Vec<(String, String)> {
     String::from_utf8_lossy(&out.stdout)
         .split('\0')
         .filter_map(|kv| kv.split_once('='))
-        .filter(|(k, v)| !k.is_empty() && *k != "_" && *k != "SHLVL" && *k != "PWD" && *k != "OLDPWD" && before.get(*k).map(String::as_str) != Some(*v))
+        .filter(|(k, v)| {
+            !k.is_empty()
+                && *k != "_"
+                && *k != "SHLVL"
+                && *k != "PWD"
+                && *k != "OLDPWD"
+                && before.get(*k).map(String::as_str) != Some(*v)
+        })
         .map(|(k, v)| (k.to_string(), v.to_string()))
         .collect()
 }
@@ -396,7 +406,11 @@ fn parse_exports(text: &str) -> Vec<(String, String)> {
             let l = l.trim().strip_prefix("export ").unwrap_or(l.trim());
             let (k, v) = l.split_once('=')?;
             let v = v.trim();
-            let v = v.strip_prefix('"').and_then(|v| v.strip_suffix('"')).or_else(|| v.strip_prefix('\'').and_then(|v| v.strip_suffix('\''))).unwrap_or(v);
+            let v = v
+                .strip_prefix('"')
+                .and_then(|v| v.strip_suffix('"'))
+                .or_else(|| v.strip_prefix('\'').and_then(|v| v.strip_suffix('\'')))
+                .unwrap_or(v);
             (!k.trim().is_empty() && !k.contains(' ')).then(|| (k.trim().to_string(), v.to_string()))
         })
         .collect()
@@ -566,7 +580,9 @@ impl CommandHooks {
     }
 
     pub fn is_empty(&self) -> bool {
-        self.on_session_start.is_empty() && self.pre_tool.is_empty() && self.post_tool.is_empty()
+        self.on_session_start.is_empty()
+            && self.pre_tool.is_empty()
+            && self.post_tool.is_empty()
             && self.post_turn.is_empty()
     }
 }
@@ -589,7 +605,14 @@ pub fn run_commands(specs: &[CommandSpec], payload: &Value, cwd: &Path, blocking
 }
 
 /// [`run_commands`], with a [`HandlerRun`] row for each command (`event` is Leeway's own key, `pre_tool`).
-fn run_logged(specs: &[CommandSpec], payload: &Value, cwd: &Path, blocking: bool, event: &str, subject: Option<&str>) -> HookResponse {
+fn run_logged(
+    specs: &[CommandSpec],
+    payload: &Value,
+    cwd: &Path,
+    blocking: bool,
+    event: &str,
+    subject: Option<&str>,
+) -> HookResponse {
     let body = format!("{}\n", payload);
     let mut r = HookResponse::default();
     for spec in specs {
@@ -610,7 +633,11 @@ fn run_logged(specs: &[CommandSpec], payload: &Value, cwd: &Path, blocking: bool
                 run.stdout = out.stdout.clone();
                 (out.code != 0).then(|| {
                     let reason = out.reason();
-                    if reason.is_empty() { format!("hook exited with status {}", out.code) } else { reason }
+                    if reason.is_empty() {
+                        format!("hook exited with status {}", out.code)
+                    } else {
+                        reason
+                    }
                 })
             }
             Err((e, timed_out)) => {
@@ -788,14 +815,8 @@ impl Hook for CommandHooks {
 // ---- stats ----------------------------------------------------------------------------------------------------------
 
 /// The hook events, as they are named in hook stats and in `config.json`.
-pub const EVENTS: [&str; 6] = [
-    "on_session_start",
-    "on_user_prompt",
-    "pre_tool",
-    "post_tool",
-    "post_turn",
-    "on_session_end",
-];
+pub const EVENTS: [&str; 6] =
+    ["on_session_start", "on_user_prompt", "pre_tool", "post_tool", "post_turn", "on_session_end"];
 
 /// What one hook did for one event during a turn: how often it ran, for how long, and how many tool calls it blocked.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
@@ -898,7 +919,8 @@ mod tests {
     #[test]
     fn blocking_hook_returns_reason() {
         let dir = std::env::temp_dir();
-        let specs = vec![CommandSpec { command: "cat >/dev/null; echo 'not allowed' >&2; exit 3".into(), timeout_s: 5.0 }];
+        let specs =
+            vec![CommandSpec { command: "cat >/dev/null; echo 'not allowed' >&2; exit 3".into(), timeout_s: 5.0 }];
         assert_eq!(run_commands(&specs, &json!({}), &dir, true), Some("not allowed".into()));
         let ok = vec![CommandSpec { command: "true".into(), timeout_s: 5.0 }];
         assert_eq!(run_commands(&ok, &json!({}), &dir, true), None);

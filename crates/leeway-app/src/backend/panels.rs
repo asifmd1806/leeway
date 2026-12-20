@@ -67,7 +67,13 @@ impl Backend {
         let id = s("id");
         let details = || lib::Details {
             title: s("title"),
-            authors: args.get("authors").and_then(Value::as_array).map(|a| a.iter().filter_map(Value::as_str).map(|x| x.trim().to_string()).filter(|x| !x.is_empty()).collect()).unwrap_or_default(),
+            authors: args
+                .get("authors")
+                .and_then(Value::as_array)
+                .map(|a| {
+                    a.iter().filter_map(Value::as_str).map(|x| x.trim().to_string()).filter(|x| !x.is_empty()).collect()
+                })
+                .unwrap_or_default(),
             year: args.get("year").and_then(Value::as_u64).and_then(|y| u32::try_from(y).ok()),
             venue: s("venue"),
             arxiv: s("arxiv"),
@@ -78,7 +84,10 @@ impl Backend {
             use base64::Engine as _;
             match args.get(k).and_then(Value::as_str).filter(|v| !v.is_empty()) {
                 None => Ok(None),
-                Some(v) => base64::engine::general_purpose::STANDARD.decode(v).map(Some).map_err(|_| "the PDF didn't come through".to_string()),
+                Some(v) => base64::engine::general_purpose::STANDARD
+                    .decode(v)
+                    .map(Some)
+                    .map_err(|_| "the PDF didn't come through".to_string()),
             }
         };
         let paper = |p: &lib::Paper| {
@@ -123,7 +132,8 @@ impl Backend {
                     pdf = lib::fetch_arxiv_pdf(&d.arxiv).ok();
                 }
                 let project = s("project");
-                let (p, fresh) = lib::add(&home, d, source, pdf.as_deref(), Some(project.as_str()).filter(|p| !p.is_empty()))?;
+                let (p, fresh) =
+                    lib::add(&home, d, source, pdf.as_deref(), Some(project.as_str()).filter(|p| !p.is_empty()))?;
                 Ok(json!({"paper": paper(&p), "added": fresh}))
             }
             "edit" => Ok(paper(&lib::edit(&home, &id, details())?)),
@@ -184,8 +194,17 @@ impl Backend {
                 Ok(xp::shown(&x, &Session::root(), &project, TEXT_SHOW_MAX))
             }
             "create" => Ok(brief(&xp::create(&home, &project, &s("title"), &s("question"), xp::YOU, |_| Ok(()))?)),
-            "edit" => Ok(brief(&xp::edit(&home, &project, &id, opt("title").as_deref(), opt("question").as_deref(), xp::YOU)?)),
-            "status" => Ok(brief(&xp::set_status(&home, &project, &id, &s("status"), opt("note").as_deref(), None, xp::YOU)?)),
+            "edit" => Ok(brief(&xp::edit(
+                &home,
+                &project,
+                &id,
+                opt("title").as_deref(),
+                opt("question").as_deref(),
+                xp::YOU,
+            )?)),
+            "status" => {
+                Ok(brief(&xp::set_status(&home, &project, &id, &s("status"), opt("note").as_deref(), None, xp::YOU)?))
+            }
             "remove" => {
                 xp::remove(&home, &project, &id)?;
                 Ok(json!({"removed": id}))
@@ -203,7 +222,9 @@ impl Backend {
         use leeway_workbench_research::paper;
         match action {
             "cites" => Ok(json!({"papers": paper::citable(&home())})),
-            "tectonic" => Ok(json!({"ready": paper::tectonic_ready(&home()).is_some(), "version": paper::TECTONIC_VERSION})),
+            "tectonic" => {
+                Ok(json!({"ready": paper::tectonic_ready(&home()).is_some(), "version": paper::TECTONIC_VERSION}))
+            }
             "build" => {
                 let roots = self.file_roots()?;
                 let id = args.get("root").and_then(Value::as_u64).unwrap_or(0) as usize;
@@ -214,13 +235,23 @@ impl Backend {
                 let path = args.get("path").and_then(Value::as_str).unwrap_or("");
                 let rel = crate::files::components(path)?;
                 let top = std::fs::canonicalize(&r.path).map_err(|_| format!("{} doesn't exist", r.path))?;
-                let file = std::fs::canonicalize(rel.iter().fold(top.clone(), |p, c| p.join(c))).map_err(|_| format!("{path} doesn't exist"))?;
+                let file = std::fs::canonicalize(rel.iter().fold(top.clone(), |p, c| p.join(c)))
+                    .map_err(|_| format!("{path} doesn't exist"))?;
                 if !file.starts_with(&top) {
                     return Err(format!("{path} leads outside the folder"));
                 }
                 let run = paper::Runner { command: &paper::plain, cancel: None };
                 let b = paper::build(&home(), &file, &top, &run)?;
-                let rel_of = |p: &Path| p.strip_prefix(&top).map(|r| r.components().map(|c| c.as_os_str().to_string_lossy().to_string()).collect::<Vec<_>>().join("/")).ok();
+                let rel_of = |p: &Path| {
+                    p.strip_prefix(&top)
+                        .map(|r| {
+                            r.components()
+                                .map(|c| c.as_os_str().to_string_lossy().to_string())
+                                .collect::<Vec<_>>()
+                                .join("/")
+                        })
+                        .ok()
+                };
                 Ok(json!({
                     "ok": b.ok,
                     "summary": paper::summary(&b),
@@ -272,20 +303,24 @@ impl Backend {
                 }
                 let mut st = vdb::status(&home);
                 st.running = st.running || vdb::updating();
-                let products: Vec<Value> = vdb::products(&home, 12).into_iter().map(|(k, n)| json!({"key": k, "count": n})).collect();
+                let products: Vec<Value> =
+                    vdb::products(&home, 12).into_iter().map(|(k, n)| json!({"key": k, "count": n})).collect();
                 Ok(json!({"status": st, "products": products, "empty": vdb::is_empty(&home)}))
             }
             "vulns_search" => {
                 let q: vdb::Query = serde_json::from_value(args).map_err(|e| format!("not a search: {e}"))?;
                 let f = vdb::search(&home, &q);
-                Ok(json!({"entries": f.entries.iter().map(shown).collect::<Vec<_>>(), "total": f.total, "products": f.products}))
+                Ok(
+                    json!({"entries": f.entries.iter().map(shown).collect::<Vec<_>>(), "total": f.total, "products": f.products}),
+                )
             }
             "vuln_get" => {
                 let id = args.get("id").and_then(Value::as_str).unwrap_or("");
                 Ok(shown(&vdb::get(&home, id)?))
             }
             "vuln_write" => {
-                let c: vdb::Change = serde_json::from_value(args.get("change").cloned().unwrap_or(Value::Null)).map_err(|e| format!("not an entry: {e}"))?;
+                let c: vdb::Change = serde_json::from_value(args.get("change").cloned().unwrap_or(Value::Null))
+                    .map_err(|e| format!("not an entry: {e}"))?;
                 let add = args.get("add").and_then(Value::as_bool).unwrap_or(false);
                 Ok(shown(&vdb::write(&home, c, vdb::YOU, add)?))
             }
@@ -316,7 +351,8 @@ impl Backend {
         match action {
             "get" => Ok(json!({"engagement": eng::load(&home, &project)?, "kinds": eng::KINDS})),
             "save" => {
-                let e: eng::Engagement = serde_json::from_value(args.get("engagement").cloned().unwrap_or(Value::Null)).map_err(|e| format!("not an engagement: {e}"))?;
+                let e: eng::Engagement = serde_json::from_value(args.get("engagement").cloned().unwrap_or(Value::Null))
+                    .map_err(|e| format!("not an engagement: {e}"))?;
                 let version = args.get("version").and_then(Value::as_u64);
                 Ok(json!({"engagement": eng::save(&home, &project, e, version)?}))
             }
@@ -324,7 +360,11 @@ impl Backend {
             // coverage grid.
             "assessments" => {
                 use leeway_workbench_security::assessments as asm;
-                let p = Projects::load(&project::default_path()).map_err(err)?.get(&project).cloned().ok_or("there's no such project")?;
+                let p = Projects::load(&project::default_path())
+                    .map_err(err)?
+                    .get(&project)
+                    .cloned()
+                    .ok_or("there's no such project")?;
                 let Some(dir) = p.workdir.local_path() else {
                     return Err("assessments of a project on another computer can't be shown here yet".into());
                 };
@@ -336,8 +376,16 @@ impl Backend {
                         v
                     })
                 };
-                let assessments = asm::assessments(dir).into_iter().map(|a| with_text(serde_json::to_value(&a), a.text)).collect::<Result<Vec<_>, _>>().map_err(err)?;
-                let findings = asm::findings(dir).into_iter().map(|f| with_text(serde_json::to_value(&f), f.text)).collect::<Result<Vec<_>, _>>().map_err(err)?;
+                let assessments = asm::assessments(dir)
+                    .into_iter()
+                    .map(|a| with_text(serde_json::to_value(&a), a.text))
+                    .collect::<Result<Vec<_>, _>>()
+                    .map_err(err)?;
+                let findings = asm::findings(dir)
+                    .into_iter()
+                    .map(|f| with_text(serde_json::to_value(&f), f.text))
+                    .collect::<Result<Vec<_>, _>>()
+                    .map_err(err)?;
                 Ok(json!({"assessments": assessments, "findings": findings, "targets": targets}))
             }
             // The project's reports (`reports`: each without its blocks, with how many live parts are out of date),
@@ -345,7 +393,11 @@ impl Backend {
             // blocks out of date), and the person's Update of a report's live parts (`report_update {id}`).
             "reports" | "report" | "report_update" => {
                 use leeway_workbench_security::reports as rp;
-                let p = Projects::load(&project::default_path()).map_err(err)?.get(&project).cloned().ok_or("there's no such project")?;
+                let p = Projects::load(&project::default_path())
+                    .map_err(err)?
+                    .get(&project)
+                    .cloned()
+                    .ok_or("there's no such project")?;
                 let Some(dir) = p.workdir.local_path() else {
                     return Err("reports of a project on another computer can't be shown here yet".into());
                 };
@@ -360,7 +412,8 @@ impl Backend {
                             o.remove("blocks");
                         } else if let Some(b) = o.get_mut("blocks").and_then(Value::as_array_mut) {
                             let all = leeway_core::artifact::in_project(&Session::root(), &project);
-                            let mut lookup = |aid: &str| all.iter().find(|f| f.entry.id == aid).map(|f| (f.entry.clone(), f.path()));
+                            let mut lookup =
+                                |aid: &str| all.iter().find(|f| f.entry.id == aid).map(|f| (f.entry.clone(), f.path()));
                             leeway_core::canvas::fill_media(b, &mut lookup, TEXT_SHOW_MAX);
                         }
                     }
@@ -368,7 +421,9 @@ impl Backend {
                 };
                 let id = args.get("id").and_then(Value::as_str).unwrap_or("");
                 match action {
-                    "reports" => Ok(json!({"reports": rp::list(dir).iter().map(|r| shown(r, false)).collect::<Vec<_>>()})),
+                    "reports" => {
+                        Ok(json!({"reports": rp::list(dir).iter().map(|r| shown(r, false)).collect::<Vec<_>>()}))
+                    }
                     "report" => Ok(shown(&rp::get(dir, id)?, true)),
                     _ => {
                         let (r, changed) = rp::refresh(dir, id, &src, rp::YOU)?;
@@ -390,7 +445,9 @@ impl Backend {
                 };
                 let id = args.get("id").and_then(Value::as_str).unwrap_or("");
                 match action {
-                    "sboms" => Ok(json!({"sboms": sbom::list(&home, &project).iter().map(|b| brief(b, &sbom::check(&home, b))).collect::<Vec<_>>()})),
+                    "sboms" => Ok(
+                        json!({"sboms": sbom::list(&home, &project).iter().map(|b| brief(b, &sbom::check(&home, b))).collect::<Vec<_>>()}),
+                    ),
                     "sbom" => {
                         let b = sbom::get(&home, &project, id)?;
                         let rows = sbom::check(&home, &b);
@@ -399,7 +456,13 @@ impl Backend {
                     "sbom_import" => {
                         let name = args.get("name").and_then(Value::as_str).unwrap_or("sbom.json");
                         let text = args.get("text").and_then(Value::as_str).ok_or("pick a file to import")?;
-                        let r = sbom::import(&home, &project, name, text.as_bytes(), leeway_workbench_security::vulndb::YOU)?;
+                        let r = sbom::import(
+                            &home,
+                            &project,
+                            name,
+                            text.as_bytes(),
+                            leeway_workbench_security::vulndb::YOU,
+                        )?;
                         let rows = sbom::check(&home, &r.sbom);
                         Ok(json!({"sbom": brief(&r.sbom, &rows), "added": r.added, "known": r.known}))
                     }
@@ -431,7 +494,15 @@ impl Backend {
             "pdf" => Ok(json!({"data": b64(&files::pdf(&roots, root, &s("path"))?)})),
             "save" => {
                 let text = args.get("text").and_then(Value::as_str).ok_or("save needs text")?;
-                to(serde_json::to_value(files::save(&roots, root, &s("path"), text, b("crlf"), &s("version"), b("force"))?))
+                to(serde_json::to_value(files::save(
+                    &roots,
+                    root,
+                    &s("path"),
+                    text,
+                    b("crlf"),
+                    &s("version"),
+                    b("force"),
+                )?))
             }
             "copy" => {
                 let to = args.get("to_root").and_then(Value::as_u64).unwrap_or(0) as usize;
@@ -475,7 +546,11 @@ impl Backend {
         }
         match self.file_roots() {
             Ok(roots) => crate::media::serve_file(&roots, path, range, &self.media),
-            Err(_) => crate::media::Reply { status: 404, headers: vec![("Content-Type", "text/plain; charset=utf-8".into())], body: b"no session is open".to_vec() },
+            Err(_) => crate::media::Reply {
+                status: 404,
+                headers: vec![("Content-Type", "text/plain; charset=utf-8".into())],
+                body: b"no session is open".to_vec(),
+            },
         }
     }
 

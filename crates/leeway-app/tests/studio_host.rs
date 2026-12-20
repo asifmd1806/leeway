@@ -51,7 +51,8 @@ fn serve_as_studio_host() {
 #[test]
 fn a_studio_project_works_on_its_host() {
     let tmp = tempfile::tempdir().unwrap();
-    let (here, there, work, me) = (tmp.path().join("here"), tmp.path().join("there"), tmp.path().join("work"), tmp.path().join("me"));
+    let (here, there, work, me) =
+        (tmp.path().join("here"), tmp.path().join("there"), tmp.path().join("work"), tmp.path().join("me"));
     for d in [&here, &there, &work.join("exports"), &me] {
         std::fs::create_dir_all(d).unwrap();
     }
@@ -89,11 +90,24 @@ fn a_studio_project_works_on_its_host() {
     let path = row["path"].as_str().unwrap().to_string();
 
     // The file plays from there, a range at a time.
-    let enc: String = path.bytes().map(|b| if b.is_ascii_alphanumeric() || b"-_.".contains(&b) { (b as char).to_string() } else { format!("%{b:02X}") }).collect();
+    let enc: String = path
+        .bytes()
+        .map(|b| {
+            if b.is_ascii_alphanumeric() || b"-_.".contains(&b) {
+                (b as char).to_string()
+            } else {
+                format!("%{b:02X}")
+            }
+        })
+        .collect();
     let r = backend.serve_file(&format!("/p/{pid}/{enc}"), Some("bytes=100-199"));
     assert_eq!(r.status, 206);
     assert_eq!(r.body, sound[100..200].to_vec());
-    assert_eq!(backend.serve_file(&format!("/p/{pid}/%2Fetc%2Fpasswd"), None).status, 415, "only pictures, recordings and videos");
+    assert_eq!(
+        backend.serve_file(&format!("/p/{pid}/%2Fetc%2Fpasswd"), None).status,
+        415,
+        "only pictures, recordings and videos"
+    );
     let outside = tmp.path().join("outside.wav");
     std::fs::write(&outside, b"no").unwrap();
     let enc_out: String = outside.to_string_lossy().replace('/', "%2F");
@@ -109,18 +123,41 @@ fn a_studio_project_works_on_its_host() {
     assert_eq!(std::fs::read(me.join("Downloads/cut.wav")).unwrap(), b"mine");
 
     // The host gets Studio, and Studio's settings are this computer's.
-    let listed = backend.call("workbench_settings", json!({"action": "list", "args": {"workbench": "studio"}})).unwrap();
+    let listed =
+        backend.call("workbench_settings", json!({"action": "list", "args": {"workbench": "studio"}})).unwrap();
     let render = listed["choices"].as_array().unwrap().iter().find(|c| c["key"] == "render_on").unwrap().clone();
-    let other = render["options"].as_array().unwrap().iter().find(|o| **o != render["value"]).unwrap().as_str().unwrap().to_string();
-    backend.call("workbench_settings", json!({"action": "choose", "args": {"workbench": "studio", "key": "render_on", "value": other}})).unwrap();
+    let other = render["options"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|o| **o != render["value"])
+        .unwrap()
+        .as_str()
+        .unwrap()
+        .to_string();
+    backend
+        .call(
+            "workbench_settings",
+            json!({"action": "choose", "args": {"workbench": "studio", "key": "render_on", "value": other}}),
+        )
+        .unwrap();
     eventually("the host to render where this computer does", || {
         backend
             .call("workbench_settings", json!({"action": "list", "args": {"workbench": "studio", "host": "testbox"}}))
             .ok()
-            .and_then(|l| l["choices"].as_array().and_then(|c| c.iter().find(|c| c["key"] == "render_on").map(|c| c["value"] == json!(other))))
+            .and_then(|l| {
+                l["choices"]
+                    .as_array()
+                    .and_then(|c| c.iter().find(|c| c["key"] == "render_on").map(|c| c["value"] == json!(other)))
+            })
             .unwrap_or(false)
     });
-    let theirs = backend.call("workbench_settings", json!({"action": "list", "args": {"workbench": "studio", "host": "testbox"}})).unwrap();
-    assert!(theirs["studio"]["media"]["kinds"].as_array().is_some_and(|k| !k.is_empty()), "the host lists its own media settings: {theirs}");
+    let theirs = backend
+        .call("workbench_settings", json!({"action": "list", "args": {"workbench": "studio", "host": "testbox"}}))
+        .unwrap();
+    assert!(
+        theirs["studio"]["media"]["kinds"].as_array().is_some_and(|k| !k.is_empty()),
+        "the host lists its own media settings: {theirs}"
+    );
     assert!(backend.call("workbench_settings", json!({"action": "choose", "args": {"workbench": "studio", "host": "testbox", "key": "render_on", "value": other}})).is_err());
 }

@@ -65,12 +65,8 @@ fn lock(path: &Path) -> Option<std::fs::File> {
     if let Some(dir) = path.parent() {
         std::fs::create_dir_all(dir).ok()?;
     }
-    let f = std::fs::OpenOptions::new()
-        .create(true)
-        .truncate(false)
-        .write(true)
-        .open(path.with_extension("lock"))
-        .ok()?;
+    let f =
+        std::fs::OpenOptions::new().create(true).truncate(false).write(true).open(path.with_extension("lock")).ok()?;
     f.lock().ok()?;
     Some(f)
 }
@@ -122,10 +118,24 @@ mod tests {
         let tmp = tempfile::tempdir().unwrap();
         let path = tmp.path().join("bot-mail.jsonl");
         assert!(take_from(&path).is_empty());
-        let req = Request { ticket: "t1".into(), from: "Atlas".into(), session: "s1".into(), to: "Scout".into(), message: "Hi".into(), ..Request::default() };
+        let req = Request {
+            ticket: "t1".into(),
+            from: "Atlas".into(),
+            session: "s1".into(),
+            to: "Scout".into(),
+            message: "Hi".into(),
+            ..Request::default()
+        };
         let report = Letter::Report {
             route: Route { machine: Some("devbox".into()), session: "s1".into() },
-            delivery: Delivery { t: 1.0, thread: "t1".into(), title: "Scout: Hi".into(), kind: "report".into(), state: "done".into(), text: "Done.".into() },
+            delivery: Delivery {
+                t: 1.0,
+                thread: "t1".into(),
+                title: "Scout: Hi".into(),
+                kind: "report".into(),
+                state: "done".into(),
+                text: "Done.".into(),
+            },
         };
         post_to(&path, &Letter::Request(req.clone())).unwrap();
         post_to(&path, &report).unwrap();

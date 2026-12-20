@@ -61,7 +61,10 @@ fn comments_are_placed_sent_and_answered_by_the_agent() {
     let registry: BaseRegistry = Arc::new(move |config, cwd, _| {
         let mut r = Registry::core(config, cwd);
         let m = m.clone();
-        r.add_provider("scripted", Arc::new(move |_: &leeway_core::Config| Ok(Box::new(m.clone()) as Box<dyn Provider>)));
+        r.add_provider(
+            "scripted",
+            Arc::new(move |_: &leeway_core::Config| Ok(Box::new(m.clone()) as Box<dyn Provider>)),
+        );
         Ok(r)
     });
     let (tx, rx) = mpsc::channel::<Value>();
@@ -76,7 +79,11 @@ fn comments_are_placed_sent_and_answered_by_the_agent() {
     assert!(call("review_threads", json!({})).is_err());
     assert!(call("review_threads", json!({"workdir": work})).is_err());
 
-    call("save_settings", json!({"settings": {"permissions": "bypass", "session": {"titles": false, "suggestions": false}}, "keys": {}})).unwrap();
+    call(
+        "save_settings",
+        json!({"settings": {"permissions": "bypass", "session": {"titles": false, "suggestions": false}}, "keys": {}}),
+    )
+    .unwrap();
     call("new_session", json!({"workdir": work})).unwrap();
 
     // The session's own folder (or one inside it) can be named; any other folder is refused.
@@ -109,8 +116,14 @@ fn comments_are_placed_sent_and_answered_by_the_agent() {
     assert_eq!(call("review_send", json!({"diff": wt})).unwrap(), json!(2));
     wait_turn(&rx);
     let first_request = model.requests()[0].iter().map(|m| m.text()).collect::<Vec<_>>().join("\n");
-    assert!(first_request.contains("Review comments on the diff HEAD → working tree: 2 open threads."), "{first_request}");
-    assert!(first_request.contains(&format!("Thread {} · a.txt, line 2 (new)\n```\none\n```\nReviewer: Why one?", t1.id)), "{first_request}");
+    assert!(
+        first_request.contains("Review comments on the diff HEAD → working tree: 2 open threads."),
+        "{first_request}"
+    );
+    assert!(
+        first_request.contains(&format!("Thread {} · a.txt, line 2 (new)\n```\none\n```\nReviewer: Why one?", t1.id)),
+        "{first_request}"
+    );
 
     let all = call("review_threads", json!({"diff": wt, "include_resolved": true})).unwrap();
     let rows = all["threads"].as_array().unwrap();

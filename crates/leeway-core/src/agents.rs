@@ -69,8 +69,11 @@ pub fn load(cwd: &Path, project: bool) -> Vec<AgentDef> {
     let mut found: BTreeMap<String, AgentDef> = BTreeMap::new();
     for (dir, scope) in dirs(cwd, project) {
         let Ok(rd) = std::fs::read_dir(&dir) else { continue };
-        let mut files: Vec<PathBuf> =
-            rd.flatten().map(|e| e.path()).filter(|p| p.extension().is_some_and(|x| x == "md") && p.is_file()).collect();
+        let mut files: Vec<PathBuf> = rd
+            .flatten()
+            .map(|e| e.path())
+            .filter(|p| p.extension().is_some_and(|x| x == "md") && p.is_file())
+            .collect();
         files.sort();
         for f in files {
             let Ok(text) = std::fs::read_to_string(&f) else { continue };
@@ -175,7 +178,10 @@ mod tests {
         let text = render("writer", "Writes\ndocs", Some("groq/small"), None, "Be clear.\n");
         assert!(!text.contains("effort:"));
         let a = parse(Path::new("/x/writer.md"), &text, "project").unwrap();
-        assert_eq!((a.name.as_str(), a.description.as_str(), a.model.as_deref(), a.instructions.as_str()), ("writer", "Writes docs", Some("groq/small"), "Be clear."));
+        assert_eq!(
+            (a.name.as_str(), a.description.as_str(), a.model.as_deref(), a.instructions.as_str()),
+            ("writer", "Writes docs", Some("groq/small"), "Be clear.")
+        );
     }
 
     #[test]

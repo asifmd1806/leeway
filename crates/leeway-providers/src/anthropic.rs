@@ -1,8 +1,8 @@
 //! Anthropic Messages API.
 
 use crate::http;
-use leeway_core::item::{Item, Part};
 use crate::sse::{self, Flow};
+use leeway_core::item::{Item, Part};
 use leeway_core::provider::{Delta, Provider, ProviderError, Request, Response, StreamSink, Usage};
 use leeway_core::Config;
 use serde_json::{json, Value};
@@ -31,7 +31,9 @@ impl Anthropic {
         let mut out = vec![];
         match self.auth.key()? {
             Some(k) => out.push(("x-api-key".to_string(), k)),
-            None if extra.is_empty() => return Err(ProviderError::Other(format!("no API key: set {}", self.auth.key_env))),
+            None if extra.is_empty() => {
+                return Err(ProviderError::Other(format!("no API key: set {}", self.auth.key_env)))
+            }
             None => {}
         }
         out.push(("anthropic-version".to_string(), "2023-06-01".to_string()));
@@ -75,7 +77,9 @@ pub fn to_messages(items: &[Item]) -> Vec<Value> {
                     .filter(|b| b["type"] != "text" || b["text"].as_str().is_some_and(|t| !t.is_empty()))
                     .collect(),
             ),
-            Item::Assistant { text } if !text.is_empty() => push("assistant", vec![json!({"type": "text", "text": text})]),
+            Item::Assistant { text } if !text.is_empty() => {
+                push("assistant", vec![json!({"type": "text", "text": text})])
+            }
             Item::Assistant { .. } => {}
             Item::ToolCall { call_id, name, arguments } => {
                 let input: Value = serde_json::from_str(arguments).unwrap_or_else(|_| json!({}));
@@ -170,7 +174,10 @@ pub fn thinking_fields(model: &str, effort: &str, max_tokens: &mut u64) -> Optio
 
 pub fn parse_response(v: &Value) -> Result<Response, ProviderError> {
     let content = v.get("content").and_then(Value::as_array).ok_or_else(|| {
-        ProviderError::Other(format!("the response has no content: {}", v.to_string().chars().take(500).collect::<String>()))
+        ProviderError::Other(format!(
+            "the response has no content: {}",
+            v.to_string().chars().take(500).collect::<String>()
+        ))
     })?;
     let mut items = vec![];
     for b in content {
@@ -194,7 +201,8 @@ pub fn parse_response(v: &Value) -> Result<Response, ProviderError> {
     }
     let u = &v["usage"];
     let n = |x: &Value| x.as_u64().unwrap_or(0);
-    let (fresh, read, write) = (n(&u["input_tokens"]), n(&u["cache_read_input_tokens"]), n(&u["cache_creation_input_tokens"]));
+    let (fresh, read, write) =
+        (n(&u["input_tokens"]), n(&u["cache_read_input_tokens"]), n(&u["cache_creation_input_tokens"]));
     let usage = Usage {
         input_tokens: fresh + read + write,
         cached_tokens: read,
@@ -333,7 +341,12 @@ impl Provider for Anthropic {
     fn complete(&self, req: &Request<'_>) -> Result<Response, ProviderError> {
         let owned = self.headers()?;
         let headers: Vec<(&str, String)> = owned.iter().map(|(k, v)| (k.as_str(), v.clone())).collect();
-        let v = http::post_json(&format!("{}/messages", self.base), &headers, &request_body(req), req.config.request_timeout_s)?;
+        let v = http::post_json(
+            &format!("{}/messages", self.base),
+            &headers,
+            &request_body(req),
+            req.config.request_timeout_s,
+        )?;
         parse_response(&v)
     }
 
@@ -354,7 +367,10 @@ mod tests {
     fn merges_roles_and_parses() {
         let items = vec![
             Item::user_text("go"),
-            Item::Reasoning { provider: NAME.into(), data: json!({"type": "thinking", "thinking": "t", "signature": "s"}) },
+            Item::Reasoning {
+                provider: NAME.into(),
+                data: json!({"type": "thinking", "thinking": "t", "signature": "s"}),
+            },
             Item::Assistant { text: "Running.".into() },
             Item::ToolCall { call_id: "a".into(), name: "bash".into(), arguments: "{\"command\":\"ls\"}".into() },
             Item::note("[harness] status"),
@@ -384,7 +400,10 @@ mod tests {
         }))
         .unwrap();
         assert_eq!(r.items.len(), 3);
-        assert_eq!(r.usage, Usage { input_tokens: 95, cached_tokens: 80, cache_write_tokens: 5, output_tokens: 3, cost_usd: None });
+        assert_eq!(
+            r.usage,
+            Usage { input_tokens: 95, cached_tokens: 80, cache_write_tokens: 5, output_tokens: 3, cost_usd: None }
+        );
         assert!(matches!(&r.items[2], Item::ToolCall { arguments, .. } if arguments.contains("pwd")));
     }
 
@@ -401,12 +420,16 @@ mod tests {
         );
         // The budget stays below max_tokens, and a tiny max_tokens leaves thinking off.
         let mut small = 4_096;
-        assert_eq!(thinking_fields("claude-sonnet-4-5", "high", &mut small).unwrap()["thinking"]["budget_tokens"], 3072);
+        assert_eq!(
+            thinking_fields("claude-sonnet-4-5", "high", &mut small).unwrap()["thinking"]["budget_tokens"],
+            3072
+        );
         let mut tiny = 1_500;
         assert_eq!(thinking_fields("claude-sonnet-4-5", "high", &mut tiny), None);
         assert_eq!(thinking_fields("claude-opus-5-5", "none", &mut max), None);
 
-        let cfg = Config { model: "claude-opus-5-5".into(), reasoning_effort: Some("high".into()), ..Config::default() };
+        let cfg =
+            Config { model: "claude-opus-5-5".into(), reasoning_effort: Some("high".into()), ..Config::default() };
         let items = vec![Item::user_text("go")];
         let b = request_body(&Request { system: "sys", items: &items, tools: &[], config: &cfg, session_id: "s" });
         assert_eq!(b["thinking"]["type"], "adaptive");

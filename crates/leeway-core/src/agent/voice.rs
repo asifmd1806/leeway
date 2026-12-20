@@ -82,7 +82,11 @@ impl Agent {
     /// and keep the call and its result in the session. Returns what goes back to the model.
     pub fn run_voice_tool(&mut self, call_id: &str, name: &str, arguments: &str) -> String {
         self.cancel.store(false, Ordering::SeqCst);
-        self.items.push(Item::ToolCall { call_id: call_id.to_string(), name: name.to_string(), arguments: arguments.to_string() });
+        self.items.push(Item::ToolCall {
+            call_id: call_id.to_string(),
+            name: name.to_string(),
+            arguments: arguments.to_string(),
+        });
         let k = self.items.len();
         let output = self.run_tool(k, call_id, name, arguments);
         self.items.push(Item::ToolResult { call_id: call_id.to_string(), output: output.clone() });

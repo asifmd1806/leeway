@@ -11,7 +11,9 @@ use serde_json::Value;
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub enum Entry {
-    User { text: String },
+    User {
+        text: String,
+    },
     /// A message from the session that started this thread (see [`leeway_core::thread`]), or for a thread another
     /// bot asked for, from that bot (`from`, its name).
     FromParent {
@@ -20,14 +22,32 @@ pub enum Entry {
         from: Option<String>,
     },
     /// A report from one of the session's threads: its id, state and title, and what it said.
-    Report { thread: String, state: String, title: String, text: String },
-    Assistant { text: String },
+    Report {
+        thread: String,
+        state: String,
+        title: String,
+        text: String,
+    },
+    Assistant {
+        text: String,
+    },
     /// The model's readable reasoning (thinking text, or a summary of it), where the provider gave one.
-    Thinking { text: String },
-    Tool { name: String, args: Value, output: Option<String> },
-    Note { text: String, verbose: bool },
+    Thinking {
+        text: String,
+    },
+    Tool {
+        name: String,
+        args: Value,
+        output: Option<String>,
+    },
+    Note {
+        text: String,
+        verbose: bool,
+    },
     /// The status line written after a model turn (turn, context, cost).
-    Status { text: String },
+    Status {
+        text: String,
+    },
 }
 
 /// Notes the harness writes for the model's eyes, shown only in the Verbose view. A compaction stays visible,
@@ -221,12 +241,18 @@ mod tests {
         let items = vec![
             Item::user_text("Take a screenshot"),
             Item::ToolCall { call_id: "c1".into(), name: SAVE.into(), arguments: r#"{"path":"a.png"}"#.into() },
-            Item::ToolResult { call_id: "c1".into(), output: "Saved artifact abcdef012345 [image] a.png (2 KB)".into() },
+            Item::ToolResult {
+                call_id: "c1".into(),
+                output: "Saved artifact abcdef012345 [image] a.png (2 KB)".into(),
+            },
             Item::user_text(format!("{IMAGES_NOTE}:")),
             Item::Assistant { text: "Done.".into() },
         ];
         let (e, _) = entries(&items);
-        assert!(matches!(e[2], Entry::Note { verbose: true, .. }), "shown in Verbose only, not as the person's message");
+        assert!(
+            matches!(e[2], Entry::Note { verbose: true, .. }),
+            "shown in Verbose only, not as the person's message"
+        );
         // The reply after the images ends turn 0.
         let key = leeway_core::hooks::reply_key("Done.");
         assert_eq!(fork_point(&items, 0, &key), Some(items.len()));
@@ -238,7 +264,10 @@ mod tests {
             Item::user_text("<context>\n<environment>x</environment>\n</context>\n\nFix the build"),
             Item::Assistant { text: "Looking.".into() },
             Item::ToolCall { call_id: "c1".into(), name: "bash".into(), arguments: r#"{"command":"ls"}"#.into() },
-            Item::ToolResult { call_id: "c1".into(), output: "[full output: /s/log/outputs/t001_c1.txt, 11 bytes]\nCargo.toml".into() },
+            Item::ToolResult {
+                call_id: "c1".into(),
+                output: "[full output: /s/log/outputs/t001_c1.txt, 11 bytes]\nCargo.toml".into(),
+            },
             Item::note("[harness] turn 1 | context 10 tokens"),
             Item::note("[harness] loaded your edited transcript.json"),
             Item::note(format!("{COMPACTED_NOTE} into a summary (9 -> 3 items).")),
@@ -247,7 +276,11 @@ mod tests {
         assert_eq!(e[0], Entry::User { text: "Fix the build".into() });
         assert_eq!(
             e[2],
-            Entry::Tool { name: "bash".into(), args: serde_json::json!({"command": "ls"}), output: Some("Cargo.toml".into()) }
+            Entry::Tool {
+                name: "bash".into(),
+                args: serde_json::json!({"command": "ls"}),
+                output: Some("Cargo.toml".into())
+            }
         );
         assert_eq!(e[3], Entry::Status { text: "[harness] turn 1 | context 10 tokens".into() });
         assert!(matches!(&e[4], Entry::Note { verbose: true, .. }));
@@ -310,7 +343,10 @@ mod tests {
         let items = vec![
             r("anthropic", json!({"type": "thinking", "thinking": " Check the lockfile. ", "signature": "s"})),
             r("anthropic", json!({"type": "redacted_thinking", "data": "xyz"})),
-            r("openai", json!({"type": "reasoning", "summary": [{"type": "summary_text", "text": "First"}, {"text": "Second"}]})),
+            r(
+                "openai",
+                json!({"type": "reasoning", "summary": [{"type": "summary_text", "text": "First"}, {"text": "Second"}]}),
+            ),
             r("openai", json!({"type": "reasoning", "summary": [], "encrypted_content": "e"})),
             r("bedrock", json!({"reasoningContent": {"reasoningText": {"text": "hmm", "signature": "sig"}}})),
         ];

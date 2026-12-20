@@ -13,7 +13,8 @@ use std::path::{Path, PathBuf};
 /// The prefix of every note; the app shows a tool call whose result has a `blocked` note as blocked by the sandbox.
 pub const BLOCKED: &str = "[sandbox] blocked:";
 
-const WRITE_ERRORS: &[&str] = &["Read-only file system", "Operation not permitted", "Permission denied", "EROFS", "EPERM", "EACCES"];
+const WRITE_ERRORS: &[&str] =
+    &["Read-only file system", "Operation not permitted", "Permission denied", "EROFS", "EPERM", "EACCES"];
 const NET_ERRORS: &[&str] = &[
     "Could not resolve host",
     "Temporary failure in name resolution",
@@ -63,7 +64,14 @@ fn expand(r: &Resolved, p: &str, cwd: &Path) -> PathBuf {
 
 /// The notes for one command: its text, what it printed, whether it failed, the folder it ran in, and the hosts its
 /// proxy refused.
-pub fn notes(r: &Resolved, command: &str, output: &str, failed: bool, cwd: &Path, refused: &[(String, Refused)]) -> Vec<String> {
+pub fn notes(
+    r: &Resolved,
+    command: &str,
+    output: &str,
+    failed: bool,
+    cwd: &Path,
+    refused: &[(String, Refused)],
+) -> Vec<String> {
     let mut notes: Vec<String> = Vec::new();
     let push = |n: String, notes: &mut Vec<String>| {
         if !notes.contains(&n) && notes.len() < 4 {
@@ -83,7 +91,10 @@ pub fn notes(r: &Resolved, command: &str, output: &str, failed: bool, cwd: &Path
                 } else if r.protected(&path) {
                     push(format!("{BLOCKED} write to {shown} (kept read-only even inside the folders this session can change)"), &mut notes);
                 } else if !r.can_write(&path) {
-                    push(format!("{BLOCKED} write to {shown} (outside the folders this session can change)"), &mut notes);
+                    push(
+                        format!("{BLOCKED} write to {shown} (outside the folders this session can change)"),
+                        &mut notes,
+                    );
                 }
             }
         }
@@ -98,7 +109,8 @@ pub fn notes(r: &Resolved, command: &str, output: &str, failed: bool, cwd: &Path
         };
         push(format!("{BLOCKED} network access to {host} ({why})"), &mut notes);
     }
-    if failed && refused.is_empty() && r.network == NetMode::Allowlist && NET_ERRORS.iter().any(|e| output.contains(e)) {
+    if failed && refused.is_empty() && r.network == NetMode::Allowlist && NET_ERRORS.iter().any(|e| output.contains(e))
+    {
         push(
             format!("{BLOCKED} network access outside the proxy (only HTTP and HTTPS through HTTPS_PROXY reach the allowed sites)"),
             &mut notes,
@@ -118,7 +130,12 @@ pub fn notes(r: &Resolved, command: &str, output: &str, failed: bool, cwd: &Path
                     || command.contains(&shown.replacen('~', &home, 1))));
         if mentioned && said < 2 {
             said += 1;
-            push(format!("[sandbox] note: {shown} is hidden from commands in this session (it reads as empty or missing)"), &mut notes);
+            push(
+                format!(
+                    "[sandbox] note: {shown} is hidden from commands in this session (it reads as empty or missing)"
+                ),
+                &mut notes,
+            );
         }
     }
     if notes.iter().any(|n| n.starts_with(BLOCKED)) && r.escape == Escape::Ask {
@@ -178,15 +195,26 @@ mod tests {
         let d = tempfile::tempdir().unwrap();
         let mut r = r(d.path());
         r.escape = Escape::Never;
-        let n = notes(&r, "curl https://example.com", "curl: (6) Could not resolve host: example.com", true, &r.home, &[]);
+        let n =
+            notes(&r, "curl https://example.com", "curl: (6) Could not resolve host: example.com", true, &r.home, &[]);
         assert_eq!(n, vec!["[sandbox] blocked: network access (the network is off in this session's sandbox)"]);
         let n = notes(&r, "cat $HOME/.ssh/id_rsa", "", false, &r.home, &[]);
-        assert_eq!(n, vec!["[sandbox] note: ~/.ssh is hidden from commands in this session (it reads as empty or missing)"]);
+        assert_eq!(
+            n,
+            vec!["[sandbox] note: ~/.ssh is hidden from commands in this session (it reads as empty or missing)"]
+        );
         r.network = NetMode::All;
         assert!(notes(&r, "curl x", "Could not resolve host", true, &r.home, &[]).is_empty());
         r.network = NetMode::Allowlist;
         let refused = vec![("evil.test".to_string(), Refused::NotAllowed), ("db.lan".to_string(), Refused::Local)];
-        let n = notes(&r, "curl https://evil.test", "curl: (56) CONNECT tunnel failed, response 403", true, &r.home, &refused);
+        let n = notes(
+            &r,
+            "curl https://evil.test",
+            "curl: (56) CONNECT tunnel failed, response 403",
+            true,
+            &r.home,
+            &refused,
+        );
         assert_eq!(
             n,
             vec![

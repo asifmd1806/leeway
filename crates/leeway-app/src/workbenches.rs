@@ -12,7 +12,11 @@ pub use leeway_workbench::{Info, Installed};
 /// Every workbench that ships with Leeway.
 pub fn builtins() -> Vec<Arc<dyn Workbench>> {
     #[allow(unused_mut)]
-    let mut all: Vec<Arc<dyn Workbench>> = vec![Arc::new(leeway_workbench_dev::Dev), Arc::new(leeway_workbench_research::Research), Arc::new(leeway_workbench_security::Security)];
+    let mut all: Vec<Arc<dyn Workbench>> = vec![
+        Arc::new(leeway_workbench_dev::Dev),
+        Arc::new(leeway_workbench_research::Research),
+        Arc::new(leeway_workbench_security::Security),
+    ];
     // Studio comes with the desktop app and the `leeway` program, whose builds turn on the `studio` feature.
     #[cfg(feature = "studio")]
     all.push(Arc::new(leeway_workbench_studio::Studio));

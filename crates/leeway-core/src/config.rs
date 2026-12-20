@@ -349,7 +349,8 @@ mod tests {
         ])
         .unwrap();
         let hooks = serde_json::to_value(&c).unwrap()["hooks"].clone();
-        let commands: Vec<&str> = hooks["Stop"].as_array().unwrap().iter().map(|m| m["hooks"][0]["command"].as_str().unwrap()).collect();
+        let commands: Vec<&str> =
+            hooks["Stop"].as_array().unwrap().iter().map(|m| m["hooks"][0]["command"].as_str().unwrap()).collect();
         assert_eq!(commands, ["home.sh", "project.sh"]);
         assert_eq!(hooks["post_turn"], json!(["./project.sh"]), "Leeway's own keys: the later layer wins");
         assert_eq!(hooks["PreToolUse"][0]["hooks"][0]["command"], "check.sh");

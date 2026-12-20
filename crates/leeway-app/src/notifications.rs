@@ -264,23 +264,32 @@ impl Store {
     /// Add a bot's note, deciding when it goes out.
     pub fn add(&mut self, note: Note, prefs: &Prefs, now: f64) -> Outcome {
         self.prune(now);
-        let same = self.items.iter().any(|i| {
-            i.bot == note.bot && i.state == State::Pending && i.title.eq_ignore_ascii_case(&note.title)
-        });
+        let same = self
+            .items
+            .iter()
+            .any(|i| i.bot == note.bot && i.state == State::Pending && i.title.eq_ignore_ascii_case(&note.title));
         if same {
             return Outcome::Same;
         }
         let mut priority = note.priority;
         let setting = prefs.bot(&note.bot);
         let urgent_sent = self.sent.iter().filter(|s| s.bot == note.bot && s.urgent).count()
-            + self.items.iter().filter(|i| i.bot == note.bot && i.state == State::Pending && i.priority == Priority::Urgent).count();
+            + self
+                .items
+                .iter()
+                .filter(|i| i.bot == note.bot && i.state == State::Pending && i.priority == Priority::Urgent)
+                .count();
         if priority == Priority::Urgent && urgent_sent >= URGENT_PER_BOT_HOUR {
             priority = Priority::Normal;
         }
         let (state, due, outcome) = match (priority, setting) {
             (Priority::Low, _) => (State::Listed, None, Outcome::Listed("low priority")),
-            (_, BotSetting::Off) => (State::Listed, None, Outcome::Listed("the person turned this bot's notifications off")),
-            (Priority::Normal, BotSetting::Urgent) => (State::Listed, None, Outcome::Listed("the person gets only urgent ones from this bot")),
+            (_, BotSetting::Off) => {
+                (State::Listed, None, Outcome::Listed("the person turned this bot's notifications off"))
+            }
+            (Priority::Normal, BotSetting::Urgent) => {
+                (State::Listed, None, Outcome::Listed("the person gets only urgent ones from this bot"))
+            }
             (Priority::Urgent, _) => (State::Pending, Some(now), Outcome::Now),
             (Priority::Normal, BotSetting::All) => {
                 // Join the digest the bot already has waiting, or start one.
@@ -389,8 +398,11 @@ impl Store {
                 break;
             }
             // Everything of the bot's that is waiting goes now, due or not: one notification says it all.
-            let mut items: Vec<&mut Item> = self.items.iter_mut().filter(|i| i.bot == bot && i.state == State::Pending).collect();
-            items.sort_by(|a, b| (b.priority == Priority::Urgent).cmp(&(a.priority == Priority::Urgent)).then(a.at.total_cmp(&b.at)));
+            let mut items: Vec<&mut Item> =
+                self.items.iter_mut().filter(|i| i.bot == bot && i.state == State::Pending).collect();
+            items.sort_by(|a, b| {
+                (b.priority == Priority::Urgent).cmp(&(a.priority == Priority::Urgent)).then(a.at.total_cmp(&b.at))
+            });
             out.push(digest(&items));
             for i in items {
                 i.state = State::Shown;
@@ -399,9 +411,12 @@ impl Store {
             self.sent.push(Sent { at: now, bot, urgent });
         }
         // What is due but over the limit waits for the hour to have room.
-        if let Some(free) = self.sent.iter().map(|s| s.at + HOUR).fold(None, |a: Option<f64>, t| Some(a.map_or(t, |a| a.min(t)))) {
+        if let Some(free) =
+            self.sent.iter().map(|s| s.at + HOUR).fold(None, |a: Option<f64>, t| Some(a.map_or(t, |a| a.min(t))))
+        {
             if self.sent.len() >= prefs.per_hour as usize {
-                for i in self.items.iter_mut().filter(|i| i.state == State::Pending && i.due.is_some_and(|d| d <= now)) {
+                for i in self.items.iter_mut().filter(|i| i.state == State::Pending && i.due.is_some_and(|d| d <= now))
+                {
                     i.due = Some(free);
                 }
             }
@@ -454,7 +469,8 @@ fn digest(items: &[&mut Item]) -> Out {
             None => lines.push((key, 1)),
         }
     }
-    let shown: Vec<String> = lines.iter().take(2).map(|(t, n)| if *n > 1 { format!("{t} ({n})") } else { t.clone() }).collect();
+    let shown: Vec<String> =
+        lines.iter().take(2).map(|(t, n)| if *n > 1 { format!("{t} ({n})") } else { t.clone() }).collect();
     let rest: usize = lines.iter().skip(2).map(|l| l.1).sum();
     let mut body = shown.join("\n");
     if rest > 0 {
@@ -586,7 +602,15 @@ mod tests {
         assert_eq!(s.add(note("two", Priority::Normal), &p, T0 + 600.0), Outcome::Digest(T0 + 1800.0));
         assert!(s.take_due(&p, T0 + 1799.0, |_| false).is_empty());
         let out = s.take_due(&p, T0 + 1800.0, |_| false);
-        assert_eq!(out, vec![Out { title: "Pricing: 2 updates".into(), body: "one\ntwo".into(), session: "s1".into(), ids: out[0].ids.clone() }]);
+        assert_eq!(
+            out,
+            vec![Out {
+                title: "Pricing: 2 updates".into(),
+                body: "one\ntwo".into(),
+                session: "s1".into(),
+                ids: out[0].ids.clone()
+            }]
+        );
         // A single item shows as itself.
         s.add(note("three", Priority::Normal), &p, T0 + 2000.0);
         let out = s.take_due(&p, T0 + 4000.0, |_| false);
@@ -713,5 +737,4 @@ mod tests {
         assert!(s.take_due_without_window(&prefs, 100.0).is_empty(), "a window is showing them");
         assert_eq!(s.take_due_without_window(&prefs, 95.0 + WINDOW_GONE_S).len(), 1);
     }
-
 }

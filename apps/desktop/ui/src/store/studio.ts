@@ -348,6 +348,13 @@ export function onCarryDrop(fn: (c: Carry) => boolean) {
   };
 }
 
+// Lets the page's text be selected again, or not while a drag is on (WebKit still reads the prefixed property).
+function selectable(on: boolean) {
+  const v = on ? "" : "none";
+  document.body.style.userSelect = v;
+  document.body.style.setProperty("-webkit-user-select", v);
+}
+
 // Starts carrying `path` from a pointer press on a row; it is carried once the pointer moves a few pixels, and
 // dropped where the pointer is let go.
 export function startCarry(e: PressEvent, path: string, name: string) {
@@ -358,6 +365,11 @@ export function startCarry(e: PressEvent, path: string, name: string) {
   let spring = 0;
   const move = (m: PointerEvent) => {
     if (!carrying && Math.hypot(m.clientX - from.x, m.clientY - from.y) < 5) return;
+    if (!carrying) {
+      // A drag selects no text on its way, which would dim the page.
+      selectable(false);
+      window.getSelection()?.removeAllRanges();
+    }
     carrying = true;
     useCarry.setState({ carry: { path, name, x: m.clientX, y: m.clientY } });
     const tab =
@@ -370,6 +382,7 @@ export function startCarry(e: PressEvent, path: string, name: string) {
   };
   const end = (u: PointerEvent) => {
     window.clearTimeout(spring);
+    selectable(true);
     window.removeEventListener("pointermove", move);
     window.removeEventListener("pointerup", end);
     window.removeEventListener("pointercancel", cancel);
@@ -384,6 +397,7 @@ export function startCarry(e: PressEvent, path: string, name: string) {
   };
   const cancel = () => {
     window.clearTimeout(spring);
+    selectable(true);
     window.removeEventListener("pointermove", move);
     window.removeEventListener("pointerup", end);
     window.removeEventListener("pointercancel", cancel);

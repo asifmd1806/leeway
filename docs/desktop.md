@@ -646,17 +646,15 @@ Linux, macOS (universal `.dmg`) and Windows and publishes them as a GitHub Relea
 
 ### First launch
 
-The app is ad-hoc signed, not signed with an Apple Developer ID or notarized, so Gatekeeper blocks the first launch
-of a copy that was downloaded (a build you made on your own Mac opens normally). After dragging Leeway to
-Applications, either open it once, then go to System Settings > Privacy & Security and press "Open Anyway", or
-clear the download flag in Terminal:
+Release builds are signed with a Developer ID and notarized by Apple when the repository has the Apple secrets
+listed at the top of the workflow file, and then open like any other app. Each release's notes say how its Mac app
+is signed. A downloaded copy that is ad-hoc signed, or signed but not notarized, is blocked by Gatekeeper on its first
+launch (a build you made on your own Mac opens normally). After dragging Leeway to Applications, either open it once,
+then go to System Settings > Privacy & Security and press "Open Anyway", or clear the download flag in Terminal:
 
 ```sh
 xattr -dr com.apple.quarantine /Applications/Leeway.app
 ```
-
-To ship builds that open without this, sign with a Developer ID and notarize; the workflow file lists the secrets
-Tauri reads for that.
 
 ### Notifications on macOS
 

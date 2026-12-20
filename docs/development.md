@@ -154,10 +154,11 @@ before it released is fine.
 
 **Signing**
 
-The workflow uses only the built-in `GITHUB_TOKEN`. The macOS app is ad-hoc signed and not notarized (see
-[First launch](desktop.md#first-launch)), and the Windows installers are unsigned, so Windows SmartScreen may warn.
-For Developer ID signing and notarization, add the Apple secrets listed at the top of the workflow file as
-repository secrets and pass them to the "Build installers" step of the `macos-universal` job.
+The macOS app and command-line program are signed with the Developer ID in the repository's Apple secrets, and the
+app is notarized when the Apple Account secrets are set too; the top of the workflow file lists them. Without the
+certificate secrets, both are ad-hoc signed, as before (see [First launch](desktop.md#first-launch)). The
+`macos-universal` job reports which it managed (`adhoc`, `developer-id` or `notarized`), and the release notes say
+so. The Windows installers are unsigned, so Windows SmartScreen may warn.
 
 ## Version numbers
 

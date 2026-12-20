@@ -34,6 +34,8 @@ pub struct Registry {
     hook_names: Vec<String>,
     /// The plugin being installed, which names the hooks it adds.
     installing: Option<String>,
+    /// `disable_all_hooks` is on: hooks the person set up are left out (see [`Registry::add_hook`]).
+    hooks_off: bool,
     skill_sources: Vec<Arc<dyn SkillSource>>,
     providers: BTreeMap<String, Arc<dyn ProviderFactory>>,
     context_managers: Vec<Arc<dyn ContextManager>>,
@@ -60,6 +62,7 @@ impl Registry {
     /// The harness's own parts: the bash tool, command hooks from config, and the standard skill directories.
     pub fn core(config: &Config, cwd: &Path) -> Registry {
         let mut r = Registry::new();
+        r.hooks_off = config.disable_all_hooks;
         r.add_tool(Arc::new(crate::bash::BashTool::default()));
         // Review comments on diffs (docs/review-comments.md): only where there is a repository to review.
         if config.review_comments && crate::review::in_git_repo(cwd) {
@@ -109,8 +112,13 @@ impl Registry {
         self
     }
 
-    /// Add a hook. Its stats go under [`Hook::name`], or else the name of the plugin adding it.
+    /// Add a hook. Its stats go under [`Hook::name`], or else the name of the plugin adding it. While
+    /// `disable_all_hooks` is on, a hook with commands to list (one the person set up in config.json or a plugin) is
+    /// left out; hooks written in Rust, which have none, are Leeway's own and still run.
     pub fn add_hook(&mut self, hook: Arc<dyn Hook>) -> &mut Self {
+        if self.hooks_off && !hook.listing().is_empty() {
+            return self;
+        }
         let name = hook.name();
         let name = if !name.trim().is_empty() {
             name.trim().to_string()
@@ -190,6 +198,10 @@ impl Registry {
     }
     pub fn hooks(&self) -> &[Arc<dyn Hook>] {
         &self.hooks
+    }
+    /// Whether `disable_all_hooks` left out the hooks the person set up.
+    pub fn hooks_off(&self) -> bool {
+        self.hooks_off
     }
     /// The hooks with the names their stats go under.
     pub fn named_hooks(&self) -> Vec<(String, Arc<dyn Hook>)> {

@@ -79,6 +79,9 @@ pub struct Config {
     /// Command hooks: `{"pre_tool": [...], "post_tool": [...], "post_turn": [...], "on_session_start": [...]}`, and
     /// beside them hooks under event names (`PreToolUse`, `Stop`, ...), which the market crate runs (`hooks::config_hooks`).
     pub hooks: Option<Value>,
+    /// Turn off every hook the person set up: config.json's, plugins' and plugin folders'. Leeway's own built-in
+    /// hooks keep running. A later layer wins, so a session's `false` turns them back on under a home `true`.
+    pub disable_all_hooks: bool,
     /// Compiled-in plugins to enable, by name.
     pub plugins: Vec<String>,
     /// The installed workbench (`~/.leeway/workbenches/NAME`) a session uses, as a list of at most one name. A new
@@ -206,6 +209,7 @@ impl Default for Config {
             plugins: Vec::new(),
             workbenches: None,
             load_project_files: true,
+            disable_all_hooks: false,
             source_dirs: Vec::new(),
             stream: true,
             undo_files: true,
@@ -354,6 +358,15 @@ mod tests {
         assert_eq!(commands, ["home.sh", "project.sh"]);
         assert_eq!(hooks["post_turn"], json!(["./project.sh"]), "Leeway's own keys: the later layer wins");
         assert_eq!(hooks["PreToolUse"][0]["hooks"][0]["command"], "check.sh");
+    }
+
+    #[test]
+    fn a_later_layer_turns_hooks_back_on() {
+        let off = Config::layered(&[json!({"disable_all_hooks": true})]).unwrap();
+        assert!(off.disable_all_hooks);
+        let on = Config::layered(&[json!({"disable_all_hooks": true}), json!({"disable_all_hooks": false})]).unwrap();
+        assert!(!on.disable_all_hooks);
+        assert!(!Config::default().disable_all_hooks);
     }
 
     #[test]

@@ -127,6 +127,36 @@ fn a_config_pre_tool_hook_can_block() {
 }
 
 #[test]
+fn disable_all_hooks_turns_off_config_hooks_but_not_leeways_own() {
+    let tmp = tempfile::tempdir().unwrap();
+    let ran = tmp.path().join("ran.txt");
+    let log = format!("echo ran >> '{}'", ran.display());
+    let hooks = json!({
+        "PreToolUse": group(Some("Bash"), "echo 'blocked' >&2; exit 2"),
+        "post_turn": [log],
+    });
+    let mut a = agent(
+        tmp.path(),
+        json!({"hooks": hooks, "disable_all_hooks": true}),
+        vec![call("c1", "bash", json!({"command": "echo through"})), reply("Done.")],
+    );
+    assert!(a.registry.hooks_off());
+    assert!(a.registry.hooks().iter().all(|h| h.listing().is_empty()), "no hook the person set up is left");
+    a.run("say hi").unwrap();
+    let transcript = std::fs::read_to_string(a.session.transcript_path()).unwrap();
+    assert!(!transcript.contains("blocked"), "{transcript}");
+    assert!(transcript.contains("through"), "{transcript}");
+    assert!(!ran.exists(), "config.json's own post_turn hook is off too");
+
+    struct Own;
+    impl leeway_core::hooks::Hook for Own {}
+    let cfg = Config::layered(&[json!({"disable_all_hooks": true})]).unwrap();
+    let mut reg = Registry::core(&cfg, tmp.path());
+    reg.add_hook(Arc::new(Own));
+    assert_eq!(reg.hooks().len(), 1, "a hook written in Rust is Leeway's own and still runs");
+}
+
+#[test]
 fn only_leeways_own_keys_make_no_event_hooks() {
     assert!(leeway_market::hooks::config_hooks(Some(&json!({"pre_tool": ["./check.sh"], "post_turn": ["./n.sh"]})))
         .is_none());

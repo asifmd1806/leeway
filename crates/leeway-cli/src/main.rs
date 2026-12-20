@@ -91,6 +91,9 @@ struct Cli {
     /// in the session's log/hooks-debug.log; the same as LEEWAY_DEBUG_HOOKS=1.
     #[arg(long, global = true)]
     debug_hooks: bool,
+    /// Run no hooks this time: config.json's, plugins' and plugin folders' (the same as `"disable_all_hooks": true`).
+    #[arg(long, global = true)]
+    no_hooks: bool,
     #[command(subcommand)]
     command: Option<Cmd>,
 }
@@ -382,6 +385,9 @@ fn flag_layer(cli: &Cli) -> Value {
     }
     if cli.no_project_files {
         put("load_project_files", json!(false));
+    }
+    if cli.no_hooks {
+        put("disable_all_hooks", json!(true));
     }
     Value::Object(m)
 }
@@ -1124,7 +1130,14 @@ fn run(cli: Cli) -> anyhow::Result<i32> {
         Some(Cmd::Hooks { action }) => {
             let cfg = new_config(&cli)?;
             let r = registry(&cfg, &cwd, &cli.plugins)?;
-            return hooks_cmd::run(action, &r, &cwd, &root);
+            let off = cfg.disable_all_hooks.then(|| {
+                if cli.no_hooks {
+                    "--no-hooks was given".to_string()
+                } else {
+                    format!("disable_all_hooks is on in {}", leeway_core::config::home().join("config.json").display())
+                }
+            });
+            return hooks_cmd::run(action, &r, off.as_deref(), &cwd, &root);
         }
         Some(Cmd::Mcp { action }) => {
             let cfg = new_config(&cli)?;

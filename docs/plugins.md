@@ -344,6 +344,7 @@ and they get the same JSON (see [Configuration](configuration.md#event-hooks)).
 - `leeway hooks list` shows every hook a session here would run, by event, with its matcher, command, source
   (`config.json` or `PLUGIN@VERSION`) and timeout, and the hooks that won't run, with the reason: an event Leeway
   has no moment for, a handler type other than `command`, an unknown `shell`, or `if` on an event without a tool.
+  When [all hooks are off](configuration.md#turning-hooks-off), it says so in one line instead.
 - `leeway hooks test EVENT [--tool NAME] [--input JSON] [--text TEXT]` runs the hooks of one event with a sample
   input, without a model call, and prints what each returned and the answer they add up to. Every event in the table
   above can be tested. `leeway hooks test PreToolUse --tool Bash --input '{"command": "rm -rf build"}'` shows

@@ -44,10 +44,36 @@ pub enum Change {
         clips: Vec<String>,
         on: bool,
     },
-    /// Put a whole media file at the end of its lane: footage and pictures after the main lane's last clip, sound
-    /// after the last clip of the first sound lane (a new one when there is none).
+    /// Put a whole media file in the edit. With `at`, it starts there: on `lane` when that lane is of its kind and
+    /// free for its length, else on the first such lane that is, else on a new lane. Without, at the end of its lane:
+    /// footage and pictures after the main lane's last clip, sound after the last clip of the first sound lane (a new
+    /// one when there is none).
     Add {
         path: String,
+        #[serde(default)]
+        at: Option<i64>,
+        #[serde(default)]
+        lane: Option<String>,
+    },
+    /// Put the transition `name` (an id from [`transitions`]) on the cut after `clip`, a main-lane clip, in place of
+    /// the one there; it is shortened to fit the two clips.
+    Transition {
+        clip: String,
+        name: String,
+    },
+    /// Make the transition on the cut after `clip` last `duration` microseconds, held to what the two clips allow.
+    TransitionLength {
+        clip: String,
+        duration: i64,
+    },
+    /// Take the transition off the cut after `clip`.
+    RemoveTransition {
+        clip: String,
+    },
+    /// Put a title saying `text` at `at`, on the first title lane free there, else a new one.
+    Title {
+        text: String,
+        at: i64,
     },
     Undo,
     Redo,
@@ -121,11 +147,56 @@ pub(crate) fn tool_call(draft: &Draft, revision: u64, change: &Change) -> Result
         Change::Enable { clips, on } => {
             clips.iter().map(|c| Request::SetActive { segment_id: SegmentId::from(c.as_str()), active: *on }).collect()
         }
-        Change::Add { path } => return add(draft, revision, Path::new(path)),
+        Change::Add { path, at, lane } => return add(draft, revision, Path::new(path), *at, lane.as_deref()),
+        Change::Transition { clip, name } => {
+            let offer = cutlass_editor::transition_offers()
+                .into_iter()
+                .find(|o| o.id == name)
+                .ok_or_else(|| format!("there is no transition {name}"))?;
+            let material = cutlass_model::MaterialId::new(cutlass_editor::FreshIds::new(draft, 0).make("transition"));
+            let request = cutlass_editor::transition_on_cut(draft, offer, &SegmentId::from(clip.as_str()), material)
+                .map_err(|miss| transition_miss(miss).to_string())?;
+            vec![request]
+        }
+        Change::TransitionLength { clip, duration } => {
+            let id = SegmentId::from(clip.as_str());
+            if cutlass_editor::transition_limits(draft, &id).is_none() {
+                return Err("there's no transition on that cut".into());
+            }
+            cutlass_editor::transition_length_request(draft, &id, Micros(*duration)).into_iter().collect()
+        }
+        Change::RemoveTransition { clip } => {
+            if !cutlass_editor::transition_bars(draft).iter().any(|b| b.segment_id.as_str() == clip) {
+                return Err("there's no transition on that cut".into());
+            }
+            vec![Request::RemoveTransition { segment_id: SegmentId::from(clip.as_str()) }]
+        }
+        Change::Title { text, at } => {
+            let words = text.trim();
+            if words.is_empty() {
+                return Err("a title needs words".into());
+            }
+            let at = Micros((*at).max(0));
+            let length = cutlass_editor::TITLE_LENGTH;
+            let mut ids = cutlass_editor::FreshIds::new(draft, 0);
+            let lane = cutlass_editor::free_row(draft, TrackType::Text, at, length)
+                .unwrap_or_else(|| ids.make("titles").as_str().into());
+            let segment = ids.make("title");
+            vec![Request::AddText {
+                track_id: lane,
+                segment_id: SegmentId::from(segment.as_str()),
+                material_id: cutlass_model::MaterialId::new(format!("{segment}-text")),
+                start: at,
+                duration: length,
+                content: words.to_owned(),
+                face: TITLE_FACE.to_owned(),
+            }]
+        }
     };
     if requests.is_empty() {
         return Err(match change {
             Change::Split { .. } => "the playhead isn't on a selected clip".into(),
+            Change::TransitionLength { .. } => "the transition is that long already".into(),
             _ => "nothing to change".into(),
         });
     }
@@ -136,8 +207,37 @@ pub(crate) fn tool_call(draft: &Draft, revision: u64, change: &Change) -> Result
 /// How long a still lasts when it is added.
 const STILL: i64 = 5_000_000;
 
-/// The requests that bring `path` into the edit, unless it is in already, and put it at the end of its lane.
-fn add(draft: &Draft, revision: u64, path: &Path) -> Result<(&'static str, String), String> {
+/// The face a title from the panel is set in: one that comes with Cutlass, so it is there on every computer.
+const TITLE_FACE: &str = "Inter[opsz,wght].ttf";
+
+/// The transitions the panel offers: `{id, name, group}`, in the order Cutlass's shelf shows them.
+pub fn transitions() -> Vec<Value> {
+    cutlass_editor::transition_offers()
+        .into_iter()
+        .map(|o| json!({"id": o.id, "name": o.name, "group": o.category}))
+        .collect()
+}
+
+/// Why a transition can't go on a cut, in a few words.
+fn transition_miss(miss: cutlass_editor::TransitionMiss) -> &'static str {
+    use cutlass_editor::TransitionMiss as M;
+    match miss {
+        M::NotMain => "transitions go between clips on the main lane",
+        M::Locked => "the main lane is locked",
+        M::TooShort => "the clips are too short for a transition",
+        _ => "that clip has no clip right after it",
+    }
+}
+
+/// The requests that bring `path` into the edit, unless it is in already, and put it at `at` (see [`Change::Add`])
+/// or at the end of its lane.
+fn add(
+    draft: &Draft,
+    revision: u64,
+    path: &Path,
+    start: Option<i64>,
+    lane: Option<&str>,
+) -> Result<(&'static str, String), String> {
     let facts = crate::facts(path).map_err(|e| format!("{e:#}"))?;
     let at = path.to_string_lossy().to_string();
     let sound_only = !facts.picture;
@@ -176,7 +276,26 @@ fn add(draft: &Draft, revision: u64, path: &Path) -> Result<(&'static str, Strin
         }
     };
     let kind = if sound_only { TrackType::Audio } else { TrackType::Video };
-    let place = cutlass_editor::append_placement(draft, kind.clone());
+    let place = match start {
+        None => cutlass_editor::append_placement(draft, kind.clone()),
+        Some(start) => {
+            let at = Micros(start.max(0));
+            let fits = |id: &str| {
+                draft.tracks.iter().any(|t| {
+                    t.id.as_str() == id
+                        && t.kind == kind
+                        && !t.attribute.contains(TrackAttribute::LOCK)
+                        && t.segments.iter().all(|s| s.target.end().0 <= at.0 || s.target.start.0 >= at.0 + length)
+                })
+            };
+            let lane = match lane.filter(|id| fits(id)) {
+                Some(id) => cutlass_editor::AppendLane::Track(id.into()),
+                None => cutlass_editor::free_row(draft, kind.clone(), at, Micros(length))
+                    .map_or(cutlass_editor::AppendLane::New(kind.clone()), cutlass_editor::AppendLane::Track),
+            };
+            cutlass_editor::Append { lane, start: at }
+        }
+    };
     let (lane, new_lane) = match place.lane {
         cutlass_editor::AppendLane::Track(id) => (id, None),
         cutlass_editor::AppendLane::New(k) => {

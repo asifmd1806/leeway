@@ -48,7 +48,7 @@ import {
   useChatHost,
   watchJobs,
 } from "@/store/artifacts";
-import { addToEdit } from "@/store/studio";
+import { addToEdit, startCarry } from "@/store/studio";
 import { Markdown, MarkdownFiles } from "@/lib/markdown";
 import { parentDir } from "@/lib/format";
 import { openArtifactTab, openMediaTab } from "@/store/workbench";
@@ -221,6 +221,7 @@ export function ArtifactRow({
     <button
       type="button"
       onClick={() => openArtifactTab(a.id)}
+      onPointerDown={(e) => editable && startCarry(e, a.source, a.title)}
       title={a.made_with?.prompt}
       className="flex w-full items-center gap-2.5 rounded-sm px-1.5 py-1.5 text-left hover:bg-surface-2"
     >

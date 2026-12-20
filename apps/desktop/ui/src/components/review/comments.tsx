@@ -10,7 +10,17 @@ import { MessageSquare, MessageSquarePlus } from "lucide-react";
 import { create } from "zustand";
 import { plural } from "@/lib/format";
 import { useReview as useCompare, WORKTREE, type DiffLine } from "@/store/compare";
-import { addThread, diffKey, lineKey, makeAnchor, threadsNow, useReview, type DiffSpec, type Placed, type Side } from "@/store/review";
+import {
+  addThread,
+  diffKey,
+  lineKey,
+  makeAnchor,
+  threadsNow,
+  useReview,
+  type DiffSpec,
+  type Placed,
+  type Side,
+} from "@/store/review";
 import { registerReviewAddon, type LineAnchor, type ReviewAddon, type ReviewContext } from "./addons";
 import { ReviewBar } from "./ReviewBar";
 import { CommentBox, OutdatedThread, Thread } from "./Thread";
@@ -122,7 +132,8 @@ function belowLine(a: LineAnchor, ctx: ReviewContext, l: DiffLine) {
   const p = usePick.getState().pick;
   const side: Side = l.kind === "del" ? "old" : "new";
   const line = l.kind === "context" ? (l.new ?? a.line) : a.line;
-  const picked = !!keys.length && p && p.diff === diffKey(spec) && p.path === a.path && p.side === side && p.end === line;
+  const picked =
+    !!keys.length && p && p.diff === diffKey(spec) && p.path === a.path && p.side === side && p.end === line;
   if (!here.length && !picked) return null;
   return (
     <>
@@ -133,10 +144,15 @@ function belowLine(a: LineAnchor, ctx: ReviewContext, l: DiffLine) {
 }
 
 function fileHeader(path: string, ctx: ReviewContext) {
-  const n = threadsNow(diffOf(ctx)).forFile(path).all.filter((p) => p.thread.status === "open").length;
+  const n = threadsNow(diffOf(ctx))
+    .forFile(path)
+    .all.filter((p) => p.thread.status === "open").length;
   if (!n) return null;
   return (
-    <span className="inline-flex items-center gap-1 text-[12px] text-text-2" title={plural(n, "open comment thread", "open comment threads")}>
+    <span
+      className="inline-flex items-center gap-1 text-[12px] text-text-2"
+      title={plural(n, "open comment thread", "open comment threads")}
+    >
       <MessageSquare className="size-3.5" />
       {n}
     </span>
@@ -146,16 +162,21 @@ function fileHeader(path: string, ctx: ReviewContext) {
 // The file's threads its diff doesn't show a line for (the lines around them are folded away), and its outdated ones.
 function afterFile(path: string, ctx: ReviewContext) {
   const mine = threadsNow(diffOf(ctx)).forFile(path);
-  const shown = new Set([...sideLines(path, "old").map((l) => lineKey("old", l.line)), ...sideLines(path, "new").map((l) => lineKey("new", l.line))]);
-  const elsewhere = mine.all.filter((p) => p.place.state !== "outdated" && !shown.has(lineKey(p.thread.anchor.side, p.place.end)));
+  const shown = new Set([
+    ...sideLines(path, "old").map((l) => lineKey("old", l.line)),
+    ...sideLines(path, "new").map((l) => lineKey("new", l.line)),
+  ]);
+  const elsewhere = mine.all.filter(
+    (p) => p.place.state !== "outdated" && !shown.has(lineKey(p.thread.anchor.side, p.place.end)),
+  );
   if (!elsewhere.length && !mine.outdated.length) return null;
   return (
     <div className="flex flex-col gap-2 border-t border-border px-3 py-2">
       {elsewhere.map((p) => (
         <div key={p.thread.id} className="flex flex-col gap-1">
           <div className="text-[11.5px] text-text-3">
-            On line {p.place.start === p.place.end ? p.place.start : `${p.place.start}–${p.place.end}`} ({p.thread.anchor.side}), which the diff
-            doesn't show
+            On line {p.place.start === p.place.end ? p.place.start : `${p.place.start}–${p.place.end}`} (
+            {p.thread.anchor.side}), which the diff doesn't show
           </div>
           <Thread p={p} />
         </div>

@@ -5,7 +5,11 @@ import { useToast } from "@/store/toast";
 export function Toast() {
   const { text, id } = useToast();
   return (
-    <div className="pointer-events-none fixed inset-x-0 bottom-[22px] z-50 flex justify-center" role="status" aria-live="polite">
+    <div
+      className="pointer-events-none fixed inset-x-0 bottom-[22px] z-50 flex justify-center"
+      role="status"
+      aria-live="polite"
+    >
       <AnimatePresence>
         {text && (
           <motion.div

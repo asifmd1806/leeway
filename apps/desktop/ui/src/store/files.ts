@@ -116,7 +116,8 @@ export function locateFile(abs: string): { root: number; path: string } | null {
   let best: { root: number; path: string; len: number } | null = null;
   for (const r of get().roots || []) {
     const base = norm(r.host === "local" ? r.label : r.label.replace(/^[^:]*:/, ""));
-    if (base && want.startsWith(`${base}/`) && (!best || base.length > best.len)) best = { root: r.id, path: want.slice(base.length + 1), len: base.length };
+    if (base && want.startsWith(`${base}/`) && (!best || base.length > best.len))
+      best = { root: r.id, path: want.slice(base.length + 1), len: base.length };
   }
   return best && { root: best.root, path: best.path };
 }
@@ -148,7 +149,9 @@ export const toggleDir = (root: number, path: string) => openDir(root, path, !ge
 // Lists again every folder shown open, so new and removed files show.
 export async function refreshTree() {
   const s = get();
-  const shown = Object.entries(s.open).filter(([, o]) => o).map(([k]) => k);
+  const shown = Object.entries(s.open)
+    .filter(([, o]) => o)
+    .map(([k]) => k);
   await Promise.all(
     shown.map((k) => {
       const i = k.indexOf(":");
@@ -182,7 +185,18 @@ async function load(root: number, path: string, tab: boolean): Promise<boolean> 
   try {
     const r = await files<Read>("read", { root, path });
     if (mine !== gen) return false;
-    const doc: Doc = { key, root, path, size: r.size, version: r.version, text: r.text, crlf: r.crlf, reason: r.reason, draft: r.text ?? "", tab };
+    const doc: Doc = {
+      key,
+      root,
+      path,
+      size: r.size,
+      version: r.version,
+      text: r.text,
+      crlf: r.crlf,
+      reason: r.reason,
+      draft: r.text ?? "",
+      tab,
+    };
     set((s) => (s.docs.some((d) => d.key === key) ? {} : { docs: [...s.docs, doc] }));
     if (tab) patch(key, { tab: true });
     return true;
@@ -235,11 +249,22 @@ export async function closeDoc(key: string) {
       const tabs = s.docs.filter((x) => x.tab);
       const i = tabs.findIndex((x) => x.key === key);
       const rest = tabs.filter((x) => x.key !== key);
-      return { docs: s.docs.map((x) => (x.key === key ? { ...x, tab: false } : x)), active: s.active === key ? (rest[Math.min(i, rest.length - 1)]?.key ?? null) : s.active };
+      return {
+        docs: s.docs.map((x) => (x.key === key ? { ...x, tab: false } : x)),
+        active: s.active === key ? (rest[Math.min(i, rest.length - 1)]?.key ?? null) : s.active,
+      };
     });
     return;
   }
-  if (isDirty(d) && !(await ask(`Close ${d.path.split("/").pop()}?`, "It has changes that aren't saved. Closing it drops them.", "Close without saving"))) return;
+  if (
+    isDirty(d) &&
+    !(await ask(
+      `Close ${d.path.split("/").pop()}?`,
+      "It has changes that aren't saved. Closing it drops them.",
+      "Close without saving",
+    ))
+  )
+    return;
   set((s) => {
     const tabs = s.docs.filter((x) => x.tab);
     const i = tabs.findIndex((x) => x.key === key);
@@ -262,7 +287,14 @@ export async function save(key: string, force = false) {
   const draft = d.draft;
   patch(key, { saving: true, error: undefined });
   try {
-    const r = await files<Saved>("save", { root: d.root, path: d.path, text: draft, crlf: d.crlf, version: d.version, force });
+    const r = await files<Saved>("save", {
+      root: d.root,
+      path: d.path,
+      text: draft,
+      crlf: d.crlf,
+      version: d.version,
+      force,
+    });
     if (r.conflict) {
       patch(key, { saving: false, changedOnDisk: true });
       const yes = await ask(
@@ -297,7 +329,15 @@ export async function reload(key: string, discard = false) {
       patch(key, { changedOnDisk: true });
       return;
     }
-    patch(key, { text: r.text, draft: r.text ?? "", version: r.version, size: r.size, crlf: r.crlf, reason: r.reason, changedOnDisk: false });
+    patch(key, {
+      text: r.text,
+      draft: r.text ?? "",
+      version: r.version,
+      size: r.size,
+      crlf: r.crlf,
+      reason: r.reason,
+      changedOnDisk: false,
+    });
   } catch (e) {
     // Gone or moved: say so on the file, keep what is in the editor.
     patch(key, { error: String(e) });
@@ -365,7 +405,21 @@ export function startFiles() {
   started = true;
   onSessionOpened(() => {
     gen++;
-    set({ roots: null, rootsError: null, listings: {}, listErrors: {}, open: {}, docs: [], active: null, peek: null, clip: null, query: "", found: null, more: false, preview: {} });
+    set({
+      roots: null,
+      rootsError: null,
+      listings: {},
+      listErrors: {},
+      open: {},
+      docs: [],
+      active: null,
+      peek: null,
+      clip: null,
+      query: "",
+      found: null,
+      more: false,
+      preview: {},
+    });
   });
   // The agent may have written files: list the open folders again and read open files that changed.
   onSessionActivity((kind) => {

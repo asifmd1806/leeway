@@ -49,9 +49,15 @@ export function Dialog({
               </Button>
             </D.Close>
           </div>
-          {describe ? <D.Description className="sr-only">{describe}</D.Description> : <D.Description className="sr-only">{String(title)}</D.Description>}
+          {describe ? (
+            <D.Description className="sr-only">{describe}</D.Description>
+          ) : (
+            <D.Description className="sr-only">{String(title)}</D.Description>
+          )}
           <div className="min-h-0 flex-1 overflow-y-auto px-5 py-4">{children}</div>
-          {footer && <div className="flex items-center justify-end gap-2 border-t border-border px-5 py-3">{footer}</div>}
+          {footer && (
+            <div className="flex items-center justify-end gap-2 border-t border-border px-5 py-3">{footer}</div>
+          )}
         </D.Content>
       </D.Portal>
     </D.Root>

@@ -76,7 +76,14 @@ export function PaperView({ paper: p }: { paper: Paper }) {
         )}
         {project && (
           <Tip label={pinned ? "Unpin from this project" : "Pin in this project"}>
-            <Button variant="ghost" size="act" aria-label={pinned ? "Unpin from this project" : "Pin in this project"} aria-pressed={pinned} className={cn(pinned && "text-text [&_svg]:fill-current")} onClick={() => void togglePin(p)}>
+            <Button
+              variant="ghost"
+              size="act"
+              aria-label={pinned ? "Unpin from this project" : "Pin in this project"}
+              aria-pressed={pinned}
+              className={cn(pinned && "text-text [&_svg]:fill-current")}
+              onClick={() => void togglePin(p)}
+            >
               <Pin />
             </Button>
           </Tip>
@@ -94,7 +101,10 @@ export function PaperView({ paper: p }: { paper: Paper }) {
               onSelect={() =>
                 void lib<{ text: string }>("bibtex", { id: p.id })
                   .then((r) => copyText(r.text))
-                  .then(() => toast("BibTeX copied."), (e) => toast(String(e)))
+                  .then(
+                    () => toast("BibTeX copied."),
+                    (e) => toast(String(e)),
+                  )
               }
             >
               <Copy /> Copy BibTeX
@@ -113,7 +123,14 @@ export function PaperView({ paper: p }: { paper: Paper }) {
             <MenuItem
               danger
               onSelect={async () => {
-                if (!(await ask(`Remove ${p.title}?`, "It leaves the library in every project, with its PDF and your notes.", "Remove"))) return;
+                if (
+                  !(await ask(
+                    `Remove ${p.title}?`,
+                    "It leaves the library in every project, with its PDF and your notes.",
+                    "Remove",
+                  ))
+                )
+                  return;
                 await closeTab(`l:${p.id}`);
                 await removePaper(p.id);
               }}
@@ -159,7 +176,12 @@ export function PaperView({ paper: p }: { paper: Paper }) {
 }
 
 function EditDialog({ p, onClose }: { p: Paper; onClose: () => void }) {
-  const [form, setForm] = useState<Form>({ title: p.title, authors: p.authors.join(", "), year: p.year ? String(p.year) : "", venue: p.venue || "" });
+  const [form, setForm] = useState<Form>({
+    title: p.title,
+    authors: p.authors.join(", "),
+    year: p.year ? String(p.year) : "",
+    venue: p.venue || "",
+  });
   const [busy, setBusy] = useState(false);
   const save = async () => {
     setBusy(true);

@@ -51,7 +51,11 @@ export const paletteOf = (scheme: "light" | "dark", a: Pick<Appearance, "light_t
   return `${scheme}-${list.some((t) => t.id === id) ? id : "leeway"}`;
 };
 
-export const SIZES = { chat: [13, 14, 15, 16, 17, 18, 20, 22], code: [11, 12, 13, 14, 15, 16, 18, 20], terminal: [10, 11, 12, 13, 14, 15, 16, 18, 20] };
+export const SIZES = {
+  chat: [13, 14, 15, 16, 17, 18, 20, 22],
+  code: [11, 12, 13, 14, 15, 16, 18, 20],
+  terminal: [10, 11, 12, 13, 14, 15, 16, 18, 20],
+};
 
 export const DEFAULT_LOOK: Appearance = {
   theme: "system",
@@ -133,8 +137,10 @@ export function fontStack(kind: "chat" | "code", value: string): string {
   return name ? `"${name}", ${fallback}` : fallback;
 }
 
-const darkQuery = typeof window !== "undefined" && window.matchMedia ? window.matchMedia("(prefers-color-scheme: dark)") : null;
-const motionQuery = typeof window !== "undefined" && window.matchMedia ? window.matchMedia("(prefers-reduced-motion: reduce)") : null;
+const darkQuery =
+  typeof window !== "undefined" && window.matchMedia ? window.matchMedia("(prefers-color-scheme: dark)") : null;
+const motionQuery =
+  typeof window !== "undefined" && window.matchMedia ? window.matchMedia("(prefers-reduced-motion: reduce)") : null;
 let current: Appearance = DEFAULT_LOOK;
 
 // Reduce motion was a tick box before it had System, On and Off: ticked reads as On, unticked as System.
@@ -164,7 +170,8 @@ export const viewOf = (p?: Partial<ViewPrefs> | null): ViewPrefs => ({
   width: p?.width && Object.hasOwn(WIDTHS, p.width) ? p.width : DEFAULT_VIEW.width,
 });
 
-const oneOf = (v: unknown, ids: readonly { id: string }[], fallback: string) => (ids.some((t) => t.id === v) ? String(v) : fallback);
+const oneOf = (v: unknown, ids: readonly { id: string }[], fallback: string) =>
+  ids.some((t) => t.id === v) ? String(v) : fallback;
 const within = (v: unknown, lo: number, hi: number, fallback: number) => {
   const n = Math.round(Number(v));
   return Number.isFinite(n) && n > 0 ? Math.min(hi, Math.max(lo, n)) : fallback;
@@ -189,7 +196,13 @@ export function cleanLook(look?: Partial<Appearance> | null): Appearance {
     reduce_motion: a.reduce_motion,
     high_contrast: !!a.high_contrast,
     terminal_scrollback: within(a.terminal_scrollback, 100, 100000, d.terminal_scrollback),
-    terminal_charset: oneOf(String(a.terminal_charset || "").trim().toLowerCase(), CHARSETS, d.terminal_charset),
+    terminal_charset: oneOf(
+      String(a.terminal_charset || "")
+        .trim()
+        .toLowerCase(),
+      CHARSETS,
+      d.terminal_charset,
+    ),
     terminal_font: font(a.terminal_font, d.terminal_font),
     terminal_size: within(a.terminal_size, 9, 24, d.terminal_size),
   };

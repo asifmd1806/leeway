@@ -27,7 +27,12 @@ export function ProjectSettingsDialog() {
   const project = useApp((s) => (id ? s.projects.find((p) => p.id === id) : undefined));
   if (!id || !project) return null;
   return (
-    <Dialog open onClose={close} title={`${project.name} settings`} className="h-[min(86vh,760px)] w-[min(820px,calc(100vw-32px))]">
+    <Dialog
+      open
+      onClose={close}
+      title={`${project.name} settings`}
+      className="h-[min(86vh,760px)] w-[min(820px,calc(100vw-32px))]"
+    >
       <div className="flex flex-col gap-4">
         <Segmented<Tab>
           label="Project settings"
@@ -156,15 +161,20 @@ export function McpServers({ projectId }: { projectId: string }) {
   };
 
   const remove = async (name: string) => {
-    if (await ask(`Remove ${name}?`, "The project's new sessions won't connect to it.", "Remove")) void run("remove", { name }, `Removed ${name}.`);
+    if (await ask(`Remove ${name}?`, "The project's new sessions won't connect to it.", "Remove"))
+      void run("remove", { name }, `Removed ${name}.`);
   };
 
-  const list = [...(rows || [])].sort((a, b) => Number(b.from === "project") - Number(a.from === "project") || a.name.localeCompare(b.name));
+  const list = [...(rows || [])].sort(
+    (a, b) => Number(b.from === "project") - Number(a.from === "project") || a.name.localeCompare(b.name),
+  );
 
   return (
     <div className="flex flex-col gap-3">
       <div className="flex items-center">
-        <span className="text-[12px] text-text-3">{rows ? `${list.length} ${list.length === 1 ? "server" : "servers"}` : ""}</span>
+        <span className="text-[12px] text-text-3">
+          {rows ? `${list.length} ${list.length === 1 ? "server" : "servers"}` : ""}
+        </span>
         <span className="flex-1" />
         <Button variant="primary" disabled={busy} onClick={() => setAdding(true)}>
           <Plus />
@@ -178,21 +188,35 @@ export function McpServers({ projectId }: { projectId: string }) {
           <p className="m-0 px-4 py-6 text-center text-[12.5px] text-text-3">No MCP servers.</p>
         ) : (
           list.map((m) => (
-            <div key={m.name} className="flex items-center gap-3 border-b border-border bg-bg px-4 py-3 last:border-b-0">
+            <div
+              key={m.name}
+              className="flex items-center gap-3 border-b border-border bg-bg px-4 py-3 last:border-b-0"
+            >
               <span className="flex min-w-0 flex-1 flex-col gap-0.5">
                 <span className="flex min-w-0 items-center gap-2">
                   <strong className="truncate text-[13.5px]">{m.name}</strong>
                   {m.from !== "project" && <Tag>{origin(m.from)}</Tag>}
                   {m.signs_in && <Tag>Sign-in</Tag>}
                 </span>
-                {m.entry && <code className="truncate font-code text-[11.5px] text-text-3">{m.entry.url || [m.entry.command, ...(m.entry.args || [])].join(" ")}</code>}
-                <span className="flex items-center gap-1.5 text-[12.5px] text-text-2" title={m.connection?.error || undefined}>
+                {m.entry && (
+                  <code className="truncate font-code text-[11.5px] text-text-3">
+                    {m.entry.url || [m.entry.command, ...(m.entry.args || [])].join(" ")}
+                  </code>
+                )}
+                <span
+                  className="flex items-center gap-1.5 text-[12.5px] text-text-2"
+                  title={m.connection?.error || undefined}
+                >
                   <span className={cn("size-1.5 shrink-0 rounded-full", dot(m))} />
                   <span className="truncate">{status(m)}</span>
                 </span>
               </span>
               {m.connection?.state === "disconnected" && (
-                <Button size="sm" disabled={busy} onClick={() => void run("retry", { name: m.name }, `Reconnected to ${m.name}.`)}>
+                <Button
+                  size="sm"
+                  disabled={busy}
+                  onClick={() => void run("retry", { name: m.name }, `Reconnected to ${m.name}.`)}
+                >
                   Retry
                 </Button>
               )}
@@ -201,7 +225,9 @@ export function McpServers({ projectId }: { projectId: string }) {
                   size="sm"
                   variant={m.signed_in ? "outline" : "primary"}
                   disabled={busy || !!m.signing_in}
-                  onClick={() => void (m.signed_in ? run("logout", { name: m.name }, `Signed out of ${m.name}.`) : signIn(m.name))}
+                  onClick={() =>
+                    void (m.signed_in ? run("logout", { name: m.name }, `Signed out of ${m.name}.`) : signIn(m.name))
+                  }
                 >
                   {m.signed_in ? "Sign out" : "Sign in"}
                 </Button>
@@ -224,14 +250,29 @@ export function McpServers({ projectId }: { projectId: string }) {
           ))
         )}
       </div>
-      <AddServer open={adding} busy={busy} onClose={() => setAdding(false)} add={(name, entry) => run("add", { name, entry }, `Added ${name}.`)} />
+      <AddServer
+        open={adding}
+        busy={busy}
+        onClose={() => setAdding(false)}
+        add={(name, entry) => run("add", { name, entry }, `Added ${name}.`)}
+      />
     </div>
   );
 }
 
 type Kind = "command" | "url";
 
-function AddServer({ open, busy, onClose, add }: { open: boolean; busy: boolean; onClose: () => void; add: (name: string, entry: Record<string, unknown>) => Promise<boolean> }) {
+function AddServer({
+  open,
+  busy,
+  onClose,
+  add,
+}: {
+  open: boolean;
+  busy: boolean;
+  onClose: () => void;
+  add: (name: string, entry: Record<string, unknown>) => Promise<boolean>;
+}) {
   const [name, setName] = useState("");
   const [kind, setKind] = useState<Kind>("command");
   const [value, setValue] = useState("");
@@ -269,7 +310,15 @@ function AddServer({ open, busy, onClose, add }: { open: boolean; busy: boolean;
       >
         <label className="flex flex-col gap-1.5">
           <span className="text-[12px] font-semibold text-text-2">Name</span>
-          <input className="field" value={name} autoFocus spellCheck={false} autoComplete="off" onChange={(e) => setName(e.target.value)} placeholder="github" />
+          <input
+            className="field"
+            value={name}
+            autoFocus
+            spellCheck={false}
+            autoComplete="off"
+            onChange={(e) => setName(e.target.value)}
+            placeholder="github"
+          />
         </label>
         <Segmented<Kind>
           label="How it runs"

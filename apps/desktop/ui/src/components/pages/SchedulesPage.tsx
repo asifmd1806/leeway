@@ -1,4 +1,15 @@
-import { CalendarClock, Ellipsis, LoaderCircle, Pause, Pencil, Play, Plus, Sparkles, Square, Trash2 } from "lucide-react";
+import {
+  CalendarClock,
+  Ellipsis,
+  LoaderCircle,
+  Pause,
+  Pencil,
+  Play,
+  Plus,
+  Sparkles,
+  Square,
+  Trash2,
+} from "lucide-react";
 import { useEffect, useState, type ReactNode } from "react";
 import { Button } from "@/components/ui/button";
 import { Menu, MenuContent, MenuItem, MenuSep, MenuTrigger } from "@/components/ui/menu";
@@ -38,11 +49,16 @@ const running = (s: Schedule) => s.runs.find((r) => r.status === "running");
 function RunnerNote() {
   const runners = useSched((s) => s.runners);
   const always = runners.some((r) => r.kind === "daemon");
-  if (always) return <p className="m-0 text-[12.5px] text-text-3">Schedules run all the time on this computer, also while the app is closed.</p>;
+  if (always)
+    return (
+      <p className="m-0 text-[12.5px] text-text-3">
+        Schedules run all the time on this computer, also while the app is closed.
+      </p>
+    );
   return (
     <p className="m-0 text-[12.5px] text-text-3">
-      Schedules run only while Leeway is open, and times it misses are skipped. Keep Leeway open, or run <code>leeway scheduler install</code> once in a
-      terminal to run them while it's closed too.
+      Schedules run only while Leeway is open, and times it misses are skipped. Keep Leeway open, or run{" "}
+      <code>leeway scheduler install</code> once in a terminal to run them while it's closed too.
     </p>
   );
 }
@@ -60,7 +76,9 @@ export function SchedulesPage() {
     <PageWrap>
       <PageHead
         title="Scheduled"
-        sub={<p className="m-0 text-[12.5px] text-text-3">{`${plural(list.length, "schedule", "schedules")}${paused ? `, ${paused} paused` : ""}`}</p>}
+        sub={
+          <p className="m-0 text-[12.5px] text-text-3">{`${plural(list.length, "schedule", "schedules")}${paused ? `, ${paused} paused` : ""}`}</p>
+        }
       >
         <RecommendButton />
         <Button variant="primary" onClick={() => openScheduleDialog(null)}>
@@ -74,7 +92,11 @@ export function SchedulesPage() {
           {plain.length > 0 && <ScheduleList list={plain} />}
           {routines.map((g) => (
             <section key={g.bot.id} aria-label={`${g.bot.name}'s routines`} className="flex flex-col gap-2">
-              <button type="button" className="self-start text-left" onClick={() => void openBotTasks(g.bot.id, "scheduled")}>
+              <button
+                type="button"
+                className="self-start text-left"
+                onClick={() => void openBotTasks(g.bot.id, "scheduled")}
+              >
                 <Caption>{g.bot.name}</Caption>
               </button>
               <ScheduleList list={g.list} />
@@ -87,8 +109,8 @@ export function SchedulesPage() {
             <CalendarClock className="size-5 text-text-3" />
             <p className="m-0 font-medium">No scheduled sessions yet.</p>
             <p className="m-0 max-w-[520px] text-[13px] text-text-2">
-              A scheduled session starts on its own, on the days and at the times you choose, with the instructions you write. Each run is a session you can
-              open afterwards.
+              A scheduled session starts on its own, on the days and at the times you choose, with the instructions you
+              write. Each run is a session you can open afterwards.
             </p>
             <span className="mt-1 flex gap-2">
               <Button onClick={() => openScheduleDialog(null)}>
@@ -124,7 +146,16 @@ const ScheduleList = ({ list }: { list: Schedule[] }) => (
 );
 
 function StatusTag({ r }: { r: ScheduleRun }) {
-  return <Tag className={cn(r.status === "running" && "border-text text-text", r.status === "failed" && "border-text-2 text-text")}>{statusWord(r)}</Tag>;
+  return (
+    <Tag
+      className={cn(
+        r.status === "running" && "border-text text-text",
+        r.status === "failed" && "border-text-2 text-text",
+      )}
+    >
+      {statusWord(r)}
+    </Tag>
+  );
 }
 
 function ScheduleLine({ s }: { s: Schedule }) {
@@ -156,7 +187,9 @@ function ScheduleLine({ s }: { s: Schedule }) {
           {repeatsLabel(s)}
           {project && !s.bot ? ` · ${project.name}` : ""}
           {next ? ` · next ${next}` : ""}
-          {last && last.status !== "running" ? ` · last ${statusWord(last).toLowerCase()} ${ago(last.finished || last.started)}` : ""}
+          {last && last.status !== "running"
+            ? ` · last ${statusWord(last).toLowerCase()} ${ago(last.finished || last.started)}`
+            : ""}
         </span>
       </div>
       <span onClick={(e) => e.stopPropagation()} className="flex items-center gap-0.5">
@@ -174,14 +207,26 @@ function ScheduleActions({ s, compact }: { s: Schedule; compact?: boolean }) {
     <>
       {now ? (
         <Tip label="Stop this run">
-          <Button variant={compact ? "ghost" : "outline"} size={compact ? "icon" : "md"} aria-label={`Stop ${s.name}'s run`} className={cn(compact && "p-[5px]")} onClick={() => void stopRun(s, now.id)}>
+          <Button
+            variant={compact ? "ghost" : "outline"}
+            size={compact ? "icon" : "md"}
+            aria-label={`Stop ${s.name}'s run`}
+            className={cn(compact && "p-[5px]")}
+            onClick={() => void stopRun(s, now.id)}
+          >
             <Square />
             {!compact && "Stop"}
           </Button>
         </Tip>
       ) : (
         <Tip label="Run it now">
-          <Button variant={compact ? "ghost" : "primary"} size={compact ? "icon" : "md"} aria-label={`Run ${s.name} now`} className={cn(compact && "p-[5px]", quiet)} onClick={() => void runNow(s)}>
+          <Button
+            variant={compact ? "ghost" : "primary"}
+            size={compact ? "icon" : "md"}
+            aria-label={`Run ${s.name} now`}
+            className={cn(compact && "p-[5px]", quiet)}
+            onClick={() => void runNow(s)}
+          >
             <Play />
             {!compact && "Run now"}
           </Button>
@@ -203,7 +248,12 @@ function ScheduleActions({ s, compact }: { s: Schedule; compact?: boolean }) {
       )}
       <Menu>
         <MenuTrigger asChild>
-          <Button variant={compact ? "ghost" : "outline"} size="icon" aria-label={`More for ${s.name}`} className={cn(compact && "p-[5px]")}>
+          <Button
+            variant={compact ? "ghost" : "outline"}
+            size="icon"
+            aria-label={`More for ${s.name}`}
+            className={cn(compact && "p-[5px]")}
+          >
             <Ellipsis />
           </Button>
         </MenuTrigger>
@@ -275,7 +325,9 @@ export function SchedulePage({ s }: { s: Schedule }) {
 
 const RunCount = ({ s }: { s: Schedule }) => (
   <span className="text-[12px] text-text-3">
-    {s.runs.length ? `${plural(s.runs.length, "run", "runs")}, ${s.runs.filter((r) => r.status === "done").length} done` : ""}
+    {s.runs.length
+      ? `${plural(s.runs.length, "run", "runs")}, ${s.runs.filter((r) => r.status === "done").length} done`
+      : ""}
   </span>
 );
 
@@ -285,7 +337,13 @@ function RunList({ s }: { s: Schedule }) {
   return (
     <ul className="m-0 list-none overflow-hidden rounded-md border border-border p-0 [&>li+li]:border-t [&>li+li]:border-border">
       {!runs.length && (
-        <li className="px-3.5 py-6 text-center text-text-3">{s.ended ? "No runs. It has ended." : s.paused ? "No runs yet. It's paused." : `No runs yet. ${next ? `The first is ${next}.` : ""}`}</li>
+        <li className="px-3.5 py-6 text-center text-text-3">
+          {s.ended
+            ? "No runs. It has ended."
+            : s.paused
+              ? "No runs yet. It's paused."
+              : `No runs yet. ${next ? `The first is ${next}.` : ""}`}
+        </li>
       )}
       {runs.map((r) => (
         <RunLine key={r.id || r.started} s={s} r={r} />
@@ -304,7 +362,11 @@ function RoutineBody({ s }: { s: Schedule }) {
   return (
     <div className="grid grid-cols-[minmax(0,1fr)_240px] items-start gap-6 max-[900px]:grid-cols-1">
       <section className="flex min-w-0 flex-col gap-3">
-        <div role="tablist" aria-label={`${s.name}'s pages`} className="flex items-baseline gap-1 border-b border-border">
+        <div
+          role="tablist"
+          aria-label={`${s.name}'s pages`}
+          className="flex items-baseline gap-1 border-b border-border"
+        >
           {ROUTINE_TABS.map((t) => (
             <button
               key={t}
@@ -312,15 +374,23 @@ function RoutineBody({ s }: { s: Schedule }) {
               role="tab"
               aria-selected={tab === t}
               onClick={() => setTab(t)}
-              className={cn("-mb-px border-b-2 px-3 pb-2 pt-1", tab === t ? "border-text font-medium" : "border-transparent text-text-2 hover:text-text")}
+              className={cn(
+                "-mb-px border-b-2 px-3 pb-2 pt-1",
+                tab === t ? "border-text font-medium" : "border-transparent text-text-2 hover:text-text",
+              )}
             >
               {t}
-              {t === "Runs" && s.runs.length ? <span className="ml-1.5 text-[12px] text-text-3">{s.runs.length}</span> : null}
+              {t === "Runs" && s.runs.length ? (
+                <span className="ml-1.5 text-[12px] text-text-3">{s.runs.length}</span>
+              ) : null}
             </button>
           ))}
         </div>
         {tab === "Instructions" ? (
-          <p role="tabpanel" className="m-0 whitespace-pre-wrap rounded-md border border-border px-3.5 py-3 text-[13px] leading-relaxed [overflow-wrap:anywhere]">
+          <p
+            role="tabpanel"
+            className="m-0 whitespace-pre-wrap rounded-md border border-border px-3.5 py-3 text-[13px] leading-relaxed [overflow-wrap:anywhere]"
+          >
             {s.instructions}
           </p>
         ) : (
@@ -329,7 +399,10 @@ function RoutineBody({ s }: { s: Schedule }) {
           </div>
         )}
       </section>
-      <aside aria-label="When it runs" className="flex flex-col gap-3 rounded-md border border-border bg-side px-4 py-3.5 max-[900px]:order-first">
+      <aside
+        aria-label="When it runs"
+        className="flex flex-col gap-3 rounded-md border border-border bg-side px-4 py-3.5 max-[900px]:order-first"
+      >
         <Detail label="Repeats">{describeWhen(s.when)}</Detail>
         {s.ends_at ? <Detail label={s.ended ? "Ended" : "Ends"}>{runTime(s.ends_at, tz)}</Detail> : null}
         <Detail label="Next">{s.ended ? "None" : s.paused ? "Paused" : next || "Not set"}</Detail>
@@ -346,7 +419,8 @@ function RunLine({ s, r }: { s: Schedule; r: ScheduleRun }) {
   };
   const bits = [runTime(r.started, tz || undefined)];
   if (TRIGGER_WORDS[r.trigger]) bits.push(TRIGGER_WORDS[r.trigger]);
-  if (r.finished && r.status !== "missed" && r.status !== "skipped") bits.push(`took ${Math.max(1, Math.round((r.finished - r.started) / 60))} min`);
+  if (r.finished && r.status !== "missed" && r.status !== "skipped")
+    bits.push(`took ${Math.max(1, Math.round((r.finished - r.started) / 60))} min`);
   if (r.cost != null) bits.push(`$${r.cost.toFixed(2)}`);
   return (
     <li
@@ -364,7 +438,9 @@ function RunLine({ s, r }: { s: Schedule; r: ScheduleRun }) {
         <span className="text-[12px] text-text-3">{bits.join(" · ")}</span>
         {r.summary && <span className="line-clamp-3 whitespace-pre-wrap text-[13px] text-text-2">{r.summary}</span>}
         {r.status === "running" && !r.waiting && (
-          <span className="text-[12.5px] text-text-2">{r.stop ? "Stopping…" : "Under way. Its session opens once it finishes."}</span>
+          <span className="text-[12.5px] text-text-2">
+            {r.stop ? "Stopping…" : "Under way. Its session opens once it finishes."}
+          </span>
         )}
         {r.status === "running" && r.waiting && !r.stop && (
           <div className="mt-1 flex flex-col gap-2 rounded-sm border border-border-strong bg-surface px-3 py-2.5">
@@ -372,7 +448,9 @@ function RunLine({ s, r }: { s: Schedule; r: ScheduleRun }) {
               <span className="font-semibold">It wants to run {r.waiting.tool}</span>
               {r.waiting.what ? <span className="font-code text-[12px] text-text-2"> {r.waiting.what}</span> : null}
             </span>
-            {r.waiting.reason && <span className="text-[12.5px] text-text-2">Auto-approve's check asks you: {r.waiting.reason}</span>}
+            {r.waiting.reason && (
+              <span className="text-[12.5px] text-text-2">Auto-approve's check asks you: {r.waiting.reason}</span>
+            )}
             <span className="flex gap-1.5">
               <Button size="sm" onClick={() => void answerRun(s, r.id, false)}>
                 Decline
@@ -405,7 +483,10 @@ function ScheduleDetails({ s }: { s: Schedule }) {
   const project = useApp((st) => (s.project ? st.projects.find((p) => p.id === s.project) : undefined));
   const bot = useApp((st) => (s.bot ? st.bots.find((b) => b.id === s.bot) : undefined));
   return (
-    <aside aria-label="Schedule details" className="flex flex-col gap-4 rounded-md border border-border bg-side px-4 py-3.5 max-[900px]:order-first">
+    <aside
+      aria-label="Schedule details"
+      className="flex flex-col gap-4 rounded-md border border-border bg-side px-4 py-3.5 max-[900px]:order-first"
+    >
       <div className="flex items-center">
         <Caption>Details</Caption>
         <span className="flex-1" />
@@ -422,7 +503,11 @@ function ScheduleDetails({ s }: { s: Schedule }) {
       {s.bot ? (
         <Detail label="Bot">
           {bot ? (
-            <button type="button" className="text-left underline underline-offset-[3px]" onClick={() => showPage({ kind: "bot", id: bot.id })}>
+            <button
+              type="button"
+              className="text-left underline underline-offset-[3px]"
+              onClick={() => showPage({ kind: "bot", id: bot.id })}
+            >
               {bot.name}
             </button>
           ) : (
@@ -432,7 +517,11 @@ function ScheduleDetails({ s }: { s: Schedule }) {
       ) : (
         <Detail label="Project">
           {project ? (
-            <button type="button" className="text-left underline underline-offset-[3px]" onClick={() => showPage({ kind: "project", id: project.id })}>
+            <button
+              type="button"
+              className="text-left underline underline-offset-[3px]"
+              onClick={() => showPage({ kind: "project", id: project.id })}
+            >
               {project.name}
             </button>
           ) : (
@@ -440,10 +529,16 @@ function ScheduleDetails({ s }: { s: Schedule }) {
           )}
         </Detail>
       )}
-      {!s.bot && <Detail label="Model">{s.model ? <span className="font-code text-[12px]">{s.model}</span> : "The one new sessions use"}</Detail>}
+      {!s.bot && (
+        <Detail label="Model">
+          {s.model ? <span className="font-code text-[12px]">{s.model}</span> : "The one new sessions use"}
+        </Detail>
+      )}
       <Detail label="Permissions">{s.allows}</Detail>
       <Detail label="Instructions">
-        <p className="m-0 max-h-[240px] overflow-y-auto whitespace-pre-wrap rounded-sm border border-border bg-bg px-2.5 py-2 font-code text-[12px]">{s.instructions}</p>
+        <p className="m-0 max-h-[240px] overflow-y-auto whitespace-pre-wrap rounded-sm border border-border bg-bg px-2.5 py-2 font-code text-[12px]">
+          {s.instructions}
+        </p>
       </Detail>
     </aside>
   );

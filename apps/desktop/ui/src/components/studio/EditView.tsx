@@ -16,7 +16,18 @@ import { IS_MAC } from "@/lib/transport";
 import { shortcutLabel } from "@/lib/shortcuts";
 import { clock, fit, moved, shape, snap, snapSpan, tickStep, US } from "@/lib/timeline";
 import { useApp } from "@/store/app";
-import { change, loadEdits, looksAt, nameInChat, showEdit, useStudio, type Clip, type ClipLook, type EditState, type Lane } from "@/store/studio";
+import {
+  change,
+  loadEdits,
+  looksAt,
+  nameInChat,
+  showEdit,
+  useStudio,
+  type Clip,
+  type ClipLook,
+  type EditState,
+  type Lane,
+} from "@/store/studio";
 import { frameSize, Transport, useFrame, useHeight, usePlayer } from "./play";
 
 const LANE_H = 34;
@@ -59,7 +70,12 @@ function Editor({ edit }: { edit: EditState }) {
   const [picked, setPicked] = useState<string[]>([]);
   const [snapping, setSnapping] = useState(true);
   const [viewer, viewH] = useHeight();
-  const frame = useFrame({ edit: folder }, edit.revision, Math.round(player.time), frameSize(viewH, edit.width, edit.height));
+  const frame = useFrame(
+    { edit: folder },
+    edit.revision,
+    Math.round(player.time),
+    frameSize(viewH, edit.width, edit.height),
+  );
 
   const clips = useMemo(() => edit.lanes.flatMap((l) => l.clips.map((c) => ({ ...c, lane: l.id }))), [edit]);
   // Picked clips the agent has since taken away are dropped.
@@ -72,7 +88,8 @@ function Editor({ edit }: { edit: EditState }) {
       const ids = picked.length ? picked : under.map((c) => c.id);
       void change({ kind: "split", clips: ids, at: Math.round(player.time) });
     },
-    remove: (ripple: boolean) => picked.length && void change({ kind: "delete", clips: picked, ripple }).then((ok) => ok && setPicked([])),
+    remove: (ripple: boolean) =>
+      picked.length && void change({ kind: "delete", clips: picked, ripple }).then((ok) => ok && setPicked([])),
     toggle: () => {
       if (!picked.length) return;
       const on = !clips.filter((c) => picked.includes(c.id)).every((c) => c.on);
@@ -88,16 +105,16 @@ function Editor({ edit }: { edit: EditState }) {
     const mod = e.metaKey || e.ctrlKey;
     const k = e.key.toLowerCase();
     const done = () => (e.preventDefault(), e.stopPropagation());
-    if (mod && k === "z") return done(), e.shiftKey ? act.redo() : act.undo();
-    if (mod && k === "y") return done(), act.redo();
+    if (mod && k === "z") return (done(), e.shiftKey ? act.redo() : act.undo());
+    if (mod && k === "y") return (done(), act.redo());
     if (mod || e.altKey) return;
-    if (k === " ") return done(), player.toggle();
-    if (k === "s") return done(), act.split();
-    if (k === "e") return done(), act.toggle();
-    if (k === "delete" || k === "backspace") return done(), act.remove(e.shiftKey);
-    if (k === "arrowleft") return done(), player.seek(player.time - frameUs);
-    if (k === "arrowright") return done(), player.seek(player.time + frameUs);
-    if (k === "escape") return done(), setPicked([]);
+    if (k === " ") return (done(), player.toggle());
+    if (k === "s") return (done(), act.split());
+    if (k === "e") return (done(), act.toggle());
+    if (k === "delete" || k === "backspace") return (done(), act.remove(e.shiftKey));
+    if (k === "arrowleft") return (done(), player.seek(player.time - frameUs));
+    if (k === "arrowright") return (done(), player.seek(player.time + frameUs));
+    if (k === "escape") return (done(), setPicked([]));
   };
 
   const anyOn = picked.length > 0 && clips.filter((c) => picked.includes(c.id)).every((c) => c.on);
@@ -105,7 +122,14 @@ function Editor({ edit }: { edit: EditState }) {
     <div className="flex h-full min-h-0 flex-col outline-none" tabIndex={-1} onKeyDown={onKey}>
       <div className="flex shrink-0 items-center gap-1 border-b border-border px-2 py-1.5">
         {edits.length > 1 ? (
-          <Select size="sm" label="Edit" value={folder} onChange={showEdit} options={edits.map((e) => ({ value: e.folder, label: e.name }))} className="max-w-[45%]" />
+          <Select
+            size="sm"
+            label="Edit"
+            value={folder}
+            onChange={showEdit}
+            options={edits.map((e) => ({ value: e.folder, label: e.name }))}
+            className="max-w-[45%]"
+          />
         ) : (
           <span className="max-w-[60%] shrink-0 truncate px-1 text-[13px] font-medium">{edit.name}</span>
         )}
@@ -127,14 +151,22 @@ function Editor({ edit }: { edit: EditState }) {
           <Trash2 />
         </Tool>
         <Sep />
-        <Tool label={snapping ? "Snapping on" : "Snapping off"} pressed={snapping} onClick={() => setSnapping((s) => !s)}>
+        <Tool
+          label={snapping ? "Snapping on" : "Snapping off"}
+          pressed={snapping}
+          onClick={() => setSnapping((s) => !s)}
+        >
           <Magnet />
         </Tool>
       </div>
 
       <div ref={viewer} className="relative min-h-[120px] flex-[1_1_45%] bg-black">
-        {frame && <img src={frame.picture} alt="" draggable={false} className="absolute inset-0 size-full object-contain" />}
-        {frame?.missing && <div className="absolute bottom-1.5 left-2 right-2 truncate text-[11px] text-white/70">{frame.missing}</div>}
+        {frame && (
+          <img src={frame.picture} alt="" draggable={false} className="absolute inset-0 size-full object-contain" />
+        )}
+        {frame?.missing && (
+          <div className="absolute bottom-1.5 left-2 right-2 truncate text-[11px] text-white/70">{frame.missing}</div>
+        )}
       </div>
 
       <Transport player={player} duration={edit.duration} />
@@ -142,11 +174,21 @@ function Editor({ edit }: { edit: EditState }) {
       <ContextMenu.Root>
         <ContextMenu.Trigger asChild>
           <div className="flex min-h-[110px] flex-[1_1_40%] flex-col">
-            <Timeline edit={edit} time={player.time} seek={player.seek} picked={picked} setPicked={setPicked} snapping={snapping} />
+            <Timeline
+              edit={edit}
+              time={player.time}
+              seek={player.seek}
+              picked={picked}
+              setPicked={setPicked}
+              snapping={snapping}
+            />
           </div>
         </ContextMenu.Trigger>
         <ContextMenu.Portal>
-          <ContextMenu.Content collisionPadding={8} className="float z-40 flex min-w-[200px] flex-col rounded-md border border-border-strong bg-bg p-[5px] shadow-pop">
+          <ContextMenu.Content
+            collisionPadding={8}
+            className="float z-40 flex min-w-[200px] flex-col rounded-md border border-border-strong bg-bg p-[5px] shadow-pop"
+          >
             <Item onSelect={act.split}>
               <Scissors /> Split at the playhead
             </Item>
@@ -172,17 +214,47 @@ function Editor({ edit }: { edit: EditState }) {
 
 export const Sep = () => <span className="mx-0.5 h-4 w-px bg-border" />;
 
-export function Tool({ label, keys, children, onClick, disabled, pressed }: { label: string; keys?: string; children: ReactNode; onClick: () => void; disabled?: boolean; pressed?: boolean }) {
+export function Tool({
+  label,
+  keys,
+  children,
+  onClick,
+  disabled,
+  pressed,
+}: {
+  label: string;
+  keys?: string;
+  children: ReactNode;
+  onClick: () => void;
+  disabled?: boolean;
+  pressed?: boolean;
+}) {
   return (
     <Tip label={keys ? `${label} (${keys})` : label}>
-      <Button variant="ghost" size="icon" aria-label={label} aria-pressed={pressed} disabled={disabled} onClick={onClick} className={cn("p-[5px]", pressed && "bg-surface-2 text-text")}>
+      <Button
+        variant="ghost"
+        size="icon"
+        aria-label={label}
+        aria-pressed={pressed}
+        disabled={disabled}
+        onClick={onClick}
+        className={cn("p-[5px]", pressed && "bg-surface-2 text-text")}
+      >
         {children}
       </Button>
     </Tip>
   );
 }
 
-export function Item({ children, onSelect, disabled }: { children: ReactNode; onSelect: () => void; disabled?: boolean }) {
+export function Item({
+  children,
+  onSelect,
+  disabled,
+}: {
+  children: ReactNode;
+  onSelect: () => void;
+  disabled?: boolean;
+}) {
   return (
     <ContextMenu.Item
       disabled={disabled}
@@ -204,7 +276,15 @@ type Drag =
 
 // "V1", "A1", "T1"…: video lanes counted up from the lowest, the others down from the highest.
 function laneLabels(lanes: Lane[]): string[] {
-  const letter: Record<string, string> = { video: "V", audio: "A", text: "T", sticker: "S", effect: "FX", camera: "C", other: "O" };
+  const letter: Record<string, string> = {
+    video: "V",
+    audio: "A",
+    text: "T",
+    sticker: "S",
+    effect: "FX",
+    camera: "C",
+    other: "O",
+  };
   const out: string[] = [];
   const count: Record<string, number> = {};
   const videos = lanes.filter((l) => l.kind === "video").length;
@@ -285,7 +365,10 @@ function Timeline({
     return (clientX - el.getBoundingClientRect().left + el.scrollLeft) / scale;
   };
   // Places a drag can snap to: the playhead and every clip edge, but the dragged clips' own.
-  const marks = (skip: string[]) => (snapping ? [time, 0, ...all.filter((c) => !skip.includes(c.id)).flatMap((c) => [c.start, c.start + c.duration])] : []);
+  const marks = (skip: string[]) =>
+    snapping
+      ? [time, 0, ...all.filter((c) => !skip.includes(c.id)).flatMap((c) => [c.start, c.start + c.duration])]
+      : [];
 
   const onClipDown = (e: React.PointerEvent, c: Clip & { lane: string }, lane: Lane) => {
     if (e.button !== 0) {
@@ -301,15 +384,18 @@ function Timeline({
     const r = (e.currentTarget as HTMLElement).getBoundingClientRect();
     const x = e.clientX - r.left;
     if (e.altKey && c.slips) setDrag({ kind: "slip", x: e.clientX, clip: c.id, dt: 0, went: false });
-    else if (x <= EDGE && r.width > EDGE * 3) setDrag({ kind: "trim", x: e.clientX, clip: c.id, edge: "start", dt: 0, went: false });
-    else if (x >= r.width - EDGE && r.width > EDGE * 3) setDrag({ kind: "trim", x: e.clientX, clip: c.id, edge: "end", dt: 0, went: false });
+    else if (x <= EDGE && r.width > EDGE * 3)
+      setDrag({ kind: "trim", x: e.clientX, clip: c.id, edge: "start", dt: 0, went: false });
+    else if (x >= r.width - EDGE && r.width > EDGE * 3)
+      setDrag({ kind: "trim", x: e.clientX, clip: c.id, edge: "end", dt: 0, went: false });
     else setDrag({ kind: "move", x: e.clientX, y: e.clientY, dragged: c.id, dt: 0, dl: 0, went: false });
   };
 
   const onMove = (e: React.PointerEvent) => {
     if (!drag) return;
     if (drag.kind === "scrub") return seek(timeAt(e.clientX), true);
-    const went = drag.went || Math.abs(e.clientX - drag.x) > 3 || (drag.kind === "move" && Math.abs(e.clientY - drag.y) > 6);
+    const went =
+      drag.went || Math.abs(e.clientX - drag.x) > 3 || (drag.kind === "move" && Math.abs(e.clientY - drag.y) > 6);
     if (!went) return;
     let dt = (e.clientX - drag.x) / scale;
     if (drag.kind === "move") {
@@ -336,21 +422,34 @@ function Timeline({
     } else if (d.kind === "trim") {
       const c = all.find((x) => x.id === d.clip)!;
       const min = US / Math.max(1, edit.fps || 30);
-      const t = d.edge === "start" ? Math.max(0, Math.min(c.start + d.dt, c.start + c.duration - min)) : Math.max(c.start + min, c.start + c.duration + d.dt);
+      const t =
+        d.edge === "start"
+          ? Math.max(0, Math.min(c.start + d.dt, c.start + c.duration - min))
+          : Math.max(c.start + min, c.start + c.duration + d.dt);
       if (d.dt) void change({ kind: "trim", clip: c.id, edge: d.edge, time: Math.round(t) });
     } else if (d.dt) void change({ kind: "slip", clip: d.clip, by: Math.round(d.dt) });
   };
 
   // Where each clip is drawn now: moved or trimmed while a drag is on.
-  const shown = (c: Clip & { lane: string }, laneIndex: number): { start: number; duration: number; laneIndex: number } => {
+  const shown = (
+    c: Clip & { lane: string },
+    laneIndex: number,
+  ): { start: number; duration: number; laneIndex: number } => {
     if (!drag || drag.kind === "scrub" || !drag.went) return { start: c.start, duration: c.duration, laneIndex };
     if (drag.kind === "move" && (picked.includes(drag.dragged) ? picked.includes(c.id) : drag.dragged === c.id)) {
       const ids = picked.includes(drag.dragged) ? picked : [drag.dragged];
-      const m = moved(all.filter((x) => ids.includes(x.id)), drag.dt, drag.dl, edit.lanes).find((x) => x.clip === c.id)!;
+      const m = moved(
+        all.filter((x) => ids.includes(x.id)),
+        drag.dt,
+        drag.dl,
+        edit.lanes,
+      ).find((x) => x.clip === c.id)!;
       return { start: m.start, duration: c.duration, laneIndex: edit.lanes.findIndex((l) => l.id === m.lane) };
     }
     if (drag.kind === "trim" && drag.clip === c.id) {
-      return drag.edge === "start" ? { start: c.start + drag.dt, duration: c.duration - drag.dt, laneIndex } : { start: c.start, duration: c.duration + drag.dt, laneIndex };
+      return drag.edge === "start"
+        ? { start: c.start + drag.dt, duration: c.duration - drag.dt, laneIndex }
+        : { start: c.start, duration: c.duration + drag.dt, laneIndex };
     }
     return { start: c.start, duration: c.duration, laneIndex };
   };
@@ -365,7 +464,15 @@ function Timeline({
       <div className="shrink-0 border-r border-border bg-side" style={{ width: LABEL_W }}>
         <div style={{ height: RULER_H }} />
         {edit.lanes.map((l, i) => (
-          <div key={l.id} title={l.name || undefined} className={cn("flex items-center justify-center border-b border-border text-[11px] font-medium text-text-3", (l.muted || l.hidden) && "line-through")} style={{ height: LANE_H }}>
+          <div
+            key={l.id}
+            title={l.name || undefined}
+            className={cn(
+              "flex items-center justify-center border-b border-border text-[11px] font-medium text-text-3",
+              (l.muted || l.hidden) && "line-through",
+            )}
+            style={{ height: LANE_H }}
+          >
             {labels[i]}
           </div>
         ))}
@@ -387,7 +494,11 @@ function Timeline({
             }}
           >
             {ticks.map((t) => (
-              <div key={t} className="absolute top-0 h-full border-l border-border pl-1 text-[10px] leading-5 text-text-3" style={{ left: t * scale }}>
+              <div
+                key={t}
+                className="absolute top-0 h-full border-l border-border pl-1 text-[10px] leading-5 text-text-3"
+                style={{ left: t * scale }}
+              >
                 {clock(t)}
               </div>
             ))}
@@ -425,10 +536,16 @@ function Timeline({
                   className={cn(
                     "absolute flex items-center overflow-hidden rounded-[3px] border bg-surface-2 px-1.5 text-[11px] text-text",
                     on ? "z-[2] border-invert ring-1 ring-invert" : "border-border-strong",
-                    !c.on && "opacity-45 [background-image:repeating-linear-gradient(135deg,transparent_0_5px,var(--color-border)_5px_6px)]",
+                    !c.on &&
+                      "opacity-45 [background-image:repeating-linear-gradient(135deg,transparent_0_5px,var(--color-border)_5px_6px)]",
                     l.locked ? "cursor-default" : "cursor-grab",
                   )}
-                  style={{ left: at.start * scale, width: w, top: RULER_H + at.laneIndex * LANE_H + 3, height: LANE_H - 6 }}
+                  style={{
+                    left: at.start * scale,
+                    width: w,
+                    top: RULER_H + at.laneIndex * LANE_H + 3,
+                    height: LANE_H - 6,
+                  }}
                 >
                   {!l.locked && w > EDGE * 3 && (
                     <>
@@ -437,8 +554,24 @@ function Timeline({
                     </>
                   )}
                   {look && <Looked look={look} />}
-                  {w > 24 && <span className={cn("relative truncate", pictured && "rounded-[2px] bg-black/55 px-1 leading-4 text-white", waved && "-ml-1 rounded-[2px] bg-surface-2/85 px-1 leading-4")}>{c.name}</span>}
-                  {w > 60 && c.effects.length > 0 && <span className={cn("relative ml-auto pl-1 text-[10px]", pictured ? "text-white/80" : "text-text-3")}>fx</span>}
+                  {w > 24 && (
+                    <span
+                      className={cn(
+                        "relative truncate",
+                        pictured && "rounded-[2px] bg-black/55 px-1 leading-4 text-white",
+                        waved && "-ml-1 rounded-[2px] bg-surface-2/85 px-1 leading-4",
+                      )}
+                    >
+                      {c.name}
+                    </span>
+                  )}
+                  {w > 60 && c.effects.length > 0 && (
+                    <span
+                      className={cn("relative ml-auto pl-1 text-[10px]", pictured ? "text-white/80" : "text-text-3")}
+                    >
+                      fx
+                    </span>
+                  )}
                 </div>
               );
             }),
@@ -450,17 +583,28 @@ function Timeline({
                 key={`${t.clip}-${t.start}`}
                 title={t.name}
                 className="pointer-events-none absolute z-[3] rounded-full bg-text-2"
-                style={{ left: t.start * scale, width: Math.max(4, (t.end - t.start) * scale), top: RULER_H + i * LANE_H + 1, height: 4 }}
+                style={{
+                  left: t.start * scale,
+                  width: Math.max(4, (t.end - t.start) * scale),
+                  top: RULER_H + i * LANE_H + 1,
+                  height: 4,
+                }}
               />
             );
           })}
           {drag?.kind === "slip" && drag.went && (
-            <div className="pointer-events-none absolute z-20 rounded-sm bg-invert px-1.5 py-0.5 text-[10.5px] text-invert-text" style={{ left: (all.find((c) => c.id === drag.clip)?.start || 0) * scale, top: 2 }}>
+            <div
+              className="pointer-events-none absolute z-20 rounded-sm bg-invert px-1.5 py-0.5 text-[10.5px] text-invert-text"
+              style={{ left: (all.find((c) => c.id === drag.clip)?.start || 0) * scale, top: 2 }}
+            >
               Slip {drag.dt >= 0 ? "+" : "−"}
               {(Math.abs(drag.dt) / US).toFixed(2)}s
             </div>
           )}
-          <div className="pointer-events-none absolute top-0 z-[15] w-px bg-text" style={{ left: time * scale, height }}>
+          <div
+            className="pointer-events-none absolute top-0 z-[15] w-px bg-text"
+            style={{ left: time * scale, height }}
+          >
             <div className="absolute -left-[4px] top-0 size-0 border-x-[4.5px] border-t-[6px] border-x-transparent border-t-text" />
           </div>
         </div>
@@ -545,7 +689,14 @@ function Looked({ look }: { look: Shown }) {
   return (
     <>
       {look.tiles.map((t) => (
-        <img key={t.left} src={t.src} alt="" draggable={false} className="pointer-events-none absolute top-0 h-full object-cover" style={{ left: t.left, width: t.width }} />
+        <img
+          key={t.left}
+          src={t.src}
+          alt=""
+          draggable={false}
+          className="pointer-events-none absolute top-0 h-full object-cover"
+          style={{ left: t.left, width: t.width }}
+        />
       ))}
       {wave &&
         (wave.under ? (
@@ -569,7 +720,13 @@ function Wave({ wave, height }: { wave: NonNullable<ClipLook["wave"]>; height: n
     d += `M${i + 0.5} ${(mid - h).toFixed(1)}V${(mid + h).toFixed(1)}`;
   });
   return (
-    <svg className={cn("absolute top-0", wave.muted && "opacity-40")} style={{ left: wave.first }} width={wave.levels.length} height={height} aria-hidden>
+    <svg
+      className={cn("absolute top-0", wave.muted && "opacity-40")}
+      style={{ left: wave.first }}
+      width={wave.levels.length}
+      height={height}
+      aria-hidden
+    >
       <path d={d} stroke="currentColor" strokeWidth={1} fill="none" />
     </svg>
   );

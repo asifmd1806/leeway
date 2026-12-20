@@ -23,9 +23,13 @@ export function pdfjs(): Promise<Pdfjs> {
 
 // Where a PDF's bytes come from: an artifact of a session, a file in one of the open session's folders, or a paper in
 // the library.
-export type PdfSource = { kind: "artifact"; session: string; id: string } | { kind: "file"; root: number; path: string } | { kind: "library"; id: string };
+export type PdfSource =
+  | { kind: "artifact"; session: string; id: string }
+  | { kind: "file"; root: number; path: string }
+  | { kind: "library"; id: string };
 
-export const sourceKey = (s: PdfSource) => (s.kind === "artifact" ? `a:${s.session}:${s.id}` : s.kind === "file" ? `f:${s.root}:${s.path}` : `l:${s.id}`);
+export const sourceKey = (s: PdfSource) =>
+  s.kind === "artifact" ? `a:${s.session}:${s.id}` : s.kind === "file" ? `f:${s.root}:${s.path}` : `l:${s.id}`;
 
 function fromBase64(b64: string): Uint8Array {
   const bin = atob(b64);

@@ -24,7 +24,17 @@ const STATE_LABEL: Record<string, string> = {
 
 const vulnerable = (r: SbomRow) => r.known.some((k) => !dismissed(k));
 
-export function SbomView({ id, onBack, onOpenEntry, onRemoved }: { id: string; onBack: () => void; onOpenEntry: (id: string) => void; onRemoved: () => void }) {
+export function SbomView({
+  id,
+  onBack,
+  onOpenEntry,
+  onRemoved,
+}: {
+  id: string;
+  onBack: () => void;
+  onOpenEntry: (id: string) => void;
+  onRemoved: () => void;
+}) {
   const [data, setData] = useState<{ sbom: SbomBrief; rows: SbomRow[] } | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [filter, setFilter] = useState("");
@@ -43,11 +53,25 @@ export function SbomView({ id, onBack, onOpenEntry, onRemoved }: { id: string; o
 
   const show = only || (data && data.sbom.vulnerable === 0 ? "all" : "vulnerable");
   const q = filter.trim().toLowerCase();
-  const rows = (data?.rows || []).filter((r) => (show === "all" || vulnerable(r)) && (!q || r.name.toLowerCase().includes(q) || (r.group || "").toLowerCase().includes(q) || (r.purl || "").toLowerCase().includes(q)));
+  const rows = (data?.rows || []).filter(
+    (r) =>
+      (show === "all" || vulnerable(r)) &&
+      (!q ||
+        r.name.toLowerCase().includes(q) ||
+        (r.group || "").toLowerCase().includes(q) ||
+        (r.purl || "").toLowerCase().includes(q)),
+  );
 
   const remove = async () => {
     if (!data) return;
-    if (!(await ask(`Remove ${data.sbom.name}?`, "The import leaves the project. Entries it added to the database stay.", "Remove"))) return;
+    if (
+      !(await ask(
+        `Remove ${data.sbom.name}?`,
+        "The import leaves the project. Entries it added to the database stay.",
+        "Remove",
+      ))
+    )
+      return;
     try {
       await removeSbom(id);
       onRemoved();
@@ -82,7 +106,15 @@ export function SbomView({ id, onBack, onOpenEntry, onRemoved }: { id: string; o
       <div className="flex flex-wrap items-center gap-2 px-3 pb-2 pt-3">
         <label className="relative min-w-[160px] flex-1">
           <Search className="pointer-events-none absolute left-2.5 top-1/2 size-4 -translate-y-1/2 text-text-3" />
-          <input type="search" aria-label="Filter components" className="field w-full pl-8" placeholder="Component" value={filter} spellCheck={false} onChange={(e) => setFilter(e.target.value)} />
+          <input
+            type="search"
+            aria-label="Filter components"
+            className="field w-full pl-8"
+            placeholder="Component"
+            value={filter}
+            spellCheck={false}
+            onChange={(e) => setFilter(e.target.value)}
+          />
         </label>
         <Segmented
           label="Components"
@@ -101,23 +133,40 @@ export function SbomView({ id, onBack, onOpenEntry, onRemoved }: { id: string; o
         ) : (
           <>
             <div className="mb-1.5 text-[12px] text-text-3">
-              {data.sbom.vulnerable} of {data.sbom.components} component{data.sbom.components === 1 ? "" : "s"} with known vulnerabilities
+              {data.sbom.vulnerable} of {data.sbom.components} component{data.sbom.components === 1 ? "" : "s"} with
+              known vulnerabilities
               {q && ` · ${rows.length} shown`}
             </div>
             {rows.length ? (
               <div className="overflow-hidden rounded-md border border-border" role="table" aria-label="Components">
-                <div role="row" className={cn(COLS, "hidden border-b border-border bg-surface px-3 py-1.5 text-[11.5px] text-text-3 @[560px]/sl:grid")}>
+                <div
+                  role="row"
+                  className={cn(
+                    COLS,
+                    "hidden border-b border-border bg-surface px-3 py-1.5 text-[11.5px] text-text-3 @[560px]/sl:grid",
+                  )}
+                >
                   <span role="columnheader">Component</span>
                   <span role="columnheader">Version</span>
                   <span role="columnheader">Vulnerabilities</span>
                   <span />
                 </div>
                 {rows.map((r) => (
-                  <Row key={r.ref} r={r} open={open === r.ref} onToggle={() => setOpen(open === r.ref ? null : r.ref)} onOpenEntry={onOpenEntry} />
+                  <Row
+                    key={r.ref}
+                    r={r}
+                    open={open === r.ref}
+                    onToggle={() => setOpen(open === r.ref ? null : r.ref)}
+                    onOpenEntry={onOpenEntry}
+                  />
                 ))}
               </div>
             ) : (
-              <Empty>{show === "vulnerable" && !q ? "No component has a known vulnerability. That means none is known to the database or the file, not that it's safe." : "No component matches."}</Empty>
+              <Empty>
+                {show === "vulnerable" && !q
+                  ? "No component has a known vulnerability. That means none is known to the database or the file, not that it's safe."
+                  : "No component matches."}
+              </Empty>
             )}
           </>
         )}
@@ -138,15 +187,37 @@ function Worst({ known }: { known: SbomKnown[] }) {
         <span className="font-code text-[12px]">{top.id}</span>
         {live.length > 1 && ` +${live.length - 1}`}
       </span>
-      {live.some((k) => k.known_exploited) && <i aria-label="Known exploited" title="Known exploited" className="size-[7px] shrink-0 rounded-full bg-[var(--change-del)]" />}
+      {live.some((k) => k.known_exploited) && (
+        <i
+          aria-label="Known exploited"
+          title="Known exploited"
+          className="size-[7px] shrink-0 rounded-full bg-[var(--change-del)]"
+        />
+      )}
     </span>
   );
 }
 
-function Row({ r, open, onToggle, onOpenEntry }: { r: SbomRow; open: boolean; onToggle: () => void; onOpenEntry: (id: string) => void }) {
+function Row({
+  r,
+  open,
+  onToggle,
+  onOpenEntry,
+}: {
+  r: SbomRow;
+  open: boolean;
+  onToggle: () => void;
+  onOpenEntry: (id: string) => void;
+}) {
   return (
     <div className="border-b border-border last:border-b-0">
-      <button type="button" role="row" aria-expanded={open} onClick={onToggle} className={cn("w-full px-3 py-2 text-left hover:bg-surface", open && "bg-surface")}>
+      <button
+        type="button"
+        role="row"
+        aria-expanded={open}
+        onClick={onToggle}
+        className={cn("w-full px-3 py-2 text-left hover:bg-surface", open && "bg-surface")}
+      >
         {/* Narrow: the name and version, then the worst vulnerability. */}
         <span className="grid grid-cols-[minmax(0,1fr)_14px] gap-x-2 @[560px]/sl:hidden">
           <span className="min-w-0">
@@ -160,7 +231,10 @@ function Row({ r, open, onToggle, onOpenEntry }: { r: SbomRow; open: boolean; on
               </span>
             )}
           </span>
-          <ChevronRight aria-hidden className={cn("mt-0.5 size-3.5 text-text-3 transition-transform", open && "rotate-90")} />
+          <ChevronRight
+            aria-hidden
+            className={cn("mt-0.5 size-3.5 text-text-3 transition-transform", open && "rotate-90")}
+          />
         </span>
         {/* Wide: the table's columns. */}
         <span className={cn(COLS, "hidden items-center @[560px]/sl:grid")}>
@@ -182,7 +256,9 @@ function Row({ r, open, onToggle, onOpenEntry }: { r: SbomRow; open: boolean; on
   );
 }
 
-const Label = ({ children }: { children: ReactNode }) => <div className="mb-1 mt-3 text-[11px] font-medium tracking-wide text-text-3 first:mt-0">{children}</div>;
+const Label = ({ children }: { children: ReactNode }) => (
+  <div className="mb-1 mt-3 text-[11px] font-medium tracking-wide text-text-3 first:mt-0">{children}</div>
+);
 
 function Names({ list }: { list: string[] }) {
   if (!list.length) return <p className="text-text-3">None</p>;
@@ -197,7 +273,11 @@ function Detail({ r, onOpenEntry }: { r: SbomRow; onOpenEntry: (id: string) => v
         <ul className="flex flex-col">
           {r.known.map((k) => (
             <li key={k.id} className="flex flex-wrap items-center gap-x-3 gap-y-0.5 py-0.5">
-              <button type="button" className="font-code text-[12px] underline decoration-border-strong underline-offset-2 hover:decoration-text" onClick={() => onOpenEntry(k.id)}>
+              <button
+                type="button"
+                className="font-code text-[12px] underline decoration-border-strong underline-offset-2 hover:decoration-text"
+                onClick={() => onOpenEntry(k.id)}
+              >
                 {k.id}
               </button>
               {k.severity ? <Severity s={k.severity} /> : <span className="text-[12.5px] text-text-3">Not scored</span>}
@@ -207,9 +287,17 @@ function Detail({ r, onOpenEntry }: { r: SbomRow; onOpenEntry: (id: string) => v
                   Known exploited
                 </span>
               )}
-              {k.exploit && <span className="whitespace-nowrap rounded-full border border-border-strong px-2 text-[11.5px] font-medium leading-5">Public exploit</span>}
+              {k.exploit && (
+                <span className="whitespace-nowrap rounded-full border border-border-strong px-2 text-[11.5px] font-medium leading-5">
+                  Public exploit
+                </span>
+              )}
               {k.fixed.length > 0 && <span className="text-[12.5px] text-text-2">Fixed in {k.fixed.join(", ")}</span>}
-              {k.state && <span className={cn("text-[12.5px]", dismissed(k) ? "text-text-3" : "text-text-2")}>{STATE_LABEL[k.state] || k.state}</span>}
+              {k.state && (
+                <span className={cn("text-[12.5px]", dismissed(k) ? "text-text-3" : "text-text-2")}>
+                  {STATE_LABEL[k.state] || k.state}
+                </span>
+              )}
             </li>
           ))}
         </ul>

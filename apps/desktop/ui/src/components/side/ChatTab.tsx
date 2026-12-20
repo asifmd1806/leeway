@@ -66,7 +66,8 @@ export function ChatTab({ id, bare, about }: { id: string; bare?: boolean; about
           setView(v);
           setReads((r) => Math.max(r, n));
           setError("");
-          if (v.title) useChatTitles.setState((s) => (s.titles[id] === v.title ? s : { titles: { ...s.titles, [id]: v.title! } }));
+          if (v.title)
+            useChatTitles.setState((s) => (s.titles[id] === v.title ? s : { titles: { ...s.titles, [id]: v.title! } }));
         })
         .catch((e) => live && setError(String(e)));
     };
@@ -83,9 +84,15 @@ export function ChatTab({ id, bare, about }: { id: string; bare?: boolean; about
     () => (view ? historyItems(view.history).map((it, i) => ({ ...it, id: i + 1 }) as Item) : []),
     [view?.history.length, view?.id],
   );
-  useEffect(() => setSent((list) => (list.some((m) => m.read < reads) ? list.filter((m) => m.read >= reads) : list)), [reads]);
+  useEffect(
+    () => setSent((list) => (list.some((m) => m.read < reads) ? list.filter((m) => m.read >= reads) : list)),
+    [reads],
+  );
   const items = useMemo(
-    () => [...saved, ...sent.map((m, i) => ({ kind: "user", text: m.text, level: "normal", id: saved.length + 1 + i }) as Item)],
+    () => [
+      ...saved,
+      ...sent.map((m, i) => ({ kind: "user", text: m.text, level: "normal", id: saved.length + 1 + i }) as Item),
+    ],
     [saved, sent],
   );
 

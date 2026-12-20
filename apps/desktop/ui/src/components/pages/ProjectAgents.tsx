@@ -22,7 +22,10 @@ import { GENERAL, projectPage, type AgentDef, type AgentRun, type Agents, type T
 import { toast } from "@/store/toast";
 
 // What an agent's tags say about the model it runs on: the model's name, and its effort when one is set.
-const modelTags = (a?: AgentDef) => [a?.model ? a.model.split("/").slice(1).join("/") || a.model : "", a?.effort ? effortName(a.effort) : ""].filter(Boolean);
+const modelTags = (a?: AgentDef) =>
+  [a?.model ? a.model.split("/").slice(1).join("/") || a.model : "", a?.effort ? effortName(a.effort) : ""].filter(
+    Boolean,
+  );
 const money = (c?: number | null) => (c == null ? "" : c < 0.01 ? ` · $${c.toFixed(4)}` : ` · $${c.toFixed(2)}`);
 
 export function ProjectAgents({ p }: { p: Project }) {
@@ -49,7 +52,13 @@ export function ProjectAgents({ p }: { p: Project }) {
   return (
     <section aria-label="Agents" className="flex min-w-0 flex-col gap-2.5">
       {def ? (
-        <AgentDetail p={p} def={def} runs={runsOf(def.name)} onBack={() => setOpen(null)} onEdit={() => def && setEditing(def)} />
+        <AgentDetail
+          p={p}
+          def={def}
+          runs={runsOf(def.name)}
+          onBack={() => setOpen(null)}
+          onEdit={() => def && setEditing(def)}
+        />
       ) : (
         <>
           <div className="flex items-center gap-2">
@@ -73,7 +82,9 @@ export function ProjectAgents({ p }: { p: Project }) {
               ))}
             </ul>
           )}
-          {!data.subagents && <p className="m-0 text-[12.5px] text-text-3">Subagents are off for this project's chats.</p>}
+          {!data.subagents && (
+            <p className="m-0 text-[12.5px] text-text-3">Subagents are off for this project's chats.</p>
+          )}
         </>
       )}
       <AgentDialog
@@ -90,10 +101,26 @@ export function ProjectAgents({ p }: { p: Project }) {
   );
 }
 
-function AgentLine({ name, description, tags, runs, onOpen }: { name: string; description: string; tags: string[]; runs: number; onOpen: () => void }) {
+function AgentLine({
+  name,
+  description,
+  tags,
+  runs,
+  onOpen,
+}: {
+  name: string;
+  description: string;
+  tags: string[];
+  runs: number;
+  onOpen: () => void;
+}) {
   return (
     <li>
-      <button type="button" onClick={onOpen} className="flex w-full items-center gap-3 px-3.5 py-2.5 text-left hover:bg-side">
+      <button
+        type="button"
+        onClick={onOpen}
+        className="flex w-full items-center gap-3 px-3.5 py-2.5 text-left hover:bg-side"
+      >
         <Bot className="size-[18px] shrink-0 text-text-2" />
         <span className="flex min-w-0 flex-1 flex-col gap-0.5">
           <span className="flex items-center gap-1.5 font-medium">
@@ -110,7 +137,19 @@ function AgentLine({ name, description, tags, runs, onOpen }: { name: string; de
   );
 }
 
-function AgentDetail({ p, def, runs, onBack, onEdit }: { p: Project; def?: AgentDef; runs: AgentRun[]; onBack: () => void; onEdit: () => void }) {
+function AgentDetail({
+  p,
+  def,
+  runs,
+  onBack,
+  onEdit,
+}: {
+  p: Project;
+  def?: AgentDef;
+  runs: AgentRun[];
+  onBack: () => void;
+  onEdit: () => void;
+}) {
   const [trace, setTrace] = useState<AgentRun | null>(null);
   const improve = async () => {
     if (!def) return;
@@ -150,7 +189,10 @@ function AgentDetail({ p, def, runs, onBack, onEdit }: { p: Project; def?: Agent
       </div>
       {def?.description && <p className="m-0 text-[13px] text-text-2">{def.description}</p>}
       {def && (
-        <div className="max-h-[320px] overflow-y-auto rounded-md border border-border bg-side px-4 py-3 font-chat text-[13.5px] leading-[1.55]" title={def.path}>
+        <div
+          className="max-h-[320px] overflow-y-auto rounded-md border border-border bg-side px-4 py-3 font-chat text-[13.5px] leading-[1.55]"
+          title={def.path}
+        >
           <Markdown text={def.instructions} />
         </div>
       )}
@@ -159,10 +201,16 @@ function AgentDetail({ p, def, runs, onBack, onEdit }: { p: Project; def?: Agent
         <ul className="m-0 list-none overflow-hidden rounded-md border border-border p-0 [&>li+li]:border-t [&>li+li]:border-border">
           {runs.map((r) => (
             <li key={`${r.chat}/${r.run}`}>
-              <button type="button" onClick={() => setTrace(r)} className="flex w-full flex-col gap-0.5 px-3.5 py-2.5 text-left hover:bg-side">
+              <button
+                type="button"
+                onClick={() => setTrace(r)}
+                className="flex w-full flex-col gap-0.5 px-3.5 py-2.5 text-left hover:bg-side"
+              >
                 <span className="flex min-w-0 items-center gap-1.5">
                   <span className="truncate font-medium">{r.task.split("\n")[0] || "(no task)"}</span>
-                  {r.status !== "done" && <Tag className={cn(r.status === "failed" && "border-text-2 text-text")}>{r.status}</Tag>}
+                  {r.status !== "done" && (
+                    <Tag className={cn(r.status === "failed" && "border-text-2 text-text")}>{r.status}</Tag>
+                  )}
                 </span>
                 <span className="truncate text-[11.5px] text-text-3">
                   {r.chat_title} · {ago(r.created)} · {r.model}
@@ -196,13 +244,20 @@ function TraceDialog({ p, run, onClose }: { p: Project; run: AgentRun | null; on
     };
   }, [p.id, run]);
   return (
-    <Dialog open={!!run} onClose={onClose} title={run ? `${run.agent || "General"} · ${run.chat_title}` : ""} className="w-[min(860px,calc(100vw-32px))]">
+    <Dialog
+      open={!!run}
+      onClose={onClose}
+      title={run ? `${run.agent || "General"} · ${run.chat_title}` : ""}
+      className="w-[min(860px,calc(100vw-32px))]"
+    >
       {error && <p className="m-0 text-[13px] text-text-3">{error}</p>}
       {!trace && !error && <p className="m-0 text-[13px] text-text-3">Loading…</p>}
       {trace && (
         <div className="flex flex-col gap-3">
           <Step label="Task">
-            <pre className="m-0 whitespace-pre-wrap font-chat text-[13.5px] [overflow-wrap:anywhere]">{trace.task.trim()}</pre>
+            <pre className="m-0 whitespace-pre-wrap font-chat text-[13.5px] [overflow-wrap:anywhere]">
+              {trace.task.trim()}
+            </pre>
           </Step>
           {trace.steps.map((s, i) =>
             s.kind === "assistant" ? (
@@ -213,7 +268,9 @@ function TraceDialog({ p, run, onClose }: { p: Project; run: AgentRun | null; on
               </Step>
             ) : s.kind === "call" ? (
               <Step key={i} label={s.name || "Tool"}>
-                <pre className="m-0 max-h-[200px] overflow-auto whitespace-pre-wrap rounded-sm bg-surface px-2.5 py-2 font-code text-[12px] [overflow-wrap:anywhere]">{s.text}</pre>
+                <pre className="m-0 max-h-[200px] overflow-auto whitespace-pre-wrap rounded-sm bg-surface px-2.5 py-2 font-code text-[12px] [overflow-wrap:anywhere]">
+                  {s.text}
+                </pre>
               </Step>
             ) : s.kind === "result" ? (
               <details key={i} className="-mt-2 ml-[92px] text-[12px] text-text-3">
@@ -245,7 +302,17 @@ function Step({ label, children }: { label: string; children: ReactNode }) {
 }
 
 // Make a new agent in the project's .leeway/agents, or edit one.
-function AgentDialog({ p, agent, onClose, onSaved }: { p: Project; agent: AgentDef | "new" | null; onClose: () => void; onSaved: (a: AgentDef) => void }) {
+function AgentDialog({
+  p,
+  agent,
+  onClose,
+  onSaved,
+}: {
+  p: Project;
+  agent: AgentDef | "new" | null;
+  onClose: () => void;
+  onSaved: (a: AgentDef) => void;
+}) {
   const editing = agent && agent !== "new" ? agent : null;
   const [name, setName] = useState("");
   const [description, setDescription] = useState("");
@@ -287,8 +354,12 @@ function AgentDialog({ p, agent, onClose, onSaved }: { p: Project; agent: AgentD
       setSaving(false);
     }
   };
-  const field = "w-full rounded-sm border border-border-strong bg-bg px-2.5 py-[7px] text-text outline-none focus:border-text";
-  const modelOptions = [{ value: "", label: "Chosen per task" }, ...models.filter((m) => m.value).map((m) => ({ value: m.value, label: m.name || m.value }))];
+  const field =
+    "w-full rounded-sm border border-border-strong bg-bg px-2.5 py-[7px] text-text outline-none focus:border-text";
+  const modelOptions = [
+    { value: "", label: "Chosen per task" },
+    ...models.filter((m) => m.value).map((m) => ({ value: m.value, label: m.name || m.value })),
+  ];
   if (model && !modelOptions.some((o) => o.value === model)) modelOptions.push({ value: model, label: model });
   return (
     <Dialog
@@ -301,7 +372,11 @@ function AgentDialog({ p, agent, onClose, onSaved }: { p: Project; agent: AgentD
           <Button variant="ghost" onClick={onClose}>
             Cancel
           </Button>
-          <Button variant="primary" disabled={saving || !name.trim() || !instructions.trim()} onClick={() => void save()}>
+          <Button
+            variant="primary"
+            disabled={saving || !name.trim() || !instructions.trim()}
+            onClick={() => void save()}
+          >
             {saving ? "Saving…" : "Save"}
           </Button>
         </>
@@ -310,21 +385,44 @@ function AgentDialog({ p, agent, onClose, onSaved }: { p: Project; agent: AgentD
       <div className="flex flex-col gap-3.5">
         <label className="flex flex-col gap-1">
           <span className="text-[12px] font-semibold text-text-2">Name</span>
-          <input className={cn(field, "font-code text-[12.5px]")} value={name} placeholder="reviewer" spellCheck={false} onChange={(e) => setName(e.target.value.toLowerCase())} />
+          <input
+            className={cn(field, "font-code text-[12.5px]")}
+            value={name}
+            placeholder="reviewer"
+            spellCheck={false}
+            onChange={(e) => setName(e.target.value.toLowerCase())}
+          />
         </label>
         <label className="flex flex-col gap-1">
           <span className="text-[12px] font-semibold text-text-2">Description</span>
-          <input className={field} value={description} placeholder="Reviews a change for bugs" onChange={(e) => setDescription(e.target.value)} />
+          <input
+            className={field}
+            value={description}
+            placeholder="Reviews a change for bugs"
+            onChange={(e) => setDescription(e.target.value)}
+          />
         </label>
         <div className="flex gap-3">
           <div className="flex flex-col gap-1">
             <span className="text-[12px] font-semibold text-text-2">Model</span>
-            <Select label="Model" value={model} onChange={(v) => (setModel(v), setEffort(""))} options={modelOptions} className="w-[260px]" />
+            <Select
+              label="Model"
+              value={model}
+              onChange={(v) => (setModel(v), setEffort(""))}
+              options={modelOptions}
+              className="w-[260px]"
+            />
           </div>
           {model && levels.length > 0 && (
             <div className="flex flex-col gap-1">
               <span className="text-[12px] font-semibold text-text-2">Effort</span>
-              <Select label="Effort" value={effort} onChange={setEffort} options={effortOptions(levels)} className="w-[180px]" />
+              <Select
+                label="Effort"
+                value={effort}
+                onChange={setEffort}
+                options={effortOptions(levels)}
+                className="w-[180px]"
+              />
             </div>
           )}
         </div>

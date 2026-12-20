@@ -5,7 +5,25 @@
 // models or enter them by hand. Everything here is written to `providers.NAME` in config.json at once, keys to Leeway's
 // key store. On a provider's page, ticked models are the ones the message box's picker offers, and opening a model
 // shows its details. A model joins the picker only once a tiny test request to it answers (`check_model`).
-import { ArrowLeft, Brain, ChevronDown, ChevronRight, CircleAlert, Eye, Globe, LoaderCircle, Lock, LockOpen, Pencil, Plus, RefreshCw, Search, Trash2, Wrench, X } from "lucide-react";
+import {
+  ArrowLeft,
+  Brain,
+  ChevronDown,
+  ChevronRight,
+  CircleAlert,
+  Eye,
+  Globe,
+  LoaderCircle,
+  Lock,
+  LockOpen,
+  Pencil,
+  Plus,
+  RefreshCw,
+  Search,
+  Trash2,
+  Wrench,
+  X,
+} from "lucide-react";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { useFormContext } from "react-hook-form";
@@ -34,7 +52,11 @@ function size(n?: number | null) {
 
 // "128k", "1M", "200000" -> a number of tokens.
 function parseSize(s: string): number | null {
-  const m = s.trim().toLowerCase().replace(/[,_\s]/g, "").match(/^(\d+(?:\.\d+)?)([km]?)$/);
+  const m = s
+    .trim()
+    .toLowerCase()
+    .replace(/[,_\s]/g, "")
+    .match(/^(\d+(?:\.\d+)?)([km]?)$/);
   if (!m) return null;
   return Math.round(Number(m[1]) * (m[2] === "m" ? 1e6 : m[2] === "k" ? 1000 : 1));
 }
@@ -54,18 +76,20 @@ const KINDS = [
 ] as const;
 const kindLabel = (k?: string) =>
   KINDS.find((x) => x.value === k)?.short ||
-  ({
-    bedrock: "Bedrock",
-    vertex: "Vertex AI",
-    "azure-openai": "Azure OpenAI",
-    chatgpt: "ChatGPT plan",
-    elevenlabs: "ElevenLabs API",
-    deepgram: "Deepgram API",
-    cohere: "Cohere API",
-    fal: "fal API",
-    replicate: "Replicate API",
-    runway: "Runway API",
-  } as Record<string, string>)[k || ""] ||
+  (
+    {
+      bedrock: "Bedrock",
+      vertex: "Vertex AI",
+      "azure-openai": "Azure OpenAI",
+      chatgpt: "ChatGPT plan",
+      elevenlabs: "ElevenLabs API",
+      deepgram: "Deepgram API",
+      cohere: "Cohere API",
+      fal: "fal API",
+      replicate: "Replicate API",
+      runway: "Runway API",
+    } as Record<string, string>
+  )[k || ""] ||
   k ||
   "";
 
@@ -92,7 +116,13 @@ function signInText(p: ProviderInfo) {
 // How it signs in, in a few words, for the list and a provider's page.
 function shortStatus(p: ProviderInfo, info: AppInfo): { ready: boolean; text: string } {
   const key = info.keys?.[p.key_env || ""] || p.key || "missing";
-  const keyText = p.key_command ? "Key command" : key === "saved" ? "Key saved" : key === "environment" ? "Key in env" : null;
+  const keyText = p.key_command
+    ? "Key command"
+    : key === "saved"
+      ? "Key saved"
+      : key === "environment"
+        ? "Key in env"
+        : null;
   switch (p.auth) {
     case "account":
       return info.chatgpt?.signed_in ? { ready: true, text: "Signed in" } : { ready: false, text: "Not signed in" };
@@ -200,7 +230,9 @@ const BackLink = ({ children, onClick }: { children: ReactNode; onClick: () => v
   </Button>
 );
 
-const Dot = ({ on }: { on: boolean }) => <span className={cn("size-1.5 shrink-0 rounded-full", on ? "bg-text" : "border border-text-3")} />;
+const Dot = ({ on }: { on: boolean }) => (
+  <span className={cn("size-1.5 shrink-0 rounded-full", on ? "bg-text" : "border border-text-3")} />
+);
 
 // ---- the list -------------------------------------------------------------------------------------------------------
 
@@ -209,7 +241,10 @@ function ProviderList({ info }: { info: AppInfo }) {
   const current = watch("provider");
   const listed = info.providers
     .filter((p) => p.listed)
-    .sort((a, b) => Number(b.name === current) - Number(a.name === current) || providerName(a).localeCompare(providerName(b)));
+    .sort(
+      (a, b) =>
+        Number(b.name === current) - Number(a.name === current) || providerName(a).localeCompare(providerName(b)),
+    );
   return (
     <div className="flex flex-col gap-3">
       <div className="flex items-center gap-2">
@@ -247,7 +282,11 @@ const KEY_PLACE: Record<string, string> = {
 
 function SavedKeys({ st }: { st: SecretsStatus }) {
   const [busy, setBusy] = useState(false);
-  const where = st.mode ? (st.mode === "keychain" ? st.keychain_name.replace(/^the s/, "S") : KEY_PLACE[st.mode] || st.mode) : null;
+  const where = st.mode
+    ? st.mode === "keychain"
+      ? st.keychain_name.replace(/^the s/, "S")
+      : KEY_PLACE[st.mode] || st.mode
+    : null;
   const choose = !st.mode && !st.keychain;
   const pick = async (mode: "keychain" | "file") => {
     setBusy(true);
@@ -263,7 +302,9 @@ function SavedKeys({ st }: { st: SecretsStatus }) {
     <div className="mt-2 flex flex-col gap-2 rounded-md border border-border px-4 py-3">
       <div className="flex items-center gap-3">
         <span className="flex-1 font-semibold">Saved keys</span>
-        <span className="text-text-2">{where ?? (st.keychain ? st.keychain_name.replace(/^the s/, "S") : "Not set up")}</span>
+        <span className="text-text-2">
+          {where ?? (st.keychain ? st.keychain_name.replace(/^the s/, "S") : "Not set up")}
+        </span>
       </div>
       {st.problem && !choose && <span className="text-[12.5px] text-text-2">{st.problem}</span>}
       {choose && (
@@ -297,14 +338,19 @@ function ProviderRow({ p, info, current }: { p: ProviderInfo; info: AppInfo; cur
       className="grid grid-cols-[minmax(0,1.25fr)_minmax(0,1fr)_minmax(0,1fr)_minmax(0,.9fr)_16px] items-center gap-4 border-b border-border bg-bg px-4 py-3 text-left last:border-b-0 hover:bg-surface max-sm:grid-cols-[1fr_16px]"
     >
       <span className="flex min-w-0 flex-col gap-0.5">
-        <span className="truncate text-[13.5px] font-semibold" title={providerName(p)}>{providerName(p)}</span>
+        <span className="truncate text-[13.5px] font-semibold" title={providerName(p)}>
+          {providerName(p)}
+        </span>
         <span className="flex min-w-0 items-center gap-2">
           <code className="truncate font-code text-[11.5px] text-text-3">{p.name}</code>
           {current && <Tag>Default</Tag>}
           {p.custom && <Tag>Custom</Tag>}
         </span>
       </span>
-      <code className="truncate font-code text-[12px] text-text-2 [font-variant-ligatures:none] max-sm:hidden" title={p.api_base || undefined}>
+      <code
+        className="truncate font-code text-[12px] text-text-2 [font-variant-ligatures:none] max-sm:hidden"
+        title={p.api_base || undefined}
+      >
         {host(p.api_base) || "from your cloud settings"}
       </code>
       <span className="flex min-w-0 items-center gap-1.5 text-[12.5px] text-text-2 max-sm:hidden">
@@ -337,16 +383,31 @@ function AddProvider({ info }: { info: AppInfo }) {
         <h3 className="m-0 flex-1 text-[17px] font-semibold">Add a provider</h3>
         <label className="relative w-[240px] max-sm:w-[160px]">
           <Search className="pointer-events-none absolute left-2.5 top-1/2 size-3.5 -translate-y-1/2 text-text-3" />
-          <input type="search" className="field w-full py-[6px] pl-8 text-[12.5px] text-text" placeholder="Search services" aria-label="Search services" value={query} onChange={(e) => setQuery(e.target.value)} spellCheck={false} />
+          <input
+            type="search"
+            className="field w-full py-[6px] pl-8 text-[12.5px] text-text"
+            placeholder="Search services"
+            aria-label="Search services"
+            value={query}
+            onChange={(e) => setQuery(e.target.value)}
+            spellCheck={false}
+          />
         </label>
       </div>
-      <button type="button" onClick={() => pick(null)} className="flex items-center gap-3.5 rounded-md border border-border-strong bg-bg px-4 py-3.5 text-left hover:bg-surface">
+      <button
+        type="button"
+        onClick={() => pick(null)}
+        className="flex items-center gap-3.5 rounded-md border border-border-strong bg-bg px-4 py-3.5 text-left hover:bg-surface"
+      >
         <span className="grid size-9 shrink-0 place-items-center rounded-sm border border-border bg-surface">
           <Globe className="size-[18px]" />
         </span>
         <span className="flex min-w-0 flex-1 flex-col gap-0.5">
           <span className="text-[13.5px] font-semibold">Custom endpoint</span>
-          <span className="text-[12.5px] text-text-2">Any address that speaks the OpenAI or Anthropic API: a company gateway, LiteLLM, vLLM, Portkey or a model you host.</span>
+          <span className="text-[12.5px] text-text-2">
+            Any address that speaks the OpenAI or Anthropic API: a company gateway, LiteLLM, vLLM, Portkey or a model
+            you host.
+          </span>
         </span>
         <ChevronRight className="size-4 shrink-0 text-text-3" />
       </button>
@@ -357,20 +418,33 @@ function AddProvider({ info }: { info: AppInfo }) {
         {shown.length ? (
           <div className="grid grid-cols-3 gap-2.5 max-[900px]:grid-cols-2">
             {shown.map((p) => (
-              <button key={p.name} type="button" onClick={() => pick(p.name)} title={providerName(p)} className="flex min-w-0 flex-col gap-0.5 overflow-hidden rounded-md border border-border bg-bg px-3.5 py-3 text-left hover:border-border-strong hover:bg-surface">
+              <button
+                key={p.name}
+                type="button"
+                onClick={() => pick(p.name)}
+                title={providerName(p)}
+                className="flex min-w-0 flex-col gap-0.5 overflow-hidden rounded-md border border-border bg-bg px-3.5 py-3 text-left hover:border-border-strong hover:bg-surface"
+              >
                 <span className="truncate text-[13px] font-semibold">{providerName(p)}</span>
                 <span className="truncate text-[12px] text-text-2">{signInText(p)}</span>
               </button>
             ))}
           </div>
         ) : (
-          <p className="m-0 text-[12.5px] text-text-3">{q ? "No service matches. A custom endpoint takes any address." : "Every known service is added."}</p>
+          <p className="m-0 text-[12.5px] text-text-3">
+            {q ? "No service matches. A custom endpoint takes any address." : "Every known service is added."}
+          </p>
         )}
-        <Help>Each one opens the same form with its address filled in. You can change the address, for example to go through your company's proxy.</Help>
+        <Help>
+          Each one opens the same form with its address filled in. You can change the address, for example to go through
+          your company's proxy.
+        </Help>
       </section>
       <Footer>
         <span className="min-w-0 flex-1 truncate text-[12.5px] text-text-3">
-          {names.length ? `${names.length > 1 ? `${names.slice(0, -1).join(", ")} and ${names[names.length - 1]} are` : `${names[0]} is`} already added.` : "Pick a service, or a custom endpoint."}
+          {names.length
+            ? `${names.length > 1 ? `${names.slice(0, -1).join(", ")} and ${names[names.length - 1]} are` : `${names[0]} is`} already added.`
+            : "Pick a service, or a custom endpoint."}
         </span>
         <Button onClick={resetProviderPage}>Cancel</Button>
       </Footer>
@@ -408,7 +482,12 @@ function ProviderForm({ name, info }: { name: string | null; info: AppInfo }) {
   const [command, setCommand] = useState(p?.key_command || "");
   const [env, setEnv] = useState(p?.key_env || "");
   const [headers, setHeaders] = useState<HeaderRow[]>(() =>
-    Object.entries(p?.headers || {}).map(([n, v]) => ({ name: n, value: v, secret: v.startsWith("$LEEWAY_"), saved: v.startsWith("$LEEWAY_") })),
+    Object.entries(p?.headers || {}).map(([n, v]) => ({
+      name: n,
+      value: v,
+      secret: v.startsWith("$LEEWAY_"),
+      saved: v.startsWith("$LEEWAY_"),
+    })),
   );
   const [discover, setDiscover] = useState(p ? p.discover !== false : true);
   const [modelsUrl, setModelsUrl] = useState(p?.models_url || "");
@@ -444,14 +523,24 @@ function ProviderForm({ name, info }: { name: string | null; info: AppInfo }) {
     if (canList) entry.list_models = discover ? null : false;
     if (ownListUrl) entry.models_url = modelsUrl.trim() || null;
     // Editing names the provider it changes, so it isn't taken for a new one with a name already in use.
-    return { name: id, original: p?.name, entry, key: keyMode === "paste" ? key.trim() || undefined : undefined, secret_headers: secrets };
+    return {
+      name: id,
+      original: p?.name,
+      entry,
+      key: keyMode === "paste" ? key.trim() || undefined : undefined,
+      secret_headers: secrets,
+    };
   };
 
   const runTest = async () => {
     setTest({ busy: true, text: "Asking the endpoint for its models…" });
     try {
       const r = await invoke<{ ok: boolean; count?: number; error?: string }>("test_provider", { ...edit() });
-      setTest(r.ok ? { ok: true, text: `Connected. It listed ${r.count} model${r.count === 1 ? "" : "s"}.` } : { ok: false, text: r.error || "It didn't answer." });
+      setTest(
+        r.ok
+          ? { ok: true, text: `Connected. It listed ${r.count} model${r.count === 1 ? "" : "s"}.` }
+          : { ok: false, text: r.error || "It didn't answer." },
+      );
     } catch (e) {
       setTest({ ok: false, text: String(e) });
     }
@@ -475,23 +564,41 @@ function ProviderForm({ name, info }: { name: string | null; info: AppInfo }) {
   };
 
   const cancel = () => useProviderPage.setState(isNew ? { form: null, adding: true } : { form: null });
-  const setRow = (i: number, r: Partial<HeaderRow>) => setHeaders((hs) => hs.map((x, j) => (j === i ? { ...x, ...r } : x)));
+  const setRow = (i: number, r: Partial<HeaderRow>) =>
+    setHeaders((hs) => hs.map((x, j) => (j === i ? { ...x, ...r } : x)));
   const keyState = p ? info.keys?.[p.key_env || ""] || p.key || "missing" : "missing";
 
   return (
     <div className="flex flex-col gap-4">
       <BackLink onClick={cancel}>{isNew ? "Add a provider" : providerName(p)}</BackLink>
-      <h3 className="m-0 text-[17px] font-semibold">{p ? (isNew ? providerName(p) : `Edit ${providerName(p)}`) : "Custom endpoint"}</h3>
+      <h3 className="m-0 text-[17px] font-semibold">
+        {p ? (isNew ? providerName(p) : `Edit ${providerName(p)}`) : "Custom endpoint"}
+      </h3>
       <div className="flex flex-col overflow-hidden rounded-md border border-border">
         <Row label="Name" htmlFor="pf-name">
-          <input id="pf-name" className="field w-full text-text" placeholder="Acme AI gateway" value={label} onChange={(e) => setLabel(e.target.value)} spellCheck={false} autoFocus={!p} />
+          <input
+            id="pf-name"
+            className="field w-full text-text"
+            placeholder="Acme AI gateway"
+            value={label}
+            onChange={(e) => setLabel(e.target.value)}
+            spellCheck={false}
+            autoFocus={!p}
+          />
           <span className="text-[12px] text-text-3">
-            Shown in the model picker. Its ID is <code className="font-code text-[11.5px] text-text-2">{id || "…"}</code>.
+            Shown in the model picker. Its ID is{" "}
+            <code className="font-code text-[11.5px] text-text-2">{id || "…"}</code>.
           </span>
         </Row>
         <Row label="Speaks">
           {custom && !p ? (
-            <Segmented label="The API it speaks" value={kind} onChange={setKind} options={KINDS.map((k) => ({ value: k.value, label: k.label }))} className="max-w-full flex-wrap" />
+            <Segmented
+              label="The API it speaks"
+              value={kind}
+              onChange={setKind}
+              options={KINDS.map((k) => ({ value: k.value, label: k.label }))}
+              className="max-w-full flex-wrap"
+            />
           ) : (
             <span className="py-1 text-text-2">{KINDS.find((k) => k.value === kind)?.label || kindLabel(kind)}</span>
           )}
@@ -509,7 +616,14 @@ function ProviderForm({ name, info }: { name: string | null; info: AppInfo }) {
           {kindInfo && (
             <span className="text-[12px] text-text-3">
               Leeway calls <code className="font-code text-[11.5px]">…{kindInfo.calls}</code> for replies
-              {ownListUrl && modelsUrl.trim() ? "." : <> and <code className="font-code text-[11.5px]">…/models</code> for the model list.</>}
+              {ownListUrl && modelsUrl.trim() ? (
+                "."
+              ) : (
+                <>
+                  {" "}
+                  and <code className="font-code text-[11.5px]">…/models</code> for the model list.
+                </>
+              )}
             </span>
           )}
         </Row>
@@ -528,7 +642,15 @@ function ProviderForm({ name, info }: { name: string | null; info: AppInfo }) {
               ]}
             />
             {keyMode === "env" ? (
-              <input id="pf-key" className="field w-full font-code text-[12.5px] text-text" placeholder="ACME_LLM_KEY" value={env} onChange={(e) => setEnv(e.target.value)} spellCheck={false} aria-label="Environment variable that holds the key" />
+              <input
+                id="pf-key"
+                className="field w-full font-code text-[12.5px] text-text"
+                placeholder="ACME_LLM_KEY"
+                value={env}
+                onChange={(e) => setEnv(e.target.value)}
+                spellCheck={false}
+                aria-label="Environment variable that holds the key"
+              />
             ) : keyMode === "command" ? (
               <input
                 id="pf-key"
@@ -545,19 +667,34 @@ function ProviderForm({ name, info }: { name: string | null; info: AppInfo }) {
                 className="field w-full text-text"
                 type="password"
                 autoComplete="off"
-                placeholder={keyState === "saved" ? "Saved in Leeway. Paste a new key to replace it" : keyState === "environment" ? `Taken from ${p?.key_env}. Paste one to save it here` : "Paste a key, or leave empty"}
+                placeholder={
+                  keyState === "saved"
+                    ? "Saved in Leeway. Paste a new key to replace it"
+                    : keyState === "environment"
+                      ? `Taken from ${p?.key_env}. Paste one to save it here`
+                      : "Paste a key, or leave empty"
+                }
                 value={key}
                 onChange={(e) => setKey(e.target.value)}
               />
             )}
-            {p?.auth === "cloud" && keyMode !== "command" && <span className="text-[12px] text-text-3">Without a key it uses your cloud sign-in.</span>}
+            {p?.auth === "cloud" && keyMode !== "command" && (
+              <span className="text-[12px] text-text-3">Without a key it uses your cloud sign-in.</span>
+            )}
           </Row>
         )}
         {!account && (
           <Row label="Headers">
             {headers.map((r, i) => (
               <div key={i} className="flex items-center gap-2">
-                <input className="field w-[42%] min-w-0 font-code text-[12.5px] text-text" placeholder="X-Team" aria-label="Header name" value={r.name} onChange={(e) => setRow(i, { name: e.target.value })} spellCheck={false} />
+                <input
+                  className="field w-[42%] min-w-0 font-code text-[12.5px] text-text"
+                  placeholder="X-Team"
+                  aria-label="Header name"
+                  value={r.name}
+                  onChange={(e) => setRow(i, { name: e.target.value })}
+                  spellCheck={false}
+                />
                 <input
                   className="field min-w-0 flex-1 font-code text-[12.5px] text-text"
                   type={r.secret && !r.saved ? "password" : "text"}
@@ -569,23 +706,49 @@ function ProviderForm({ name, info }: { name: string | null; info: AppInfo }) {
                   onChange={(e) => setRow(i, { value: e.target.value })}
                   spellCheck={false}
                 />
-                <Tip label={r.saved ? "Kept in Leeway's key store" : r.secret ? "Kept in Leeway's key store, not config.json" : "Keep the value secret"}>
-                  <Button variant="ghost" size="icon" aria-label="Keep the value secret" aria-pressed={r.secret} disabled={r.saved} onClick={() => setRow(i, { secret: !r.secret })}>
+                <Tip
+                  label={
+                    r.saved
+                      ? "Kept in Leeway's key store"
+                      : r.secret
+                        ? "Kept in Leeway's key store, not config.json"
+                        : "Keep the value secret"
+                  }
+                >
+                  <Button
+                    variant="ghost"
+                    size="icon"
+                    aria-label="Keep the value secret"
+                    aria-pressed={r.secret}
+                    disabled={r.saved}
+                    onClick={() => setRow(i, { secret: !r.secret })}
+                  >
                     {r.secret ? <Lock /> : <LockOpen className="opacity-50" />}
                   </Button>
                 </Tip>
-                <Button variant="ghost" size="icon" aria-label="Remove the header" onClick={() => setHeaders((hs) => hs.filter((_, j) => j !== i))}>
+                <Button
+                  variant="ghost"
+                  size="icon"
+                  aria-label="Remove the header"
+                  onClick={() => setHeaders((hs) => hs.filter((_, j) => j !== i))}
+                >
                   <X />
                 </Button>
               </div>
             ))}
             <div className="flex flex-wrap items-center gap-3">
-              <Button size="sm" variant="ghost" className="-ml-1" onClick={() => setHeaders((hs) => [...hs, { name: "", value: "", secret: false, saved: false }])}>
+              <Button
+                size="sm"
+                variant="ghost"
+                className="-ml-1"
+                onClick={() => setHeaders((hs) => [...hs, { name: "", value: "", secret: false, saved: false }])}
+              >
                 <Plus />
                 Add header
               </Button>
               <span className="text-[12px] text-text-3">
-                Sent with every request, the model list too. <code className="font-code text-[11.5px]">$NAME</code> reads an environment variable or a saved key. The lock keeps a value out of config.json.
+                Sent with every request, the model list too. <code className="font-code text-[11.5px]">$NAME</code>{" "}
+                reads an environment variable or a saved key. The lock keeps a value out of config.json.
               </span>
             </div>
           </Row>
@@ -597,7 +760,10 @@ function ProviderForm({ name, info }: { name: string | null; info: AppInfo }) {
               value={discover ? "discover" : "manual"}
               onChange={(v) => setDiscover(v === "discover")}
               options={[
-                { value: "discover", label: custom ? "Discover from the endpoint" : `Discover from ${label.trim() || providerName(p)}` },
+                {
+                  value: "discover",
+                  label: custom ? "Discover from the endpoint" : `Discover from ${label.trim() || providerName(p)}`,
+                },
                 { value: "manual", label: "Enter them yourself" },
               ]}
             />
@@ -627,7 +793,10 @@ function ProviderForm({ name, info }: { name: string | null; info: AppInfo }) {
             Test connection
           </Button>
         )}
-        <span className="flex min-w-0 flex-1 items-center gap-1.5 truncate text-[12.5px] text-text-2" title={error || test?.text}>
+        <span
+          className="flex min-w-0 flex-1 items-center gap-1.5 truncate text-[12.5px] text-text-2"
+          title={error || test?.text}
+        >
           {error ? (
             <span className="truncate text-text">{error}</span>
           ) : test ? (
@@ -727,7 +896,10 @@ function ProviderPage({ p, info }: { p: ProviderInfo; info: AppInfo }) {
       checks.forget(id);
       return update({ picker: picked.filter((x) => x !== id) });
     }
-    if (await checks.check(id)) await update({ picker: [...pickerOf(useApp.getState().info?.providers.find((x) => x.name === p.name) || p), id] });
+    if (await checks.check(id))
+      await update({
+        picker: [...pickerOf(useApp.getState().info?.providers.find((x) => x.name === p.name) || p), id],
+      });
   };
   // A model the list doesn't show: a chat model joins the picker once its test request answers; a media model is
   // saved with what it does and costs.
@@ -768,7 +940,12 @@ function ProviderPage({ p, info }: { p: ProviderInfo; info: AppInfo }) {
           {p.custom && <Tag>Custom</Tag>}
           <span className="flex-1" />
           {!isTheDefault && (
-            <Button size="sm" variant={confirm ? "danger" : "ghost"} onClick={() => void remove()} onBlur={() => setConfirm(false)}>
+            <Button
+              size="sm"
+              variant={confirm ? "danger" : "ghost"}
+              onClick={() => void remove()}
+              onBlur={() => setConfirm(false)}
+            >
               <Trash2 />
               {confirm ? (p.custom ? "Remove it and its saved keys" : "Remove from the list") : "Remove"}
             </Button>
@@ -832,14 +1009,22 @@ function ProviderPage({ p, info }: { p: ProviderInfo; info: AppInfo }) {
           <ManualModels p={p} picked={picked} checks={checks} onSave={update} />
         ) : (
           <>
-            {list?.error && <p className="m-0 rounded-sm border border-border-strong px-3 py-2 text-[12.5px] text-text-2">Couldn't fetch the list: {list.error}</p>}
+            {list?.error && (
+              <p className="m-0 rounded-sm border border-border-strong px-3 py-2 text-[12.5px] text-text-2">
+                Couldn't fetch the list: {list.error}
+              </p>
+            )}
             <div className="flex items-center gap-2">
               <label className="relative min-w-0 flex-1">
                 <Search className="pointer-events-none absolute left-2.5 top-1/2 size-3.5 -translate-y-1/2 text-text-3" />
                 <input
                   type="search"
                   className="field w-full py-[6px] pl-8 text-[12.5px] text-text"
-                  placeholder={top ? `Search all ${list?.models.length} models` : `Filter ${list?.models.length || ""} models`.replace("  ", " ")}
+                  placeholder={
+                    top
+                      ? `Search all ${list?.models.length} models`
+                      : `Filter ${list?.models.length || ""} models`.replace("  ", " ")
+                  }
                   aria-label="Filter models"
                   value={query}
                   onChange={(e) => setQuery(e.target.value)}
@@ -864,7 +1049,12 @@ function ProviderPage({ p, info }: { p: ProviderInfo; info: AppInfo }) {
                   <span>Model</span>
                   <span className="max-sm:hidden">Does</span>
                   <span className="text-right">Context</span>
-                  <span className="text-right max-sm:hidden" title="Chat: US dollars per million tokens, input / output. Media: US dollars for each use">Price</span>
+                  <span
+                    className="text-right max-sm:hidden"
+                    title="Chat: US dollars per million tokens, input / output. Media: US dollars for each use"
+                  >
+                    Price
+                  </span>
                   <span className="text-right max-sm:hidden">Can</span>
                 </div>
               </div>
@@ -880,18 +1070,28 @@ function ProviderPage({ p, info }: { p: ProviderInfo; info: AppInfo }) {
                   onToggle={() => setOpen(open === m.id ? null : m.id)}
                 />
               ))}
-              {!list && <p className="m-0 px-3.5 py-3 text-[12.5px] text-text-3">Asking {providerName(p)} for its models…</p>}
-              {list && !models.length && (
-                <p className="m-0 px-3.5 py-3 text-[12.5px] text-text-3">{query || view === "picked" ? "No model matches." : "No models known yet."}</p>
+              {!list && (
+                <p className="m-0 px-3.5 py-3 text-[12.5px] text-text-3">Asking {providerName(p)} for its models…</p>
               )}
-              <AddModel lead="Not listed?" className="border-t border-border" busy={(id) => checks.checking.includes(id)} onAdd={addOwn} />
+              {list && !models.length && (
+                <p className="m-0 px-3.5 py-3 text-[12.5px] text-text-3">
+                  {query || view === "picked" ? "No model matches." : "No models known yet."}
+                </p>
+              )}
+              <AddModel
+                lead="Not listed?"
+                className="border-t border-border"
+                busy={(id) => checks.checking.includes(id)}
+                onAdd={addOwn}
+              />
               {tried && checks.failed[tried] && !models.some((m) => m.id === tried) && (
                 <CheckFailed id={tried} why={checks.failed[tried]} className="border-t border-border bg-side" />
               )}
             </div>
             {!p.media_only && (
               <Help>
-                Ticked models show in the message box's model picker. Untick all to hide {providerName(p)} from the picker. Open a model for its details.
+                Ticked models show in the message box's model picker. Untick all to hide {providerName(p)} from the
+                picker. Open a model for its details.
               </Help>
             )}
           </>
@@ -952,7 +1152,18 @@ interface ManualRow {
 
 const blankRow = (kind = "chat"): ManualRow => {
   const k = kindNamed(kind);
-  return { id: "", name: "", kind, takes: k.takes || [], makes: k.makes || "", context: "", input: "", output: "", price: "", per: k.per || "run" };
+  return {
+    id: "",
+    name: "",
+    kind,
+    takes: k.takes || [],
+    makes: k.makes || "",
+    context: "",
+    input: "",
+    output: "",
+    price: "",
+    per: k.per || "run",
+  };
 };
 
 // The row with another kind picked: what it takes in and makes, and the unit its price is usually in.
@@ -977,12 +1188,26 @@ const toRow = (m: OwnModel): ManualRow => {
   };
 };
 
-const num = (s: string) => (s.trim() && Number.isFinite(Number(s.trim())) && Number(s.trim()) >= 0 ? Number(s.trim()) : null);
+const num = (s: string) =>
+  s.trim() && Number.isFinite(Number(s.trim())) && Number(s.trim()) >= 0 ? Number(s.trim()) : null;
 
 const fromRow = (r: ManualRow): OwnModel => {
-  if (r.kind === "chat") return { id: r.id.trim(), name: r.name, context_window: parseSize(r.context), input: num(r.input), output: num(r.output) };
+  if (r.kind === "chat")
+    return {
+      id: r.id.trim(),
+      name: r.name,
+      context_window: parseSize(r.context),
+      input: num(r.input),
+      output: num(r.output),
+    };
   const usd = num(r.price);
-  return { id: r.id.trim(), name: r.name, takes: r.takes, makes: r.makes, price: usd == null ? null : { usd, per: r.per } };
+  return {
+    id: r.id.trim(),
+    name: r.name,
+    takes: r.takes,
+    makes: r.makes,
+    price: usd == null ? null : { usd, per: r.per },
+  };
 };
 
 const KIND_OPTIONS = MODEL_KINDS.map((k) => ({ value: k.value, label: k.label }));
@@ -990,26 +1215,85 @@ const UNIT_OPTIONS = UNITS.map((u) => ({ value: u, label: `per ${u}` }));
 
 // What a model costs: a chat model's context window and prices per million tokens in and out, or a media model's
 // price for each use and its unit.
-function Costs({ r, set, onBlur, cell }: { r: ManualRow; set: (r: Partial<ManualRow>) => void; onBlur?: () => void; cell: string }) {
+function Costs({
+  r,
+  set,
+  onBlur,
+  cell,
+}: {
+  r: ManualRow;
+  set: (r: Partial<ManualRow>) => void;
+  onBlur?: () => void;
+  cell: string;
+}) {
   if (r.kind === "chat")
     return (
       <>
-        <input className={cn(cell, "w-[64px] tabular-nums")} placeholder="Context" aria-label="Context window" value={r.context} onChange={(e) => set({ context: e.target.value })} onBlur={onBlur} />
-        <input className={cn(cell, "w-[64px] tabular-nums")} placeholder="In $/1M" aria-label="Input price per million tokens" value={r.input} onChange={(e) => set({ input: e.target.value })} onBlur={onBlur} />
-        <input className={cn(cell, "w-[64px] tabular-nums")} placeholder="Out $/1M" aria-label="Output price per million tokens" value={r.output} onChange={(e) => set({ output: e.target.value })} onBlur={onBlur} />
+        <input
+          className={cn(cell, "w-[64px] tabular-nums")}
+          placeholder="Context"
+          aria-label="Context window"
+          value={r.context}
+          onChange={(e) => set({ context: e.target.value })}
+          onBlur={onBlur}
+        />
+        <input
+          className={cn(cell, "w-[64px] tabular-nums")}
+          placeholder="In $/1M"
+          aria-label="Input price per million tokens"
+          value={r.input}
+          onChange={(e) => set({ input: e.target.value })}
+          onBlur={onBlur}
+        />
+        <input
+          className={cn(cell, "w-[64px] tabular-nums")}
+          placeholder="Out $/1M"
+          aria-label="Output price per million tokens"
+          value={r.output}
+          onChange={(e) => set({ output: e.target.value })}
+          onBlur={onBlur}
+        />
       </>
     );
-  const units = UNIT_OPTIONS.some((u) => u.value === r.per) ? UNIT_OPTIONS : [...UNIT_OPTIONS, { value: r.per, label: `per ${r.per}` }];
+  const units = UNIT_OPTIONS.some((u) => u.value === r.per)
+    ? UNIT_OPTIONS
+    : [...UNIT_OPTIONS, { value: r.per, label: `per ${r.per}` }];
   return (
     <>
-      <input className={cn(cell, "w-[64px] tabular-nums")} placeholder="$" aria-label="Price in US dollars" value={r.price} onChange={(e) => set({ price: e.target.value })} onBlur={onBlur} />
-      <Select size="sm" label="What the price is for" value={r.per} onChange={(per) => { set({ per }); }} options={units} className="w-[136px] shrink-0" />
+      <input
+        className={cn(cell, "w-[64px] tabular-nums")}
+        placeholder="$"
+        aria-label="Price in US dollars"
+        value={r.price}
+        onChange={(e) => set({ price: e.target.value })}
+        onBlur={onBlur}
+      />
+      <Select
+        size="sm"
+        label="What the price is for"
+        value={r.per}
+        onChange={(per) => {
+          set({ per });
+        }}
+        options={units}
+        className="w-[136px] shrink-0"
+      />
     </>
   );
 }
 
 // A row to add a model: what it does first, then its ID and what it costs.
-function AddModel({ lead, busy, onAdd, className }: { lead?: string; busy: (id: string) => boolean; onAdd: (r: ManualRow) => Promise<unknown>; className?: string }) {
+function AddModel({
+  lead,
+  busy,
+  onAdd,
+  className,
+}: {
+  lead?: string;
+  busy: (id: string) => boolean;
+  onAdd: (r: ManualRow) => Promise<unknown>;
+  className?: string;
+}) {
   const [row, setRow] = useState<ManualRow>(blankRow());
   const id = row.id.trim();
   const set = (r: Partial<ManualRow>) => setRow((x) => ({ ...x, ...r }));
@@ -1022,7 +1306,14 @@ function AddModel({ lead, busy, onAdd, className }: { lead?: string; busy: (id: 
   return (
     <div className={cn("flex flex-wrap items-center gap-2 bg-side px-3.5 py-2", className)}>
       {lead && <span className="shrink-0 text-[12.5px] text-text-3">{lead}</span>}
-      <Select size="sm" label="What the model does" value={row.kind} onChange={(k) => setRow((x) => withKind(x, k))} options={KIND_OPTIONS} className="w-[136px] shrink-0" />
+      <Select
+        size="sm"
+        label="What the model does"
+        value={row.kind}
+        onChange={(k) => setRow((x) => withKind(x, k))}
+        options={KIND_OPTIONS}
+        className="w-[136px] shrink-0"
+      />
       <input
         className={cn(cell, "min-w-[140px] flex-1 font-code text-[12px]")}
         placeholder="model id, like acme/private-model"
@@ -1086,7 +1377,10 @@ function ManualModels({
   const togglePick = async (id: string) => {
     if (picked.includes(id)) {
       checks.forget(id);
-      return commit(rows, picked.filter((x) => x !== id));
+      return commit(
+        rows,
+        picked.filter((x) => x !== id),
+      );
     }
     if (await checks.check(id)) commit(rows, [...picked, id]);
   };
@@ -1094,9 +1388,17 @@ function ManualModels({
   const grid = "grid grid-cols-[22px_minmax(0,1.3fr)_136px_minmax(0,1fr)_minmax(0,auto)_28px] items-center gap-2";
   return (
     <div className="flex flex-col gap-2">
-      <Help>Leeway won't ask {p.custom ? "the endpoint" : providerName(p)} for its models. Use this when it has no model list, or lists more than your team may use.</Help>
+      <Help>
+        Leeway won't ask {p.custom ? "the endpoint" : providerName(p)} for its models. Use this when it has no model
+        list, or lists more than your team may use.
+      </Help>
       <div className="flex flex-col overflow-hidden rounded-md border border-border">
-        <div className={cn(grid, "border-b border-border bg-side px-3.5 py-2 text-[11px] font-semibold uppercase tracking-[.06em] text-text-3")}>
+        <div
+          className={cn(
+            grid,
+            "border-b border-border bg-side px-3.5 py-2 text-[11px] font-semibold uppercase tracking-[.06em] text-text-3",
+          )}
+        >
           <span />
           <span>Model ID</span>
           <span>Does</span>
@@ -1106,60 +1408,88 @@ function ManualModels({
         </div>
         {rows.map((r, i) => (
           <div key={i} className="border-b border-border bg-bg">
-          <div className={cn(grid, "px-3.5 py-2")}>
-            {r.kind !== "chat" ? (
-              <span />
-            ) : checks.checking.includes(r.id.trim()) ? (
-              <LoaderCircle className="size-[13px] animate-spin text-text-3" aria-label={`Checking ${r.id}`} />
-            ) : (
-              <input type="checkbox" checked={picked.includes(r.id.trim())} aria-label={`Show ${r.id} in the model picker`} onChange={() => void togglePick(r.id.trim())} />
-            )}
-            <input className={cn(cell, "font-code")} aria-label="Model ID" value={r.id} onChange={(e) => set(i, { id: e.target.value })} onBlur={() => commit(rows)} spellCheck={false} />
-            <Select
-              size="sm"
-              label={`What ${r.id} does`}
-              value={r.kind}
-              onChange={(k) => {
-                const next = rows.map((x, j) => (j === i ? withKind(x, k) : x));
-                setRows(next);
-                commit(next);
-              }}
-              options={KIND_OPTIONS}
-              className="w-full"
-            />
-            <input className={cell} placeholder="Display name" aria-label="Name in the picker" value={r.name} onChange={(e) => set(i, { name: e.target.value })} onBlur={() => commit(rows)} />
-            <span className="flex items-center gap-2">
-              <Costs
-                r={r}
-                set={(x) => {
-                  set(i, x);
-                  // A unit is picked, not typed, so it is saved at once.
-                  if (x.per) commit(rows.map((y, j) => (j === i ? { ...y, ...x } : y)));
-                }}
+            <div className={cn(grid, "px-3.5 py-2")}>
+              {r.kind !== "chat" ? (
+                <span />
+              ) : checks.checking.includes(r.id.trim()) ? (
+                <LoaderCircle className="size-[13px] animate-spin text-text-3" aria-label={`Checking ${r.id}`} />
+              ) : (
+                <input
+                  type="checkbox"
+                  checked={picked.includes(r.id.trim())}
+                  aria-label={`Show ${r.id} in the model picker`}
+                  onChange={() => void togglePick(r.id.trim())}
+                />
+              )}
+              <input
+                className={cn(cell, "font-code")}
+                aria-label="Model ID"
+                value={r.id}
+                onChange={(e) => set(i, { id: e.target.value })}
                 onBlur={() => commit(rows)}
-                cell={cell}
+                spellCheck={false}
               />
-            </span>
-            <Button
-              variant="ghost"
-              size="act"
-              aria-label={`Remove ${r.id}`}
-              onClick={() => {
-                const next = rows.filter((_, j) => j !== i);
-                setRows(next);
-                commit(next);
-              }}
-            >
-              <X />
-            </Button>
-          </div>
-          {checks.failed[r.id.trim()] && <CheckFailed id={r.id.trim()} why={checks.failed[r.id.trim()]} className="pl-[42px] pt-0" />}
+              <Select
+                size="sm"
+                label={`What ${r.id} does`}
+                value={r.kind}
+                onChange={(k) => {
+                  const next = rows.map((x, j) => (j === i ? withKind(x, k) : x));
+                  setRows(next);
+                  commit(next);
+                }}
+                options={KIND_OPTIONS}
+                className="w-full"
+              />
+              <input
+                className={cell}
+                placeholder="Display name"
+                aria-label="Name in the picker"
+                value={r.name}
+                onChange={(e) => set(i, { name: e.target.value })}
+                onBlur={() => commit(rows)}
+              />
+              <span className="flex items-center gap-2">
+                <Costs
+                  r={r}
+                  set={(x) => {
+                    set(i, x);
+                    // A unit is picked, not typed, so it is saved at once.
+                    if (x.per) commit(rows.map((y, j) => (j === i ? { ...y, ...x } : y)));
+                  }}
+                  onBlur={() => commit(rows)}
+                  cell={cell}
+                />
+              </span>
+              <Button
+                variant="ghost"
+                size="act"
+                aria-label={`Remove ${r.id}`}
+                onClick={() => {
+                  const next = rows.filter((_, j) => j !== i);
+                  setRows(next);
+                  commit(next);
+                }}
+              >
+                <X />
+              </Button>
+            </div>
+            {checks.failed[r.id.trim()] && (
+              <CheckFailed id={r.id.trim()} why={checks.failed[r.id.trim()]} className="pl-[42px] pt-0" />
+            )}
           </div>
         ))}
-        {!rows.length && <p className="m-0 border-b border-border px-3.5 py-3 text-[12.5px] text-text-3">No models yet. Add the IDs the endpoint takes.</p>}
+        {!rows.length && (
+          <p className="m-0 border-b border-border px-3.5 py-3 text-[12.5px] text-text-3">
+            No models yet. Add the IDs the endpoint takes.
+          </p>
+        )}
         <AddModel busy={(id) => checks.checking.includes(id)} onAdd={addModel} />
       </div>
-      <Help>Leave a detail empty and Leeway fills it in when it knows the model, like the context window and prices of Claude Opus. Prices need both in and out.</Help>
+      <Help>
+        Leave a detail empty and Leeway fills it in when it knows the model, like the context window and prices of
+        Claude Opus. Prices need both in and out.
+      </Help>
     </div>
   );
 }
@@ -1179,7 +1509,11 @@ function AccountLine({ info }: { info: AppInfo }) {
     <Line label="Account">
       <div className="flex flex-wrap items-center gap-2.5">
         <span className="flex-1 text-text-2">
-          {a.signing_in ? "Finish signing in in your browser…" : a.signed_in ? `Signed in as ${a.label}. Sessions use your ChatGPT plan.` : "Sessions use your ChatGPT plan once you sign in."}
+          {a.signing_in
+            ? "Finish signing in in your browser…"
+            : a.signed_in
+              ? `Signed in as ${a.label}. Sessions use your ChatGPT plan.`
+              : "Sessions use your ChatGPT plan once you sign in."}
         </span>
         {a.signed_in ? (
           <Button size="sm" variant="danger" onClick={() => void chatgptSignOut()}>
@@ -1236,34 +1570,41 @@ function ModelRow({
   return (
     <div className="border-b border-border bg-bg last:border-b-0">
       <div className="flex items-center hover:bg-surface">
-      <label className="flex w-[34px] shrink-0 cursor-pointer items-center self-stretch pl-3.5 pr-1">
-        {!chat ? null : checking ? (
-          <LoaderCircle className="size-[13px] animate-spin text-text-3" aria-label={`Checking ${m.id}`} />
-        ) : (
-          <input type="checkbox" checked={picked} onChange={onPick} aria-label={`Show ${m.id} in the model picker`} />
-        )}
-      </label>
-      <button
-        type="button"
-        aria-expanded={open}
-        onClick={onToggle}
-        className={cn(ROW_GRID, "items-center px-2.5 py-2 pr-3.5 text-left text-[12.5px]")}
-      >
-        <span className="flex min-w-0 items-center gap-1.5">
-          {open ? <ChevronDown className="size-3.5 shrink-0 text-text-3" /> : <ChevronRight className="size-3.5 shrink-0 text-text-3" />}
-          <span className="truncate font-code text-[12.5px]" title={m.id}>
-            {m.id}
+        <label className="flex w-[34px] shrink-0 cursor-pointer items-center self-stretch pl-3.5 pr-1">
+          {!chat ? null : checking ? (
+            <LoaderCircle className="size-[13px] animate-spin text-text-3" aria-label={`Checking ${m.id}`} />
+          ) : (
+            <input type="checkbox" checked={picked} onChange={onPick} aria-label={`Show ${m.id} in the model picker`} />
+          )}
+        </label>
+        <button
+          type="button"
+          aria-expanded={open}
+          onClick={onToggle}
+          className={cn(ROW_GRID, "items-center px-2.5 py-2 pr-3.5 text-left text-[12.5px]")}
+        >
+          <span className="flex min-w-0 items-center gap-1.5">
+            {open ? (
+              <ChevronDown className="size-3.5 shrink-0 text-text-3" />
+            ) : (
+              <ChevronRight className="size-3.5 shrink-0 text-text-3" />
+            )}
+            <span className="truncate font-code text-[12.5px]" title={m.id}>
+              {m.id}
+            </span>
           </span>
-        </span>
-        <span className="truncate text-text-2 max-sm:hidden" title={does(m)}>
-          {does(m)}
-        </span>
-        <span className="text-right tabular-nums text-text-2">{size(m.context_window) || "–"}</span>
-        <span className="truncate text-right tabular-nums text-text-2 max-sm:hidden" title={unitPrice(m) || undefined}>
-          {chat && price ? `${usd(price.input)} / ${usd(price.output)}` : unitPrice(m) || "–"}
-        </span>
-        <span className="max-sm:hidden">{chat && <Abilities m={m} />}</span>
-      </button>
+          <span className="truncate text-text-2 max-sm:hidden" title={does(m)}>
+            {does(m)}
+          </span>
+          <span className="text-right tabular-nums text-text-2">{size(m.context_window) || "–"}</span>
+          <span
+            className="truncate text-right tabular-nums text-text-2 max-sm:hidden"
+            title={unitPrice(m) || undefined}
+          >
+            {chat && price ? `${usd(price.input)} / ${usd(price.output)}` : unitPrice(m) || "–"}
+          </span>
+          <span className="max-sm:hidden">{chat && <Abilities m={m} />}</span>
+        </button>
       </div>
       {failed && <CheckFailed id={m.id} why={failed} className="border-t border-border pl-9" />}
       {open && (
@@ -1281,20 +1622,31 @@ function ModelRow({
               {!!m.sources?.length && <Fact k="Details from" v={m.sources.map(sourceName).join(", ")} />}
             </dl>
           ) : (
-          <dl className="m-0 grid grid-cols-[repeat(auto-fill,minmax(170px,1fr))] gap-x-4 gap-y-2 text-[12.5px]">
-            <Fact k="Does" v={does(m)} />
-            <Fact k="Context window" v={m.context_window != null ? `${m.context_window.toLocaleString()} tokens` : "unknown"} />
-            <Fact k="Longest reply" v={m.max_output_tokens != null ? `${m.max_output_tokens.toLocaleString()} tokens` : "unknown"} />
-            <Fact k="Input / 1M tokens" v={price ? usd(price.input) : "unknown"} />
-            <Fact k="Output / 1M tokens" v={price ? usd(price.output) : "unknown"} />
-            {price?.cached_input != null && <Fact k="Cached input / 1M" v={usd(price.cached_input)} />}
-            {price?.cache_write != null && <Fact k="Cache write / 1M" v={usd(price.cache_write)} />}
-            {price?.long && <Fact k={`Above ${size(price.long.above_tokens)} input`} v={`${usd(price.long.input)} in, ${usd(price.long.output)} out`} />}
-            <Fact k="Reasons" v={yes(m.reasoning)} />
-            <Fact k="Calls tools" v={yes(m.tools)} />
-            <Fact k="Reads images" v={yes(m.vision)} />
-            {!!m.sources?.length && <Fact k="Details from" v={m.sources.map(sourceName).join(", ")} />}
-          </dl>
+            <dl className="m-0 grid grid-cols-[repeat(auto-fill,minmax(170px,1fr))] gap-x-4 gap-y-2 text-[12.5px]">
+              <Fact k="Does" v={does(m)} />
+              <Fact
+                k="Context window"
+                v={m.context_window != null ? `${m.context_window.toLocaleString()} tokens` : "unknown"}
+              />
+              <Fact
+                k="Longest reply"
+                v={m.max_output_tokens != null ? `${m.max_output_tokens.toLocaleString()} tokens` : "unknown"}
+              />
+              <Fact k="Input / 1M tokens" v={price ? usd(price.input) : "unknown"} />
+              <Fact k="Output / 1M tokens" v={price ? usd(price.output) : "unknown"} />
+              {price?.cached_input != null && <Fact k="Cached input / 1M" v={usd(price.cached_input)} />}
+              {price?.cache_write != null && <Fact k="Cache write / 1M" v={usd(price.cache_write)} />}
+              {price?.long && (
+                <Fact
+                  k={`Above ${size(price.long.above_tokens)} input`}
+                  v={`${usd(price.long.input)} in, ${usd(price.long.output)} out`}
+                />
+              )}
+              <Fact k="Reasons" v={yes(m.reasoning)} />
+              <Fact k="Calls tools" v={yes(m.tools)} />
+              <Fact k="Reads images" v={yes(m.vision)} />
+              {!!m.sources?.length && <Fact k="Details from" v={m.sources.map(sourceName).join(", ")} />}
+            </dl>
           )}
         </div>
       )}
@@ -1303,7 +1655,18 @@ function ModelRow({
 }
 
 // The makers whose models a gateway's popular view starts with, most used first.
-const MAKERS = ["anthropic", "openai", "google", "x-ai", "deepseek", "qwen", "moonshotai", "z-ai", "mistralai", "meta-llama"];
+const MAKERS = [
+  "anthropic",
+  "openai",
+  "google",
+  "x-ai",
+  "deepseek",
+  "qwen",
+  "moonshotai",
+  "z-ai",
+  "mistralai",
+  "meta-llama",
+];
 
 // The popular part of a long gateway list (model ids written maker/model): the ticked models, then each well-known
 // maker's newest few. Null for a list short enough to show whole, or one that isn't a gateway's.
@@ -1320,13 +1683,15 @@ function popular(all: ModelDetail[], picked: string[]): ModelDetail[] | null {
 }
 
 // Where a model's details came from, in words.
-const sourceName = (s: string) => ({ api: "the provider's API", "built-in": "Leeway", config: "your settings" })[s] || s;
+const sourceName = (s: string) =>
+  ({ api: "the provider's API", "built-in": "Leeway", config: "your settings" })[s] || s;
 
 // A media model's price for each use: "$0.025 per image".
 const unitPrice = (m: Pick<ModelDetail, "price">) => (m.price ? `${usd(m.price.usd)} per ${m.price.per}` : "");
 
 // The columns of a provider's model list: model, what it does, context, price, abilities.
-const ROW_GRID = "grid min-w-0 flex-1 grid-cols-[minmax(0,1fr)_128px_64px_128px_64px] gap-3 max-sm:grid-cols-[minmax(0,1fr)_64px]";
+const ROW_GRID =
+  "grid min-w-0 flex-1 grid-cols-[minmax(0,1fr)_128px_64px_128px_64px] gap-3 max-sm:grid-cols-[minmax(0,1fr)_64px]";
 
 function Fact({ k, v }: { k: string; v: ReactNode }) {
   return (

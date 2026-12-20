@@ -56,7 +56,10 @@ function inline(text: string, base: string): MdTok[] {
     // `_` and `*` inside a word (snake_case, 2*3) are not emphasis.
     const prev = text[m.index - 1] || "";
     const after = text[re.lastIndex] || "";
-    if (((m[3] === "__" || m[9] === "_") && (/\w/.test(prev) || /\w/.test(after))) || (m[9] === "*" && /[\w*]/.test(prev))) {
+    if (
+      ((m[3] === "__" || m[9] === "_") && (/\w/.test(prev) || /\w/.test(after))) ||
+      (m[9] === "*" && /[\w*]/.test(prev))
+    ) {
       re.lastIndex = m.index + 1;
       continue;
     }
@@ -68,7 +71,13 @@ function inline(text: string, base: string): MdTok[] {
     } else if (m[5]) {
       out.push([m[5], add(base, "mk")], ...inline(m[6], add(base, "s")), [m[5], add(base, "mk")]);
     } else if (m[7] !== undefined) {
-      out.push(["[", add(base, "mk")], ...inline(m[7], add(base, "a")), ["](", add(base, "mk")], [m[8], add(base, "mk")], [")", add(base, "mk")]);
+      out.push(
+        ["[", add(base, "mk")],
+        ...inline(m[7], add(base, "a")),
+        ["](", add(base, "mk")],
+        [m[8], add(base, "mk")],
+        [")", add(base, "mk")],
+      );
     } else if (m[9]) {
       out.push([m[9], add(base, "mk")], ...inline(m[10], add(base, "i")), [m[9], add(base, "mk")]);
     }
@@ -151,7 +160,8 @@ export function onEnter(text: string, start: number, end: number): Edit | null {
     return { from: start, to: start, insert: `\n${indent}` };
   }
   const fence = opens(line);
-  if (fence) return start >= ls + line.indexOf(fence) + fence.length ? { from: start, to: start, insert: `\n${indent}` } : null;
+  if (fence)
+    return start >= ls + line.indexOf(fence) + fence.length ? { from: start, to: start, insert: `\n${indent}` } : null;
   if (RULE.test(line)) return null;
   let m = ITEM.exec(line);
   if (m) {
@@ -171,8 +181,10 @@ export function onEnter(text: string, start: number, end: number): Edit | null {
       for (const l of rest) {
         const r = ITEM.exec(l);
         const lead = /^\s*/.exec(l)![0].length;
-        if (r && r[1].length === m[1].length && /^\d+[.)]$/.test(r[2])) moved.push(`${r[1]}${++num}${r[2].slice(-1)}${l.slice(r[1].length + r[2].length)}`);
-        else if (l.trim() && lead > m[1].length) moved.push(l); // an item's own lines and the lists under it
+        if (r && r[1].length === m[1].length && /^\d+[.)]$/.test(r[2]))
+          moved.push(`${r[1]}${++num}${r[2].slice(-1)}${l.slice(r[1].length + r[2].length)}`);
+        else if (l.trim() && lead > m[1].length)
+          moved.push(l); // an item's own lines and the lists under it
         else break;
       }
     }
@@ -237,7 +249,8 @@ export function wrap(text: string, start: number, end: number, kind: "bold" | "i
   const sel = text.slice(start, end);
   if (kind === "link") {
     if (!sel) return null;
-    if (/^https?:\/\/\S+$/.test(sel)) return { from: start, to: end, insert: `[](${sel})`, select: [start + 1, start + 1] };
+    if (/^https?:\/\/\S+$/.test(sel))
+      return { from: start, to: end, insert: `[](${sel})`, select: [start + 1, start + 1] };
     const insert = `[${sel}](url)`;
     const at = start + sel.length + 3;
     return { from: start, to: end, insert, select: [at, at + 3] };

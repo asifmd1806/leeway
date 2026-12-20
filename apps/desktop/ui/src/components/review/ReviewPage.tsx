@@ -3,7 +3,16 @@
 // whether to start from where the two parted (as a pull request does) and a unified or split layout. The list on the
 // left jumps to a file; each file's diff loads when it comes into view.
 
-import { ArrowLeftRight, ChevronDown, ChevronRight, FoldVertical, GitCompareArrows, RotateCw, UnfoldVertical, X } from "lucide-react";
+import {
+  ArrowLeftRight,
+  ChevronDown,
+  ChevronRight,
+  FoldVertical,
+  GitCompareArrows,
+  RotateCw,
+  UnfoldVertical,
+  X,
+} from "lucide-react";
 import { useEffect, useMemo, useRef } from "react";
 import { Button } from "@/components/ui/button";
 import { CopyButton, Segmented, Tag } from "@/components/ui/misc";
@@ -53,7 +62,10 @@ export function Counts({ f }: { f: Pick<FileChange, "additions" | "deletions" | 
 export function useReviewContext(): ReviewContext | null {
   const c = useReview((s) => s.compared);
   const folder = useReview((s) => s.folder);
-  return useMemo(() => (c && folder ? { folder, root: c.root, base: c.base, target: c.target, mergeBase: c.merge_base } : null), [c, folder]);
+  return useMemo(
+    () => (c && folder ? { folder, root: c.root, base: c.base, target: c.target, mergeBase: c.merge_base } : null),
+    [c, folder],
+  );
 }
 
 export function ReviewPage() {
@@ -88,12 +100,17 @@ export function ReviewPage() {
             />
           ) : (
             s.refs && (
-              <code className="tail-cut ml-1 min-w-0 max-w-[420px] font-code text-[12px] text-text-3" title={s.refs.root}>
+              <code
+                className="tail-cut ml-1 min-w-0 max-w-[420px] font-code text-[12px] text-text-3"
+                title={s.refs.root}
+              >
                 <bdi>{s.refs.root}</bdi>
               </code>
             )
           )}
-          {s.refs && s.refs.host !== "this computer" && <Tag title={`The repository is on ${s.refs.host}`}>{s.refs.host}</Tag>}
+          {s.refs && s.refs.host !== "this computer" && (
+            <Tag title={`The repository is on ${s.refs.host}`}>{s.refs.host}</Tag>
+          )}
           <span className="flex-1" />
           <Segmented
             label="Layout"
@@ -106,7 +123,12 @@ export function ReviewPage() {
             ]}
           />
           <Tip label="Read the changes again">
-            <Button variant="ghost" size="icon" aria-label="Refresh" onClick={() => void startReview(s.folder || undefined)}>
+            <Button
+              variant="ghost"
+              size="icon"
+              aria-label="Refresh"
+              onClick={() => void startReview(s.folder || undefined)}
+            >
               <RotateCw className={cn(s.loading && "animate-spin")} />
             </Button>
           </Tip>
@@ -123,8 +145,17 @@ export function ReviewPage() {
               <ArrowLeftRight />
             </Button>
           </Tip>
-          <RefPicker label="Compare" value={s.target} refs={s.refs} local={{ changed: s.refs?.changed || 0 }} onChange={(target) => setSides({ target })} />
-          <label className="mb-1.5 ml-2 flex cursor-pointer items-center gap-1.5 text-[12.5px] text-text-2" title="Like a pull request: leave out what the base gained after the two parted">
+          <RefPicker
+            label="Compare"
+            value={s.target}
+            refs={s.refs}
+            local={{ changed: s.refs?.changed || 0 }}
+            onChange={(target) => setSides({ target })}
+          />
+          <label
+            className="mb-1.5 ml-2 flex cursor-pointer items-center gap-1.5 text-[12.5px] text-text-2"
+            title="Like a pull request: leave out what the base gained after the two parted"
+          >
             <input type="checkbox" checked={s.mergeBase} onChange={(e) => setSides({ mergeBase: e.target.checked })} />
             Only the compared side's changes
           </label>
@@ -132,7 +163,8 @@ export function ReviewPage() {
           {s.compared && (
             <span className="mb-1.5 text-[12.5px] text-text-2">
               {plural(files.length, "file", "files")}
-              {s.compared.truncated && " (first ones)"} · <Counts f={{ additions: s.compared.additions, deletions: s.compared.deletions, binary: false }} />
+              {s.compared.truncated && " (first ones)"} ·{" "}
+              <Counts f={{ additions: s.compared.additions, deletions: s.compared.deletions, binary: false }} />
             </span>
           )}
         </div>
@@ -140,7 +172,9 @@ export function ReviewPage() {
       </header>
       {s.error ? (
         <div className="px-5 py-4">
-          <p className="m-0 whitespace-pre-wrap rounded-sm border border-border-strong px-3 py-2 font-code text-[12px]">{s.error}</p>
+          <p className="m-0 whitespace-pre-wrap rounded-sm border border-border-strong px-3 py-2 font-code text-[12px]">
+            {s.error}
+          </p>
         </div>
       ) : !s.compared ? (
         <p className="m-0 px-5 py-4 text-[13px] text-text-3">{s.loading ? "Reading the repository…" : ""}</p>
@@ -150,7 +184,10 @@ export function ReviewPage() {
         </p>
       ) : (
         <div className="flex min-h-0 flex-1">
-          <nav aria-label="Changed files" className="w-[260px] shrink-0 overflow-y-auto border-r border-border bg-side py-1.5 max-[1000px]:hidden">
+          <nav
+            aria-label="Changed files"
+            className="w-[260px] shrink-0 overflow-y-auto border-r border-border bg-side py-1.5 max-[1000px]:hidden"
+          >
             {files.map((f) => (
               <button
                 key={f.path}
@@ -173,7 +210,15 @@ export function ReviewPage() {
           <div ref={scroller} className="min-w-0 flex-1 overflow-y-auto px-4 pb-10 pt-3">
             {ctx && <Toolbars ctx={ctx} files={files} />}
             <div className="flex flex-col gap-3">
-              {ctx && files.map((f) => <FileCard key={`${s.compared!.base.commit}-${s.compared!.target.ref}-${f.path}`} f={f} ctx={ctx} root={scroller} />)}
+              {ctx &&
+                files.map((f) => (
+                  <FileCard
+                    key={`${s.compared!.base.commit}-${s.compared!.target.ref}-${f.path}`}
+                    f={f}
+                    ctx={ctx}
+                    root={scroller}
+                  />
+                ))}
             </div>
           </div>
         </div>
@@ -183,13 +228,23 @@ export function ReviewPage() {
 }
 
 export function StatusLetter({ status }: { status: string }) {
-  const letter = ({ added: "A", modified: "M", deleted: "D", renamed: "R", copied: "C", type: "T", untracked: "U" } as Record<string, string>)[status] || "?";
+  const letter =
+    (
+      { added: "A", modified: "M", deleted: "D", renamed: "R", copied: "C", type: "T", untracked: "U" } as Record<
+        string,
+        string
+      >
+    )[status] || "?";
   return (
     <span
       title={STATUS_WORD[status] || status}
       className={cn(
         "inline-flex size-[18px] shrink-0 items-center justify-center rounded-[4px] border font-code text-[10.5px] font-semibold",
-        status === "deleted" ? "border-border-strong text-text-3" : status === "added" || status === "untracked" ? "border-invert bg-invert text-invert-text" : "border-border-strong text-text-2",
+        status === "deleted"
+          ? "border-border-strong text-text-3"
+          : status === "added" || status === "untracked"
+            ? "border-invert bg-invert text-invert-text"
+            : "border-border-strong text-text-2",
       )}
     >
       {letter}
@@ -197,7 +252,15 @@ export function StatusLetter({ status }: { status: string }) {
   );
 }
 
-function FileCard({ f, ctx, root }: { f: FileChange; ctx: ReviewContext; root: React.RefObject<HTMLDivElement | null> }) {
+function FileCard({
+  f,
+  ctx,
+  root,
+}: {
+  f: FileChange;
+  ctx: ReviewContext;
+  root: React.RefObject<HTMLDivElement | null>;
+}) {
   const state = useReview((s) => s.files[f.path]);
   const collapsed = useReview((s) => !!s.collapsed[f.path]);
   const layout = useReview((s) => s.layout);
@@ -250,7 +313,12 @@ function FileCard({ f, ctx, root }: { f: FileChange; ctx: ReviewContext; root: R
         {addons.map((a) => (a.fileHeader ? <span key={a.id}>{a.fileHeader(f.path, ctx)}</span> : null))}
         {!f.binary && (
           <Tip label={whole ? "Show only the lines around the changes" : "Show the whole file"}>
-            <Button variant="ghost" size="act" aria-label={whole ? "Show only the changes" : "Show the whole file"} onClick={() => void loadFile(f.path, !whole)}>
+            <Button
+              variant="ghost"
+              size="act"
+              aria-label={whole ? "Show only the changes" : "Show the whole file"}
+              onClick={() => void loadFile(f.path, !whole)}
+            >
               {whole ? <FoldVertical /> : <UnfoldVertical />}
             </Button>
           </Tip>
@@ -263,7 +331,13 @@ function FileCard({ f, ctx, root }: { f: FileChange; ctx: ReviewContext; root: R
             <p className="m-0 whitespace-pre-wrap px-3 py-2.5 font-code text-[12px]">{state.error}</p>
           ) : state?.diff ? (
             <>
-              <DiffView diff={state.diff} layout={layout} ctx={ctx} whole={whole} onShowAll={() => void loadFile(f.path, true)} />
+              <DiffView
+                diff={state.diff}
+                layout={layout}
+                ctx={ctx}
+                whole={whole}
+                onShowAll={() => void loadFile(f.path, true)}
+              />
               {addons.map((a) => {
                 const node = a.afterFile?.(f.path, ctx);
                 return node == null || node === false ? null : <div key={a.id}>{node}</div>;
@@ -282,7 +356,9 @@ function FileCard({ f, ctx, root }: { f: FileChange; ctx: ReviewContext; root: R
 export function Toolbars({ ctx, files }: { ctx: ReviewContext; files: FileChange[] }) {
   const addons = useReviewAddons();
   const paths = files.flatMap((f) => (f.old_path ? [f.path, f.old_path] : [f.path]));
-  const bars = addons.map((a) => ({ id: a.id, node: a.toolbar?.(ctx, paths) })).filter((b) => b.node != null && b.node !== false);
+  const bars = addons
+    .map((a) => ({ id: a.id, node: a.toolbar?.(ctx, paths) }))
+    .filter((b) => b.node != null && b.node !== false);
   if (!bars.length) return null;
   return (
     <div className="mb-3 flex flex-col gap-2">
@@ -294,4 +370,5 @@ export function Toolbars({ ctx, files }: { ctx: ReviewContext; files: FileChange
 }
 
 // A side as it reads inside a sentence.
-export const sidePhrase = (ref: string) => (ref === WORKTREE ? "the working tree" : ref === INDEX ? "the staged changes" : sideLabel(ref));
+export const sidePhrase = (ref: string) =>
+  ref === WORKTREE ? "the working tree" : ref === INDEX ? "the staged changes" : sideLabel(ref);

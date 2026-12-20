@@ -32,16 +32,7 @@ export function panelShortcut(e: KeyLike, mac: boolean): PanelKey | null {
 // which keys work is decided where they're handled (App.tsx, panelShortcut above).
 
 export type Shortcut =
-  | PanelKey
-  | "palette"
-  | "settings"
-  | "transcript"
-  | "sessions"
-  | "activity"
-  | "save"
-  | "commentSave"
-  | "undo"
-  | "redo";
+  PanelKey | "palette" | "settings" | "transcript" | "sessions" | "activity" | "save" | "commentSave" | "undo" | "redo";
 
 export const SHORTCUTS: Record<Shortcut, string> = {
   palette: "Mod+K",
@@ -71,7 +62,12 @@ export function keyLabel(spec: string, mac: boolean): string {
   const parts = spec.split("+");
   const key = parts.pop() ?? "";
   const mods = new Set(parts.filter(Boolean));
-  if (mac) return MAC_MODS.filter(([m]) => mods.has(m)).map(([, sym]) => sym).join("") + (MAC_KEYS[key] ?? key);
+  if (mac)
+    return (
+      MAC_MODS.filter(([m]) => mods.has(m))
+        .map(([, sym]) => sym)
+        .join("") + (MAC_KEYS[key] ?? key)
+    );
   const order = ["Ctrl", "Alt", "Shift"];
   const names = order.filter((m) => mods.has(m) || (m === "Ctrl" && mods.has("Mod")));
   return [...names, key].join("+");

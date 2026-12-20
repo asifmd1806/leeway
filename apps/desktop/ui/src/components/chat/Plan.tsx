@@ -14,29 +14,54 @@ import { threadWord, useInBot } from "@/components/bots/words";
 export function progressOf(plan: Plan | null): PlanProgress | null {
   if (!plan?.steps.length) return null;
   const now = plan.steps.find((s) => s.status === "in_progress") || plan.steps.find((s) => s.status !== "done");
-  return { done: plan.steps.filter((s) => s.status === "done").length, total: plan.steps.length, now: now?.text || null };
+  return {
+    done: plan.steps.filter((s) => s.status === "done").length,
+    total: plan.steps.length,
+    now: now?.text || null,
+  };
 }
 
 // "3 of 5" with a short bar, for the card and for thread rows.
 export function PlanMeter({ p, className }: { p: PlanProgress; className?: string }) {
   return (
-    <span className={cn("flex shrink-0 items-center gap-1.5 font-ui text-[11.5px] tabular-nums text-text-3", className)}>
+    <span
+      className={cn("flex shrink-0 items-center gap-1.5 font-ui text-[11.5px] tabular-nums text-text-3", className)}
+    >
       <span className="relative h-[4px] w-9 overflow-hidden rounded-full bg-surface-2" aria-hidden>
-        <span className="absolute inset-y-0 left-0 rounded-full bg-text-2 transition-[width] duration-300" style={{ width: `${(p.done / Math.max(p.total, 1)) * 100}%` }} />
+        <span
+          className="absolute inset-y-0 left-0 rounded-full bg-text-2 transition-[width] duration-300"
+          style={{ width: `${(p.done / Math.max(p.total, 1)) * 100}%` }}
+        />
       </span>
       {p.done} of {p.total}
     </span>
   );
 }
 
-const firstLine = (text: string) => text.trim().split("\n").find((l) => l.trim()) || "";
+const firstLine = (text: string) =>
+  text
+    .trim()
+    .split("\n")
+    .find((l) => l.trim()) || "";
 
 export function PlanCard({ goal, from, scrolled }: { goal: string | null; from?: string; scrolled: boolean }) {
-  const plan = useScoped((c) => c.plan, (s) => s.plan);
-  const busy = useScoped((c) => c.busy, (s) => s.busy);
-  const parent = useScoped((c) => c.threadOf, (s) => s.threadOf);
+  const plan = useScoped(
+    (c) => c.plan,
+    (s) => s.plan,
+  );
+  const busy = useScoped(
+    (c) => c.busy,
+    (s) => s.busy,
+  );
+  const parent = useScoped(
+    (c) => c.threadOf,
+    (s) => s.threadOf,
+  );
   const word = threadWord(useInBot());
-  const replied = useScoped((c) => c.replied, (s) => s.items.some((i) => i.kind === "assistant" && !i.streaming && !!i.text.trim()));
+  const replied = useScoped(
+    (c) => c.replied,
+    (s) => s.items.some((i) => i.kind === "assistant" && !i.streaming && !!i.text.trim()),
+  );
   const progress = progressOf(plan);
   // Done: every step ticked, or, with no plan, the thread answered and stopped.
   const finished = !busy && (progress ? progress.done === progress.total : replied);
@@ -73,7 +98,9 @@ export function PlanCard({ goal, from, scrolled }: { goal: string | null; from?:
           )}
           <span className="ml-auto flex shrink-0 items-center gap-2.5">
             {progress && <PlanMeter p={progress} />}
-            <ChevronDown className={cn("size-3.5 text-text-3 transition-transform duration-150", !folded && "rotate-180")} />
+            <ChevronDown
+              className={cn("size-3.5 text-text-3 transition-transform duration-150", !folded && "rotate-180")}
+            />
           </span>
         </button>
         <Reveal open={!folded}>
@@ -84,7 +111,11 @@ export function PlanCard({ goal, from, scrolled }: { goal: string | null; from?:
                   <PlainText text={goal.trim()} />
                 </div>
                 {goal.trim().split("\n").length > 3 || goal.length > 240 ? (
-                  <button type="button" onClick={() => setWholeBrief(!wholeBrief)} className="mt-1 font-ui text-[12px] font-medium text-text-3 hover:text-text">
+                  <button
+                    type="button"
+                    onClick={() => setWholeBrief(!wholeBrief)}
+                    className="mt-1 font-ui text-[12px] font-medium text-text-3 hover:text-text"
+                  >
                     {wholeBrief ? "Show less" : "Show all"}
                   </button>
                 ) : null}
@@ -112,7 +143,13 @@ export function Steps({ steps, live }: { steps: PlanStep[]; live: boolean }) {
   return (
     <ol className="m-0 flex max-h-[38vh] list-none flex-col gap-1 overflow-y-auto p-0">
       {steps.map((s, i) => (
-        <li key={i} className={cn("flex items-start gap-2.5 text-[13px] leading-[1.45]", s.status === "done" ? "text-text-3" : s.status === "in_progress" ? "font-medium text-text" : "text-text-2")}>
+        <li
+          key={i}
+          className={cn(
+            "flex items-start gap-2.5 text-[13px] leading-[1.45]",
+            s.status === "done" ? "text-text-3" : s.status === "in_progress" ? "font-medium text-text" : "text-text-2",
+          )}
+        >
           <StepMark status={s.status} live={live} />
           <span className="min-w-0 [overflow-wrap:anywhere]">{s.text}</span>
         </li>
@@ -131,7 +168,9 @@ function StepMark({ status, live }: { status: PlanStep["status"]; live: boolean 
   if (status === "in_progress")
     return (
       <span className="mt-[2px] flex size-[15px] shrink-0 items-center justify-center rounded-full border-[1.5px] border-text">
-        <span className={cn("size-[6px] rounded-full bg-text", live && "animate-[pulse-dot_1.1s_ease-in-out_infinite]")} />
+        <span
+          className={cn("size-[6px] rounded-full bg-text", live && "animate-[pulse-dot_1.1s_ease-in-out_infinite]")}
+        />
       </span>
     );
   return <span className="mt-[2px] size-[15px] shrink-0 rounded-full border-[1.5px] border-border-strong" />;

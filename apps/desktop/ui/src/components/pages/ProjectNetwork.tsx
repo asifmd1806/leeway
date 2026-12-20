@@ -93,13 +93,22 @@ export function NetworkRow({ p }: { p: Project }) {
             onChange={(e) => setSites(e.target.value)}
           />
           {sites.trim() !== saved.trim() && (
-            <Button size="sm" className="self-start" disabled={busy} onClick={() => void save({ mode: "allowlist", allow: list(sites) })}>
+            <Button
+              size="sm"
+              className="self-start"
+              disabled={busy}
+              onClick={() => void save({ mode: "allowlist", allow: list(sites) })}
+            >
               Save sites
             </Button>
           )}
         </div>
       )}
-      {limited && info.limit?.error && <p className="m-0 text-[12.5px] text-[var(--change-del)]">The engagement can't be read, so the network is off: {info.limit.error}</p>}
+      {limited && info.limit?.error && (
+        <p className="m-0 text-[12.5px] text-[var(--change-del)]">
+          The engagement can't be read, so the network is off: {info.limit.error}
+        </p>
+      )}
       {limited && !off && !info.limit?.error && (
         <div className="flex flex-col gap-1 text-[12.5px]">
           <span className="text-text-2">In scope</span>

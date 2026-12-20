@@ -1,5 +1,18 @@
-import { closestCenter, DndContext, KeyboardSensor, PointerSensor, useSensor, useSensors, type DragEndEvent } from "@dnd-kit/core";
-import { SortableContext, sortableKeyboardCoordinates, useSortable, verticalListSortingStrategy } from "@dnd-kit/sortable";
+import {
+  closestCenter,
+  DndContext,
+  KeyboardSensor,
+  PointerSensor,
+  useSensor,
+  useSensors,
+  type DragEndEvent,
+} from "@dnd-kit/core";
+import {
+  SortableContext,
+  sortableKeyboardCoordinates,
+  useSortable,
+  verticalListSortingStrategy,
+} from "@dnd-kit/sortable";
 import { CSS } from "@dnd-kit/utilities";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { Folder, GripVertical, Plus, Trash2 } from "lucide-react";
@@ -71,7 +84,11 @@ type Taken = { here?: Project; there?: { name: string; description?: string; wor
 
 // A new project's steps, and the fields each one checks before the next.
 const STEPS = ["Project", "Location", "Details"] as const;
-const STEP_FIELDS: (keyof Form)[][] = [["name", "description"], ["computer", "workdir", "sources"], ["workbench", "section"]];
+const STEP_FIELDS: (keyof Form)[][] = [
+  ["name", "description"],
+  ["computer", "workdir", "sources"],
+  ["workbench", "section"],
+];
 const LAST = STEPS.length - 1;
 
 export function ProjectDialog() {
@@ -98,13 +115,30 @@ export function ProjectDialog() {
         </>
       }
     >
-      {dlg && <ProjectForm key={dlg.project?.id || "new"} project={p} section={dlg.section || null} step={p ? null : step} onStep={setStep} onDone={close} />}
+      {dlg && (
+        <ProjectForm
+          key={dlg.project?.id || "new"}
+          project={p}
+          section={dlg.section || null}
+          step={p ? null : step}
+          onStep={setStep}
+          onDone={close}
+        />
+      )}
     </Dialog>
   );
 }
 
 // Which steps are done, which is open, and a way back to a done one. New bot uses it too.
-export function Steps({ step, onStep, labels = STEPS }: { step: number; onStep: (n: number) => void; labels?: readonly string[] }) {
+export function Steps({
+  step,
+  onStep,
+  labels = STEPS,
+}: {
+  step: number;
+  onStep: (n: number) => void;
+  labels?: readonly string[];
+}) {
   return (
     <ol className="m-0 flex list-none items-center gap-2 p-0 text-[12.5px]" aria-label="Steps">
       {labels.map((label, i) => (
@@ -117,7 +151,11 @@ export function Steps({ step, onStep, labels = STEPS }: { step: number; onStep: 
             onClick={() => onStep(i)}
             className={cn(
               "flex items-center gap-1.5 rounded-sm border-0 bg-transparent p-0 disabled:cursor-default",
-              i === step ? "font-semibold text-text" : i < step ? "cursor-pointer text-text-2 hover:text-text" : "text-text-3",
+              i === step
+                ? "font-semibold text-text"
+                : i < step
+                  ? "cursor-pointer text-text-2 hover:text-text"
+                  : "text-text-3",
             )}
           >
             <span
@@ -189,7 +227,10 @@ function ProjectForm({
     try {
       const description = f.description.trim();
       const row = p
-        ? await invoke<Project>("update_project", { id: p.id, edit: { name: f.name, description, workdir, sources, section } })
+        ? await invoke<Project>("update_project", {
+            id: p.id,
+            edit: { name: f.name, description, workdir, sources, section },
+          })
         : await invoke<Project>("create_project", { name: f.name, description, workdir, sources, workbench, section });
       onDone();
       toast(p ? `Saved ${row.name}.` : `Created ${row.name}.`);
@@ -224,8 +265,16 @@ function ProjectForm({
       if (!id && taken.there) {
         const f = getValues();
         const there = taken.there;
-        const draft = { description: there.description || "", workdir: workdirOf(f), sources: [], workbench: there.workbench || null, section: f.section || null };
-        const row = await invoke<Project>("create_project", { ...draft, name: there.name }).catch(() => invoke<Project>("create_project", { ...draft, name: f.name }));
+        const draft = {
+          description: there.description || "",
+          workdir: workdirOf(f),
+          sources: [],
+          workbench: there.workbench || null,
+          section: f.section || null,
+        };
+        const row = await invoke<Project>("create_project", { ...draft, name: there.name }).catch(() =>
+          invoke<Project>("create_project", { ...draft, name: f.name }),
+        );
         id = row.id;
         await refreshProjects();
       }
@@ -252,7 +301,11 @@ function ProjectForm({
       }}
       onKeyDown={(e) => {
         // Enter in a text field goes on (next step, or save) rather than pressing the first button.
-        if (e.key === "Enter" && (e.target as HTMLElement).tagName === "INPUT" && (e.target as HTMLInputElement).type === "text") {
+        if (
+          e.key === "Enter" &&
+          (e.target as HTMLElement).tagName === "INPUT" &&
+          (e.target as HTMLInputElement).type === "text"
+        ) {
           e.preventDefault();
           void submit();
         }
@@ -264,11 +317,25 @@ function ProjectForm({
         <>
           <label className="flex flex-col gap-1.5">
             <span className="font-semibold">Name</span>
-            <input className="field" maxLength={100} placeholder="Billing" spellCheck={false} autoComplete="off" autoFocus {...register("name")} />
+            <input
+              className="field"
+              maxLength={100}
+              placeholder="Billing"
+              spellCheck={false}
+              autoComplete="off"
+              autoFocus
+              {...register("name")}
+            />
           </label>
           <label className="flex flex-col gap-1.5">
             <span className="font-semibold">Description</span>
-            <textarea className="field min-h-[72px] resize-y" maxLength={500} rows={3} placeholder="Optional" {...register("description")} />
+            <textarea
+              className="field min-h-[72px] resize-y"
+              maxLength={500}
+              rows={3}
+              placeholder="Optional"
+              {...register("description")}
+            />
           </label>
         </>
       )}
@@ -301,7 +368,12 @@ function ProjectForm({
           {!!sections.length && (
             <label className="flex flex-col gap-1.5">
               <span className="font-semibold">Section</span>
-              <FormSelect<Form> name="section" control={control} label="Section" options={[{ value: "", label: "No section" }, ...sections.map((x) => ({ value: x.id, label: x.name }))]} />
+              <FormSelect<Form>
+                name="section"
+                control={control}
+                label="Section"
+                options={[{ value: "", label: "No section" }, ...sections.map((x) => ({ value: x.id, label: x.name }))]}
+              />
             </label>
           )}
         </>
@@ -309,14 +381,17 @@ function ProjectForm({
       {taken && (
         <div className="flex items-center gap-3 rounded-sm border border-border-strong px-2.5 py-2 text-[12.5px]">
           <span className="min-w-0 flex-1">
-            This folder already has a project, <span className="font-semibold">{taken.here?.name || taken.there?.name}</span>.
+            This folder already has a project,{" "}
+            <span className="font-semibold">{taken.here?.name || taken.there?.name}</span>.
           </span>
           <Button size="sm" onClick={() => void openTaken()}>
             Open project
           </Button>
         </div>
       )}
-      {(error || firstError) && <p className="m-0 rounded-sm border border-border-strong px-2.5 py-2 text-[12.5px]">{error || firstError}</p>}
+      {(error || firstError) && (
+        <p className="m-0 rounded-sm border border-border-strong px-2.5 py-2 text-[12.5px]">{error || firstError}</p>
+      )}
     </form>
   );
 }
@@ -324,7 +399,8 @@ function ProjectForm({
 // A folder on the project's computer: this computer's own folder picker in the desktop app, else Leeway's folder browser
 // (an SSH host's folders, or this computer's from the web app, which can't show the server's picker).
 export async function pickFolder(computer: string, start: string, title: string) {
-  if (!computer && !WEB) return call<string | null>("pick_folder", { start: start.trim() || null, title }).catch(() => null);
+  if (!computer && !WEB)
+    return call<string | null>("pick_folder", { start: start.trim() || null, title }).catch(() => null);
   return chooseFolder({ host: computer || null, start, title });
 }
 
@@ -349,17 +425,12 @@ function Computer({ form, locked }: { form: UseFormReturn<Form>; locked: boolean
     { value: "", label: "This computer" },
     ...rows.map((h) => ({ value: h.name, label: h.name, hint: hostState(h.status) })),
   ];
-  if (current && !rows.some((h) => h.name === current)) options.push({ value: current, label: current, hint: "Not in SSH hosts" });
+  if (current && !rows.some((h) => h.name === current))
+    options.push({ value: current, label: current, hint: "Not in SSH hosts" });
   return (
     <label className="flex flex-col gap-1.5">
       <span className="font-semibold">Computer</span>
-      <FormSelect<Form>
-        name="computer"
-        control={form.control}
-        label="Computer"
-        disabled={locked}
-        options={options}
-      />
+      <FormSelect<Form> name="computer" control={form.control} label="Computer" disabled={locked} options={options} />
     </label>
   );
 }
@@ -367,7 +438,10 @@ function Computer({ form, locked }: { form: UseFormReturn<Form>; locked: boolean
 function Sources({ form }: { form: UseFormReturn<Form> }) {
   const { control, register, getValues, setValue, setFocus } = form;
   const { fields, append, remove, move } = useFieldArray({ control, name: "sources" });
-  const sensors = useSensors(useSensor(PointerSensor, { activationConstraint: { distance: 4 } }), useSensor(KeyboardSensor, { coordinateGetter: sortableKeyboardCoordinates }));
+  const sensors = useSensors(
+    useSensor(PointerSensor, { activationConstraint: { distance: 4 } }),
+    useSensor(KeyboardSensor, { coordinateGetter: sortableKeyboardCoordinates }),
+  );
   const onDragEnd = (e: DragEndEvent) => {
     if (!e.over || e.active.id === e.over.id) return;
     const from = fields.findIndex((f) => f.id === e.active.id);
@@ -387,7 +461,13 @@ function Sources({ form }: { form: UseFormReturn<Form> }) {
           <div className="flex flex-col gap-1.5">
             {fields.map((f, i) => (
               <SourceRow key={f.id} id={f.id} many={fields.length > 1}>
-                <input className="field min-w-0 flex-1" placeholder="/path/to/source/folder" spellCheck={false} aria-label="Source folder" {...register(`sources.${i}.path`)} />
+                <input
+                  className="field min-w-0 flex-1"
+                  placeholder="/path/to/source/folder"
+                  spellCheck={false}
+                  aria-label="Source folder"
+                  {...register(`sources.${i}.path`)}
+                />
                 <Tip label="Choose a folder">
                   <Button size="icon" aria-label="Choose a source folder" onClick={() => void pick(i)}>
                     <Folder />
@@ -419,7 +499,9 @@ function Sources({ form }: { form: UseFormReturn<Form> }) {
 }
 
 function SourceRow({ id, many, children }: { id: string; many: boolean; children: React.ReactNode }) {
-  const { attributes, listeners, setNodeRef, setActivatorNodeRef, transform, transition, isDragging } = useSortable({ id });
+  const { attributes, listeners, setNodeRef, setActivatorNodeRef, transform, transition, isDragging } = useSortable({
+    id,
+  });
   return (
     <div
       ref={setNodeRef}
@@ -447,17 +529,29 @@ function SourceRow({ id, many, children }: { id: string; many: boolean; children
 // The one workbench the project's sessions get, or none, picked when the project is created. A project's workbench
 // brings its tools, skills, instructions and panels; with none, its sessions have the app's files and terminals only,
 // as a chat with no project does. Editing a project shows the one it has.
-function WorkbenchChoice({ form, control, locked }: { form: UseFormReturn<Form>; control: UseFormReturn<Form>["control"]; locked: boolean }) {
+function WorkbenchChoice({
+  form,
+  control,
+  locked,
+}: {
+  form: UseFormReturn<Form>;
+  control: UseFormReturn<Form>["control"];
+  locked: boolean;
+}) {
   const [rows, setRows] = useState<{ name: string; title: string }[] | null>(null);
   useEffect(() => {
     invoke<Catalog>("list_workbenches")
-      .then((c) => setRows(c.workbenches.filter((r) => r.installed).map((r) => ({ name: r.name, title: r.title || r.name }))))
+      .then((c) =>
+        setRows(c.workbenches.filter((r) => r.installed).map((r) => ({ name: r.name, title: r.title || r.name }))),
+      )
       .catch(() => setRows([]));
   }, []);
   const current = form.getValues("workbench");
   const options = [{ value: "", label: "None" }, ...(rows || []).map((r) => ({ value: r.name, label: r.title }))];
   if (locked) {
-    const title = !current ? "None" : rows?.find((r) => r.name === current)?.title || (rows ? `${current} (not installed)` : current);
+    const title = !current
+      ? "None"
+      : rows?.find((r) => r.name === current)?.title || (rows ? `${current} (not installed)` : current);
     return (
       <div className="flex flex-col gap-1.5">
         <span className="font-semibold">Workbench</span>

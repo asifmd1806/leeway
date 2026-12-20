@@ -1,4 +1,20 @@
-import { Activity, Archive, ArchiveRestore, BookmarkCheck, Bookmark as BookmarkIcon, Brain, CalendarClock, Ellipsis, GitFork, Images, PanelRight, Pencil, Pin, PinOff, Trash2 } from "lucide-react";
+import {
+  Activity,
+  Archive,
+  ArchiveRestore,
+  BookmarkCheck,
+  Bookmark as BookmarkIcon,
+  Brain,
+  CalendarClock,
+  Ellipsis,
+  GitFork,
+  Images,
+  PanelRight,
+  Pencil,
+  Pin,
+  PinOff,
+  Trash2,
+} from "lucide-react";
 import { DropdownMenu } from "radix-ui";
 import { useEffect, useRef, type ReactNode } from "react";
 import { LIGHTS_PAD, ownWindowButtons, useLightsBesideRail, WindowButtons } from "@/components/shell/WindowButtons";
@@ -31,7 +47,6 @@ import {
 } from "@/store/app";
 import { showBotView, usePanelTabs } from "@/store/workbench";
 
-
 // The bar over the main column, part of the window's own title bar (each column has its piece: the rail its mark, the
 // sidebar "Conversations", the right-hand panel its tabs). It is the session's own bar: the title, starting where the
 // chat starts, with its ⋯ menu (rename, pin, transcript view, archive, delete) and bookmarks, and at the right end the
@@ -53,7 +68,10 @@ export function TitleBar() {
   return (
     <header
       data-tauri-drag-region="deep"
-      className={cn("flex h-11 shrink-0 select-none items-center gap-2 border-b border-border bg-side pr-1.5", lights ? LIGHTS_PAD : "pl-4")}
+      className={cn(
+        "flex h-11 shrink-0 select-none items-center gap-2 border-b border-border bg-side pr-1.5",
+        lights ? LIGHTS_PAD : "pl-4",
+      )}
     >
       <div className="flex min-w-0 flex-1 items-center gap-1">
         {session ? (
@@ -91,7 +109,10 @@ function PageName() {
     const p = s.page;
     if (!p) return "";
     if (p.kind === "project") return s.projects.find((x) => x.id === p.id)?.name || "Project";
-    return ({ all: "Projects", bots: "Bots", bookmarks: "Bookmarks", review: "Review" } as Record<string, string>)[p.kind] || "";
+    return (
+      ({ all: "Projects", bots: "Bots", bookmarks: "Bookmarks", review: "Review" } as Record<string, string>)[p.kind] ||
+      ""
+    );
   });
   return <span className="truncate text-[13px] font-semibold text-text-2">{name}</span>;
 }
@@ -142,7 +163,9 @@ function SessionBookmarks() {
         <MenuHeading>Bookmarks in this session</MenuHeading>
         {!mine.length && (
           <p className="m-0 px-2.5 pb-2 pt-0.5 text-[12.5px] text-text-3">
-            {sessionId ? "None yet. Bookmark a reply from the buttons under it." : "Send a message first: bookmarks belong to a saved session."}
+            {sessionId
+              ? "None yet. Bookmark a reply from the buttons under it."
+              : "Send a message first: bookmarks belong to a saved session."}
           </p>
         )}
         {mine.map((b) => (
@@ -186,7 +209,14 @@ function BotViewButtons() {
         const on = panel && right === "workbench" && active?.id === `p:/${v.view}`;
         return (
           <Tip key={v.view} label={v.label}>
-            <Button variant="ghost" size="icon" aria-label={v.label} aria-pressed={on} onClick={() => showBotView(v.view)} className={cn(on && "bg-surface-2 text-text")}>
+            <Button
+              variant="ghost"
+              size="icon"
+              aria-label={v.label}
+              aria-pressed={on}
+              onClick={() => showBotView(v.view)}
+              className={cn(on && "bg-surface-2 text-text")}
+            >
               {v.icon}
             </Button>
           </Tip>
@@ -205,10 +235,18 @@ function PanelButtons() {
   const session = useApp((s) => !!s.sessionId);
   const activity = useApp((s) => s.activityOpen);
   const bench = right === "workbench";
-  const benchLabel = !worker ? "Open a session to see its files and terminals" : `${bench ? "Hide" : "Show"} the side panel`;
+  const benchLabel = !worker
+    ? "Open a session to see its files and terminals"
+    : `${bench ? "Hide" : "Show"} the side panel`;
   return (
     <div className="flex items-center gap-0.5">
-      <Tip label={session ? `${activity ? "Hide" : "Show"} the activity panel (${shortcutLabel("activity", IS_MAC)})` : "The activity panel opens once the session starts, with its first message"}>
+      <Tip
+        label={
+          session
+            ? `${activity ? "Hide" : "Show"} the activity panel (${shortcutLabel("activity", IS_MAC)})`
+            : "The activity panel opens once the session starts, with its first message"
+        }
+      >
         {/* A disabled button gets no hover, so the tip sits on a wrapper. */}
         <span className="inline-flex">
           <Button
@@ -224,22 +262,24 @@ function PanelButtons() {
           </Button>
         </span>
       </Tip>
-      {bench && panel ? null : <Tip label={benchLabel}>
-        {/* A disabled button gets no hover, so the tip sits on a wrapper. */}
-        <span className="inline-flex">
-          <Button
-            variant="ghost"
-            size="icon"
-            aria-label="Side panel"
-            aria-pressed={bench}
-            disabled={!worker}
-            onClick={toggleWorkbench}
-            className={cn(bench && "bg-surface-2 text-text")}
-          >
-            <PanelRight />
-          </Button>
-        </span>
-      </Tip>}
+      {bench && panel ? null : (
+        <Tip label={benchLabel}>
+          {/* A disabled button gets no hover, so the tip sits on a wrapper. */}
+          <span className="inline-flex">
+            <Button
+              variant="ghost"
+              size="icon"
+              aria-label="Side panel"
+              aria-pressed={bench}
+              disabled={!worker}
+              onClick={toggleWorkbench}
+              className={cn(bench && "bg-surface-2 text-text")}
+            >
+              <PanelRight />
+            </Button>
+          </span>
+        </Tip>
+      )}
     </div>
   );
 }

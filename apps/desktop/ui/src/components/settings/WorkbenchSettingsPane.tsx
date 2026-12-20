@@ -33,7 +33,8 @@ interface WorkbenchSettings {
   studio?: StudioBlock;
 }
 
-const call = (action: string, args: Record<string, unknown>) => invoke<WorkbenchSettings>("workbench_settings", { action, args });
+const call = (action: string, args: Record<string, unknown>) =>
+  invoke<WorkbenchSettings>("workbench_settings", { action, args });
 
 // The server's own page on getting a key: the desktop app opens it in the browser, the web app in a new tab.
 async function openKeyPage(wb: string, m: ServerRow) {
@@ -43,18 +44,32 @@ async function openKeyPage(wb: string, m: ServerRow) {
     return;
   }
   try {
-    const r = await invoke<{ url: string; opened: boolean }>("workbench_settings", { action: "key_page", args: { workbench: wb, name: m.name } });
+    const r = await invoke<{ url: string; opened: boolean }>("workbench_settings", {
+      action: "key_page",
+      args: { workbench: wb, name: m.name },
+    });
     if (!r.opened) toast(`Open ${r.url} in your browser.`, 8000);
   } catch (e) {
     toast(String(e), 8000);
   }
 }
 
-function Server({ wb, m, busy, run }: { wb: string; m: ServerRow; busy: boolean; run: (action: string, args: Record<string, unknown>, done?: string) => Promise<boolean> }) {
+function Server({
+  wb,
+  m,
+  busy,
+  run,
+}: {
+  wb: string;
+  m: ServerRow;
+  busy: boolean;
+  run: (action: string, args: Record<string, unknown>, done?: string) => Promise<boolean>;
+}) {
   const [key, setKey] = useState("");
   const id = `wb-${wb}-${m.name}-key`;
   const save = () => {
-    if (key.trim()) void run("key", { name: m.name, key }, `Saved the API key for ${m.title}.`).then((ok) => ok && setKey(""));
+    if (key.trim())
+      void run("key", { name: m.name, key }, `Saved the API key for ${m.title}.`).then((ok) => ok && setKey(""));
   };
   return (
     <section className="flex flex-col">
@@ -67,7 +82,11 @@ function Server({ wb, m, busy, run }: { wb: string; m: ServerRow; busy: boolean;
           {m.api_key ? (
             <>
               <span className="font-code text-[12.5px] text-text-3">••••••••••••</span>
-              <Button size="sm" disabled={busy} onClick={() => void run("key", { name: m.name, key: "" }, `Removed the API key for ${m.title}.`)}>
+              <Button
+                size="sm"
+                disabled={busy}
+                onClick={() => void run("key", { name: m.name, key: "" }, `Removed the API key for ${m.title}.`)}
+              >
                 Remove
               </Button>
             </>
@@ -96,7 +115,11 @@ function Server({ wb, m, busy, run }: { wb: string; m: ServerRow; busy: boolean;
         </div>
       </div>
       {m.api_key_url && (
-        <button type="button" className="self-end pt-2 text-[12.5px] text-text-2 underline decoration-text-3 underline-offset-[3px] hover:text-text hover:decoration-text" onClick={() => void openKeyPage(wb, m)}>
+        <button
+          type="button"
+          className="self-end pt-2 text-[12.5px] text-text-2 underline decoration-text-3 underline-offset-[3px] hover:text-text hover:decoration-text"
+          onClick={() => void openKeyPage(wb, m)}
+        >
           How to get {/^[aeiou]/i.test(m.title) ? "an" : "a"} {m.title} API key
         </button>
       )}
@@ -104,7 +127,15 @@ function Server({ wb, m, busy, run }: { wb: string; m: ServerRow; busy: boolean;
   );
 }
 
-function Pick({ c, busy, run }: { c: ChoiceRow; busy: boolean; run: (action: string, args: Record<string, unknown>) => Promise<boolean> }) {
+function Pick({
+  c,
+  busy,
+  run,
+}: {
+  c: ChoiceRow;
+  busy: boolean;
+  run: (action: string, args: Record<string, unknown>) => Promise<boolean>;
+}) {
   return (
     <div className="flex min-h-[48px] items-center gap-3 border-b border-border py-2">
       <span className="w-[140px] shrink-0 font-semibold">{c.label}</span>
@@ -157,7 +188,8 @@ export function WorkbenchSettingsPane({ name }: { name: string }) {
 
   if (!data) return <p className="m-0 text-[12.5px] text-text-3">{error || "Loading…"}</p>;
   const choices = data.choices ?? [];
-  if (!data.mcp.length && !choices.length && !data.studio) return <p className="m-0 text-[12.5px] text-text-3">Nothing to set.</p>;
+  if (!data.mcp.length && !choices.length && !data.studio)
+    return <p className="m-0 text-[12.5px] text-text-3">Nothing to set.</p>;
   return (
     <div className="flex flex-col gap-2">
       {choices.length > 0 && (

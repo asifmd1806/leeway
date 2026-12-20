@@ -27,10 +27,16 @@ interface Ask {
 
 const useBrowser = create<{ ask: Ask | null }>(() => ({ ask: null }));
 
-export function chooseFolder(o: { host?: string | null; start?: string | null; title?: string }): Promise<string | null> {
+export function chooseFolder(o: {
+  host?: string | null;
+  start?: string | null;
+  title?: string;
+}): Promise<string | null> {
   return new Promise((done) => {
     useBrowser.getState().ask?.done(null);
-    useBrowser.setState({ ask: { host: o.host || null, start: o.start?.trim() || "", title: o.title || "Choose a folder", done } });
+    useBrowser.setState({
+      ask: { host: o.host || null, start: o.start?.trim() || "", title: o.title || "Choose a folder", done },
+    });
   });
 }
 
@@ -72,7 +78,12 @@ function Browser({ ask, onPick }: { ask: Ask; onPick: (path: string | null) => v
     setBusy(true);
     setError(null);
     try {
-      const l = await invoke<Listing>("browse_folder", { host: ask.host, path, hidden: opts.hidden ?? hidden, name: opts.name ?? null });
+      const l = await invoke<Listing>("browse_folder", {
+        host: ask.host,
+        path,
+        hidden: opts.hidden ?? hidden,
+        name: opts.name ?? null,
+      });
       setAt(l);
       setTyped(l.path);
       setPicked(null);
@@ -101,7 +112,12 @@ function Browser({ ask, onPick }: { ask: Ask; onPick: (path: string | null) => v
     <div className="flex flex-col gap-2.5">
       <div className="flex items-center gap-1.5">
         <Tip label="Up a folder">
-          <Button size="icon" aria-label="Up a folder" disabled={!at?.parent || busy} onClick={() => at?.parent && void go(at.parent)}>
+          <Button
+            size="icon"
+            aria-label="Up a folder"
+            disabled={!at?.parent || busy}
+            onClick={() => at?.parent && void go(at.parent)}
+          >
             <ArrowUp />
           </Button>
         </Tip>
@@ -139,7 +155,12 @@ function Browser({ ask, onPick }: { ask: Ask; onPick: (path: string | null) => v
         </Tip>
       </div>
 
-      <div ref={list} role="listbox" aria-label="Folders" className="h-[320px] overflow-y-auto rounded-sm border border-border-strong py-1">
+      <div
+        ref={list}
+        role="listbox"
+        aria-label="Folders"
+        className="h-[320px] overflow-y-auto rounded-sm border border-border-strong py-1"
+      >
         {error ? (
           <div className="flex flex-col items-start gap-2 px-3 py-2.5 text-[13px]">
             <span>{error}</span>
@@ -177,7 +198,11 @@ function Browser({ ask, onPick }: { ask: Ask; onPick: (path: string | null) => v
                     }
                   }}
                 />
-                <Button size="sm" disabled={!naming.trim() || busy} onClick={() => void go(at.path, { name: naming.trim() })}>
+                <Button
+                  size="sm"
+                  disabled={!naming.trim() || busy}
+                  onClick={() => void go(at.path, { name: naming.trim() })}
+                >
                   Make
                 </Button>
               </div>
@@ -205,8 +230,14 @@ function Browser({ ask, onPick }: { ask: Ask; onPick: (path: string | null) => v
                 <span className="truncate">{d}</span>
               </button>
             ))}
-            {!at.dirs.length && naming === null && <div className="px-3 py-2.5 text-[13px] text-text-2">No folders here.</div>}
-            {at.truncated && <div className="px-3 py-2 text-[12.5px] text-text-2">Only the first {at.dirs.length} folders are listed.</div>}
+            {!at.dirs.length && naming === null && (
+              <div className="px-3 py-2.5 text-[13px] text-text-2">No folders here.</div>
+            )}
+            {at.truncated && (
+              <div className="px-3 py-2 text-[12.5px] text-text-2">
+                Only the first {at.dirs.length} folders are listed.
+              </div>
+            )}
           </>
         )}
       </div>

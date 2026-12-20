@@ -11,7 +11,16 @@ import { INDEX, readLog, sideLabel, WORKTREE, type Commit, type Refs } from "@/s
 
 const PAGE = 50;
 
-export function RefPicker({ label, value, refs, onChange, local, narrow, inline, history }: {
+export function RefPicker({
+  label,
+  value,
+  refs,
+  onChange,
+  local,
+  narrow,
+  inline,
+  history,
+}: {
   label: string;
   narrow?: boolean; // for the side panel
   inline?: boolean; // the label beside the button, not above it, for a row of its own
@@ -58,11 +67,30 @@ export function RefPicker({ label, value, refs, onChange, local, narrow, inline,
   const typed = query.trim();
   const known = branches.some((b) => b.name === typed);
   const isBranch = branches.some((b) => b.name === value);
-  const icon = value === WORKTREE ? <HardDrive /> : value === INDEX ? <Layers /> : isBranch ? <GitBranch /> : <GitCommitHorizontal />;
+  const icon =
+    value === WORKTREE ? (
+      <HardDrive />
+    ) : value === INDEX ? (
+      <Layers />
+    ) : isBranch ? (
+      <GitBranch />
+    ) : (
+      <GitCommitHorizontal />
+    );
   return (
     <Popover.Root open={open} onOpenChange={setOpen}>
-      <div className={cn("flex min-w-0", inline ? "items-center gap-2" : "flex-col gap-0.5", narrow && !inline && "max-w-[200px] flex-1")}>
-        <span className={cn("text-[11px] font-semibold uppercase tracking-[.07em] text-text-3", inline && "w-9 shrink-0")}>{label}</span>
+      <div
+        className={cn(
+          "flex min-w-0",
+          inline ? "items-center gap-2" : "flex-col gap-0.5",
+          narrow && !inline && "max-w-[200px] flex-1",
+        )}
+      >
+        <span
+          className={cn("text-[11px] font-semibold uppercase tracking-[.07em] text-text-3", inline && "w-9 shrink-0")}
+        >
+          {label}
+        </span>
         <Popover.Trigger asChild>
           <button
             type="button"
@@ -90,14 +118,24 @@ export function RefPicker({ label, value, refs, onChange, local, narrow, inline,
               autoFocus
               value={query}
               onValueChange={setQuery}
-              placeholder={history ? "Find a branch or commit, or type a tag" : "Find a branch, or type a commit or tag"}
+              placeholder={
+                history ? "Find a branch or commit, or type a tag" : "Find a branch, or type a commit or tag"
+              }
               className="h-10 border-b border-border bg-transparent px-3 text-[13px] outline-none"
             />
             <Command.List className="min-h-0 flex-1 overflow-y-auto p-1">
-              <Command.Empty className="px-3 py-4 text-center text-[12.5px] text-text-3">{history ? "Nothing matches." : "No branch matches."}</Command.Empty>
+              <Command.Empty className="px-3 py-4 text-center text-[12.5px] text-text-3">
+                {history ? "Nothing matches." : "No branch matches."}
+              </Command.Empty>
               {local && (
                 <Command.Group heading="Uncommitted" className="review-group">
-                  <Item value={WORKTREE} current={value} onPick={pick} icon={<HardDrive />} hint={local.changed ? `${local.changed} changed` : "clean"}>
+                  <Item
+                    value={WORKTREE}
+                    current={value}
+                    onPick={pick}
+                    icon={<HardDrive />}
+                    hint={local.changed ? `${local.changed} changed` : "clean"}
+                  >
                     Working tree (committed, staged, unstaged and new files)
                   </Item>
                   <Item value={INDEX} current={value} onPick={pick} icon={<Layers />}>
@@ -118,9 +156,19 @@ export function RefPicker({ label, value, refs, onChange, local, narrow, inline,
                 return (
                   <Command.Group key={g} heading={g} className="review-group">
                     {list.map((b) => (
-                      <Item key={b.name} value={b.name} current={value} onPick={pick} icon={<GitBranch />} hint={ago(b.date)} sub={b.subject}>
+                      <Item
+                        key={b.name}
+                        value={b.name}
+                        current={value}
+                        onPick={pick}
+                        icon={<GitBranch />}
+                        hint={ago(b.date)}
+                        sub={b.subject}
+                      >
                         {b.name}
-                        {b.name === refs?.current && <span className="ml-1.5 text-[11px] text-text-3">checked out</span>}
+                        {b.name === refs?.current && (
+                          <span className="ml-1.5 text-[11px] text-text-3">checked out</span>
+                        )}
                       </Item>
                     ))}
                   </Command.Group>
@@ -161,7 +209,16 @@ export function RefPicker({ label, value, refs, onChange, local, narrow, inline,
   );
 }
 
-function Item({ value, current, onPick, icon, hint, sub, keywords, children }: {
+function Item({
+  value,
+  current,
+  onPick,
+  icon,
+  hint,
+  sub,
+  keywords,
+  children,
+}: {
   value: string;
   current: string;
   onPick: (v: string) => void;

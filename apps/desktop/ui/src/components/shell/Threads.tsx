@@ -49,7 +49,13 @@ export function StateDot({ state }: { state: string }) {
     <span
       className={cn(
         "size-[7px] shrink-0 rounded-full",
-        state === "working" || state === "starting" ? "animate-[pulse-dot_1.1s_ease-in-out_infinite] bg-text" : state === "waiting" ? "bg-text" : state === "failed" ? "border border-text" : "bg-border-strong",
+        state === "working" || state === "starting"
+          ? "animate-[pulse-dot_1.1s_ease-in-out_infinite] bg-text"
+          : state === "waiting"
+            ? "bg-text"
+            : state === "failed"
+              ? "border border-text"
+              : "bg-border-strong",
       )}
     />
   );
@@ -106,7 +112,12 @@ function ThreadRow({ t, word }: { t: ThreadInfo; word: string }) {
       <span className="flex min-w-0 flex-1 flex-col gap-0.5">
         <span className="flex items-baseline gap-2">
           <span className="truncate text-[13px] font-medium">{t.title || t.id}</span>
-          <span className={cn("ml-auto shrink-0 text-[11.5px] text-text-3", t.state === "waiting" && "font-semibold text-text")}>
+          <span
+            className={cn(
+              "ml-auto shrink-0 text-[11.5px] text-text-3",
+              t.state === "waiting" && "font-semibold text-text",
+            )}
+          >
             {t.complete ? "Complete" : threadState(t.state)}
           </span>
         </span>
@@ -225,7 +236,11 @@ export function WaitingRailButton({ expanded }: { expanded: boolean }) {
   const label = countLabel(list.length);
   return (
     <Menu>
-      <Tip label={expanded ? null : railTip("Waiting on you", list.length ? String(list.length) : undefined)} side="right" delay={RAIL_TIP_DELAY}>
+      <Tip
+        label={expanded ? null : railTip("Waiting on you", list.length ? String(list.length) : undefined)}
+        side="right"
+        delay={RAIL_TIP_DELAY}
+      >
         <MenuTrigger asChild>
           <Button variant="ghost" size="rail" aria-label={label} className={cn("relative", railButtonClass(expanded))}>
             <Hand />

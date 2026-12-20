@@ -29,14 +29,17 @@ export function MediaView() {
     void loadMedia();
   }, [projectId, folder]);
 
-  if (!projectId) return <Empty className="p-4">Media shows the footage, sound and pictures of a Studio project.</Empty>;
+  if (!projectId)
+    return <Empty className="p-4">Media shows the footage, sound and pictures of a Studio project.</Empty>;
   if (!media) return <Empty className="p-4">Loading…</Empty>;
   if (!media.length) return <Empty className="p-4">No footage, sound or pictures in this project yet.</Empty>;
   const row = media.find((m) => m.path === picked) || null;
   return (
     <div className="flex h-full min-h-0 flex-col">
       <div className="flex shrink-0 items-center gap-2 border-b border-border px-3 py-1.5">
-        <span className="min-w-0 truncate text-[12px] text-text-3">{edit ? `In ${edit.name}: ${media.filter((m) => m.used).length} of ${media.length}` : `${media.length} files`}</span>
+        <span className="min-w-0 truncate text-[12px] text-text-3">
+          {edit ? `In ${edit.name}: ${media.filter((m) => m.used).length} of ${media.length}` : `${media.length} files`}
+        </span>
         <span className="flex-1" />
         <Button size="sm" variant="outline" disabled={!row || !edit} onClick={() => row && void addToEdit(row.path)}>
           <Plus /> Add
@@ -54,7 +57,10 @@ export function MediaView() {
                 onContextMenu={() => setPicked(m.path)}
                 onDoubleClick={() => void addToEdit(m.path)}
                 onKeyDown={(e) => e.key === "Enter" && void addToEdit(m.path)}
-                className={cn("flex cursor-default items-center gap-3 border-b border-border px-3 py-2 outline-none", picked === m.path ? "bg-surface-2" : "hover:bg-surface-1")}
+                className={cn(
+                  "flex cursor-default items-center gap-3 border-b border-border px-3 py-2 outline-none",
+                  picked === m.path ? "bg-surface-2" : "hover:bg-surface-1",
+                )}
               >
                 <Thumb path={m.path} kind={m.kind} />
                 <div className="min-w-0 flex-1">
@@ -65,7 +71,10 @@ export function MediaView() {
               </div>
             </ContextMenu.Trigger>
             <ContextMenu.Portal>
-              <ContextMenu.Content collisionPadding={8} className="float z-40 flex min-w-[180px] flex-col rounded-md border border-border-strong bg-bg p-[5px] shadow-pop">
+              <ContextMenu.Content
+                collisionPadding={8}
+                className="float z-40 flex min-w-[180px] flex-col rounded-md border border-border-strong bg-bg p-[5px] shadow-pop"
+              >
                 <Item disabled={!edit} onSelect={() => void addToEdit(m.path)}>
                   <Plus /> Add to the edit
                 </Item>
@@ -104,16 +113,35 @@ const fps = (r: number) => String(Math.round(r * 1000) / 1000);
 export function Thumb({ path, kind, className }: { path: string; kind: string; className?: string }) {
   const project = useApp((s) => s.projectId) || "";
   const [broken, setBroken] = useState(false);
-  const box = cn("flex h-9 w-16 shrink-0 items-center justify-center overflow-hidden rounded-[3px] bg-surface-2 text-text-3 [&_svg]:size-4", className);
-  if (kind === "sound") return <span className={box}><Music /></span>;
-  if (broken || (kind !== "picture" && kind !== "video")) return <span className={box}><ImageIcon /></span>;
+  const box = cn(
+    "flex h-9 w-16 shrink-0 items-center justify-center overflow-hidden rounded-[3px] bg-surface-2 text-text-3 [&_svg]:size-4",
+    className,
+  );
+  if (kind === "sound")
+    return (
+      <span className={box}>
+        <Music />
+      </span>
+    );
+  if (broken || (kind !== "picture" && kind !== "video"))
+    return (
+      <span className={box}>
+        <ImageIcon />
+      </span>
+    );
   const src = projectMediaUrl(project, path);
   return (
     <span className={cn(box, "bg-black")}>
       {kind === "picture" ? (
         <img src={src} alt="" loading="lazy" onError={() => setBroken(true)} className="size-full object-cover" />
       ) : (
-        <video src={`${src}#t=0.5`} muted preload="metadata" onError={() => setBroken(true)} className="size-full object-cover" />
+        <video
+          src={`${src}#t=0.5`}
+          muted
+          preload="metadata"
+          onError={() => setBroken(true)}
+          className="size-full object-cover"
+        />
       )}
     </span>
   );

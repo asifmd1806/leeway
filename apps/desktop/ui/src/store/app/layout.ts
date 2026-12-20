@@ -14,7 +14,8 @@ const get = useApp.getState;
 
 export function showPage(page: Page | null) {
   const s = get();
-  if (page?.kind === "project" && !(s.page?.kind === "project" && s.page.id === page.id)) set({ showArchivedChats: false });
+  if (page?.kind === "project" && !(s.page?.kind === "project" && s.page.id === page.id))
+    set({ showArchivedChats: false });
   set({ page });
   if (page?.kind === "bookmarks") void loadBookmarks();
   if (!page) void seenIfViewing();

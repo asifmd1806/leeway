@@ -3,7 +3,15 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { shortcutClash, shortcutFrom, shortcutKeys, shortcutLabel, TALK_SHORTCUT } from "../src/lib/talkKeys.ts";
 
-const press = (key, code, mods = {}) => ({ key, code, ctrlKey: false, metaKey: false, altKey: false, shiftKey: false, ...mods });
+const press = (key, code, mods = {}) => ({
+  key,
+  code,
+  ctrlKey: false,
+  metaKey: false,
+  altKey: false,
+  shiftKey: false,
+  ...mods,
+});
 
 test("the default shows as the system shows it", () => {
   assert.deepEqual(shortcutKeys(TALK_SHORTCUT, true), ["⇧", "⌘", "L"]);

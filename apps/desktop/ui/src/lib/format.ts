@@ -58,7 +58,11 @@ function fmt(seconds: number, opts: Intl.DateTimeFormatOptions, timeZone?: strin
 
 // A scheduled run's time, the one way the window shows them all: "Thu, 10 Dec, 9:00 AM" (in the reader's locale).
 export function runTime(seconds: number, timeZone?: string): string {
-  return fmt(seconds, { weekday: "short", day: "numeric", month: "short", hour: "numeric", minute: "2-digit" }, timeZone);
+  return fmt(
+    seconds,
+    { weekday: "short", day: "numeric", month: "short", hour: "numeric", minute: "2-digit" },
+    timeZone,
+  );
 }
 
 // A time of day, "HH:MM", in the reader's locale: "9:00 AM" or "09:00".
@@ -106,7 +110,8 @@ export function parentDir(path: string): string {
 
 export const baseName = (p: string) => String(p).split(/[\\/]/).filter(Boolean).pop() || p;
 
-export const folderLabel = (f: Folder | null | undefined) => (!f ? "" : f.kind === "ssh" ? `${f.host}:${f.path}` : f.path);
+export const folderLabel = (f: Folder | null | undefined) =>
+  !f ? "" : f.kind === "ssh" ? `${f.host}:${f.path}` : f.path;
 
 // The key of a reply's text, the same as leeway_core::hooks::reply_key: FNV-1a over its UTF-16 code units.
 export function replyKey(text: string): string {
@@ -140,16 +145,27 @@ export function markdownToText(md: string): string {
       .replace(/^(\s*)[-*+]\s+\[( |x|X)\]\s+/, "$1- ")
       .replace(/^(\s*)[*+]\s+/, "$1- ")
       .replace(/!\[([^\]]*)\]\([^)]*\)/g, "$1")
-      .replace(/\[([^\]]+)\]\(([^)\s]+)[^)]*\)/g, (_, label: string, href: string) => (label === href ? href : `${label} (${href})`))
+      .replace(/\[([^\]]+)\]\(([^)\s]+)[^)]*\)/g, (_, label: string, href: string) =>
+        label === href ? href : `${label} (${href})`,
+      )
       .replace(/`([^`]+)`/g, "$1")
       .replace(/(\*\*|__)(?=\S)([\s\S]*?\S)\1/g, "$2")
       .replace(/(^|[^\w*])\*(?=\S)([^*\n]*?\S)\*(?!\w)/g, "$1$2")
       .replace(/(^|[^\w])_(?=\S)([^_\n]*?\S)_(?![\w])/g, "$1$2")
       .replace(/~~(?=\S)([\s\S]*?\S)~~/g, "$1");
-    if (/^\s*\|.*\|\s*$/.test(t)) t = t.trim().slice(1, -1).split("|").map((c) => c.trim()).join("\t");
+    if (/^\s*\|.*\|\s*$/.test(t))
+      t = t
+        .trim()
+        .slice(1, -1)
+        .split("|")
+        .map((c) => c.trim())
+        .join("\t");
     out.push(t);
   }
-  return out.join("\n").replace(/\n{3,}/g, "\n\n").trim();
+  return out
+    .join("\n")
+    .replace(/\n{3,}/g, "\n\n")
+    .trim();
 }
 
 export async function copyText(text: string): Promise<void> {

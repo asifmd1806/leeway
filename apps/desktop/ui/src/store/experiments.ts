@@ -10,7 +10,12 @@ import { toast } from "@/store/toast";
 
 export type XStatus = "planned" | "running" | "done" | "failed";
 export const STATUSES: XStatus[] = ["planned", "running", "done", "failed"];
-export const STATUS_LABEL: Record<XStatus, string> = { planned: "Planned", running: "Running", done: "Done", failed: "Failed" };
+export const STATUS_LABEL: Record<XStatus, string> = {
+  planned: "Planned",
+  running: "Running",
+  done: "Done",
+  failed: "Failed",
+};
 
 export interface Experiment {
   id: string;
@@ -43,7 +48,8 @@ export const useXp = create<Xp>(() => ({ list: null, project: "", error: null, p
 
 const project = () => useApp.getState().projectId || "";
 
-const xp = <T>(action: string, args: Record<string, unknown> = {}) => invoke<T>("experiments", { action, args: { project: project(), ...args } });
+const xp = <T>(action: string, args: Record<string, unknown> = {}) =>
+  invoke<T>("experiments", { action, args: { project: project(), ...args } });
 
 let gen = 0;
 export async function loadExperiments() {

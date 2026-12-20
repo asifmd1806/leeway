@@ -1,4 +1,36 @@
-import { Atom, Brain, Clapperboard, Download, Beaker, MessageSquare, ClipboardCheck, CalendarClock, BookOpen, Crosshair, File, FileAudio, FileImage, FileVideoCamera, Images, FileDiff, FileText, FlaskConical, FolderTree, Globe, GitBranch, GitCompareArrows, LayoutPanelLeft, Library, List, ListChecks, Plus, RotateCw, ShieldAlert, SquareTerminal, X } from "lucide-react";
+import {
+  Atom,
+  Brain,
+  Clapperboard,
+  Download,
+  Beaker,
+  MessageSquare,
+  ClipboardCheck,
+  CalendarClock,
+  BookOpen,
+  Crosshair,
+  File,
+  FileAudio,
+  FileImage,
+  FileVideoCamera,
+  Images,
+  FileDiff,
+  FileText,
+  FlaskConical,
+  FolderTree,
+  Globe,
+  GitBranch,
+  GitCompareArrows,
+  LayoutPanelLeft,
+  Library,
+  List,
+  ListChecks,
+  Plus,
+  RotateCw,
+  ShieldAlert,
+  SquareTerminal,
+  X,
+} from "lucide-react";
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from "react";
 import { FileDiffTab } from "@/components/review/FileDiffTab";
 import { ChangesView } from "@/components/review/ChangesView";
@@ -73,7 +105,11 @@ export function Facts({ rows, mono }: { rows: [string, ReactNode][]; mono?: bool
       {shown.map(([k, v]) => (
         <div key={k} className="contents">
           <span className="whitespace-nowrap text-text-3">{k}</span>
-          <span className={cn("min-w-0 text-text [overflow-wrap:anywhere]", mono && "font-code text-[11.5px] text-text-2")}>{v}</span>
+          <span
+            className={cn("min-w-0 text-text [overflow-wrap:anywhere]", mono && "font-code text-[11.5px] text-text-2")}
+          >
+            {v}
+          </span>
         </div>
       ))}
     </div>
@@ -146,7 +182,18 @@ function tabLook(t: Tab): { icon: ReactNode; label: string; tip: string; dirty?:
     case "file": {
       const name = t.doc.path.split("/").pop() || t.doc.path;
       const kind = mediaKind(name);
-      const icon = kind === "image" ? <FileImage /> : kind === "audio" ? <FileAudio /> : kind === "video" ? <FileVideoCamera /> : /\.(md|markdown|txt)$/i.test(name) ? <FileText /> : <File />;
+      const icon =
+        kind === "image" ? (
+          <FileImage />
+        ) : kind === "audio" ? (
+          <FileAudio />
+        ) : kind === "video" ? (
+          <FileVideoCamera />
+        ) : /\.(md|markdown|txt)$/i.test(name) ? (
+          <FileText />
+        ) : (
+          <File />
+        );
       return { icon, label: name, tip: t.doc.path, dirty: isDirty(t.doc) };
     }
     case "terminal":
@@ -207,7 +254,9 @@ export function WorkbenchPanel() {
     >
       <div className="flex h-full min-h-0">
         <div className="relative min-w-0 flex-1">
-          <FadeOnChange id={active?.id || ""}>{active ? <TabBody tab={active} /> : <NoTab kinds={kinds} />}</FadeOnChange>
+          <FadeOnChange id={active?.id || ""}>
+            {active ? <TabBody tab={active} /> : <NoTab kinds={kinds} />}
+          </FadeOnChange>
           <TerminalsLayer list={terms} shown={active?.kind === "terminal" ? active.term.id : null} />
         </div>
         <ViewStrip kinds={kinds} active={active} />
@@ -247,7 +296,9 @@ function TabStrip({ tabs, active, add }: { tabs: Tab[]; active: Tab | null; add:
   // Bring the tab shown into view when it changes.
   useEffect(() => {
     if (!active) return;
-    row.current?.querySelector(`[data-tab="${CSS.escape(active.id)}"]`)?.scrollIntoView({ block: "nearest", inline: "nearest" });
+    row.current
+      ?.querySelector(`[data-tab="${CSS.escape(active.id)}"]`)
+      ?.scrollIntoView({ block: "nearest", inline: "nearest" });
   }, [active?.id]);
   return (
     <div className="relative flex min-w-0 flex-1 items-center gap-0.5">
@@ -288,7 +339,13 @@ function Tabs({ row, tabs, active }: { row: RefObject<HTMLDivElement | null>; ta
       <div aria-hidden className="pointer-events-none invisible absolute inset-0 overflow-hidden">
         <div ref={names} className="flex w-max gap-0.5">
           {tabs.map((t, i) => (
-            <div key={t.id} className={cn("flex h-7 items-center gap-1.5 whitespace-nowrap pl-2 text-[12.5px] font-medium [&>svg]:size-3.5", t.id === active?.id ? "pr-1" : "pr-2")}>
+            <div
+              key={t.id}
+              className={cn(
+                "flex h-7 items-center gap-1.5 whitespace-nowrap pl-2 text-[12.5px] font-medium [&>svg]:size-3.5",
+                t.id === active?.id ? "pr-1" : "pr-2",
+              )}
+            >
               {tabLook(t).icon}
               <span>{labels[i]}</span>
               {t.id === active?.id && <span className="size-4" />}
@@ -330,30 +387,56 @@ function Tabs({ row, tabs, active }: { row: RefObject<HTMLDivElement | null>; ta
                   "group/tab relative flex h-7 max-w-[160px] cursor-pointer select-none items-center gap-1.5 rounded-sm pl-2 text-[12.5px] font-medium text-text-2 hover:bg-surface-2 [&>svg]:size-3.5 [&>svg]:shrink-0",
                   // The shown tab keeps its name whole; the others give way first, down to a few letters and an
                   // ellipsis, before the row has to scroll.
-                  on ? cn("shrink-0 bg-surface-2 text-text", fixed ? "pr-2" : "pr-1") : iconOnly ? cn("shrink-0", look.dirty ? "pr-1" : "pr-2") : cn("min-w-[84px] shrink", look.dirty ? "pr-1" : "pr-2"),
+                  on
+                    ? cn("shrink-0 bg-surface-2 text-text", fixed ? "pr-2" : "pr-1")
+                    : iconOnly
+                      ? cn("shrink-0", look.dirty ? "pr-1" : "pr-2")
+                      : cn("min-w-[84px] shrink", look.dirty ? "pr-1" : "pr-2"),
                 )}
               >
                 {look.icon}
-                <span className={cn("flex min-w-0", iconOnly && "hidden", t.kind === "terminal" && t.term.exited !== undefined && "text-text-3 line-through decoration-text-3/60")}>
+                <span
+                  className={cn(
+                    "flex min-w-0",
+                    iconOnly && "hidden",
+                    t.kind === "terminal" &&
+                      t.term.exited !== undefined &&
+                      "text-text-3 line-through decoration-text-3/60",
+                  )}
+                >
                   <span className="truncate">{look.label}</span>
                   {num && <span className="shrink-0 whitespace-pre">{num}</span>}
                 </span>
-                {fixed ? null : <button
-                  type="button"
-                  aria-label={`Close ${look.label}${num}`}
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    void closeTab(t.id);
-                  }}
-                  // A tab that isn't shown keeps no room for its close button: it shows over the name's end on hover.
-                  className={cn(
-                    "size-4 shrink-0 place-items-center rounded-sm text-text-3 hover:bg-surface hover:text-text [&_svg]:size-3",
-                    on || look.dirty ? "grid" : iconOnly ? "hidden" : "absolute right-1 hidden bg-surface-2 group-hover/tab:grid group-focus-visible/tab:grid",
-                  )}
-                >
-                  {look.dirty ? <span className="size-1.5 rounded-full bg-text group-hover/tab:hidden" aria-label="unsaved" /> : null}
-                  <X className={cn(look.dirty ? "hidden group-hover/tab:block" : "opacity-0 group-hover/tab:opacity-100 group-aria-selected/tab:opacity-100")} />
-                </button>}
+                {fixed ? null : (
+                  <button
+                    type="button"
+                    aria-label={`Close ${look.label}${num}`}
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      void closeTab(t.id);
+                    }}
+                    // A tab that isn't shown keeps no room for its close button: it shows over the name's end on hover.
+                    className={cn(
+                      "size-4 shrink-0 place-items-center rounded-sm text-text-3 hover:bg-surface hover:text-text [&_svg]:size-3",
+                      on || look.dirty
+                        ? "grid"
+                        : iconOnly
+                          ? "hidden"
+                          : "absolute right-1 hidden bg-surface-2 group-hover/tab:grid group-focus-visible/tab:grid",
+                    )}
+                  >
+                    {look.dirty ? (
+                      <span className="size-1.5 rounded-full bg-text group-hover/tab:hidden" aria-label="unsaved" />
+                    ) : null}
+                    <X
+                      className={cn(
+                        look.dirty
+                          ? "hidden group-hover/tab:block"
+                          : "opacity-0 group-hover/tab:opacity-100 group-aria-selected/tab:opacity-100",
+                      )}
+                    />
+                  </button>
+                )}
               </div>
             </Tip>
           );
@@ -381,7 +464,9 @@ function NewViewMenu({ kinds }: { kinds: ViewKind[] }) {
             {i > 0 && kinds[i - 1].workbench.name !== k.workbench.name && <MenuSep />}
             <MenuItem onSelect={() => void openView(k, true)}>
               {viewIcon(k.view, k.panel)}
-              <span className="flex-1">{k.view === "terminal" ? "New terminal" : k.view === "browser" ? "New browser tab" : k.title}</span>
+              <span className="flex-1">
+                {k.view === "terminal" ? "New terminal" : k.view === "browser" ? "New browser tab" : k.title}
+              </span>
               {k.view === "terminal" && <span className="text-[11.5px] text-text-3">{TERMINAL_KEY}</span>}
             </MenuItem>
           </div>
@@ -393,7 +478,9 @@ function NewViewMenu({ kinds }: { kinds: ViewKind[] }) {
 
 // A view's tip with its key, for the views that have one: "Files (Ctrl+Shift+E)".
 function keyed(tip: string, view: string): string {
-  return view === "files" || view === "browser" || view === "terminal" ? `${tip} (${shortcutLabel(view, IS_MAC)})` : tip;
+  return view === "files" || view === "browser" || view === "terminal"
+    ? `${tip} (${shortcutLabel(view, IS_MAC)})`
+    : tip;
 }
 
 // The strip of icons down the panel's right edge: one per view, each opening its tab (or showing it when it is
@@ -401,9 +488,30 @@ function keyed(tip: string, view: string): string {
 function ViewStrip({ kinds, active }: { kinds: ViewKind[]; active: Tab | null }) {
   if (!kinds.length) return null;
   return (
-    <nav aria-label="Views" className="flex w-10 shrink-0 flex-col items-center gap-1 overflow-y-auto border-l border-border py-2">
+    <nav
+      aria-label="Views"
+      className="flex w-10 shrink-0 flex-col items-center gap-1 overflow-y-auto border-l border-border py-2"
+    >
       {kinds.map((k, i) => {
-        const on = !!active && (active.kind === "panel" ? active.id === k.id : active.kind === "terminal" ? k.view === "terminal" : active.kind === "browser" ? k.view === "browser" : active.kind === "diff" ? k.view === "review" : active.kind === "artifact" ? k.view === "artifacts" : active.kind === "paper" ? k.view === "library" : active.kind === "experiment" ? k.view === "experiments" : active.kind === "chat" ? false : k.view === "files");
+        const on =
+          !!active &&
+          (active.kind === "panel"
+            ? active.id === k.id
+            : active.kind === "terminal"
+              ? k.view === "terminal"
+              : active.kind === "browser"
+                ? k.view === "browser"
+                : active.kind === "diff"
+                  ? k.view === "review"
+                  : active.kind === "artifact"
+                    ? k.view === "artifacts"
+                    : active.kind === "paper"
+                      ? k.view === "library"
+                      : active.kind === "experiment"
+                        ? k.view === "experiments"
+                        : active.kind === "chat"
+                          ? false
+                          : k.view === "files");
         const newBench = i > 0 && kinds[i - 1].workbench.name !== k.workbench.name;
         const label = k.view === "terminal" ? "Terminal" : k.title;
         return (
@@ -434,14 +542,18 @@ function NoTab({ kinds }: { kinds: ViewKind[] }) {
     <nav aria-label="Open a view" className="flex flex-col gap-0.5 p-2">
       {kinds.map((k, i) => (
         <div key={k.id} className="contents">
-          {i > 0 && kinds[i - 1].workbench.name !== k.workbench.name && <div aria-hidden className="mx-2 my-1 border-t border-border" />}
+          {i > 0 && kinds[i - 1].workbench.name !== k.workbench.name && (
+            <div aria-hidden className="mx-2 my-1 border-t border-border" />
+          )}
           <button
             type="button"
             onClick={() => void openView(k, k.view === "terminal" || k.view === "browser")}
             className="flex h-8 items-center gap-2.5 rounded-sm px-2.5 text-left text-[13px] text-text-2 outline-none hover:bg-surface-2 hover:text-text focus-visible:ring-2 focus-visible:ring-text [&>svg]:size-4 [&>svg]:shrink-0"
           >
             {viewIcon(k.view, k.panel)}
-            <span className="truncate">{k.view === "terminal" ? "New terminal" : k.view === "browser" ? "New browser tab" : k.title}</span>
+            <span className="truncate">
+              {k.view === "terminal" ? "New terminal" : k.view === "browser" ? "New browser tab" : k.title}
+            </span>
           </button>
         </div>
       ))}
@@ -485,12 +597,52 @@ function ViewBody({ kind }: { kind: ViewKind }) {
     </p>
   );
   if (kind.view.startsWith("bot-")) return <BotViewBody view={kind.view} />;
-  if (kind.view === "files" || kind.view === "review" || kind.view === "artifacts" || kind.view === "schedules" || kind.view === "library" || kind.view === "experiments" || kind.view === "engagement" || kind.view === "assessments" || kind.view === "reports" || kind.view === "vulns" || kind.view === "edit" || kind.view === "media" || kind.view === "exports") {
+  if (
+    kind.view === "files" ||
+    kind.view === "review" ||
+    kind.view === "artifacts" ||
+    kind.view === "schedules" ||
+    kind.view === "library" ||
+    kind.view === "experiments" ||
+    kind.view === "engagement" ||
+    kind.view === "assessments" ||
+    kind.view === "reports" ||
+    kind.view === "vulns" ||
+    kind.view === "edit" ||
+    kind.view === "media" ||
+    kind.view === "exports"
+  ) {
     return (
       <div className="flex h-full min-h-0 flex-col">
         {note}
         <div className="min-h-0 flex-1">
-          {kind.view === "files" ? <FilesView /> : kind.view === "artifacts" ? <ArtifactsView /> : kind.view === "schedules" ? <SchedulesView /> : kind.view === "library" ? <LibraryView /> : kind.view === "experiments" ? <ExperimentsView /> : kind.view === "engagement" ? <EngagementView /> : kind.view === "assessments" ? <AssessmentsView /> : kind.view === "reports" ? <ReportsView /> : kind.view === "vulns" ? <VulnsView /> : kind.view === "edit" ? <EditView /> : kind.view === "media" ? <MediaView /> : kind.view === "exports" ? <ExportsView /> : <ChangesView />}
+          {kind.view === "files" ? (
+            <FilesView />
+          ) : kind.view === "artifacts" ? (
+            <ArtifactsView />
+          ) : kind.view === "schedules" ? (
+            <SchedulesView />
+          ) : kind.view === "library" ? (
+            <LibraryView />
+          ) : kind.view === "experiments" ? (
+            <ExperimentsView />
+          ) : kind.view === "engagement" ? (
+            <EngagementView />
+          ) : kind.view === "assessments" ? (
+            <AssessmentsView />
+          ) : kind.view === "reports" ? (
+            <ReportsView />
+          ) : kind.view === "vulns" ? (
+            <VulnsView />
+          ) : kind.view === "edit" ? (
+            <EditView />
+          ) : kind.view === "media" ? (
+            <MediaView />
+          ) : kind.view === "exports" ? (
+            <ExportsView />
+          ) : (
+            <ChangesView />
+          )}
         </div>
       </div>
     );
@@ -505,7 +657,11 @@ function ViewBody({ kind }: { kind: ViewKind }) {
           w.panels.map((p) => (
             <section key={p.id} className="flex flex-col gap-1.5">
               <h3 className="m-0 text-[11px] font-semibold uppercase tracking-[.07em] text-text-3">{p.title}</h3>
-              {APP_VIEWS.includes(p.view) ? <Empty>Open {p.title} from the + menu.</Empty> : <CommandPanel workbench={w.name} panel={p.id} view={p.view} />}
+              {APP_VIEWS.includes(p.view) ? (
+                <Empty>Open {p.title} from the + menu.</Empty>
+              ) : (
+                <CommandPanel workbench={w.name} panel={p.id} view={p.view} />
+              )}
             </section>
           ))
         )}
@@ -529,7 +685,12 @@ function CommandPanel({ workbench, panel, view }: { workbench: string; panel: st
   const key = panelKey(workbench, panel);
   const data = useWb((s) => s.data[key]) as Record<string, unknown> | string | undefined;
   const error = useWb((s) => s.errors[key]);
-  if (error) return <p className="m-0 whitespace-pre-wrap rounded-sm border border-border-strong px-2.5 py-2 font-code text-[11.5px]">{error}</p>;
+  if (error)
+    return (
+      <p className="m-0 whitespace-pre-wrap rounded-sm border border-border-strong px-2.5 py-2 font-code text-[11.5px]">
+        {error}
+      </p>
+    );
   if (data == null) return <Empty>Loading…</Empty>;
   if (view === "structure") return <StructureView data={data as StructureData} pkey={key} />;
   if (view === "markdown") return <MarkdownView data={data} />;
@@ -569,7 +730,13 @@ function Diff({ text }: { text: string }) {
             key={i}
             className={cn(
               "block min-h-[1.5em] whitespace-pre-wrap",
-              line.startsWith("@@") ? "italic text-text-3" : line.startsWith("+") ? "bg-surface-2 text-text" : line.startsWith("-") ? "text-text-3 line-through decoration-border-strong" : "text-text-2",
+              line.startsWith("@@")
+                ? "italic text-text-3"
+                : line.startsWith("+")
+                  ? "bg-surface-2 text-text"
+                  : line.startsWith("-")
+                    ? "text-text-3 line-through decoration-border-strong"
+                    : "text-text-2",
             )}
           >
             {line}
@@ -581,7 +748,9 @@ function Diff({ text }: { text: string }) {
 
 function StatusDot({ status }: { status?: string }) {
   const s = status && ["ok", "fail", "running"].includes(status) ? status : null;
-  return <span className={cn("wb-dot", s)} title={s ? { ok: "Done", fail: "Failed", running: "Running" }[s] : undefined} />;
+  return (
+    <span className={cn("wb-dot", s)} title={s ? { ok: "Done", fail: "Failed", running: "Running" }[s] : undefined} />
+  );
 }
 
 function ListRow({ it, pkey, review }: { it: ListItem; pkey: string; review?: DiffSpec }) {
@@ -636,7 +805,13 @@ function ListRow({ it, pkey, review }: { it: ListItem; pkey: string; review?: Di
       </div>
       <Reveal open={open}>
         {it.format === "diff" && review && it.review?.path ? (
-          <ReviewDiff path={it.review.path} oldPath={it.review.old_path} text={it.body} diff={review} className="border-t border-border" />
+          <ReviewDiff
+            path={it.review.path}
+            oldPath={it.review.old_path}
+            text={it.body}
+            diff={review}
+            className="border-t border-border"
+          />
         ) : it.format === "diff" ? (
           <Diff text={it.body} />
         ) : (
@@ -736,7 +911,9 @@ const plddtColor = (b: number) => PLDDT_BANDS.find((x) => b >= x.min)!.color;
 
 function StructureView({ data, pkey }: { data: StructureData; pkey: string }) {
   const picked = useWb((s) => s.picked[pkey]);
-  const list = Array.isArray(data.structures) ? data.structures.filter((s) => Array.isArray(s.atoms) && s.atoms.length) : [];
+  const list = Array.isArray(data.structures)
+    ? data.structures.filter((s) => Array.isArray(s.atoms) && s.atoms.length)
+    : [];
   if (!list.length) return <Empty>{String(data.empty || "No structures yet.")}</Empty>;
   const name = list.some((s) => s.name === picked) ? picked : list[0].name;
   const s = list.find((x) => x.name === name)!;
@@ -749,7 +926,10 @@ function StructureView({ data, pkey }: { data: StructureData; pkey: string }) {
           size="sm"
           value={name}
           onChange={(v) => pickStructure(pkey, v)}
-          options={list.map((x) => ({ value: x.name, label: x.title && x.title !== x.name ? `${x.title} (${x.name})` : x.name }))}
+          options={list.map((x) => ({
+            value: x.name,
+            label: x.title && x.title !== x.name ? `${x.title} (${x.name})` : x.name,
+          }))}
         />
       ) : (
         <div className="text-[13px] font-semibold">{s.title || s.name}</div>
@@ -772,8 +952,16 @@ function StructureView({ data, pkey }: { data: StructureData; pkey: string }) {
             ["Source", s.source],
             ["Residues", sum.residues],
             ["Chains", (sum.chains || []).join(", ")],
-            ["Mean pLDDT", sum.mean_plddt != null ? `${sum.mean_plddt} (${Math.round(100 * (sum.share_below_70 || 0))}% below 70)` : null],
-            ["Low confidence", sum.low_confidence ? (sum.low_confidence.length ? sum.low_confidence.join(", ") : "none") : null],
+            [
+              "Mean pLDDT",
+              sum.mean_plddt != null
+                ? `${sum.mean_plddt} (${Math.round(100 * (sum.share_below_70 || 0))}% below 70)`
+                : null,
+            ],
+            [
+              "Low confidence",
+              sum.low_confidence ? (sum.low_confidence.length ? sum.low_confidence.join(", ") : "none") : null,
+            ],
             ["Radius of gyration", sum.radius_of_gyration != null ? `${sum.radius_of_gyration} Å` : null],
           ]}
         />
@@ -805,8 +993,17 @@ function Viewer({ s }: { s: Structure }) {
   }, [s, theme]);
   return (
     <div className="relative rounded-sm border border-border bg-bg">
-      <canvas ref={canvas} role="img" aria-label={`${s.title || s.name}: alpha-carbon trace`} className="block h-[280px] w-full cursor-grab touch-none active:cursor-grabbing" />
-      <div ref={tip} hidden className="pointer-events-none absolute whitespace-nowrap rounded bg-text px-1.5 py-0.5 font-code text-[11px] text-bg" />
+      <canvas
+        ref={canvas}
+        role="img"
+        aria-label={`${s.title || s.name}: alpha-carbon trace`}
+        className="block h-[280px] w-full cursor-grab touch-none active:cursor-grabbing"
+      />
+      <div
+        ref={tip}
+        hidden
+        className="pointer-events-none absolute whitespace-nowrap rounded bg-text px-1.5 py-0.5 font-code text-[11px] text-bg"
+      />
     </div>
   );
 }

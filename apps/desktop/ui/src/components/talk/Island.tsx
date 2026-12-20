@@ -33,7 +33,7 @@ interface Start {
 export function Island() {
   const phase = useTalk((s) => s.phase);
   // The bot is answering: the panel grows for its reply.
-  const turn = useTalk((s) => (s.phase === "live" && !!s.saying && !s.hearing));
+  const turn = useTalk((s) => s.phase === "live" && !!s.saying && !s.hearing);
   const [ending, setEnding] = useState(false);
   const [style, setStyle] = useState<PanelStyle>(IS_MAC ? "notch" : "rounded");
   const [place, setPlace] = useState<PanelPlace>("top-centre");
@@ -77,7 +77,9 @@ export function Island() {
     if (!el || !all) return;
     const fit = () => {
       const width = Math.ceil(el.getBoundingClientRect().width) + 2 * EARS;
-      void invoke("island_fit", { width, height: Math.ceil(all.getBoundingClientRect().height) }).catch(() => undefined);
+      void invoke("island_fit", { width, height: Math.ceil(all.getBoundingClientRect().height) }).catch(
+        () => undefined,
+      );
     };
     const ro = new ResizeObserver(fit);
     ro.observe(el);
@@ -97,7 +99,11 @@ export function Island() {
 
   return (
     // The rounded panel's shadow needs room below it (above it at the bottom).
-    <div ref={whole} className={cn("flex justify-center", rounded && (top ? "pb-2" : "pt-2"))} style={{ paddingInline: EARS }}>
+    <div
+      ref={whole}
+      className={cn("flex justify-center", rounded && (top ? "pb-2" : "pt-2"))}
+      style={{ paddingInline: EARS }}
+    >
       <div
         ref={shape}
         style={{ width }}
@@ -108,7 +114,10 @@ export function Island() {
           small
             ? "flex h-7 items-center gap-1.5 rounded-full pl-[5px] pr-1"
             : bar
-              ? cn("flex h-7 items-center justify-between px-2.5", notch ? (top ? "rounded-b-[12px]" : "rounded-t-[12px]") : "rounded-[14px]")
+              ? cn(
+                  "flex h-7 items-center justify-between px-2.5",
+                  notch ? (top ? "rounded-b-[12px]" : "rounded-t-[12px]") : "rounded-[14px]",
+                )
               : notch
                 ? top
                   ? cn("rounded-b-[18px] px-2.5 pb-2", IS_MAC ? "pt-[38px]" : "pt-2")

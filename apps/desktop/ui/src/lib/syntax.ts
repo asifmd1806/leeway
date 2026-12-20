@@ -8,7 +8,8 @@ export type Cls = "tok-k" | "tok-c" | "tok-s" | "tok-n" | null;
 export type Tok = [text: string, cls: Cls];
 
 // Where a line starts: outside everything, or inside a block comment, a string or a fenced code block.
-export type State = null | { in: "c"; close: string } | { in: "s"; close: string; esc: boolean } | { in: "fence"; close: string };
+export type State =
+  null | { in: "c"; close: string } | { in: "s"; close: string; esc: boolean } | { in: "fence"; close: string };
 
 interface Str {
   open: string;
@@ -59,7 +60,12 @@ const SLASH = { line: ["//"], block: [["/*", "*/"]] as [string, string][] };
 const LANGS: Record<string, Lang> = {
   rust: lang("Rust", {
     ...SLASH,
-    strings: [{ open: 'r#"', close: '"#', esc: false, multi: true }, { open: 'b"', close: '"', esc: true, multi: true }, dq(true), sq()],
+    strings: [
+      { open: 'r#"', close: '"#', esc: false, multi: true },
+      { open: 'b"', close: '"', esc: true, multi: true },
+      dq(true),
+      sq(),
+    ],
     charQuote: true,
     keywords: words(
       "as async await break const continue crate dyn else enum extern false fn for if impl in let loop match mod move mut " +
@@ -116,19 +122,39 @@ const LANGS: Record<string, Lang> = {
     keyBefore: /^(\s*)([A-Za-z0-9_.\-"']+)(?=\s*=)/,
     section: true,
   }),
-  ini: lang("INI", { line: ["#", ";"], strings: [dq()], keywords: words("true false yes no on off"), keyBefore: /^(\s*)([^=\s;#[][^=]*?)(?=\s*=)/, section: true }),
+  ini: lang("INI", {
+    line: ["#", ";"],
+    strings: [dq()],
+    keywords: words("true false yes no on off"),
+    keyBefore: /^(\s*)([^=\s;#[][^=]*?)(?=\s*=)/,
+    section: true,
+  }),
   yaml: lang("YAML", {
     line: ["#"],
     strings: [dq(), { open: "'", close: "'", esc: false, multi: false }],
     keywords: words("true false null yes no on off ~"),
     keyBefore: /^(\s*-?\s*)([^\s#:"'][^#:]*?)(?=:(\s|$))/,
   }),
-  css: lang("CSS", { block: [["/*", "*/"]], line: [], strings: [dq(), sq()], keywords: words("important inherit initial unset none auto"), at: true }),
-  scss: lang("SCSS", { ...SLASH, strings: [dq(), sq()], keywords: words("important inherit initial unset none auto"), at: true }),
+  css: lang("CSS", {
+    block: [["/*", "*/"]],
+    line: [],
+    strings: [dq(), sq()],
+    keywords: words("important inherit initial unset none auto"),
+    at: true,
+  }),
+  scss: lang("SCSS", {
+    ...SLASH,
+    strings: [dq(), sq()],
+    keywords: words("important inherit initial unset none auto"),
+    at: true,
+  }),
   html: lang("HTML", { block: [["<!--", "-->"]], strings: [dq(), sq()], tags: true }),
   shell: lang("Shell", {
     line: ["#"],
-    strings: [{ open: '"', close: '"', esc: true, multi: true }, { open: "'", close: "'", esc: false, multi: true }],
+    strings: [
+      { open: '"', close: '"', esc: true, multi: true },
+      { open: "'", close: "'", esc: false, multi: true },
+    ],
     keywords: words(
       "if then else elif fi for while until do done case esac in function return local export readonly set unset shift " +
         "exit echo source alias cd test true false",
@@ -152,7 +178,9 @@ const LANGS: Record<string, Lang> = {
     line: ["--"],
     block: [["--[[", "]]"]],
     strings: [{ open: "[[", close: "]]", esc: false, multi: true }, dq(), sq()],
-    keywords: words("and break do else elseif end false for function goto if in local nil not or repeat return then true until while"),
+    keywords: words(
+      "and break do else elseif end false for function goto if in local nil not or repeat return then true until while",
+    ),
   }),
   ruby: lang("Ruby", {
     line: ["#"],
@@ -163,31 +191,90 @@ const LANGS: Record<string, Lang> = {
     ),
   }),
   markdown: lang("Markdown", { markdown: true }),
-  make: lang("Makefile", { line: ["#"], strings: [dq(), sq()], keywords: words("ifeq ifneq ifdef ifndef else endif include define endef export"), vars: true }),
+  make: lang("Makefile", {
+    line: ["#"],
+    strings: [dq(), sq()],
+    keywords: words("ifeq ifneq ifdef ifndef else endif include define endef export"),
+    vars: true,
+  }),
   text: lang("Text", {}),
 };
 
 const EXT: Record<string, string> = {
   rs: "rust",
-  ts: "ts", tsx: "ts", mts: "ts", cts: "ts",
-  js: "js", jsx: "js", mjs: "js", cjs: "js",
-  py: "python", pyi: "python",
+  ts: "ts",
+  tsx: "ts",
+  mts: "ts",
+  cts: "ts",
+  js: "js",
+  jsx: "js",
+  mjs: "js",
+  cjs: "js",
+  py: "python",
+  pyi: "python",
   go: "go",
-  c: "c", h: "c", cc: "c", cpp: "c", cxx: "c", hpp: "c", hh: "c", m: "c", mm: "c", zig: "c", glsl: "c", wgsl: "c", proto: "c",
-  java: "java", kt: "java", kts: "java", swift: "java", cs: "java", scala: "java", dart: "java", groovy: "java", gradle: "java",
-  json: "json", jsonl: "json", geojson: "json", lock: "json",
-  jsonc: "jsonc", json5: "jsonc",
+  c: "c",
+  h: "c",
+  cc: "c",
+  cpp: "c",
+  cxx: "c",
+  hpp: "c",
+  hh: "c",
+  m: "c",
+  mm: "c",
+  zig: "c",
+  glsl: "c",
+  wgsl: "c",
+  proto: "c",
+  java: "java",
+  kt: "java",
+  kts: "java",
+  swift: "java",
+  cs: "java",
+  scala: "java",
+  dart: "java",
+  groovy: "java",
+  gradle: "java",
+  json: "json",
+  jsonl: "json",
+  geojson: "json",
+  lock: "json",
+  jsonc: "jsonc",
+  json5: "jsonc",
   toml: "toml",
-  ini: "ini", cfg: "ini", conf: "ini", properties: "ini", editorconfig: "ini",
-  yaml: "yaml", yml: "yaml",
+  ini: "ini",
+  cfg: "ini",
+  conf: "ini",
+  properties: "ini",
+  editorconfig: "ini",
+  yaml: "yaml",
+  yml: "yaml",
   css: "css",
-  scss: "scss", less: "scss", sass: "scss",
-  html: "html", htm: "html", xml: "html", svg: "html", vue: "html", svelte: "html", plist: "html",
-  sh: "shell", bash: "shell", zsh: "shell", fish: "shell", ksh: "shell", env: "shell", ps1: "shell",
+  scss: "scss",
+  less: "scss",
+  sass: "scss",
+  html: "html",
+  htm: "html",
+  xml: "html",
+  svg: "html",
+  vue: "html",
+  svelte: "html",
+  plist: "html",
+  sh: "shell",
+  bash: "shell",
+  zsh: "shell",
+  fish: "shell",
+  ksh: "shell",
+  env: "shell",
+  ps1: "shell",
   sql: "sql",
   lua: "lua",
-  rb: "ruby", rake: "ruby", gemspec: "ruby",
-  md: "markdown", markdown: "markdown", mdx: "markdown",
+  rb: "ruby",
+  rake: "ruby",
+  gemspec: "ruby",
+  md: "markdown",
+  markdown: "markdown",
+  mdx: "markdown",
   mk: "make",
 };
 
@@ -220,7 +307,8 @@ export function languageOf(path: string): Lang {
 }
 
 const IDENT = /[A-Za-z_$][\w$?]*/y;
-const NUMBER = /(?:0[xX][0-9a-fA-F_]+|0[bB][01_]+|0[oO][0-7_]+|\d[\d_]*(?:\.\d[\d_]*)?(?:[eE][+-]?\d+)?)(?:[a-zA-Z%]+\d*)?/y;
+const NUMBER =
+  /(?:0[xX][0-9a-fA-F_]+|0[bB][01_]+|0[oO][0-7_]+|\d[\d_]*(?:\.\d[\d_]*)?(?:[eE][+-]?\d+)?)(?:[a-zA-Z%]+\d*)?/y;
 const CHAR_LIT = /'(?:\\(?:u\{[0-9a-fA-F]+\}|x[0-9a-fA-F]{2}|.)|[^'\\])'/y;
 const FENCE = /^(\s*)(`{3,}|~{3,})/;
 
@@ -245,7 +333,8 @@ function closeOf(line: string, from: number, close: string, esc: boolean): numbe
 function markdownLine(line: string, state: State): { toks: Tok[]; state: State } {
   if (state && state.in === "fence") {
     const m = FENCE.exec(line);
-    if (m && m[2][0] === state.close[0] && m[2].length >= state.close.length && !line.slice(m[0].length).trim()) return { toks: [[line, "tok-c"]], state: null };
+    if (m && m[2][0] === state.close[0] && m[2].length >= state.close.length && !line.slice(m[0].length).trim())
+      return { toks: [[line, "tok-c"]], state: null };
     return { toks: [[line, "tok-s"]], state };
   }
   const f = FENCE.exec(line);
@@ -336,7 +425,10 @@ export function tokenizeLine(line: string, lang: Lang, state: State): { toks: To
   let inTag = false;
   while (i < line.length) {
     const ch = line[i];
-    if (lang.line.some((c) => line.startsWith(c, i)) && !(lang.vars && ch === "#" && i > 0 && /[\w$]/.test(line[i - 1]))) {
+    if (
+      lang.line.some((c) => line.startsWith(c, i)) &&
+      !(lang.vars && ch === "#" && i > 0 && /[\w$]/.test(line[i - 1]))
+    ) {
       push(line.slice(i), "tok-c");
       return { toks, state: null };
     }
@@ -360,7 +452,9 @@ export function tokenizeLine(line: string, lang: Lang, state: State): { toks: To
       continue;
     }
     if (!lang.tags || inTag) {
-      const s = lang.strings.find((x) => line.startsWith(x.open, i) && !(x.open.length > 1 && /\w/.test(line[i - 1] || "")));
+      const s = lang.strings.find(
+        (x) => line.startsWith(x.open, i) && !(x.open.length > 1 && /\w/.test(line[i - 1] || "")),
+      );
       if (s) {
         const end = closeOf(line, i + s.open.length, s.close, s.esc);
         if (end < 0) {

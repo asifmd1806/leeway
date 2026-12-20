@@ -29,7 +29,13 @@ export function RightPanel() {
 // the window's buttons. Under it, the body, which the panel's content fills and scrolls itself. Its left edge can be
 // dragged to trade width with the chat (double-click puts it back). Its maximise button makes it fill the window and
 // hides the chat, for every workbench; the same button, or closing the panel, brings the chat back.
-export function PanelFrame({ label, bar, tools, closeLabel, children }: {
+export function PanelFrame({
+  label,
+  bar,
+  tools,
+  closeLabel,
+  children,
+}: {
   label: string;
   bar?: ReactNode;
   tools?: ReactNode;
@@ -55,11 +61,23 @@ export function PanelFrame({ label, bar, tools, closeLabel, children }: {
       style={width && !maximized ? { width } : undefined}
     >
       {maximized ? null : <ResizeHandle panel={label} edge="left" label="Resize the side panel" />}
-      <div data-tauri-drag-region="deep" className={cn("flex h-11 shrink-0 select-none items-center gap-1 border-b border-border pr-1.5", lights ? LIGHTS_PAD : "pl-1.5")}>
+      <div
+        data-tauri-drag-region="deep"
+        className={cn(
+          "flex h-11 shrink-0 select-none items-center gap-1 border-b border-border pr-1.5",
+          lights ? LIGHTS_PAD : "pl-1.5",
+        )}
+      >
         <div className="flex min-w-0 flex-1 items-center">{bar}</div>
         {tools}
         <Tip label={maxLabel}>
-          <Button variant="ghost" size="icon" aria-label={maxLabel} aria-pressed={maximized} onClick={togglePanelMaximized}>
+          <Button
+            variant="ghost"
+            size="icon"
+            aria-label={maxLabel}
+            aria-pressed={maximized}
+            onClick={togglePanelMaximized}
+          >
             {maximized ? <Minimize2 /> : <Maximize2 />}
           </Button>
         </Tip>

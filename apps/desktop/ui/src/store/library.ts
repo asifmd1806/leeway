@@ -102,7 +102,11 @@ export async function togglePin(p: Paper) {
 
 export async function addPaper(d: PaperDetails, pdf: string | null): Promise<Paper | null> {
   try {
-    const r = await lib<{ paper: Paper; added: boolean }>("add", { ...d, pdf: pdf || undefined, project: project() || undefined });
+    const r = await lib<{ paper: Paper; added: boolean }>("add", {
+      ...d,
+      pdf: pdf || undefined,
+      project: project() || undefined,
+    });
     toast(r.added ? "Added to the library." : "That paper is already in the library.");
     await loadLibrary();
     return r.paper;
@@ -150,7 +154,9 @@ export async function loadNotes(id: string) {
 
 function counted(id: string) {
   const n = useLib.getState().notes[id]?.length ?? 0;
-  useLib.setState((s) => ({ papers: s.papers ? s.papers.map((p) => (p.id === id ? { ...p, notes: n } : p)) : s.papers }));
+  useLib.setState((s) => ({
+    papers: s.papers ? s.papers.map((p) => (p.id === id ? { ...p, notes: n } : p)) : s.papers,
+  }));
 }
 
 export async function addNote(id: string, page: number, quote: string, text: string) {

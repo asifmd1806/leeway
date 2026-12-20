@@ -16,7 +16,16 @@ import { plural } from "@/lib/format";
 import type { Project } from "@/lib/types";
 import { ask, refreshProjects, useApp } from "@/store/app";
 import { toast } from "@/store/toast";
-import { idOf, pmCall, type InstalledRow, type Listing, type MarketData, type MarketRow, type Report, type Summary } from "./market";
+import {
+  idOf,
+  pmCall,
+  type InstalledRow,
+  type Listing,
+  type MarketData,
+  type MarketRow,
+  type Report,
+  type Summary,
+} from "./market";
 
 // A plugin built into Leeway, switched on or off in Settings > Plugins (no `toggle`: shown only, in a project).
 export type BuiltIn = { name: string; description: string; on: boolean; busy?: boolean; toggle?: () => void };
@@ -93,14 +102,30 @@ export function PluginBrowser({ projectId, builtIns = [] }: { projectId?: string
       const id = idOf(l.name, l.marketplace);
       seen.add(id);
       const r = installed.get(id);
-      out.push({ key: id, name: l.name, marketplace: l.marketplace, description: r?.summary?.description || l.description, version: r?.version || l.version, listing: l, installed: r });
+      out.push({
+        key: id,
+        name: l.name,
+        marketplace: l.marketplace,
+        description: r?.summary?.description || l.description,
+        version: r?.version || l.version,
+        listing: l,
+        installed: r,
+      });
     }
     // Installed from a folder or address, or from a marketplace since removed.
     for (const r of data?.installed || []) {
       if (seen.has(r.id)) continue;
-      out.push({ key: r.id, name: r.name, marketplace: r.marketplace, description: r.summary?.description || "", version: r.version, installed: r });
+      out.push({
+        key: r.id,
+        name: r.name,
+        marketplace: r.marketplace,
+        description: r.summary?.description || "",
+        version: r.version,
+        installed: r,
+      });
     }
-    for (const b of builtIns) out.push({ key: `builtin:${b.name}`, name: b.name, marketplace: null, description: b.description, builtIn: b });
+    for (const b of builtIns)
+      out.push({ key: `builtin:${b.name}`, name: b.name, marketplace: null, description: b.description, builtIn: b });
     return out.sort((a, b) => a.name.localeCompare(b.name));
   }, [data, builtIns]);
 
@@ -119,7 +144,9 @@ export function PluginBrowser({ projectId, builtIns = [] }: { projectId?: string
   const marketOptions = [
     { value: ALL, label: "All marketplaces" },
     ...markets.map((m) => ({ value: m.name, label: m.name })),
-    ...(items.some((i) => i.marketplace === "local") && !markets.some((m) => m.name === "local") ? [{ value: "local", label: "local" }] : []),
+    ...(items.some((i) => i.marketplace === "local") && !markets.some((m) => m.name === "local")
+      ? [{ value: "local", label: "local" }]
+      : []),
     ...(builtIns.length ? [{ value: "leeway", label: "Leeway" }] : []),
   ];
   const current = open ? items.find((i) => i.key === open) || null : null;
@@ -164,7 +191,14 @@ export function PluginBrowser({ projectId, builtIns = [] }: { projectId?: string
             { value: "installed", label: "Installed" },
           ]}
         />
-        <Select<string> value={market} onChange={setMarket} options={marketOptions} label="Marketplace" size="sm" className="min-w-[180px]" />
+        <Select<string>
+          value={market}
+          onChange={setMarket}
+          options={marketOptions}
+          label="Marketplace"
+          size="sm"
+          className="min-w-[180px]"
+        />
         <span className="flex-1" />
         {data && <span className="text-[12px] text-text-3">{plural(shown.length, "plugin", "plugins")}</span>}
       </div>
@@ -174,7 +208,11 @@ export function PluginBrowser({ projectId, builtIns = [] }: { projectId?: string
           <p className="m-0 px-4 py-6 text-center text-[12.5px] text-text-3">Loading…</p>
         ) : !shown.length ? (
           <p className="m-0 px-4 py-6 text-center text-[12.5px] text-text-3">
-            {q || market !== ALL ? "No plugin matches." : which === "installed" ? "Nothing installed." : "No plugins. Add a marketplace."}
+            {q || market !== ALL
+              ? "No plugin matches."
+              : which === "installed"
+                ? "Nothing installed."
+                : "No plugins. Add a marketplace."}
           </p>
         ) : (
           shown.map((it) => (
@@ -198,7 +236,13 @@ export function PluginBrowser({ projectId, builtIns = [] }: { projectId?: string
           onClose={() => setOpen(null)}
         />
       )}
-      <AddMarketplace open={adding === "marketplace"} markets={markets} busy={busy} run={run} onClose={() => setAdding(null)} />
+      <AddMarketplace
+        open={adding === "marketplace"}
+        markets={markets}
+        busy={busy}
+        run={run}
+        onClose={() => setAdding(null)}
+      />
       <AddPlugin open={adding === "plugin"} busy={busy} install={install} onClose={() => setAdding(null)} />
     </div>
   );
@@ -275,7 +319,12 @@ function Action({
         on={r.enabled}
         disabled={busy}
         label={`${r.id} on`}
-        onChange={() => void run(() => pmCall("set_enabled", { id: r.id, enabled: !r.enabled }), `${r.id} is ${r.enabled ? "off" : "on"} for new sessions.`)}
+        onChange={() =>
+          void run(
+            () => pmCall("set_enabled", { id: r.id, enabled: !r.enabled }),
+            `${r.id} is ${r.enabled ? "off" : "on"} for new sessions.`,
+          )
+        }
       />
     );
   }
@@ -331,7 +380,13 @@ function Details({
       onClose();
     }
   };
-  const removeHere = () => r && projectId && void run(() => pmCall("remove_from_project", { id: r.id, project: projectId }), `Removed ${r.id} from ${project?.name || "the project"}.`);
+  const removeHere = () =>
+    r &&
+    projectId &&
+    void run(
+      () => pmCall("remove_from_project", { id: r.id, project: projectId }),
+      `Removed ${r.id} from ${project?.name || "the project"}.`,
+    );
 
   const actions: ReactNode = it.builtIn ? (
     <BuiltInState b={it.builtIn} />
@@ -348,7 +403,12 @@ function Details({
       </Button>
     )
   ) : global ? (
-    <Switch on={r.enabled} disabled={busy} label={`${r.id} on`} onChange={() => void run(() => pmCall("set_enabled", { id: r.id, enabled: !r.enabled }))} />
+    <Switch
+      on={r.enabled}
+      disabled={busy}
+      label={`${r.id} on`}
+      onChange={() => void run(() => pmCall("set_enabled", { id: r.id, enabled: !r.enabled }))}
+    />
   ) : it.listing && !it.listing.installable ? null : (
     <Button variant="primary" disabled={busy} onClick={() => void install(it.key)}>
       Install
@@ -364,7 +424,9 @@ function Details({
               <span>{it.marketplace || "Leeway"}</span>
               {(r?.version || it.version) && <span>v{r?.version || it.version}</span>}
             </span>
-            {(s.description || it.description) && <p className="m-0 text-[13px] text-text-2">{s.description || it.description}</p>}
+            {(s.description || it.description) && (
+              <p className="m-0 text-[13px] text-text-2">{s.description || it.description}</p>
+            )}
           </div>
           <div className="flex shrink-0 items-center gap-1.5">
             {actions}
@@ -376,7 +438,14 @@ function Details({
                   </Button>
                 </MenuTrigger>
                 <MenuContent>
-                  <MenuItem onSelect={() => void run(() => pmCall<Report>("update", { id: r.id }), (x) => (x.changed ? `Updated ${x.id}.` : `${x.id} is up to date.`))}>
+                  <MenuItem
+                    onSelect={() =>
+                      void run(
+                        () => pmCall<Report>("update", { id: r.id }),
+                        (x) => (x.changed ? `Updated ${x.id}.` : `${x.id} is up to date.`),
+                      )
+                    }
+                  >
                     Update
                   </MenuItem>
                   <MenuSep />
@@ -408,13 +477,20 @@ function Details({
         {!!s.hooks?.length && (
           <div className="flex flex-col items-start gap-1.5">
             <span className="text-[12px] font-semibold text-text-2">Hooks</span>
-            <pre className="m-0 w-full whitespace-pre-wrap rounded-sm border border-border bg-side px-2.5 py-2 font-code text-[12px]">{s.hooks.join("\n")}</pre>
+            <pre className="m-0 w-full whitespace-pre-wrap rounded-sm border border-border bg-side px-2.5 py-2 font-code text-[12px]">
+              {s.hooks.join("\n")}
+            </pre>
             {r?.has_hooks && (
               <Button
                 size="sm"
                 variant={r.hooks_allowed ? "outline" : "primary"}
                 disabled={busy}
-                onClick={() => void run(() => pmCall("allow_hooks", { id: r.id, allowed: !r.hooks_allowed }), r.hooks_allowed ? "Its hooks are off." : "Allowed. New sessions run its hooks.")}
+                onClick={() =>
+                  void run(
+                    () => pmCall("allow_hooks", { id: r.id, allowed: !r.hooks_allowed }),
+                    r.hooks_allowed ? "Its hooks are off." : "Allowed. New sessions run its hooks.",
+                  )
+                }
               >
                 {r.hooks_allowed ? "Stop hooks" : "Allow hooks"}
               </Button>
@@ -449,7 +525,19 @@ function Part({ title, items }: { title: string; items?: string[] }) {
   );
 }
 
-function Field({ value, onChange, onEnter, placeholder, label }: { value: string; onChange: (v: string) => void; onEnter: () => void; placeholder: string; label: string }) {
+function Field({
+  value,
+  onChange,
+  onEnter,
+  placeholder,
+  label,
+}: {
+  value: string;
+  onChange: (v: string) => void;
+  onEnter: () => void;
+  placeholder: string;
+  label: string;
+}) {
   return (
     <input
       className="field w-full min-w-0 flex-1"
@@ -470,19 +558,40 @@ function Field({ value, onChange, onEnter, placeholder, label }: { value: string
   );
 }
 
-function AddMarketplace({ open, markets, busy, run, onClose }: { open: boolean; markets: MarketRow[]; busy: boolean; run: Run; onClose: () => void }) {
+function AddMarketplace({
+  open,
+  markets,
+  busy,
+  run,
+  onClose,
+}: {
+  open: boolean;
+  markets: MarketRow[];
+  busy: boolean;
+  run: Run;
+  onClose: () => void;
+}) {
   const [source, setSource] = useState("");
   const add = async () => {
     const src = source.trim();
     if (!src) return;
-    const m = await run(() => pmCall<MarketRow>("add_marketplace", { source: src }), (x) => `Added ${x.name} (${plural(x.plugins, "plugin", "plugins")}).`);
+    const m = await run(
+      () => pmCall<MarketRow>("add_marketplace", { source: src }),
+      (x) => `Added ${x.name} (${plural(x.plugins, "plugin", "plugins")}).`,
+    );
     if (m) setSource("");
   };
   return (
     <Dialog open={open} onClose={onClose} title="Marketplaces">
       <div className="flex flex-col gap-4">
         <div className="flex gap-1.5">
-          <Field value={source} onChange={setSource} onEnter={() => void add()} placeholder="owner/repo, git address, folder or marketplace.json address" label="Marketplace" />
+          <Field
+            value={source}
+            onChange={setSource}
+            onEnter={() => void add()}
+            placeholder="owner/repo, git address, folder or marketplace.json address"
+            label="Marketplace"
+          />
           <Button variant="primary" disabled={busy || !source.trim()} onClick={() => void add()}>
             Add
           </Button>
@@ -490,7 +599,10 @@ function AddMarketplace({ open, markets, busy, run, onClose }: { open: boolean; 
         {!!markets.length && (
           <div className="flex flex-col overflow-hidden rounded-md border border-border">
             {markets.map((m) => (
-              <div key={m.name} className="flex items-center gap-3 border-b border-border px-3.5 py-2.5 last:border-b-0">
+              <div
+                key={m.name}
+                className="flex items-center gap-3 border-b border-border px-3.5 py-2.5 last:border-b-0"
+              >
                 <span className="flex min-w-0 flex-1 flex-col gap-0.5">
                   <span className="flex items-baseline gap-2">
                     <strong className="truncate text-[13px]">{m.name}</strong>
@@ -506,12 +618,22 @@ function AddMarketplace({ open, markets, busy, run, onClose }: { open: boolean; 
                     </Button>
                   </MenuTrigger>
                   <MenuContent>
-                    <MenuItem onSelect={() => void run(() => pmCall("update_marketplace", { name: m.name }), `Updated ${m.name}.`)}>Update</MenuItem>
+                    <MenuItem
+                      onSelect={() =>
+                        void run(() => pmCall("update_marketplace", { name: m.name }), `Updated ${m.name}.`)
+                      }
+                    >
+                      Update
+                    </MenuItem>
                     <MenuSep />
                     <MenuItem
                       danger
                       onSelect={async () => {
-                        const ok = await ask(`Remove ${m.name}?`, "Plugins installed from it stay installed.", "Remove");
+                        const ok = await ask(
+                          `Remove ${m.name}?`,
+                          "Plugins installed from it stay installed.",
+                          "Remove",
+                        );
                         if (ok) void run(() => pmCall("remove_marketplace", { name: m.name }), `Removed ${m.name}.`);
                       }}
                     >
@@ -528,7 +650,17 @@ function AddMarketplace({ open, markets, busy, run, onClose }: { open: boolean; 
   );
 }
 
-function AddPlugin({ open, busy, install, onClose }: { open: boolean; busy: boolean; install: (spec: string) => Promise<unknown>; onClose: () => void }) {
+function AddPlugin({
+  open,
+  busy,
+  install,
+  onClose,
+}: {
+  open: boolean;
+  busy: boolean;
+  install: (spec: string) => Promise<unknown>;
+  onClose: () => void;
+}) {
   const [spec, setSpec] = useState("");
   const go = async () => {
     const s = spec.trim();
@@ -553,7 +685,13 @@ function AddPlugin({ open, busy, install, onClose }: { open: boolean; busy: bool
         </>
       }
     >
-      <Field value={spec} onChange={setSpec} onEnter={() => void go()} placeholder="Folder, owner/repo, git address or npm:package" label="Plugin" />
+      <Field
+        value={spec}
+        onChange={setSpec}
+        onEnter={() => void go()}
+        placeholder="Folder, owner/repo, git address or npm:package"
+        label="Plugin"
+      />
     </Dialog>
   );
 }

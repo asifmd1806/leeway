@@ -8,7 +8,12 @@ import { toast } from "@/store/toast";
 
 // Picking a bot's picture, in New bot and its Settings: its first letter, the built-in icons, and an image of the
 // person's own (once chosen, it stays in the row to pick again).
-export function PicturePicker({ name, value, onChange, own }: {
+export function PicturePicker({
+  name,
+  value,
+  onChange,
+  own,
+}: {
   name: string;
   value: BotPictureValue;
   onChange: (p: BotPictureValue) => void;
@@ -23,7 +28,10 @@ export function PicturePicker({ name, value, onChange, own }: {
     ...(image ? [["Your image", image] as [string, BotPictureValue]] : []),
   ];
   const same = (a: BotPictureValue, b: BotPictureValue) =>
-    a.kind === b.kind && (a.kind === "letter" || (a.kind === "icon" && b.kind === "icon" && a.name === b.name) || (a.kind === "image" && b.kind === "image" && a.data === b.data));
+    a.kind === b.kind &&
+    (a.kind === "letter" ||
+      (a.kind === "icon" && b.kind === "icon" && a.name === b.name) ||
+      (a.kind === "image" && b.kind === "image" && a.data === b.data));
   return (
     <div role="radiogroup" aria-label="Picture" className="flex flex-wrap items-center gap-1">
       {choices.map(([label, p]) => {
@@ -83,7 +91,17 @@ export function squareImage(f: File): Promise<string> {
         if (!side) return reject(new Error("empty"));
         const c = document.createElement("canvas");
         c.width = c.height = 128;
-        c.getContext("2d")!.drawImage(img, (img.naturalWidth - side) / 2, (img.naturalHeight - side) / 2, side, side, 0, 0, 128, 128);
+        c.getContext("2d")!.drawImage(
+          img,
+          (img.naturalWidth - side) / 2,
+          (img.naturalHeight - side) / 2,
+          side,
+          side,
+          0,
+          0,
+          128,
+          128,
+        );
         resolve(c.toDataURL("image/png"));
       };
       img.onerror = () => reject(new Error("not an image"));

@@ -106,7 +106,10 @@ export function resize(id: number, cols: number, rows: number) {
 export async function loadTerminals() {
   try {
     const list = await invoke<TerminalInfo[]>("terminal_list");
-    set((s) => ({ list, active: list.some((t) => t.id === s.active) ? s.active : (list[list.length - 1]?.id ?? null) }));
+    set((s) => ({
+      list,
+      active: list.some((t) => t.id === s.active) ? s.active : (list[list.length - 1]?.id ?? null),
+    }));
   } catch {
     // an older backend without terminals
   }

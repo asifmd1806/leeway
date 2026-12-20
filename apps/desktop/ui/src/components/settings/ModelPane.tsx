@@ -11,7 +11,11 @@ import { useProviderPage } from "./sections";
 import { FormSelect, Select } from "@/components/ui/select";
 import { effortOptions, fitEffort, levelsOf } from "./efforts";
 
-const KEY_WORDS: Record<string, string> = { saved: "saved in Leeway", environment: "taken from the environment", missing: "not set" };
+const KEY_WORDS: Record<string, string> = {
+  saved: "saved in Leeway",
+  environment: "taken from the environment",
+  missing: "not set",
+};
 
 // Whether a provider can be used as things stand, and the words for it.
 export function providerStatus(p: ProviderInfo, info: AppInfo): { ready: boolean; text: string } {
@@ -24,9 +28,13 @@ export function providerStatus(p: ProviderInfo, info: AppInfo): { ready: boolean
     case "optional-key":
       return { ready: true, text: p.key && p.key !== "missing" ? `Key ${KEY_WORDS[p.key] || p.key}` : "No key needed" };
     case "cloud":
-      return p.key !== "missing" ? { ready: true, text: `Key ${KEY_WORDS[p.key || ""] || p.key}` } : { ready: true, text: "Uses your cloud sign-in" };
+      return p.key !== "missing"
+        ? { ready: true, text: `Key ${KEY_WORDS[p.key || ""] || p.key}` }
+        : { ready: true, text: "Uses your cloud sign-in" };
     default:
-      return p.key && p.key !== "missing" ? { ready: true, text: `Key ${KEY_WORDS[p.key] || p.key}` } : { ready: false, text: `Needs a key (${p.key_env})` };
+      return p.key && p.key !== "missing"
+        ? { ready: true, text: `Key ${KEY_WORDS[p.key] || p.key}` }
+        : { ready: false, text: `Needs a key (${p.key_env})` };
   }
 }
 
@@ -57,7 +65,9 @@ export function openProvider(name: string) {
 // The models a session can start on: the ones each added provider offers in the picker, as "provider/model".
 export function pickerChoices(info: AppInfo): { value: string; label: string; hint?: string }[] {
   const out: { value: string; label: string; hint?: string }[] = [];
-  for (const p of info.providers.filter((x) => x.listed).sort((a, b) => providerName(a).localeCompare(providerName(b)))) {
+  for (const p of info.providers
+    .filter((x) => x.listed)
+    .sort((a, b) => providerName(a).localeCompare(providerName(b)))) {
     const ids = p.picker ?? (p.default_model ? [p.default_model] : []);
     for (const id of ids) {
       const own = p.own_models?.find((m) => m.id === id);
@@ -77,7 +87,8 @@ export function ModelPane() {
   const effort = watch("reasoning_effort");
   const p = info?.providers.find((x) => x.name === provider);
   // With the model left empty a session starts with the provider's default, else the first model ticked for its picker.
-  const fallback = (provider === info?.effective?.provider && info?.effective?.model) || p?.default_model || p?.picker?.[0] || "";
+  const fallback =
+    (provider === info?.effective?.provider && info?.effective?.model) || p?.default_model || p?.picker?.[0] || "";
   const shown = model.trim() || fallback;
   const list = useModelList(provider);
   // The effort levels the model takes; a level picked for another model moves to its nearest one.
@@ -91,7 +102,8 @@ export function ModelPane() {
   const value = provider && shown ? `${provider}/${shown}` : "";
   const options = pickerChoices(info);
   // A model set before (by hand, or from a provider no longer added) stays choosable rather than vanishing.
-  if (value && !options.some((o) => o.value === value)) options.unshift({ value, label: shown, hint: providerName(p) || provider });
+  if (value && !options.some((o) => o.value === value))
+    options.unshift({ value, label: shown, hint: providerName(p) || provider });
   const pick = (v: string) => {
     const [prov, ...rest] = v.split("/");
     if (prov !== provider) {
@@ -105,11 +117,23 @@ export function ModelPane() {
   return (
     <div className="flex flex-col">
       <Setting label="Default model" htmlFor="m-model">
-        <Select id="m-model" value={value} onChange={pick} options={options} placeholder="Pick a model" className="max-w-[420px]" />
+        <Select
+          id="m-model"
+          value={value}
+          onChange={pick}
+          options={options}
+          placeholder="Pick a model"
+          className="max-w-[420px]"
+        />
       </Setting>
       {!!levels?.length && (
         <Setting label="Reasoning effort" htmlFor="m-effort">
-          <FormSelect<Form> id="m-effort" name="reasoning_effort" className="max-w-[420px]" options={effortOptions(levels)} />
+          <FormSelect<Form>
+            id="m-effort"
+            name="reasoning_effort"
+            className="max-w-[420px]"
+            options={effortOptions(levels)}
+          />
         </Setting>
       )}
     </div>

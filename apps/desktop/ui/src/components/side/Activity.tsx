@@ -15,7 +15,6 @@ import { usePanelWidth } from "@/store/panelWidth";
 import { Button } from "@/components/ui/button";
 import { FileDialog, type OpenFile } from "./FileDialog";
 
-
 // The activity drawer, which slides over the chat from the session's Activity button: how the context is spent, the
 // session's id and folders, its source folders, the instruction files sent (AGENTS.md), and the memory files with
 // what this session changed in them. Each memory and instruction
@@ -59,7 +58,8 @@ export function ActivityDrawer() {
   useEffect(() => {
     if (!open || file) return;
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape" && !e.defaultPrevented && !document.querySelector("[role=dialog],[role=menu]")) closeActivity();
+      if (e.key === "Escape" && !e.defaultPrevented && !document.querySelector("[role=dialog],[role=menu]"))
+        closeActivity();
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
@@ -103,7 +103,12 @@ export function ActivityDrawer() {
 function Report({ open }: { open: (f: OpenFile) => void }) {
   const a = useApp((s) => s.activity);
   const worker = useApp((s) => s.worker);
-  if (!a) return <div className="px-4 py-3"><Empty>{worker ? "Loading…" : "Open a session to see its folders, instructions, memory and context."}</Empty></div>;
+  if (!a)
+    return (
+      <div className="px-4 py-3">
+        <Empty>{worker ? "Loading…" : "Open a session to see its folders, instructions, memory and context."}</Empty>
+      </div>
+    );
   return (
     <div className="pt-1">
       {a.note && <Note>{a.note}</Note>}
@@ -132,7 +137,17 @@ const Note = ({ children }: { children: ReactNode }) => (
   <p className="mx-4 mb-1 mt-2 rounded-sm bg-surface px-2.5 py-2 text-[12.5px] text-text-2">{children}</p>
 );
 
-function Section({ id, title, count, children }: { id: string; title: string; count?: number | null; children: ReactNode }) {
+function Section({
+  id,
+  title,
+  count,
+  children,
+}: {
+  id: string;
+  title: string;
+  count?: number | null;
+  children: ReactNode;
+}) {
   const [open, setOpen] = useState(openParts.has(id));
   return (
     <section className="border-b border-border last:border-b-0">
@@ -159,7 +174,14 @@ function Section({ id, title, count, children }: { id: string; title: string; co
 }
 
 // One fact: a short label on the left, the value beside it, and its buttons on hover.
-function Fact({ label, value, tip, mono, muted, actions }: {
+function Fact({
+  label,
+  value,
+  tip,
+  mono,
+  muted,
+  actions,
+}: {
   label: string;
   value: string;
   tip?: string;
@@ -170,7 +192,10 @@ function Fact({ label, value, tip, mono, muted, actions }: {
   return (
     <div className="group/row grid min-h-[28px] grid-cols-[72px_minmax(0,1fr)_auto] items-center gap-2">
       <span className="text-[12px] text-text-3">{label}</span>
-      <span className={cn("truncate text-[12.5px]", mono && "font-code text-[11.5px]", muted && "text-text-3")} title={tip || value}>
+      <span
+        className={cn("truncate text-[12.5px]", mono && "font-code text-[11.5px]", muted && "text-text-3")}
+        title={tip || value}
+      >
         {value}
       </span>
       {actions ? <Actions>{actions}</Actions> : <span />}
@@ -212,7 +237,8 @@ function FolderRow({ path }: { path: string }) {
 }
 
 function Sources({ a }: { a: ActivityInfo }) {
-  if (!a.source_dirs.length) return <Empty>No source folders. A project can add folders the agent reads besides its working folder.</Empty>;
+  if (!a.source_dirs.length)
+    return <Empty>No source folders. A project can add folders the agent reads besides its working folder.</Empty>;
   return (
     <div className="flex flex-col">
       {a.source_dirs.map((d) => (
@@ -228,7 +254,15 @@ const SizeTag = ({ n }: { n: number }) => (
 );
 
 // A file in a list: its name, an info icon whose tip says what the file is, a tag, its size; the whole row opens it.
-function FileRow({ name, info, tag, size, onOpen, gone, path }: {
+function FileRow({
+  name,
+  info,
+  tag,
+  size,
+  onOpen,
+  gone,
+  path,
+}: {
   name: string;
   info?: string;
   tag?: string | null;
@@ -239,7 +273,13 @@ function FileRow({ name, info, tag, size, onOpen, gone, path }: {
 }) {
   const body = (
     <>
-      <span className={cn("min-w-0 truncate text-[12.5px] font-medium", path && "tail-cut", gone && "text-text-3 line-through")}>
+      <span
+        className={cn(
+          "min-w-0 truncate text-[12.5px] font-medium",
+          path && "tail-cut",
+          gone && "text-text-3 line-through",
+        )}
+      >
         {path ? <bdi>{name}</bdi> : name}
       </span>
       {info && (
@@ -273,24 +313,38 @@ function FileRow({ name, info, tag, size, onOpen, gone, path }: {
 }
 
 // What each kind of instruction file is, for its info tip and the dialog.
-const KIND_FACTS: Record<string, string> = { user: "Your instructions", project: "Project instructions", workbench: "Workbench instructions" };
+const KIND_FACTS: Record<string, string> = {
+  user: "Your instructions",
+  project: "Project instructions",
+  workbench: "Workbench instructions",
+};
 
 function Instructions({ a, open }: { a: ActivityInfo; open: (f: OpenFile) => void }) {
   if (!a.instructions.length)
-    return <Empty>No AGENTS.md was sent. One in the working folder, a source folder or ~/.leeway gives the agent standing instructions.</Empty>;
+    return (
+      <Empty>
+        No AGENTS.md was sent. One in the working folder, a source folder or ~/.leeway gives the agent standing
+        instructions.
+      </Empty>
+    );
   return (
     <div className="-mx-2 flex flex-col">
       {a.instructions.map((f) => {
         // A workbench's file goes by what it is, not by its file name (INSTRUCTIONS.md); AGENTS.md files keep theirs.
         const name = f.kind === "workbench" ? "Workbench instructions" : baseName(f.path);
-        const what = f.kind === "workbench" ? `${baseName(f.path)}, sent with the first message` : `${KIND_FACTS[f.kind] || `${cap1(f.kind)} instructions`}, sent with the first message`;
+        const what =
+          f.kind === "workbench"
+            ? `${baseName(f.path)}, sent with the first message`
+            : `${KIND_FACTS[f.kind] || `${cap1(f.kind)} instructions`}, sent with the first message`;
         return (
           <FileRow
             key={f.path}
             name={name}
             info={what}
             size={f.tokens}
-            onOpen={() => open({ name, path: f.path, text: f.text, facts: `${what} · about ${tokens(f.tokens)} tokens` })}
+            onOpen={() =>
+              open({ name, path: f.path, text: f.text, facts: `${what} · about ${tokens(f.tokens)} tokens` })
+            }
           />
         );
       })}
@@ -322,7 +376,10 @@ function Memory({ a, open }: { a: ActivityInfo; open: (f: OpenFile) => void }) {
       {files.map((f) => {
         const c = changed.get(f.path);
         const did = c ? `${c.action === "created" ? "created" : "changed"} in turn ${c.turn}` : null;
-        const what = f.path === "MEMORY.md" ? "The memory index, read at the start of each session" : "A note the agent keeps for later sessions";
+        const what =
+          f.path === "MEMORY.md"
+            ? "The memory index, read at the start of each session"
+            : "A note the agent keeps for later sessions";
         return (
           <FileRow
             key={f.path}
@@ -337,7 +394,9 @@ function Memory({ a, open }: { a: ActivityInfo; open: (f: OpenFile) => void }) {
                 path: memoryPath(m.dir, f.path),
                 text: f.text,
                 memory: f.path,
-                facts: ["Memory file", `about ${tokens(f.tokens)} tokens`, did ? cap1(did) : null].filter(Boolean).join(" · "),
+                facts: ["Memory file", `about ${tokens(f.tokens)} tokens`, did ? cap1(did) : null]
+                  .filter(Boolean)
+                  .join(" · "),
               })
             }
           />
@@ -364,7 +423,21 @@ function Swatch({ shade, kind }: { shade?: number; kind?: "striped" | "buffer" |
   );
 }
 
-function Legend({ label, n, of, shade, kind, zero }: { label: string; n: number; of: number; shade?: number; kind?: "striped" | "buffer" | "free"; zero?: boolean }) {
+function Legend({
+  label,
+  n,
+  of,
+  shade,
+  kind,
+  zero,
+}: {
+  label: string;
+  n: number;
+  of: number;
+  shade?: number;
+  kind?: "striped" | "buffer" | "free";
+  zero?: boolean;
+}) {
   return (
     <div className={cn("flex items-center gap-2 py-px text-[12.5px]", zero && "text-text-3")}>
       <Swatch shade={shade} kind={kind} />
@@ -396,7 +469,11 @@ function PieceList({ title, items, none }: { title: string; items: Piece[]; none
           {[...items]
             .sort((x, y) => y.tokens - x.tokens)
             .map((i, k) => (
-              <div key={`${i.name}-${k}`} className="group/row flex min-h-[26px] min-w-0 items-center gap-2" title={i.detail ? `${i.name}\n${i.detail}` : i.name}>
+              <div
+                key={`${i.name}-${k}`}
+                className="group/row flex min-h-[26px] min-w-0 items-center gap-2"
+                title={i.detail ? `${i.name}\n${i.detail}` : i.name}
+              >
                 <span className="min-w-0 flex-1 truncate font-code text-[11.5px]">{i.name}</span>
                 <Num className="ml-0">{tokens(i.tokens)}</Num>
                 {i.detail && /[\\/]/.test(i.detail) ? (
@@ -427,7 +504,11 @@ function Context({ a }: { a: ActivityInfo }) {
         {window ? ` of ${tokens(window)} tokens (${pct(c.used, window)})` : " tokens"}
       </div>
       {/* The bar: each category, then the compaction buffer, then free space. Without a window it shows the shares. */}
-      <div role="img" aria-label={label} className="mb-1.5 mt-1 flex h-2.5 gap-px overflow-hidden rounded-full bg-surface-2">
+      <div
+        role="img"
+        aria-label={label}
+        className="mb-1.5 mt-1 flex h-2.5 gap-px overflow-hidden rounded-full bg-surface-2"
+      >
         {c.categories
           .filter((k) => k.tokens)
           .map((k) => (
@@ -439,9 +520,19 @@ function Context({ a }: { a: ActivityInfo }) {
             />
           ))}
         {window && c.autocompact_buffer ? (
-          <span title={`Auto-compact buffer: ${tokens(c.autocompact_buffer)}`} className="seg-buffer block min-w-0.5" style={{ flexGrow: c.autocompact_buffer / whole }} />
+          <span
+            title={`Auto-compact buffer: ${tokens(c.autocompact_buffer)}`}
+            className="seg-buffer block min-w-0.5"
+            style={{ flexGrow: c.autocompact_buffer / whole }}
+          />
         ) : null}
-        {window && c.free ? <span title={`Free: ${tokens(c.free)}`} className="block bg-transparent" style={{ flexGrow: c.free / whole }} /> : null}
+        {window && c.free ? (
+          <span
+            title={`Free: ${tokens(c.free)}`}
+            className="block bg-transparent"
+            style={{ flexGrow: c.free / whole }}
+          />
+        ) : null}
       </div>
       <div className="flex flex-col gap-0.5">
         {c.categories.map((k) => (
@@ -457,7 +548,9 @@ function Context({ a }: { a: ActivityInfo }) {
         ))}
         {window ? (
           <>
-            {c.compaction && <Legend label="Auto-compact buffer" n={c.autocompact_buffer || 0} of={window} kind="buffer" />}
+            {c.compaction && (
+              <Legend label="Auto-compact buffer" n={c.autocompact_buffer || 0} of={window} kind="buffer" />
+            )}
             <Legend label="Free space" n={c.free || 0} of={window} kind="free" />
           </>
         ) : null}
@@ -467,7 +560,9 @@ function Context({ a }: { a: ActivityInfo }) {
       ) : !c.compaction ? (
         <Foot>Automatic compaction is off, so no buffer is kept.</Foot>
       ) : null}
-      {c.last_request != null && <Foot>The last request was {tokens(c.last_request)} tokens, as the provider counted it.</Foot>}
+      {c.last_request != null && (
+        <Foot>The last request was {tokens(c.last_request)} tokens, as the provider counted it.</Foot>
+      )}
       <div className="mt-2 flex flex-col border-t border-border">
         <PieceList title="MCP tools" items={c.mcp_tools} none="No MCP tools are offered as tools." />
         <PieceList title="Skills" items={c.skills} none="No skills loaded yet." />

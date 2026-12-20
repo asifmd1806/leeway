@@ -1,4 +1,15 @@
-import { Archive, ArchiveRestore, Ellipsis, Hand, LoaderCircle, PanelRight, Pencil, Pin, PinOff, Trash2 } from "lucide-react";
+import {
+  Archive,
+  ArchiveRestore,
+  Ellipsis,
+  Hand,
+  LoaderCircle,
+  PanelRight,
+  Pencil,
+  Pin,
+  PinOff,
+  Trash2,
+} from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Menu, MenuContent, MenuItem, MenuSep, MenuTrigger } from "@/components/ui/menu";
@@ -18,7 +29,10 @@ export function ArchiveRowButton({ row, className }: { row: Row; className?: str
         variant="ghost"
         size="icon"
         aria-label={`${what} ${row.title || row.id}`}
-        className={cn("absolute right-1 top-1/2 -translate-y-1/2 p-[5px] opacity-0 focus-visible:opacity-100 group-hover:opacity-100", className)}
+        className={cn(
+          "absolute right-1 top-1/2 -translate-y-1/2 p-[5px] opacity-0 focus-visible:opacity-100 group-hover:opacity-100",
+          className,
+        )}
         onClick={(e) => {
           e.stopPropagation();
           void archiveRow(row);
@@ -60,7 +74,17 @@ export const PinMark = ({ className }: { className?: string }) => (
 
 // A chat's ⋯ menu, in the sidebar and on a project's page: open beside the open chat, rename, pin, archive, delete. Right-clicking the chat's
 // row opens it too (`open`, `onOpenChange`: see useRowMenu).
-export function ChatMenu({ row, className, open, onOpenChange }: { row: Row; className?: string; open?: boolean; onOpenChange?: (open: boolean) => void }) {
+export function ChatMenu({
+  row,
+  className,
+  open,
+  onOpenChange,
+}: {
+  row: Row;
+  className?: string;
+  open?: boolean;
+  onOpenChange?: (open: boolean) => void;
+}) {
   const title = row.title || row.id;
   const beside = useApp((s) => !!s.worker && s.sessionId !== row.id);
   return (
@@ -121,7 +145,17 @@ export function useRowMenu() {
 }
 
 // A name being changed in place: Enter keeps it, Escape or leaving the field drops it (leaving keeps it too).
-export function InlineName({ value, onDone, label, className }: { value: string; onDone: (v: string | null) => void; label: string; className?: string }) {
+export function InlineName({
+  value,
+  onDone,
+  label,
+  className,
+}: {
+  value: string;
+  onDone: (v: string | null) => void;
+  label: string;
+  className?: string;
+}) {
   const ref = useRef<HTMLInputElement>(null);
   const done = useRef(false);
   useEffect(() => {

@@ -10,7 +10,16 @@ import { Empty } from "@/components/ui/misc";
 import { cn } from "@/lib/cn";
 import { ago } from "@/lib/format";
 import { fillInput, useApp } from "@/store/app";
-import { chatsText, createExperiment, loadExperiments, runsText, STATUS_LABEL, useXp, type Experiment, type XStatus } from "@/store/experiments";
+import {
+  chatsText,
+  createExperiment,
+  loadExperiments,
+  runsText,
+  STATUS_LABEL,
+  useXp,
+  type Experiment,
+  type XStatus,
+} from "@/store/experiments";
 import { openExperimentTab } from "@/store/workbench";
 
 export function ExperimentsView() {
@@ -36,7 +45,11 @@ export function ExperimentsView() {
   return (
     <div className="flex h-full min-h-0 flex-col">
       {total > 0 && (
-        <div className="flex flex-wrap items-center gap-1.5 px-3 pb-2 pt-3" role="radiogroup" aria-label="Show experiments">
+        <div
+          className="flex flex-wrap items-center gap-1.5 px-3 pb-2 pt-3"
+          role="radiogroup"
+          aria-label="Show experiments"
+        >
           <Chip on={!filter} onClick={() => setFilter(null)}>
             All {total}
           </Chip>
@@ -161,10 +174,14 @@ function Card({ x }: { x: Experiment }) {
         <StatusMark status={x.status} className="mt-[3px] size-3.5 text-text-2" />
         <span className="flex min-w-0 flex-1 flex-col gap-0.5">
           <span className="flex items-start gap-2">
-            <span className="min-w-0 flex-1 text-[13.5px] font-medium leading-snug text-text [overflow-wrap:anywhere]">{x.title}</span>
+            <span className="min-w-0 flex-1 text-[13.5px] font-medium leading-snug text-text [overflow-wrap:anywhere]">
+              {x.title}
+            </span>
             <StatusBadge status={x.status} />
           </span>
-          {x.question && <span className="text-[12.5px] leading-snug text-text-2 [overflow-wrap:anywhere]">{x.question}</span>}
+          {x.question && (
+            <span className="text-[12.5px] leading-snug text-text-2 [overflow-wrap:anywhere]">{x.question}</span>
+          )}
           <span className="truncate text-[12px] text-text-3">{standing(x)}</span>
           {bar != null && (
             <span className="mt-1 block h-[3px] overflow-hidden rounded-full bg-border" aria-hidden>
@@ -178,7 +195,17 @@ function Card({ x }: { x: Experiment }) {
 }
 
 // The title and question form, for New experiment and the page's Edit details.
-export function ExperimentFields({ title, question, setTitle, setQuestion }: { title: string; question: string; setTitle: (v: string) => void; setQuestion: (v: string) => void }) {
+export function ExperimentFields({
+  title,
+  question,
+  setTitle,
+  setQuestion,
+}: {
+  title: string;
+  question: string;
+  setTitle: (v: string) => void;
+  setQuestion: (v: string) => void;
+}) {
   return (
     <>
       <label className="flex flex-col gap-1.5">

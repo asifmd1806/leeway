@@ -7,7 +7,15 @@ import { Button } from "@/components/ui/button";
 import { Tag } from "@/components/ui/misc";
 import { cn } from "@/lib/cn";
 import { showPage, useApp } from "@/store/app";
-import { nextLabel, openScheduleDialog, refreshSchedules, repeatsLabel, stateWord, useSched, waitingRun } from "@/store/schedules";
+import {
+  nextLabel,
+  openScheduleDialog,
+  refreshSchedules,
+  repeatsLabel,
+  stateWord,
+  useSched,
+  waitingRun,
+} from "@/store/schedules";
 
 export function SchedulesView() {
   const project = useApp((s) => s.projectId);
@@ -26,7 +34,9 @@ export function SchedulesView() {
       </div>
       <div className="min-h-0 flex-1 overflow-y-auto">
         {!list.length ? (
-          loaded && <p className="m-0 px-3 py-6 text-center text-[12.5px] text-text-3">No scheduled tasks in this project.</p>
+          loaded && (
+            <p className="m-0 px-3 py-6 text-center text-[12.5px] text-text-3">No scheduled tasks in this project.</p>
+          )
         ) : (
           <ul className="m-0 list-none p-0 [&>li+li]:border-t [&>li+li]:border-border">
             {list.map((s) => {
@@ -40,7 +50,9 @@ export function SchedulesView() {
                     onClick={() => showPage({ kind: "schedule", id: s.id })}
                     className="flex w-full items-start gap-2.5 px-3 py-2.5 text-left hover:bg-surface"
                   >
-                    <CalendarClock className={cn("mt-px size-4 shrink-0", stateWord(s) ? "text-text-3" : "text-text-2")} />
+                    <CalendarClock
+                      className={cn("mt-px size-4 shrink-0", stateWord(s) ? "text-text-3" : "text-text-2")}
+                    />
                     <span className="flex min-w-0 flex-1 flex-col gap-0.5">
                       <span className="flex min-w-0 items-center gap-1.5 font-medium">
                         <span className="truncate">{s.name}</span>

@@ -167,7 +167,10 @@ function ShortcutBox({ value, onSet }: { value: string; onSet: (shortcut: string
           <span className="px-1 text-[13px] text-text-3">Press keys</span>
         ) : (
           shortcutKeys(value, IS_MAC).map((k, i) => (
-            <kbd key={i} className="grid h-6 min-w-6 place-items-center rounded-[5px] border border-border-strong bg-surface px-1.5 font-ui text-[12px] font-medium text-text">
+            <kbd
+              key={i}
+              className="grid h-6 min-w-6 place-items-center rounded-[5px] border border-border-strong bg-surface px-1.5 font-ui text-[12px] font-medium text-text"
+            >
               {k}
             </kbd>
           ))

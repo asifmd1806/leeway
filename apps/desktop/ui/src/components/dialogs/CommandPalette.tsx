@@ -57,7 +57,14 @@ import {
 import { shortcutLabel } from "@/lib/shortcuts";
 import { IS_MAC } from "@/lib/transport";
 import { useBrowser } from "@/store/browser";
-import { hasTerminals, openTerminalTab, toggleBrowserTab, toggleFilesTab, toggleTerminalTab, useWb } from "@/store/workbench";
+import {
+  hasTerminals,
+  openTerminalTab,
+  toggleBrowserTab,
+  toggleFilesTab,
+  toggleTerminalTab,
+  useWb,
+} from "@/store/workbench";
 
 // Ctrl/Cmd+K: everything the window can do, and every recent session, project and bookmark, by typing.
 
@@ -82,7 +89,21 @@ export function CommandPalette() {
   );
 }
 
-function Item({ value, icon, onSelect, hint, children, keywords }: { value: string; icon?: ReactNode; onSelect: () => void; hint?: string; children: ReactNode; keywords?: string[] }) {
+function Item({
+  value,
+  icon,
+  onSelect,
+  hint,
+  children,
+  keywords,
+}: {
+  value: string;
+  icon?: ReactNode;
+  onSelect: () => void;
+  hint?: string;
+  children: ReactNode;
+  keywords?: string[];
+}) {
   return (
     <Command.Item
       value={value}
@@ -112,7 +133,11 @@ function Palette({ close }: { close: () => void }) {
     <Command label="Commands" loop className="flex max-h-[min(70vh,520px)] flex-col">
       <div className="flex items-center gap-2.5 border-b border-border px-3.5">
         <Search className="size-4 shrink-0 text-text-3" />
-        <Command.Input autoFocus placeholder="Type a command, a session or a project" className="h-12 flex-1 bg-transparent text-[14.5px] outline-none" />
+        <Command.Input
+          autoFocus
+          placeholder="Type a command, a session or a project"
+          className="h-12 flex-1 bg-transparent text-[14.5px] outline-none"
+        />
       </div>
       <Command.List className="min-h-0 flex-1 overflow-y-auto p-1.5">
         <Command.Empty className="px-3 py-6 text-center text-[13px] text-text-3">Nothing matches.</Command.Empty>
@@ -125,11 +150,19 @@ function Palette({ close }: { close: () => void }) {
               <Item value="Undo the last turn" icon={<Undo2 />} onSelect={run(() => runCommand("undo"))}>
                 Undo the last turn
               </Item>
-              <Item value="Compact the conversation" icon={<FoldVertical />} onSelect={run(() => runCommand("compact"))}>
+              <Item
+                value="Compact the conversation"
+                icon={<FoldVertical />}
+                onSelect={run(() => runCommand("compact"))}
+              >
                 Compact the conversation
               </Item>
               {s.sessionId && (
-                <Item value="Fork into a new session" icon={<GitFork />} onSelect={run(() => forkCopy().catch(() => {}))}>
+                <Item
+                  value="Fork into a new session"
+                  icon={<GitFork />}
+                  onSelect={run(() => forkCopy().catch(() => {}))}
+                >
                   Fork into a new session
                 </Item>
               )}
@@ -141,16 +174,32 @@ function Palette({ close }: { close: () => void }) {
             </Item>
           )}
           {DETAILS.map((d) => (
-            <Item key={d} value={`Transcript view: ${cap(d)}`} icon={<Gauge />} onSelect={run(() => chooseDetail(d))} hint={d === "normal" ? shortcutLabel("transcript", IS_MAC) : undefined}>
+            <Item
+              key={d}
+              value={`Transcript view: ${cap(d)}`}
+              icon={<Gauge />}
+              onSelect={run(() => chooseDetail(d))}
+              hint={d === "normal" ? shortcutLabel("transcript", IS_MAC) : undefined}
+            >
               Transcript view: {cap(d)}
             </Item>
           ))}
         </Command.Group>
         <Command.Group heading="Window">
-          <Item value="Show or hide the sessions" icon={<PanelLeft />} onSelect={run(toggleSidebar)} hint={shortcutLabel("sessions", IS_MAC)}>
+          <Item
+            value="Show or hide the sessions"
+            icon={<PanelLeft />}
+            onSelect={run(toggleSidebar)}
+            hint={shortcutLabel("sessions", IS_MAC)}
+          >
             Show or hide the sessions
           </Item>
-          <Item value="Show or hide the activity panel" icon={<Activity />} onSelect={run(toggleActivity)} hint={shortcutLabel("activity", IS_MAC)}>
+          <Item
+            value="Show or hide the activity panel"
+            icon={<Activity />}
+            onSelect={run(toggleActivity)}
+            hint={shortcutLabel("activity", IS_MAC)}
+          >
             Show or hide the activity panel
           </Item>
           {s.worker && (
@@ -160,15 +209,30 @@ function Palette({ close }: { close: () => void }) {
           )}
           {s.worker && terminals && (
             <>
-              <Item value="Show or hide the files" icon={<FolderTree />} onSelect={run(toggleFilesTab)} hint={shortcutLabel("files", IS_MAC)}>
+              <Item
+                value="Show or hide the files"
+                icon={<FolderTree />}
+                onSelect={run(toggleFilesTab)}
+                hint={shortcutLabel("files", IS_MAC)}
+              >
                 Show or hide the files
               </Item>
               {browser && (
-                <Item value="Show or hide the browser" icon={<Globe />} onSelect={run(toggleBrowserTab)} hint={shortcutLabel("browser", IS_MAC)}>
+                <Item
+                  value="Show or hide the browser"
+                  icon={<Globe />}
+                  onSelect={run(toggleBrowserTab)}
+                  hint={shortcutLabel("browser", IS_MAC)}
+                >
                   Show or hide the browser
                 </Item>
               )}
-              <Item value="Show or hide the terminals" icon={<SquareTerminal />} onSelect={run(toggleTerminalTab)} hint={shortcutLabel("terminal", IS_MAC)}>
+              <Item
+                value="Show or hide the terminals"
+                icon={<SquareTerminal />}
+                onSelect={run(toggleTerminalTab)}
+                hint={shortcutLabel("terminal", IS_MAC)}
+              >
                 Show or hide the terminals
               </Item>
               <Item value="New terminal" icon={<SquareTerminal />} onSelect={run(() => openTerminalTab(true))}>
@@ -188,10 +252,20 @@ function Palette({ close }: { close: () => void }) {
           <Item value="New bot" icon={<Plus />} onSelect={run(openBotDialog)}>
             New bot
           </Item>
-          <Item value="Scheduled sessions" keywords={["schedule", "recurring", "cron"]} icon={<CalendarClock />} onSelect={run(() => showPage({ kind: "scheduled" }))}>
+          <Item
+            value="Scheduled sessions"
+            keywords={["schedule", "recurring", "cron"]}
+            icon={<CalendarClock />}
+            onSelect={run(() => showPage({ kind: "scheduled" }))}
+          >
             Scheduled sessions
           </Item>
-          <Item value="New scheduled session" keywords={["schedule", "recurring"]} icon={<CalendarClock />} onSelect={run(() => openScheduleDialog(null))}>
+          <Item
+            value="New scheduled session"
+            keywords={["schedule", "recurring"]}
+            icon={<CalendarClock />}
+            onSelect={run(() => openScheduleDialog(null))}
+          >
             New scheduled session
           </Item>
           <Item value="Bookmarks" icon={<Bookmark />} onSelect={run(() => showPage({ kind: "bookmarks" }))}>
@@ -209,7 +283,13 @@ function Palette({ close }: { close: () => void }) {
         </Command.Group>
         <Command.Group heading="Settings">
           {PANES.map(([id, title]) => (
-            <Item key={id} value={`Settings: ${title}`} icon={id === "appearance" ? <Type /> : <SlidersHorizontal />} onSelect={run(() => openSettings(id))} hint={id === "model" ? shortcutLabel("settings", IS_MAC) : undefined}>
+            <Item
+              key={id}
+              value={`Settings: ${title}`}
+              icon={id === "appearance" ? <Type /> : <SlidersHorizontal />}
+              onSelect={run(() => openSettings(id))}
+              hint={id === "model" ? shortcutLabel("settings", IS_MAC) : undefined}
+            >
               Settings: {title}
             </Item>
           ))}
@@ -217,12 +297,24 @@ function Palette({ close }: { close: () => void }) {
         {!!projects.length && (
           <Command.Group heading="Projects">
             {projects.map((p) => (
-              <Item key={p.id} value={`project ${p.id} ${p.name}`} keywords={[p.name]} icon={<Folder />} onSelect={run(() => showPage({ kind: "project", id: p.id }))}>
+              <Item
+                key={p.id}
+                value={`project ${p.id} ${p.name}`}
+                keywords={[p.name]}
+                icon={<Folder />}
+                onSelect={run(() => showPage({ kind: "project", id: p.id }))}
+              >
                 {p.name}
               </Item>
             ))}
             {projects.map((p) => (
-              <Item key={`new-${p.id}`} value={`new chat ${p.id} ${p.name}`} keywords={["new chat", p.name]} icon={<Plus />} onSelect={run(() => newChatIn(p.id))}>
+              <Item
+                key={`new-${p.id}`}
+                value={`new chat ${p.id} ${p.name}`}
+                keywords={["new chat", p.name]}
+                icon={<Plus />}
+                onSelect={run(() => newChatIn(p.id))}
+              >
                 New chat in {p.name}
               </Item>
             ))}

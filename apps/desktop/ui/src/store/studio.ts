@@ -100,10 +100,20 @@ interface Studio {
   exports: ExportRow[] | null;
 }
 
-export const useStudio = create<Studio>(() => ({ project: "", edits: null, folder: "", edit: null, error: null, busy: false, media: null, exports: null }));
+export const useStudio = create<Studio>(() => ({
+  project: "",
+  edits: null,
+  folder: "",
+  edit: null,
+  error: null,
+  busy: false,
+  media: null,
+  exports: null,
+}));
 
 const project = () => useApp.getState().projectId || "";
-const call = <T>(action: string, args: Record<string, unknown> = {}) => invoke<T>("studio", { action, args: { project: project(), ...args } });
+const call = <T>(action: string, args: Record<string, unknown> = {}) =>
+  invoke<T>("studio", { action, args: { project: project(), ...args } });
 
 // The edit each project showed last, so the panel opens on it again.
 const shownKey = (p: string) => `leeway.studio.edit.${p}`;
@@ -113,12 +123,15 @@ export async function loadEdits() {
   const pr = project();
   const mine = ++gen;
   if (!pr) return useStudio.setState({ project: "", edits: null, folder: "", edit: null, error: null });
-  if (useStudio.getState().project !== pr) useStudio.setState({ project: pr, edits: null, folder: "", edit: null, error: null, media: null, exports: null });
+  if (useStudio.getState().project !== pr)
+    useStudio.setState({ project: pr, edits: null, folder: "", edit: null, error: null, media: null, exports: null });
   try {
     const { edits } = await call<{ edits: Listed[] }>("edits");
     if (mine !== gen) return;
     const s = useStudio.getState();
-    const kept = [s.folder, localStorage.getItem(shownKey(pr)) || ""].find((f) => f && edits.some((e) => e.folder === f));
+    const kept = [s.folder, localStorage.getItem(shownKey(pr)) || ""].find(
+      (f) => f && edits.some((e) => e.folder === f),
+    );
     const folder = kept || edits[0]?.folder || "";
     useStudio.setState({ edits, folder, error: null, ...(folder ? {} : { edit: null }) });
     if (folder) await loadEdit(folder, mine);
@@ -168,10 +181,15 @@ export type Source = { edit: string } | { file: string };
 
 // The frame at `time` as a JPEG data address, its short side `size` pixels at most.
 export const frameOf = (src: Source, time: number, size: number) =>
-  call<{ picture: string; width: number; height: number; missing: string }>("frame", { ...src, time: Math.round(time), size: Math.round(size) });
+  call<{ picture: string; width: number; height: number; missing: string }>("frame", {
+    ...src,
+    time: Math.round(time),
+    size: Math.round(size),
+  });
 
 // The sound from `from` for `length` microseconds, as a WAV data address.
-export const soundOf = (src: Source, from: number, length: number) => call<{ sound: string }>("sound", { ...src, from: Math.round(from), length: Math.round(length) }).then((r) => r.sound);
+export const soundOf = (src: Source, from: number, length: number) =>
+  call<{ sound: string }>("sound", { ...src, from: Math.round(from), length: Math.round(length) }).then((r) => r.sound);
 
 // A media file's size and length, as the engine plays it.
 export const fileState = (file: string) => call<EditState>("state", { file });
@@ -186,8 +204,13 @@ export interface ClipLook {
 }
 
 // The pictures and sound waves of the clips in view, at `scale` pixels a microsecond; ask again while `pending`.
-export const looksAt = (folder: string, clips: { id: string; width: number; from: number; to: number }[], scale: number, height: number, have: string[]) =>
-  call<{ clips: ClipLook[]; pending: boolean }>("looks", { edit: folder, clips, scale, height, have });
+export const looksAt = (
+  folder: string,
+  clips: { id: string; width: number; from: number; to: number }[],
+  scale: number,
+  height: number,
+  have: string[],
+) => call<{ clips: ClipLook[]; pending: boolean }>("looks", { edit: folder, clips, scale, height, have });
 
 // Names a clip in the message box, for the agent: `@clip:EDIT/CLIP`.
 export function nameInChat(clip: string) {

@@ -74,7 +74,8 @@ export function watchWaiting() {
 export function whereOf(w: WaitingItem): string {
   const title = w.title || w.session;
   if (w.schedule) return `${w.schedule} (scheduled)`;
-  if (w.thread_of) return `${title}, a ${useApp.getState().bots.some((b) => b.chat === w.thread_of?.id) ? "task" : "thread"} of ${w.thread_of.title || w.thread_of.id}`;
+  if (w.thread_of)
+    return `${title}, a ${useApp.getState().bots.some((b) => b.chat === w.thread_of?.id) ? "task" : "thread"} of ${w.thread_of.title || w.thread_of.id}`;
   return title;
 }
 

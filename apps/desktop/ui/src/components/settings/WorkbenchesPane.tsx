@@ -36,13 +36,21 @@ async function afterInstall(info: { name: string; title: string }, update: boole
   toast(`${update ? "Updated" : "Installed"} ${info.title}. Create a new project with it to use it.`, 6000);
 }
 
-async function install(args: { name?: string; path?: string; replace?: boolean }, label: string, update = false): Promise<void> {
+async function install(
+  args: { name?: string; path?: string; replace?: boolean },
+  label: string,
+  update = false,
+): Promise<void> {
   try {
     const info = await invoke<{ name: string; title: string }>("install_workbench", args);
     await afterInstall(info, update);
   } catch (e) {
     const msg = String(e);
-    if (!args.replace && /already installed/.test(msg) && (await ask(`Replace ${label}?`, `${msg}. Install this copy over it?`, "Replace"))) {
+    if (
+      !args.replace &&
+      /already installed/.test(msg) &&
+      (await ask(`Replace ${label}?`, `${msg}. Install this copy over it?`, "Replace"))
+    ) {
       return install({ ...args, replace: true }, label, true);
     }
     toast(msg, 8000);
@@ -82,7 +90,11 @@ function Row({ r, busy, run }: { r: CatalogRow; busy: boolean; run: (fn: () => P
         </Button>
       )}
       {r.installed && r.update && r.bundled && (
-        <Button size="sm" disabled={busy} onClick={() => run(() => install({ name: r.name, replace: true }, label, true))}>
+        <Button
+          size="sm"
+          disabled={busy}
+          onClick={() => run(() => install({ name: r.name, replace: true }, label, true))}
+        >
           Update
         </Button>
       )}
@@ -123,7 +135,11 @@ export function WorkbenchesPane() {
           ))}
         </div>
       )}
-      {!!errors.length && <p className="m-0 whitespace-pre-wrap rounded-sm border border-border-strong px-2.5 py-2 text-[12.5px]">{errors.join("\n")}</p>}
+      {!!errors.length && (
+        <p className="m-0 whitespace-pre-wrap rounded-sm border border-border-strong px-2.5 py-2 text-[12.5px]">
+          {errors.join("\n")}
+        </p>
+      )}
     </div>
   );
 }

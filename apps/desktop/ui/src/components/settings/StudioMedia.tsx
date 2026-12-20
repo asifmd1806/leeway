@@ -49,7 +49,8 @@ export function Row({ label, htmlFor, children }: { label: string; htmlFor?: str
 
 // A slot's provider, then that provider's media models for it.
 export function KindRow({ k, label, busy, run }: { k: MediaKind; label?: string; busy: boolean; run: Run }) {
-  const pick = (provider: string, model = "", voice = "") => void run("media_pick", { kind: k.id, provider, model, voice });
+  const pick = (provider: string, model = "", voice = "") =>
+    void run("media_pick", { kind: k.id, provider, model, voice });
   // A model picked before that the provider no longer lists stays a choice.
   const models = k.model && !k.models.includes(k.model) ? [k.model, ...k.models] : k.models;
   return (
@@ -96,7 +97,9 @@ export function VoiceRow({ k, busy, run }: { k: MediaKind; busy: boolean; run: R
         className="w-[200px] min-w-0 flex-1"
         value={k.voice ?? ""}
         disabled={busy}
-        onChange={(v) => v !== k.voice && void run("media_pick", { kind: k.id, provider: k.provider, model: k.model, voice: v })}
+        onChange={(v) =>
+          v !== k.voice && void run("media_pick", { kind: k.id, provider: k.provider, model: k.model, voice: v })
+        }
         options={k.voices.map((v) => ({ value: v.id, label: v.name }))}
       />
     </Row>

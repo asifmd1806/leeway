@@ -146,7 +146,11 @@ async function poll(r: NonNullable<typeof run>) {
       // It ended, or another conversation took its place.
       r.live = false;
       if (run === r) run = null;
-      set(v.session === r.session && v.error ? { phase: "error", error: v.error, speaking: false } : { phase: "off", hearing: "", saying: "", speaking: false });
+      set(
+        v.session === r.session && v.error
+          ? { phase: "error", error: v.error, speaking: false }
+          : { phase: "off", hearing: "", saying: "", speaking: false },
+      );
       return;
     }
     const s = get();

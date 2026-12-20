@@ -19,7 +19,17 @@ import { HostsPane } from "./HostsPane";
 import { ModelPane } from "./ModelPane";
 import { PluginsPane } from "./PluginsPane";
 import { ProvidersPane } from "./ProvidersPane";
-import { ALL_SECTIONS, SECTIONS, paneWorkbench, refreshWorkbenchSections, resetProviderPage, useProviderPage, useWorkbenchSections, workbenchPane, type SectionInfo } from "./sections";
+import {
+  ALL_SECTIONS,
+  SECTIONS,
+  paneWorkbench,
+  refreshWorkbenchSections,
+  resetProviderPage,
+  useProviderPage,
+  useWorkbenchSections,
+  workbenchPane,
+  type SectionInfo,
+} from "./sections";
 import { SandboxPane } from "./SandboxPane";
 import { BrowserPane } from "./BrowserPane";
 import { NotificationsPane } from "./NotificationsPane";
@@ -68,7 +78,12 @@ export function SettingsDialog() {
           className="fixed left-1/2 top-1/2 z-30 flex h-[min(760px,calc(100vh-32px))] w-[min(1040px,calc(100vw-32px))] -translate-x-1/2 -translate-y-1/2 overflow-hidden rounded-lg border border-border-strong bg-bg shadow-pop modal outline-none"
           onEscapeKeyDown={(e) => {
             // Escape in a field leaves the field first.
-            if (document.activeElement instanceof HTMLInputElement && document.activeElement.value && document.activeElement.type === "search") e.preventDefault();
+            if (
+              document.activeElement instanceof HTMLInputElement &&
+              document.activeElement.value &&
+              document.activeElement.type === "search"
+            )
+              e.preventDefault();
           }}
         >
           <D.Description className="sr-only">Leeway's settings</D.Description>
@@ -83,7 +98,15 @@ export function SettingsDialog() {
 function useSections(): { group: string; items: SectionInfo[] }[] {
   const benches = useWorkbenchSections((s) => s.items);
   return SECTIONS.map((g) =>
-    g.group === "Extensions" ? { ...g, items: [...g.items, ...benches.map((b) => ({ id: workbenchPane(b.name), title: b.title, icon: LayoutPanelLeft }))] } : g,
+    g.group === "Extensions"
+      ? {
+          ...g,
+          items: [
+            ...g.items,
+            ...benches.map((b) => ({ id: workbenchPane(b.name), title: b.title, icon: LayoutPanelLeft })),
+          ],
+        }
+      : g,
   );
 }
 
@@ -91,7 +114,10 @@ function Nav({ pane }: { pane: SettingsPane }) {
   const version = useApp((s) => s.info?.version);
   const sections = useSections();
   return (
-    <nav aria-label="Settings sections" className="flex w-[232px] shrink-0 flex-col border-r border-border bg-side max-[720px]:w-[64px]">
+    <nav
+      aria-label="Settings sections"
+      className="flex w-[232px] shrink-0 flex-col border-r border-border bg-side max-[720px]:w-[64px]"
+    >
       <div className="flex items-center gap-2.5 px-5 pb-3 pt-5 max-[720px]:justify-center max-[720px]:px-0">
         <Mark />
         <D.Title className="m-0 text-[15px] font-semibold max-[720px]:sr-only">Settings</D.Title>
@@ -99,7 +125,9 @@ function Nav({ pane }: { pane: SettingsPane }) {
       <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto px-3 pb-4 max-[720px]:px-2">
         {sections.map((g) => (
           <div key={g.group} className="flex flex-col gap-px">
-            <div className="px-2.5 pb-1 text-[11px] font-semibold uppercase tracking-[.07em] text-text-3 max-[720px]:sr-only">{g.group}</div>
+            <div className="px-2.5 pb-1 text-[11px] font-semibold uppercase tracking-[.07em] text-text-3 max-[720px]:sr-only">
+              {g.group}
+            </div>
             {g.items.map((s) => {
               const Icon = s.icon;
               const on = s.id === pane;
@@ -174,7 +202,13 @@ function SettingsForm({ info, pane, onClose }: { info: AppInfo; pane: SettingsPa
         setError(String(e));
       }
     },
-    (errs) => setError(Object.values(errs).map((e) => e?.message).filter(Boolean).join(" ") || "Some settings aren't valid."),
+    (errs) =>
+      setError(
+        Object.values(errs)
+          .map((e) => e?.message)
+          .filter(Boolean)
+          .join(" ") || "Some settings aren't valid.",
+      ),
   );
 
   const dirty = form.formState.isDirty;
@@ -199,7 +233,10 @@ function SettingsForm({ info, pane, onClose }: { info: AppInfo; pane: SettingsPa
           </D.Close>
         </header>
         <div ref={body} className="min-h-0 flex-1 overflow-y-auto px-8 py-5">
-          <div key={pane} className={cn("enter-fade mx-auto", pane === "appearance" ? "max-w-[1000px]" : "max-w-[760px]")}>
+          <div
+            key={pane}
+            className={cn("enter-fade mx-auto", pane === "appearance" ? "max-w-[1000px]" : "max-w-[760px]")}
+          >
             {pane === "model" && <ModelPane />}
             {pane === "session" && <SessionPane />}
             {pane === "notifications" && <NotificationsPane />}
@@ -219,7 +256,11 @@ function SettingsForm({ info, pane, onClose }: { info: AppInfo; pane: SettingsPa
           {!own && (
             <>
               <span className="min-w-0 flex-1 truncate text-[12.5px] text-text-3">
-                {error ? <span className="text-text">{error}</span> : dirty ? "You have changes that aren't saved." : null}
+                {error ? (
+                  <span className="text-text">{error}</span>
+                ) : dirty ? (
+                  "You have changes that aren't saved."
+                ) : null}
               </span>
               <Button onClick={onClose}>Cancel</Button>
               <Button variant="primary" type="submit">

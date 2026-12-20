@@ -3,7 +3,15 @@
 // the backend never sees them. Older versions kept them in the backend's desktop.json; they're taken from there once.
 
 import { create } from "zustand";
-import { applyAppearance, applyWidth, cleanLook, DEFAULT_LOOK, DEFAULT_VIEW, oldCopies, viewOf } from "@/lib/appearance";
+import {
+  applyAppearance,
+  applyWidth,
+  cleanLook,
+  DEFAULT_LOOK,
+  DEFAULT_VIEW,
+  oldCopies,
+  viewOf,
+} from "@/lib/appearance";
 import { forget, hasKept, load, save, type Kept } from "@/lib/persisted";
 import type { AppInfo, Appearance, ChatPrefs, PanelPrefs, ViewPrefs } from "@/lib/types";
 
@@ -20,7 +28,9 @@ const panelsOf = (p?: Partial<PanelPrefs> | null): PanelPrefs => ({ open_canvas:
 
 export const DEFAULT_CHAT: ChatPrefs = { enter: "queue" };
 
-export const chatOf = (p?: Partial<ChatPrefs> | null): ChatPrefs => ({ enter: p?.enter === "steer" ? "steer" : "queue" });
+export const chatOf = (p?: Partial<ChatPrefs> | null): ChatPrefs => ({
+  enter: p?.enter === "steer" ? "steer" : "queue",
+});
 
 export function cleanUi(p?: Partial<UiPrefs> | null): UiPrefs {
   return { look: cleanLook(p?.look), view: viewOf(p?.view), panels: panelsOf(p?.panels), chat: chatOf(p?.chat) };
@@ -29,7 +39,8 @@ export function cleanUi(p?: Partial<UiPrefs> | null): UiPrefs {
 const KEPT: Kept<UiPrefs> = {
   key: "leeway-ui",
   fallback: { look: DEFAULT_LOOK, view: DEFAULT_VIEW, panels: DEFAULT_PANELS, chat: DEFAULT_CHAT },
-  read: (raw, version) => (version === 1 && raw && typeof raw === "object" ? cleanUi(raw as Partial<UiPrefs>) : undefined),
+  read: (raw, version) =>
+    version === 1 && raw && typeof raw === "object" ? cleanUi(raw as Partial<UiPrefs>) : undefined,
 };
 
 // Before the first start of this version has the backend's copy, the window opens with the copies older versions
@@ -74,7 +85,10 @@ export function takeOldChoices(info: AppInfo | null | undefined) {
   const cur = get();
   setUi({
     look: old?.appearance ? cleanLook(old.appearance) : cur.look,
-    view: old?.transcript || old?.width ? viewOf({ transcript: old.transcript as ViewPrefs["transcript"], width: old.width as ViewPrefs["width"] }) : cur.view,
+    view:
+      old?.transcript || old?.width
+        ? viewOf({ transcript: old.transcript as ViewPrefs["transcript"], width: old.width as ViewPrefs["width"] })
+        : cur.view,
     panels: old?.panels ? panelsOf(old.panels) : cur.panels,
   });
   forget("leeway-appearance");

@@ -1,6 +1,20 @@
 // The sections of Settings, in the order the list on its left shows them, and which provider the Providers section
 // has open (so Default model can send you to a provider's page).
-import { AudioLines, Bell, Cpu, Globe, LayoutPanelLeft, MessageSquare, Network, Palette, Puzzle, Server, Shield, Sparkles, type LucideIcon } from "lucide-react";
+import {
+  AudioLines,
+  Bell,
+  Cpu,
+  Globe,
+  LayoutPanelLeft,
+  MessageSquare,
+  Network,
+  Palette,
+  Puzzle,
+  Server,
+  Shield,
+  Sparkles,
+  type LucideIcon,
+} from "lucide-react";
 import { create } from "zustand";
 import { invoke } from "@/lib/transport";
 import type { Catalog } from "@/lib/types";
@@ -18,18 +32,38 @@ export const SECTIONS: { group: string; items: SectionInfo[] }[] = [
     group: "General",
     items: [
       { id: "model", title: "Default model", help: "The model new chats and threads start with.", icon: Cpu },
-      { id: "session", title: "Session", help: "How the chat shows a session, and whether tools ask before they run.", icon: MessageSquare },
+      {
+        id: "session",
+        title: "Session",
+        help: "How the chat shows a session, and whether tools ask before they run.",
+        icon: MessageSquare,
+      },
       { id: "notifications", title: "Notifications", icon: Bell },
-      { id: "sandbox", title: "Sandbox", help: "Which files and network the model's commands can reach.", icon: Shield },
+      {
+        id: "sandbox",
+        title: "Sandbox",
+        help: "Which files and network the model's commands can reach.",
+        icon: Shield,
+      },
       { id: "browser", title: "Browser", icon: Globe },
-      { id: "appearance", title: "Appearance", help: "Themes, fonts, code colors, terminal and accessibility.", icon: Palette },
+      {
+        id: "appearance",
+        title: "Appearance",
+        help: "Themes, fonts, code colors, terminal and accessibility.",
+        icon: Palette,
+      },
       { id: "hosts", title: "SSH hosts", icon: Network },
     ],
   },
   {
     group: "Models",
     items: [
-      { id: "providers", title: "Providers", help: "The services Leeway can call, how each signs in, and its models.", icon: Server },
+      {
+        id: "providers",
+        title: "Providers",
+        help: "The services Leeway can call, how each signs in, and its models.",
+        icon: Server,
+      },
       { id: "voice", title: "Voice", icon: AudioLines },
     ],
   },
@@ -38,7 +72,12 @@ export const SECTIONS: { group: string; items: SectionInfo[] }[] = [
     items: [
       { id: "plugins", title: "Plugins", icon: Puzzle },
       { id: "skills", title: "Skills", icon: Sparkles },
-      { id: "workbenches", title: "Workbenches", help: "Tools, skills and side panels for one kind of work.", icon: LayoutPanelLeft },
+      {
+        id: "workbenches",
+        title: "Workbenches",
+        help: "Tools, skills and side panels for one kind of work.",
+        icon: LayoutPanelLeft,
+      },
     ],
   },
 ];
@@ -70,7 +109,9 @@ export const useWorkbenchSections = create<{ items: WorkbenchSection[] }>(() => 
 export async function refreshWorkbenchSections() {
   try {
     const c = await invoke<Catalog>("list_workbenches");
-    const items = c.workbenches.filter((r) => r.installed && (!!r.mcp_servers?.length || !!r.choices?.length)).map((r) => ({ name: r.name, title: r.title || r.name }));
+    const items = c.workbenches
+      .filter((r) => r.installed && (!!r.mcp_servers?.length || !!r.choices?.length))
+      .map((r) => ({ name: r.name, title: r.title || r.name }));
     useWorkbenchSections.setState({ items });
   } catch {
     // keep the sections already listed

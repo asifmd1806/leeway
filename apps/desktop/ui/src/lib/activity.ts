@@ -90,7 +90,11 @@ export function toolActivity(tool: string, args: unknown): string {
   const cmd = pick(a, ["command", "cmd"]);
   if (cmd) return `Running ${clip(cmd)}`;
   const query = pick(a, ["query", "q", "pattern", "search", "keywords"]);
-  if (query && (has("search", "grep", "find", "query", "lookup", "look_up") || !pick(a, ["path", "file_path", "file", "filename", "url"])))
+  if (
+    query &&
+    (has("search", "grep", "find", "query", "lookup", "look_up") ||
+      !pick(a, ["path", "file_path", "file", "filename", "url"]))
+  )
     return `Searching for “${clip(query)}”`;
   const path = pick(a, ["path", "file_path", "file", "filename", "filepath", "notebook_path"]);
   if (path) {

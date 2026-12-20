@@ -5,7 +5,27 @@
 // the computer's own app for it.
 
 import { ContextMenu } from "radix-ui";
-import { AppWindow, ArrowUp, AudioLines, Download, File, FileText, Film, FolderOpen, ImageIcon, LayoutTemplate, Loader2, Maximize2, MessageSquare, Minimize2, Plus, Search, SquareArrowOutUpRight, Trash2, X } from "lucide-react";
+import {
+  AppWindow,
+  ArrowUp,
+  AudioLines,
+  Download,
+  File,
+  FileText,
+  Film,
+  FolderOpen,
+  ImageIcon,
+  LayoutTemplate,
+  Loader2,
+  Maximize2,
+  MessageSquare,
+  Minimize2,
+  Plus,
+  Search,
+  SquareArrowOutUpRight,
+  Trash2,
+  X,
+} from "lucide-react";
 import { useEffect, useState, type FormEvent, type ReactNode } from "react";
 import { Button } from "@/components/ui/button";
 import { Tip } from "@/components/ui/tip";
@@ -14,7 +34,20 @@ import { CAN_OPEN_FOLDERS, mediaUrl } from "@/lib/transport";
 import type { Artifact, ArtifactKind, MediaJob, ProjectArtifact } from "@/lib/types";
 import { call, resume, useApp } from "@/store/app";
 import { toast } from "@/store/toast";
-import { artifactLine, artifactText, downloadArtifact, isTextArtifact, jobMakes, openArtifactOutside, refreshOthers, removeArtifact, stopJob, useArt, useChatHost, watchJobs } from "@/store/artifacts";
+import {
+  artifactLine,
+  artifactText,
+  downloadArtifact,
+  isTextArtifact,
+  jobMakes,
+  openArtifactOutside,
+  refreshOthers,
+  removeArtifact,
+  stopJob,
+  useArt,
+  useChatHost,
+  watchJobs,
+} from "@/store/artifacts";
 import { addToEdit } from "@/store/studio";
 import { Markdown, MarkdownFiles } from "@/lib/markdown";
 import { parentDir } from "@/lib/format";
@@ -89,7 +122,12 @@ export function ArtifactsView() {
             className="min-w-0 flex-1 bg-transparent text-[12.5px] outline-none placeholder:text-text-3"
           />
           {query && (
-            <button type="button" aria-label="Clear" className="text-text-3 hover:text-text" onClick={() => setQuery("")}>
+            <button
+              type="button"
+              aria-label="Clear"
+              className="text-text-3 hover:text-text"
+              onClick={() => setQuery("")}
+            >
               <X className="size-3.5" />
             </button>
           )}
@@ -123,7 +161,9 @@ export function ArtifactsView() {
         ) : hasSession && !loaded ? (
           <Note>Loading…</Note>
         ) : !list.length && !others.length ? (
-          !jobs.length && <Note>Images, videos, recordings and other files the agent makes in this chat show here.</Note>
+          !jobs.length && (
+            <Note>Images, videos, recordings and other files the agent makes in this chat show here.</Note>
+          )
         ) : !shown.length && !theirs.length ? (
           <Note>No artifacts match.</Note>
         ) : (
@@ -143,7 +183,13 @@ export function ArtifactsView() {
                 <Group>Other chats in this project</Group>
                 <ul className="m-0 list-none p-0 px-1.5">
                   {theirs.map((a) => (
-                    <ArtifactRow key={`${a.made_by.session}:${a.id}`} a={a} session={a.made_by.session} gone={a.gone} chat={a.chat} />
+                    <ArtifactRow
+                      key={`${a.made_by.session}:${a.id}`}
+                      a={a}
+                      session={a.made_by.session}
+                      gone={a.gone}
+                      chat={a.chat}
+                    />
                   ))}
                 </ul>
               </>
@@ -159,7 +205,17 @@ const Group = ({ children }: { children: ReactNode }) => (
   <h3 className="m-0 px-3 pb-1 pt-2 text-[11px] font-semibold uppercase tracking-[.07em] text-text-3">{children}</h3>
 );
 
-export function ArtifactRow({ a, session, gone, chat }: { a: Artifact; session: string; gone: boolean; chat?: string }) {
+export function ArtifactRow({
+  a,
+  session,
+  gone,
+  chat,
+}: {
+  a: Artifact;
+  session: string;
+  gone: boolean;
+  chat?: string;
+}) {
   const editable = useAddsToEdit(a, gone);
   const row = (
     <button
@@ -170,8 +226,12 @@ export function ArtifactRow({ a, session, gone, chat }: { a: Artifact; session: 
     >
       <Thumb a={a} session={session} gone={gone} />
       <span className="flex min-w-0 flex-1 flex-col">
-        <span className={cn("truncate text-[13px] text-text", gone && "text-text-3 line-through decoration-text-3/60")}>{a.title}</span>
-        <span className="truncate text-[11.5px] text-text-3">{gone ? "The file is gone" : `${chat || artifactLine(a)} · ${timeText(a.created)}`}</span>
+        <span className={cn("truncate text-[13px] text-text", gone && "text-text-3 line-through decoration-text-3/60")}>
+          {a.title}
+        </span>
+        <span className="truncate text-[11.5px] text-text-3">
+          {gone ? "The file is gone" : `${chat || artifactLine(a)} · ${timeText(a.created)}`}
+        </span>
       </span>
     </button>
   );
@@ -181,7 +241,10 @@ export function ArtifactRow({ a, session, gone, chat }: { a: Artifact; session: 
       <ContextMenu.Root>
         <ContextMenu.Trigger asChild>{row}</ContextMenu.Trigger>
         <ContextMenu.Portal>
-          <ContextMenu.Content collisionPadding={8} className="float z-40 flex min-w-[180px] flex-col rounded-md border border-border-strong bg-bg p-[5px] shadow-pop">
+          <ContextMenu.Content
+            collisionPadding={8}
+            className="float z-40 flex min-w-[180px] flex-col rounded-md border border-border-strong bg-bg p-[5px] shadow-pop"
+          >
             <Item onSelect={() => void addToEdit(a.source)}>
               <Plus /> Add to edit
             </Item>
@@ -224,17 +287,30 @@ function JobRow({ j }: { j: MediaJob }) {
 
 function Thumb({ a, session, gone }: { a: Artifact; session: string; gone: boolean }) {
   const [broken, setBroken] = useState(false);
-  const box = "grid h-[30px] w-10 shrink-0 place-items-center overflow-hidden rounded-[3px] border border-border bg-surface text-text-3 [&>svg]:size-4";
+  const box =
+    "grid h-[30px] w-10 shrink-0 place-items-center overflow-hidden rounded-[3px] border border-border bg-surface text-text-3 [&>svg]:size-4";
   if (a.kind === "image" && !gone && !broken)
     return (
       <span className={box}>
-        <img src={mediaUrl(session, a.id)} alt="" loading="lazy" onError={() => setBroken(true)} className="size-full object-cover" />
+        <img
+          src={mediaUrl(session, a.id)}
+          alt=""
+          loading="lazy"
+          onError={() => setBroken(true)}
+          className="size-full object-cover"
+        />
       </span>
     );
   if (a.kind === "video" && !gone && !broken)
     return (
       <span className={cn(box, "bg-black")}>
-        <video src={`${mediaUrl(session, a.id)}#t=0.5`} muted preload="metadata" onError={() => setBroken(true)} className="size-full object-cover" />
+        <video
+          src={`${mediaUrl(session, a.id)}#t=0.5`}
+          muted
+          preload="metadata"
+          onError={() => setBroken(true)}
+          className="size-full object-cover"
+        />
       </span>
     );
   return <span className={box}>{kindIcon(a.kind)}</span>;
@@ -273,32 +349,54 @@ export function ArtifactView({ a, ask = true }: { a: Artifact | ProjectArtifact;
       <div className="flex items-center gap-2 border-b border-border px-3 py-1.5">
         <span className="flex min-w-0 flex-1 flex-col" title={a.made_with?.prompt}>
           <span className="truncate text-[13px] font-medium text-text">{a.title}</span>
-          <span className="truncate text-[11.5px] text-text-3">{chat ? `${chat} · ${artifactLine(a)}` : artifactLine(a)}</span>
+          <span className="truncate text-[11.5px] text-text-3">
+            {chat ? `${chat} · ${artifactLine(a)}` : artifactLine(a)}
+          </span>
         </span>
         {!open && (
           <Tip label="Go to chat">
-            <Button variant="ghost" size="act" aria-label="Go to the chat that made it" onClick={() => void resume(a.made_by.session).then(() => openArtifactTab(a.id))}>
+            <Button
+              variant="ghost"
+              size="act"
+              aria-label="Go to the chat that made it"
+              onClick={() => void resume(a.made_by.session).then(() => openArtifactTab(a.id))}
+            >
               <MessageSquare />
             </Button>
           </Tip>
         )}
         {editable && (
           <Tip label="Add to edit">
-            <Button variant="ghost" size="act" aria-label="Add to the end of the edit" onClick={() => void addToEdit(a.source)}>
+            <Button
+              variant="ghost"
+              size="act"
+              aria-label="Add to the end of the edit"
+              onClick={() => void addToEdit(a.source)}
+            >
               <Plus />
             </Button>
           </Tip>
         )}
         {a.kind === "image" && !outside && (
           <Tip label={fit ? "Actual size" : "Fit"}>
-            <Button variant="ghost" size="act" aria-label={fit ? "Show at actual size" : "Fit to the panel"} onClick={() => setFit(!fit)}>
+            <Button
+              variant="ghost"
+              size="act"
+              aria-label={fit ? "Show at actual size" : "Fit to the panel"}
+              onClick={() => setFit(!fit)}
+            >
               {fit ? <Maximize2 /> : <Minimize2 />}
             </Button>
           </Tip>
         )}
         {CAN_OPEN_FOLDERS && !canvas && host && !gone && (
           <Tip label="Download">
-            <Button variant="ghost" size="act" aria-label="Download to this computer" onClick={() => void downloadArtifact(a.id, a.title, session)}>
+            <Button
+              variant="ghost"
+              size="act"
+              aria-label="Download to this computer"
+              onClick={() => void downloadArtifact(a.id, a.title, session)}
+            >
               <Download />
             </Button>
           </Tip>
@@ -306,12 +404,22 @@ export function ArtifactView({ a, ask = true }: { a: Artifact | ProjectArtifact;
         {CAN_OPEN_FOLDERS && !canvas && !host && (
           <>
             <Tip label="Open in default app">
-              <Button variant="ghost" size="act" aria-label="Open in default app" onClick={() => void openArtifactOutside(a.id, false, session)}>
+              <Button
+                variant="ghost"
+                size="act"
+                aria-label="Open in default app"
+                onClick={() => void openArtifactOutside(a.id, false, session)}
+              >
                 <SquareArrowOutUpRight />
               </Button>
             </Tip>
             <Tip label="Show in folder">
-              <Button variant="ghost" size="act" aria-label="Show in folder" onClick={() => void openArtifactOutside(a.id, true, session)}>
+              <Button
+                variant="ghost"
+                size="act"
+                aria-label="Show in folder"
+                onClick={() => void openArtifactOutside(a.id, true, session)}
+              >
                 <FolderOpen />
               </Button>
             </Tip>
@@ -319,14 +427,24 @@ export function ArtifactView({ a, ask = true }: { a: Artifact | ProjectArtifact;
         )}
         {mine && (
           <Tip label="Remove from artifacts">
-            <Button variant="ghost" size="act" aria-label="Remove from artifacts" onClick={() => void removeArtifact(a.id)}>
+            <Button
+              variant="ghost"
+              size="act"
+              aria-label="Remove from artifacts"
+              onClick={() => void removeArtifact(a.id)}
+            >
               <Trash2 />
             </Button>
           </Tip>
         )}
       </div>
       <div className="relative flex min-h-0 flex-1 flex-col">
-        <div className={cn("min-h-0 flex-1 bg-surface", a.kind === "pdf" && !outside ? "overflow-hidden" : "overflow-auto")}>
+        <div
+          className={cn(
+            "min-h-0 flex-1 bg-surface",
+            a.kind === "pdf" && !outside ? "overflow-hidden" : "overflow-auto",
+          )}
+        >
           {outside ? (
             <Outside a={a} session={session} gone={gone} failed={failed} />
           ) : canvas ? (
@@ -334,30 +452,53 @@ export function ArtifactView({ a, ask = true }: { a: Artifact | ProjectArtifact;
           ) : text ? (
             <TextBody a={a} session={session} onFail={() => setFailed(true)} />
           ) : a.kind === "image" ? (
-            <div className={cn("flex min-h-full p-4", fit ? "items-center justify-center" : "items-start justify-start")}>
+            <div
+              className={cn("flex min-h-full p-4", fit ? "items-center justify-center" : "items-start justify-start")}
+            >
               <img
                 src={src}
                 alt={a.title}
                 onError={() => setFailed(true)}
-                className={cn("block rounded-[3px] border border-border bg-bg", fit && "max-h-full max-w-full object-contain")}
+                className={cn(
+                  "block rounded-[3px] border border-border bg-bg",
+                  fit && "max-h-full max-w-full object-contain",
+                )}
               />
             </div>
           ) : a.kind === "video" ? (
             <div className="flex h-full items-center justify-center p-4">
-              <video src={src} controls preload="metadata" onError={() => setFailed(true)} className="max-h-full max-w-full rounded-[3px] bg-black" />
+              <video
+                src={src}
+                controls
+                preload="metadata"
+                onError={() => setFailed(true)}
+                className="max-h-full max-w-full rounded-[3px] bg-black"
+              />
             </div>
           ) : a.kind === "audio" ? (
             <div className="flex h-full flex-col items-center justify-center gap-3 p-6">
               <span className="grid size-12 place-items-center rounded-full border border-border bg-bg text-text-3 [&>svg]:size-5">
                 <AudioLines />
               </span>
-              <audio src={src} controls preload="metadata" onError={() => setFailed(true)} className="w-full max-w-[420px]" />
+              <audio
+                src={src}
+                controls
+                preload="metadata"
+                onError={() => setFailed(true)}
+                className="w-full max-w-[420px]"
+              />
             </div>
           ) : a.kind === "pdf" ? (
             <PdfView source={{ kind: "artifact", session, id: a.id }} title={a.title} onFail={() => setFailed(true)} />
           ) : (
             // A page the agent made: no scripts, no forms, nothing from the network (the server's policy says the same).
-            <iframe src={src} title={a.title} sandbox="" referrerPolicy="no-referrer" className="block size-full border-0 bg-white" />
+            <iframe
+              src={src}
+              title={a.title}
+              sandbox=""
+              referrerPolicy="no-referrer"
+              className="block size-full border-0 bg-white"
+            />
           )}
         </div>
         {ask && !gone && <AskChanges a={a} session={session} />}
@@ -387,7 +528,10 @@ function AskChanges({ a, session }: { a: Artifact; session: string }) {
     }
   };
   return (
-    <form onSubmit={(e) => void send(e)} className="pointer-events-none absolute inset-x-0 bottom-4 flex justify-center px-4">
+    <form
+      onSubmit={(e) => void send(e)}
+      className="pointer-events-none absolute inset-x-0 bottom-4 flex justify-center px-4"
+    >
       <div className="pointer-events-auto flex w-full max-w-[560px] items-center gap-1.5 rounded-[22px] border border-border-strong bg-bg py-1 pl-4 pr-1 shadow-pop focus-within:border-text-3">
         <input
           value={text}
@@ -398,7 +542,13 @@ function AskChanges({ a, session }: { a: Artifact; session: string }) {
           disabled={busy}
           className="min-w-0 flex-1 bg-transparent py-1.5 text-[13.5px] text-text outline-none placeholder:text-text-3"
         />
-        <Button type="submit" variant="primary" aria-label="Send" disabled={!text.trim() || busy} className="size-8 rounded-full p-0 [&_svg]:size-4">
+        <Button
+          type="submit"
+          variant="primary"
+          aria-label="Send"
+          disabled={!text.trim() || busy}
+          className="size-8 rounded-full p-0 [&_svg]:size-4"
+        >
           <ArrowUp />
         </Button>
       </div>
@@ -412,7 +562,10 @@ function TextBody({ a, session, onFail }: { a: Artifact; session: string; onFail
   useEffect(() => {
     let live = true;
     setGot(null);
-    artifactText(session, a.id).then((r) => live && setGot(r), () => live && onFail());
+    artifactText(session, a.id).then(
+      (r) => live && setGot(r),
+      () => live && onFail(),
+    );
     return () => {
       live = false;
     };
@@ -429,26 +582,44 @@ function TextBody({ a, session, onFail }: { a: Artifact; session: string; onFail
         <div className="md overflow-x-auto text-[13px]">
           <table>
             <thead>
-              <tr>{rows[0].map((c, i) => <th key={i}>{c}</th>)}</tr>
+              <tr>
+                {rows[0].map((c, i) => (
+                  <th key={i}>{c}</th>
+                ))}
+              </tr>
             </thead>
             <tbody>
               {rows.slice(1, TABLE_ROWS + 1).map((r, i) => (
-                <tr key={i}>{r.map((c, j) => <td key={j}>{c}</td>)}</tr>
+                <tr key={i}>
+                  {r.map((c, j) => (
+                    <td key={j}>{c}</td>
+                  ))}
+                </tr>
               ))}
             </tbody>
           </table>
-          {rows.length > TABLE_ROWS + 1 && <p className="m-0 mt-2 text-[12px] text-text-3">Showing the first {TABLE_ROWS} rows of {rows.length - 1}.</p>}
+          {rows.length > TABLE_ROWS + 1 && (
+            <p className="m-0 mt-2 text-[12px] text-text-3">
+              Showing the first {TABLE_ROWS} rows of {rows.length - 1}.
+            </p>
+          )}
         </div>
       ) : md ? (
         <div className="mx-auto max-w-[760px] font-chat text-[14px] leading-[1.6]">
-          <MarkdownFiles.Provider value={{ root: 0, dir: parentDir(a.source), open: (root, path) => void openMediaTab(root, path) }}>
+          <MarkdownFiles.Provider
+            value={{ root: 0, dir: parentDir(a.source), open: (root, path) => void openMediaTab(root, path) }}
+          >
             <Markdown text={got.text} />
           </MarkdownFiles.Provider>
         </div>
       ) : (
-        <pre className="m-0 whitespace-pre-wrap font-code text-[12.5px] leading-[1.55] text-text [overflow-wrap:anywhere]">{got.text}</pre>
+        <pre className="m-0 whitespace-pre-wrap font-code text-[12.5px] leading-[1.55] text-text [overflow-wrap:anywhere]">
+          {got.text}
+        </pre>
       )}
-      {got.cut && <p className="m-0 mt-3 text-[12px] text-text-3">Showing the first 1 MB. Open it in its app for the rest.</p>}
+      {got.cut && (
+        <p className="m-0 mt-3 text-[12px] text-text-3">Showing the first 1 MB. Open it in its app for the rest.</p>
+      )}
     </div>
   );
 }
@@ -498,7 +669,9 @@ function Outside({ a, session, gone, failed }: { a: Artifact; session: string; g
       : null;
   return (
     <div className="flex h-full flex-col items-center justify-center gap-3 p-6 text-center">
-      <span className="grid size-12 place-items-center rounded-[6px] border border-border bg-bg text-text-3 [&>svg]:size-5">{kindIcon(a.kind)}</span>
+      <span className="grid size-12 place-items-center rounded-[6px] border border-border bg-bg text-text-3 [&>svg]:size-5">
+        {kindIcon(a.kind)}
+      </span>
       <div className="flex flex-col gap-0.5">
         <span className="text-[13px] font-medium text-text [overflow-wrap:anywhere]">{a.title}</span>
         <span className="text-[12px] text-text-3 [overflow-wrap:anywhere]">{a.source}</span>
@@ -523,7 +696,11 @@ function Outside({ a, session, gone, failed }: { a: Artifact; session: string; g
         </div>
       )}
       {!CAN_OPEN_FOLDERS && !gone && a.kind !== "canvas" && (
-        <a href={mediaUrl(session, a.id)} download={a.title} className="text-[12.5px] text-text underline underline-offset-2">
+        <a
+          href={mediaUrl(session, a.id)}
+          download={a.title}
+          className="text-[12.5px] text-text underline underline-offset-2"
+        >
           Download
         </a>
       )}

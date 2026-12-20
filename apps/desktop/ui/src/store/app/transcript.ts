@@ -25,7 +25,16 @@ export function addMessage(kind: TextItem["kind"], text: string, level: Detail =
 
 export function addTool(name: string, args: unknown, output?: string, ok = true): number {
   const done = output !== undefined;
-  return addItem({ kind: "tool", level: "normal", name, args, output: done ? output || "(no output)" : undefined, ok, done, waiting: false });
+  return addItem({
+    kind: "tool",
+    level: "normal",
+    name,
+    args,
+    output: done ? output || "(no output)" : undefined,
+    ok,
+    done,
+    waiting: false,
+  });
 }
 
 export function finishTool(id: number, ok: boolean, output: string) {
@@ -53,17 +62,35 @@ export function historyItems(entries: HistoryEntry[]): Item[] {
     else if (e.kind === "note") push({ kind: "note", text: e.text || "", level: e.verbose ? "verbose" : "normal" });
     else if (e.kind === "status") push({ kind: "status", text: meterText(e.text || ""), level: "verbose" });
     else if (e.kind === "tool")
-      push({ kind: "tool", level: "normal", name: e.name || "tool", args: e.args, output: e.output ?? "(no result)", ok: !notRun(e.name || "tool", e.output), done: true, waiting: false });
+      push({
+        kind: "tool",
+        level: "normal",
+        name: e.name || "tool",
+        args: e.args,
+        output: e.output ?? "(no result)",
+        ok: !notRun(e.name || "tool", e.output),
+        done: true,
+        waiting: false,
+      });
   }
   return items;
 }
 
 // A call the agent didn't run (declined, or stopped by a hook such as Security's scope check): the history keeps only
 // its output, which the agent starts with these words.
-const notRun = (name: string, output: string | undefined) => !!output && (output.startsWith(`${name}: not run: `) || output.startsWith(`${name}: blocked by hook: `));
+const notRun = (name: string, output: string | undefined) =>
+  !!output && (output.startsWith(`${name}: not run: `) || output.startsWith(`${name}: blocked by hook: `));
 
 export function reportItem(e: HistoryEntry, first: boolean): NewItem {
-  return { kind: "report", level: "normal", thread: e.thread || "", state: e.state || "done", title: e.title || e.thread || "", text: e.text || "", first };
+  return {
+    kind: "report",
+    level: "normal",
+    thread: e.thread || "",
+    state: e.state || "done",
+    title: e.title || e.thread || "",
+    text: e.text || "",
+    first,
+  };
 }
 
 // ---- streaming -----------------------------------------------------------------------------------------------------

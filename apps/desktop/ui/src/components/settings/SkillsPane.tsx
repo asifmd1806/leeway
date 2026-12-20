@@ -6,7 +6,14 @@ import { OpenFolderButton } from "@/components/ui/misc";
 import { plural } from "@/lib/format";
 import { invoke } from "@/lib/transport";
 
-type SkillRow = { name: string; description: string; path: string; model_invocation: boolean; kind: string; from: string };
+type SkillRow = {
+  name: string;
+  description: string;
+  path: string;
+  model_invocation: boolean;
+  kind: string;
+  from: string;
+};
 type Skills = { workdir: string; skills: SkillRow[]; dirs: string[] };
 
 const ORIGIN: Record<string, string> = { yours: "Yours", other: "Other" };
@@ -25,7 +32,9 @@ export function SkillsPane() {
 
   const q = query.trim().toLowerCase();
   const all = (data?.skills || []).filter((s) => s.kind !== "project" && s.kind !== "workbench");
-  const shown = all.filter((s) => !q || [s.name, s.description, s.from].some((x) => (x || "").toLowerCase().includes(q)));
+  const shown = all.filter(
+    (s) => !q || [s.name, s.description, s.from].some((x) => (x || "").toLowerCase().includes(q)),
+  );
   const own = data?.dirs[0];
 
   return (
@@ -52,10 +61,15 @@ export function SkillsPane() {
         ) : !data ? (
           <p className="m-0 px-4 py-6 text-center text-[12.5px] text-text-3">Loading…</p>
         ) : !shown.length ? (
-          <p className="m-0 px-4 py-6 text-center text-[12.5px] text-text-3">{q ? "No skill matches." : "No skills."}</p>
+          <p className="m-0 px-4 py-6 text-center text-[12.5px] text-text-3">
+            {q ? "No skill matches." : "No skills."}
+          </p>
         ) : (
           shown.map((s) => (
-            <div key={s.path} className="flex min-w-0 flex-col gap-0.5 border-b border-border bg-bg px-4 py-2.5 last:border-b-0">
+            <div
+              key={s.path}
+              className="flex min-w-0 flex-col gap-0.5 border-b border-border bg-bg px-4 py-2.5 last:border-b-0"
+            >
               <span className="flex min-w-0 items-baseline gap-2">
                 <strong className="truncate font-code text-[13px]">/{s.name}</strong>
                 <span className="min-w-0 truncate text-[11.5px] text-text-3">{origin(s)}</span>

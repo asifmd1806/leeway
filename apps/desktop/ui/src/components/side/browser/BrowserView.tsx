@@ -6,8 +6,28 @@
 // (or a press in the page) hands the tab to the person, and the agent waits until they hand it back. A confirm or a
 // prompt the page shows waits in a bar of its own.
 
-import { AppWindow, ArrowLeft, ArrowRight, Ban, Globe, Loader2, Ellipsis, MousePointer2, PanelRight, RotateCw, Settings } from "lucide-react";
-import { useEffect, useRef, useState, type KeyboardEvent, type MouseEvent, type ReactNode, type WheelEvent } from "react";
+import {
+  AppWindow,
+  ArrowLeft,
+  ArrowRight,
+  Ban,
+  Globe,
+  Loader2,
+  Ellipsis,
+  MousePointer2,
+  PanelRight,
+  RotateCw,
+  Settings,
+} from "lucide-react";
+import {
+  useEffect,
+  useRef,
+  useState,
+  type KeyboardEvent,
+  type MouseEvent,
+  type ReactNode,
+  type WheelEvent,
+} from "react";
 import { Button } from "@/components/ui/button";
 import { Menu, MenuContent, MenuItem, MenuTrigger } from "@/components/ui/menu";
 import { Tip } from "@/components/ui/tip";
@@ -16,7 +36,17 @@ import { panelShortcut } from "@/lib/shortcuts";
 import { IS_MAC } from "@/lib/transport";
 import type { BrowserTab } from "@/lib/types";
 import { openSettings } from "@/store/app";
-import { answerDialog, attachFrames, browserControl, browserGo, browserInput, browserWindow, hideBrowser, showBrowser, type Frame } from "@/store/browser";
+import {
+  answerDialog,
+  attachFrames,
+  browserControl,
+  browserGo,
+  browserInput,
+  browserWindow,
+  hideBrowser,
+  showBrowser,
+  type Frame,
+} from "@/store/browser";
 
 /** A tab's name in the bar: the page's title, or its site. */
 export function pageName(t: BrowserTab): string {
@@ -42,7 +72,9 @@ export function BrowserView({ tab }: { tab: BrowserTab }) {
       <AddressBar tab={tab} />
       {!tab.blocked && (tab.person || tab.busy) && <ControlStrip tab={tab} />}
       {tab.dialog && <DialogBar tab={tab} />}
-      <div className="relative min-h-0 flex-1 bg-bg">{tab.blocked ? <Blocked site={tab.blocked} /> : <Page tab={tab} />}</div>
+      <div className="relative min-h-0 flex-1 bg-bg">
+        {tab.blocked ? <Blocked site={tab.blocked} /> : <Page tab={tab} />}
+      </div>
     </div>
   );
 }
@@ -57,17 +89,35 @@ function AddressBar({ tab }: { tab: BrowserTab | null }) {
   return (
     <div className="flex h-11 shrink-0 items-center gap-1 border-b border-border px-2">
       <Tip label="Back">
-        <Button variant="ghost" size="icon" aria-label="Back" disabled={!id} onClick={() => id && void browserGo(id, "back")}>
+        <Button
+          variant="ghost"
+          size="icon"
+          aria-label="Back"
+          disabled={!id}
+          onClick={() => id && void browserGo(id, "back")}
+        >
           <ArrowLeft />
         </Button>
       </Tip>
       <Tip label="Forward">
-        <Button variant="ghost" size="icon" aria-label="Forward" disabled={!id} onClick={() => id && void browserGo(id, "forward")}>
+        <Button
+          variant="ghost"
+          size="icon"
+          aria-label="Forward"
+          disabled={!id}
+          onClick={() => id && void browserGo(id, "forward")}
+        >
           <ArrowRight />
         </Button>
       </Tip>
       <Tip label="Reload">
-        <Button variant="ghost" size="icon" aria-label="Reload" disabled={!id} onClick={() => id && void browserGo(id, "reload")}>
+        <Button
+          variant="ghost"
+          size="icon"
+          aria-label="Reload"
+          disabled={!id}
+          onClick={() => id && void browserGo(id, "reload")}
+        >
           {tab?.loading ? <Loader2 className="animate-spin" /> : <RotateCw />}
         </Button>
       </Tip>
@@ -171,9 +221,16 @@ function DialogBar({ tab }: { tab: BrowserTab }) {
         answerDialog(tab.id, true, d.kind === "prompt" ? text : undefined);
       }}
     >
-      <span className="min-w-0 flex-1 break-words text-text">{d.message || (d.kind === "prompt" ? "The page asks for an answer" : "The page asks to confirm")}</span>
+      <span className="min-w-0 flex-1 break-words text-text">
+        {d.message || (d.kind === "prompt" ? "The page asks for an answer" : "The page asks to confirm")}
+      </span>
       {d.kind === "prompt" && (
-        <input aria-label="Answer" value={text} onChange={(e) => setText(e.target.value)} className="h-7 w-40 rounded-sm bg-surface-2 px-2 text-text outline-none" />
+        <input
+          aria-label="Answer"
+          value={text}
+          onChange={(e) => setText(e.target.value)}
+          className="h-7 w-40 rounded-sm bg-surface-2 px-2 text-text outline-none"
+        />
       )}
       <Button size="sm" type="button" onClick={() => answerDialog(tab.id, false)}>
         Cancel
@@ -188,7 +245,8 @@ function DialogBar({ tab }: { tab: BrowserTab }) {
 // ---- the page ------------------------------------------------------------------------------------------------------
 
 // Chrome's modifier bits: Alt 1, Ctrl 2, Meta 4, Shift 8.
-const mods = (e: { altKey: boolean; ctrlKey: boolean; metaKey: boolean; shiftKey: boolean }) => (e.altKey ? 1 : 0) | (e.ctrlKey ? 2 : 0) | (e.metaKey ? 4 : 0) | (e.shiftKey ? 8 : 0);
+const mods = (e: { altKey: boolean; ctrlKey: boolean; metaKey: boolean; shiftKey: boolean }) =>
+  (e.altKey ? 1 : 0) | (e.ctrlKey ? 2 : 0) | (e.metaKey ? 4 : 0) | (e.shiftKey ? 8 : 0);
 const BUTTONS = ["left", "middle", "right"] as const;
 
 // Editing shortcuts Chrome runs as commands when its window has no menus of its own.
@@ -250,7 +308,14 @@ function Page({ tab }: { tab: BrowserTab }) {
   };
 
   const mouse = (type: string, e: MouseEvent, extra: Record<string, unknown> = {}) =>
-    browserInput(id, "mouse", { type, ...at(e), modifiers: mods(e), button: BUTTONS[e.button] || "none", buttons: e.buttons, ...extra });
+    browserInput(id, "mouse", {
+      type,
+      ...at(e),
+      modifiers: mods(e),
+      button: BUTTONS[e.button] || "none",
+      buttons: e.buttons,
+      ...extra,
+    });
 
   const onKeyDown = (e: KeyboardEvent) => {
     const k = e.key.toLowerCase();
@@ -259,11 +324,22 @@ function Page({ tab }: { tab: BrowserTab }) {
     // The side panel's keys are the window's, not the page's.
     if (panelShortcut(e, IS_MAC)) return;
     e.preventDefault();
-    const base = { modifiers: mods(e), key: e.key, code: e.code, windowsVirtualKeyCode: e.keyCode, nativeVirtualKeyCode: e.keyCode, autoRepeat: e.repeat };
+    const base = {
+      modifiers: mods(e),
+      key: e.key,
+      code: e.code,
+      windowsVirtualKeyCode: e.keyCode,
+      nativeVirtualKeyCode: e.keyCode,
+      autoRepeat: e.repeat,
+    };
     const command = (e.ctrlKey || e.metaKey) && !e.altKey ? COMMANDS[k] : undefined;
     if (command) return browserInput(id, "key", { type: "rawKeyDown", ...base, commands: [command] });
     const text = e.key === "Enter" ? "\r" : e.key.length === 1 && !e.ctrlKey && !e.metaKey ? e.key : "";
-    browserInput(id, "key", text ? { type: "keyDown", ...base, text, unmodifiedText: text } : { type: "rawKeyDown", ...base });
+    browserInput(
+      id,
+      "key",
+      text ? { type: "keyDown", ...base, text, unmodifiedText: text } : { type: "rawKeyDown", ...base },
+    );
   };
 
   return (
@@ -283,13 +359,28 @@ function Page({ tab }: { tab: BrowserTab }) {
         lastMove.current = now;
         mouse("mouseMoved", e);
       }}
-      onWheel={(e: WheelEvent) => browserInput(id, "mouse", { type: "mouseWheel", ...at(e), modifiers: mods(e), deltaX: e.deltaX, deltaY: e.deltaY })}
+      onWheel={(e: WheelEvent) =>
+        browserInput(id, "mouse", {
+          type: "mouseWheel",
+          ...at(e),
+          modifiers: mods(e),
+          deltaX: e.deltaX,
+          deltaY: e.deltaY,
+        })
+      }
       onContextMenu={(e) => e.preventDefault()}
       onKeyDown={onKeyDown}
       onKeyUp={(e) => {
         if (((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "v") || panelShortcut(e, IS_MAC)) return;
         e.preventDefault();
-        browserInput(id, "key", { type: "keyUp", modifiers: mods(e), key: e.key, code: e.code, windowsVirtualKeyCode: e.keyCode, nativeVirtualKeyCode: e.keyCode });
+        browserInput(id, "key", {
+          type: "keyUp",
+          modifiers: mods(e),
+          key: e.key,
+          code: e.code,
+          windowsVirtualKeyCode: e.keyCode,
+          nativeVirtualKeyCode: e.keyCode,
+        });
       }}
       onPaste={(e) => {
         e.preventDefault();
@@ -297,7 +388,15 @@ function Page({ tab }: { tab: BrowserTab }) {
         if (text) browserInput(id, "text", { text });
       }}
     >
-      <img ref={img} alt="" draggable={false} className={cn("pointer-events-none block h-full w-full select-none object-contain object-left-top", !drawn && "invisible")} />
+      <img
+        ref={img}
+        alt=""
+        draggable={false}
+        className={cn(
+          "pointer-events-none block h-full w-full select-none object-contain object-left-top",
+          !drawn && "invisible",
+        )}
+      />
       {tab.mark && drawn && frame.current && <Mark tab={tab} scale={fit().s} />}
     </div>
   );
@@ -313,18 +412,31 @@ function Mark({ tab, scale }: { tab: BrowserTab; scale: number }) {
   return (
     <div
       className="pointer-events-none absolute rounded-[5px] border-2 border-[#2f6feb]"
-      style={{ left: m.x * scale - pad, top: m.y * scale - pad, width: m.w * scale + pad * 2, height: m.h * scale + pad * 2 }}
+      style={{
+        left: m.x * scale - pad,
+        top: m.y * scale - pad,
+        width: m.w * scale + pad * 2,
+        height: m.h * scale + pad * 2,
+      }}
     >
-      <span className="absolute -top-[18px] right-[-2px] max-w-[240px] truncate rounded-t-[4px] bg-[#2f6feb] px-1.5 text-[11px] leading-[18px] text-white">{m.label}</span>
+      <span className="absolute -top-[18px] right-[-2px] max-w-[240px] truncate rounded-t-[4px] bg-[#2f6feb] px-1.5 text-[11px] leading-[18px] text-white">
+        {m.label}
+      </span>
     </div>
   );
 }
 
 function Centered({ children }: { children: ReactNode }) {
-  return <div className="absolute inset-0 flex flex-col items-center justify-center gap-3 px-6 text-center">{children}</div>;
+  return (
+    <div className="absolute inset-0 flex flex-col items-center justify-center gap-3 px-6 text-center">{children}</div>
+  );
 }
 
-const Badge = ({ children }: { children: ReactNode }) => <div className="flex size-11 items-center justify-center rounded-md bg-surface-2 text-text-2 [&_svg]:size-5">{children}</div>;
+const Badge = ({ children }: { children: ReactNode }) => (
+  <div className="flex size-11 items-center justify-center rounded-md bg-surface-2 text-text-2 [&_svg]:size-5">
+    {children}
+  </div>
+);
 
 function Blocked({ site }: { site: string }) {
   return (

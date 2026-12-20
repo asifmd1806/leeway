@@ -32,11 +32,12 @@ export const WEB = typeof window === "undefined" || !window.__TAURI__;
 
 // The desktop app draws its own title bar. On a Mac the window keeps its traffic lights, over the bar's left end; on
 // Windows and Linux the bar has its own minimise, maximise and close buttons.
-export const IS_MAC = typeof navigator !== "undefined" && /Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent);
+export const IS_MAC =
+  typeof navigator !== "undefined" && /Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent);
 export const IS_WINDOWS = typeof navigator !== "undefined" && /Win/.test(navigator.platform || navigator.userAgent);
 
 export function appWindow(): AppWindow | null {
-  return WEB ? null : window.__TAURI__?.window?.getCurrentWindow() ?? null;
+  return WEB ? null : (window.__TAURI__?.window?.getCurrentWindow() ?? null);
 }
 
 // Which of the desktop app's windows this is: "main", or "island" (the voice panel over the whole screen, see

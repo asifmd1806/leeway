@@ -49,7 +49,11 @@ export async function removeBookmark(id: string) {
 export async function forkAt(text: string, turn: number, side?: { session: string; busy: boolean }) {
   const s = get();
   if (side ? side.busy : s.busy) return toast("Wait for the turn to finish, or press Stop, then fork.");
-  const o = await call<Opened>("fork_session", { session_id: side ? side.session : s.sessionId, turn, reply_key: replyKey(text) });
+  const o = await call<Opened>("fork_session", {
+    session_id: side ? side.session : s.sessionId,
+    turn,
+    reply_key: replyKey(text),
+  });
   set({ workdirInput: o.workdir });
   showOpened(o);
   toast("Forked into a new session that ends at that reply. The original is unchanged.", 5000);
@@ -60,7 +64,12 @@ export async function forkAt(text: string, turn: number, side?: { session: strin
 // Send one of your earlier messages again, changed. `id` is its item in the chat, `message` its number (from 0) and
 // `text` what it said.
 // Fork: a new session that ends just before the message, and the new text sent there; the original is unchanged.
-export async function editInFork(text: string, message: number, newText: string, side?: { session: string; busy: boolean }) {
+export async function editInFork(
+  text: string,
+  message: number,
+  newText: string,
+  side?: { session: string; busy: boolean },
+) {
   const s = get();
   if (side ? side.busy : s.busy) return toast("Wait for the turn to finish, or press Stop, then edit.");
   const o = await call<Opened>("fork_before_message", { session_id: side ? side.session : s.sessionId, message, text });

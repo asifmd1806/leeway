@@ -3,7 +3,22 @@
 
 export type MediaKind = "image" | "audio" | "video";
 
-const IMAGE = new Set(["png", "jpg", "jpeg", "jfif", "pjpeg", "pjp", "gif", "webp", "avif", "bmp", "ico", "cur", "svg", "apng"]);
+const IMAGE = new Set([
+  "png",
+  "jpg",
+  "jpeg",
+  "jfif",
+  "pjpeg",
+  "pjp",
+  "gif",
+  "webp",
+  "avif",
+  "bmp",
+  "ico",
+  "cur",
+  "svg",
+  "apng",
+]);
 const AUDIO = new Set(["mp3", "wav", "ogg", "oga", "opus", "m4a", "aac", "flac", "weba"]);
 const VIDEO = new Set(["mp4", "m4v", "webm", "ogv", "mov"]);
 

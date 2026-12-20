@@ -20,5 +20,7 @@ test("a media model is named by what it takes in and makes", () => {
 test("a chat model that watches video is still a chat model", () => {
   assert.equal(does({ input: ["video", "text"], output: "text" }), "Chat, Video to text");
   assert.equal(kindOf(["video", "text"], "text"), "chat");
-  assert.ok(outputRank({ input: ["video", "text"], output: "text" }) < outputRank({ input: ["text"], output: "image" }));
+  assert.ok(
+    outputRank({ input: ["video", "text"], output: "text" }) < outputRank({ input: ["text"], output: "image" }),
+  );
 });

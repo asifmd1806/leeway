@@ -47,7 +47,17 @@ export function MenuContent({
 const itemClass =
   "flex cursor-pointer select-none items-center gap-2 rounded-sm px-2.5 py-[7px] font-[450] outline-none data-[disabled]:cursor-default data-[disabled]:opacity-40 data-[highlighted]:bg-surface-2 [&_svg]:size-4";
 
-export function MenuItem({ children, onSelect, danger, disabled }: { children: ReactNode; onSelect: () => void; danger?: boolean; disabled?: boolean }) {
+export function MenuItem({
+  children,
+  onSelect,
+  danger,
+  disabled,
+}: {
+  children: ReactNode;
+  onSelect: () => void;
+  danger?: boolean;
+  disabled?: boolean;
+}) {
   return (
     <DropdownMenu.Item
       disabled={disabled}
@@ -59,9 +69,24 @@ export function MenuItem({ children, onSelect, danger, disabled }: { children: R
   );
 }
 
-export function MenuCheck({ children, checked, onSelect, disabled }: { children: ReactNode; checked: boolean; onSelect: () => void; disabled?: boolean }) {
+export function MenuCheck({
+  children,
+  checked,
+  onSelect,
+  disabled,
+}: {
+  children: ReactNode;
+  checked: boolean;
+  onSelect: () => void;
+  disabled?: boolean;
+}) {
   return (
-    <DropdownMenu.CheckboxItem checked={checked} disabled={disabled} onSelect={onSelect} className={cn(itemClass, "pr-8", checked && "font-semibold")}>
+    <DropdownMenu.CheckboxItem
+      checked={checked}
+      disabled={disabled}
+      onSelect={onSelect}
+      className={cn(itemClass, "pr-8", checked && "font-semibold")}
+    >
       <span className="flex-1">{children}</span>
       <DropdownMenu.ItemIndicator className="absolute right-2.5">
         <Check />
@@ -73,13 +98,27 @@ export function MenuCheck({ children, checked, onSelect, disabled }: { children:
 export const MenuSep = () => <DropdownMenu.Separator className="mx-0.5 my-1 h-px bg-border" />;
 
 export const MenuHeading = ({ children, className }: { children: ReactNode; className?: string }) => (
-  <DropdownMenu.Label className={cn("px-2.5 pb-[3px] pt-1.5 text-[11px] font-semibold uppercase tracking-[.04em] text-text-3", className)}>{children}</DropdownMenu.Label>
+  <DropdownMenu.Label
+    className={cn("px-2.5 pb-[3px] pt-1.5 text-[11px] font-semibold uppercase tracking-[.04em] text-text-3", className)}
+  >
+    {children}
+  </DropdownMenu.Label>
 );
 
 export const MenuGroup = DropdownMenu.Group;
 
 // A menu item that opens a second menu beside it (a project's "Move to section").
-export function MenuSub({ label, icon, children, disabled }: { label: ReactNode; icon?: ReactNode; children: ReactNode; disabled?: boolean }) {
+export function MenuSub({
+  label,
+  icon,
+  children,
+  disabled,
+}: {
+  label: ReactNode;
+  icon?: ReactNode;
+  children: ReactNode;
+  disabled?: boolean;
+}) {
   return (
     <DropdownMenu.Sub>
       <DropdownMenu.SubTrigger disabled={disabled} className={cn(itemClass, "data-[state=open]:bg-surface-2")}>

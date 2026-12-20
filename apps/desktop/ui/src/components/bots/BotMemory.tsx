@@ -68,7 +68,10 @@ export function BotMemory({ b }: { b: Bot }) {
 
   return (
     <div className="grid min-h-[420px] grid-cols-[240px_minmax(0,1fr)] overflow-hidden rounded-md border border-border max-[700px]:grid-cols-1">
-      <ul aria-label={`${b.name}'s memory`} className="m-0 flex list-none flex-col gap-0.5 border-r border-border bg-surface p-2 max-[700px]:border-b max-[700px]:border-r-0">
+      <ul
+        aria-label={`${b.name}'s memory`}
+        className="m-0 flex list-none flex-col gap-0.5 border-r border-border bg-surface p-2 max-[700px]:border-b max-[700px]:border-r-0"
+      >
         {files.map((f) => (
           <li key={f.path}>
             <button

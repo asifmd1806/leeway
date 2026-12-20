@@ -66,7 +66,11 @@ export function TermView({ t, visible }: { t: TerminalInfo; visible: boolean }) 
         })
         .finally(() => queue.splice(0).forEach(write));
     };
-    const detach = attach(t.id, (c) => (have < 0 ? queue.push(c) : write(c)), () => fill(true));
+    const detach = attach(
+      t.id,
+      (c) => (have < 0 ? queue.push(c) : write(c)),
+      () => fill(true),
+    );
     fill(false);
 
     // The side panel's keys belong to the window (lib/shortcuts.ts: Ctrl+` terminals, Ctrl+Shift+E files,
@@ -93,7 +97,14 @@ export function TermView({ t, visible }: { t: TerminalInfo; visible: boolean }) 
     const restyle = () => {
       const n = terminalLook();
       term.options.theme = n.theme;
-      for (const k of ["fontFamily", "fontSize", "minimumContrastRatio", "cursorStyle", "cursorBlink", "scrollback"] as const) {
+      for (const k of [
+        "fontFamily",
+        "fontSize",
+        "minimumContrastRatio",
+        "cursorStyle",
+        "cursorBlink",
+        "scrollback",
+      ] as const) {
         if (term.options[k] !== n[k]) (term.options as Record<string, unknown>)[k] = n[k];
       }
       charset.use(charsetFor(t));
@@ -121,7 +132,9 @@ export function TermView({ t, visible }: { t: TerminalInfo; visible: boolean }) 
   const exited = t.exited;
   useEffect(() => {
     if (exited === undefined) return;
-    live.current?.term.write(`\r\n\x1b[2m[${t.remote ? "connection closed" : "shell ended"}, exit code ${exited}]\x1b[0m\r\n`);
+    live.current?.term.write(
+      `\r\n\x1b[2m[${t.remote ? "connection closed" : "shell ended"}, exit code ${exited}]\x1b[0m\r\n`,
+    );
   }, [exited, t.remote]);
 
   useEffect(() => {

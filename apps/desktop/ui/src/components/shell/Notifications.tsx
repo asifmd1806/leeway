@@ -21,7 +21,11 @@ export function NotificationsRailButton({ expanded }: { expanded: boolean }) {
   const label = unread ? `Notifications, ${unread} unread` : "Notifications";
   return (
     <Menu>
-      <Tip label={expanded ? null : railTip("Notifications", unread ? String(unread) : undefined)} side="right" delay={RAIL_TIP_DELAY}>
+      <Tip
+        label={expanded ? null : railTip("Notifications", unread ? String(unread) : undefined)}
+        side="right"
+        delay={RAIL_TIP_DELAY}
+      >
         <MenuTrigger asChild>
           <Button variant="ghost" size="rail" aria-label={label} className={cn("relative", railButtonClass(expanded))}>
             <Bell />
@@ -41,7 +45,11 @@ export function NotificationsRailButton({ expanded }: { expanded: boolean }) {
           <div className="flex items-center">
             <MenuHeading>Notifications</MenuHeading>
             {!!unread && (
-              <button type="button" onClick={() => void markRead()} className="ml-auto mr-1.5 rounded-sm px-1.5 py-0.5 text-[12px] text-text-2 hover:bg-surface-2 hover:text-text">
+              <button
+                type="button"
+                onClick={() => void markRead()}
+                className="ml-auto mr-1.5 rounded-sm px-1.5 py-0.5 text-[12px] text-text-2 hover:bg-surface-2 hover:text-text"
+              >
                 Mark all read
               </button>
             )}
@@ -60,8 +68,12 @@ export function NotificationsRailButton({ expanded }: { expanded: boolean }) {
                 </span>
                 <span className="flex min-w-0 flex-1 flex-col gap-0.5">
                   <span className="flex items-baseline gap-2">
-                    <span className={cn("truncate text-[13px]", n.read ? "text-text-2" : "font-semibold")}>{n.title}</span>
-                    {!n.read && <span aria-label="Unread" className="size-1.5 shrink-0 self-center rounded-full bg-text" />}
+                    <span className={cn("truncate text-[13px]", n.read ? "text-text-2" : "font-semibold")}>
+                      {n.title}
+                    </span>
+                    {!n.read && (
+                      <span aria-label="Unread" className="size-1.5 shrink-0 self-center rounded-full bg-text" />
+                    )}
                   </span>
                   {n.body && <span className="truncate text-[12px] text-text-2">{oneLine(n.body)}</span>}
                   <span className="text-[11.5px] text-text-3">

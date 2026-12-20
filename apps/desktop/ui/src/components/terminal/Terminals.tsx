@@ -12,7 +12,11 @@ export const TERMINAL_KEY = shortcutLabel("terminal", IS_MAC);
 export function TerminalsLayer({ list, shown }: { list: TerminalInfo[]; shown: number | null }) {
   if (!list.length) return null;
   return (
-    <section aria-label="Terminals" className="absolute inset-0 bg-bg" style={{ display: shown == null ? "none" : undefined }}>
+    <section
+      aria-label="Terminals"
+      className="absolute inset-0 bg-bg"
+      style={{ display: shown == null ? "none" : undefined }}
+    >
       {list.map((t) => (
         <TermView key={t.id} t={t} visible={t.id === shown} />
       ))}

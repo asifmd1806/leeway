@@ -37,7 +37,10 @@ export function BotsPage() {
     .sort((a, b) => Number(!!b.primary) - Number(!!a.primary));
   return (
     <PageWrap>
-      <PageHead title="Bots" sub={<p className="m-0 text-[12.5px] text-text-3">{plural(bots.length, "bot", "bots")}</p>}>
+      <PageHead
+        title="Bots"
+        sub={<p className="m-0 text-[12.5px] text-text-3">{plural(bots.length, "bot", "bots")}</p>}
+      >
         <Button variant="primary" onClick={openBotDialog}>
           <Plus />
           New bot
@@ -97,15 +100,17 @@ function BotCard({ b, workbench }: { b: Bot; workbench: string }) {
       <dl className="m-0 grid grid-cols-[96px_1fr] gap-x-2 gap-y-1.5 text-[12.5px]">
         <dt className="text-text-3">Runs on</dt>
         <dd className="m-0 flex min-w-0 items-center gap-1.5" title={folderLabel(b.workdir)}>
-          {b.workdir.kind === "ssh" ? <Server className="size-[13px] shrink-0 text-text-3" /> : <Laptop className="size-[13px] shrink-0 text-text-3" />}
+          {b.workdir.kind === "ssh" ? (
+            <Server className="size-[13px] shrink-0 text-text-3" />
+          ) : (
+            <Laptop className="size-[13px] shrink-0 text-text-3" />
+          )}
           <span className="truncate">{b.workdir.kind === "ssh" ? b.workdir.host : "This computer"}</span>
         </dd>
         <dt className="text-text-3">Workbench</dt>
         <dd className="m-0 truncate">{workbench}</dd>
       </dl>
-      <div className="border-t border-border pt-2.5 text-[12px] text-text-3">
-        Active {ago(b.last_active)}
-      </div>
+      <div className="border-t border-border pt-2.5 text-[12px] text-text-3">Active {ago(b.last_active)}</div>
     </div>
   );
 }
@@ -118,7 +123,13 @@ function BotMenu({ b }: { b: Bot }) {
       <Menu>
         <Tip label="More">
           <MenuTrigger asChild>
-            <Button variant="ghost" size="icon" aria-label={`More for ${b.name}`} className="-my-1 -mr-1.5 p-1" onKeyDown={(e) => e.stopPropagation()}>
+            <Button
+              variant="ghost"
+              size="icon"
+              aria-label={`More for ${b.name}`}
+              className="-my-1 -mr-1.5 p-1"
+              onKeyDown={(e) => e.stopPropagation()}
+            >
               <Ellipsis />
             </Button>
           </MenuTrigger>

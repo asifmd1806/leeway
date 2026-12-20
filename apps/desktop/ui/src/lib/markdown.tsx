@@ -23,11 +23,75 @@ const KEYWORDS = new Set(
     "use var void where while with yield"
   ).split(" "),
 );
-const HASH_COMMENTS = new Set(["py", "python", "sh", "bash", "zsh", "fish", "shell", "console", "rb", "ruby", "yaml", "yml",
-  "toml", "r", "perl", "pl", "make", "makefile", "dockerfile", "conf", "ini", "nix", "ps1", "powershell", "elixir", "ex", "exs"]);
-const SLASH_COMMENTS = new Set(["js", "javascript", "mjs", "cjs", "ts", "typescript", "jsx", "tsx", "rs", "rust", "go", "c", "h",
-  "cpp", "c++", "cc", "hpp", "java", "kt", "kotlin", "swift", "cs", "csharp", "scala", "dart", "php", "jsonc", "json5",
-  "css", "scss", "less", "zig", "sol", "solidity", "groovy", "proto", "glsl", "wgsl"]);
+const HASH_COMMENTS = new Set([
+  "py",
+  "python",
+  "sh",
+  "bash",
+  "zsh",
+  "fish",
+  "shell",
+  "console",
+  "rb",
+  "ruby",
+  "yaml",
+  "yml",
+  "toml",
+  "r",
+  "perl",
+  "pl",
+  "make",
+  "makefile",
+  "dockerfile",
+  "conf",
+  "ini",
+  "nix",
+  "ps1",
+  "powershell",
+  "elixir",
+  "ex",
+  "exs",
+]);
+const SLASH_COMMENTS = new Set([
+  "js",
+  "javascript",
+  "mjs",
+  "cjs",
+  "ts",
+  "typescript",
+  "jsx",
+  "tsx",
+  "rs",
+  "rust",
+  "go",
+  "c",
+  "h",
+  "cpp",
+  "c++",
+  "cc",
+  "hpp",
+  "java",
+  "kt",
+  "kotlin",
+  "swift",
+  "cs",
+  "csharp",
+  "scala",
+  "dart",
+  "php",
+  "jsonc",
+  "json5",
+  "css",
+  "scss",
+  "less",
+  "zig",
+  "sol",
+  "solidity",
+  "groovy",
+  "proto",
+  "glsl",
+  "wgsl",
+]);
 const DASH_COMMENTS = new Set(["sql", "lua", "hs", "haskell", "elm"]);
 const MARKUP = new Set(["html", "xml", "svg", "vue"]);
 const DQ = String.raw`"(?:\\.|[^"\\\n])*"`;
@@ -42,9 +106,24 @@ export function highlight(code: string, lang?: string): ReactNode[] {
   if (l === "diff" || l === "patch") {
     code.split("\n").forEach((line, i) => {
       if (i) out.push("\n");
-      const cls = /^(\+\+\+|---)/.test(line) ? "tok-k" : line.startsWith("+") ? "tok-add"
-        : line.startsWith("-") ? "tok-del" : line.startsWith("@@") ? "tok-hunk" : null;
-      out.push(cls ? <span key={i} className={cls}>{line}</span> : line);
+      const cls = /^(\+\+\+|---)/.test(line)
+        ? "tok-k"
+        : line.startsWith("+")
+          ? "tok-add"
+          : line.startsWith("-")
+            ? "tok-del"
+            : line.startsWith("@@")
+              ? "tok-hunk"
+              : null;
+      out.push(
+        cls ? (
+          <span key={i} className={cls}>
+            {line}
+          </span>
+        ) : (
+          line
+        ),
+      );
     });
     return out;
   }
@@ -70,7 +149,11 @@ export function highlight(code: string, lang?: string): ReactNode[] {
     const cls = m[1] ? "tok-c" : m[2] ? "tok-s" : m[3] ? "tok-n" : m[4] && KEYWORDS.has(m[4]) ? "tok-k" : null;
     if (cls) {
       flush();
-      out.push(<span key={k++} className={cls}>{m[0]}</span>);
+      out.push(
+        <span key={k++} className={cls}>
+          {m[0]}
+        </span>,
+      );
     } else plain += m[0];
     last = re.lastIndex;
   }
@@ -132,7 +215,10 @@ function Link({ text, href }: { text: string; href: string }) {
     <ContextMenu.Root>
       <ContextMenu.Trigger asChild>{link}</ContextMenu.Trigger>
       <ContextMenu.Portal>
-        <ContextMenu.Content collisionPadding={8} className="float z-40 flex min-w-[180px] flex-col rounded-md border border-border-strong bg-bg p-[5px] font-ui shadow-pop">
+        <ContextMenu.Content
+          collisionPadding={8}
+          className="float z-40 flex min-w-[180px] flex-col rounded-md border border-border-strong bg-bg p-[5px] font-ui shadow-pop"
+        >
           <LinkItem onSelect={() => void openLink(href)}>
             <ExternalLink /> Open in browser
           </LinkItem>
@@ -201,8 +287,28 @@ function MdMedia({ alt, src }: { alt: string; src: string }) {
       </span>
     );
   }
-  if (t.kind === "video") return <video className="md-video" src={t.url} controls preload="metadata" aria-label={alt || name} onError={() => setFailed(true)} />;
-  if (t.kind === "audio") return <audio className="md-audio" src={t.url} controls preload="metadata" aria-label={alt || name} onError={() => setFailed(true)} />;
+  if (t.kind === "video")
+    return (
+      <video
+        className="md-video"
+        src={t.url}
+        controls
+        preload="metadata"
+        aria-label={alt || name}
+        onError={() => setFailed(true)}
+      />
+    );
+  if (t.kind === "audio")
+    return (
+      <audio
+        className="md-audio"
+        src={t.url}
+        controls
+        preload="metadata"
+        aria-label={alt || name}
+        onError={() => setFailed(true)}
+      />
+    );
   const open = t.path && t.root != null && files?.open ? () => files.open!(t.root!, t.path!) : undefined;
   return (
     <img
@@ -273,8 +379,14 @@ const blank = (l: string | undefined) => l === undefined || /^\s*$/.test(l);
 const leading = (l: string) => /^\s*/.exec(l)![0].length;
 
 function startsBlock(line: string, next: string | undefined) {
-  return FENCE.test(line) || HEADING.test(line) || RULE.test(line) || QUOTE.test(line) || ITEM.test(line) ||
-    (line.includes("|") && next !== undefined && TABLE_SEP.test(next));
+  return (
+    FENCE.test(line) ||
+    HEADING.test(line) ||
+    RULE.test(line) ||
+    QUOTE.test(line) ||
+    ITEM.test(line) ||
+    (line.includes("|") && next !== undefined && TABLE_SEP.test(next))
+  );
 }
 
 function cells(row: string): string[] {
@@ -331,7 +443,9 @@ function parseList(lines: string[], i: number, key: number): [ReactNode, number]
     if (j > i && nextItem && nextItem[1].length === indent) i = j;
   }
   const list = ordered ? (
-    <ol key={key} start={start !== 1 ? start : undefined}>{items}</ol>
+    <ol key={key} start={start !== 1 ? start : undefined}>
+      {items}
+    </ol>
   ) : (
     <ul key={key}>{items}</ul>
   );
@@ -339,17 +453,28 @@ function parseList(lines: string[], i: number, key: number): [ReactNode, number]
 }
 
 function table(lines: string[], i: number, key: number): ReactNode {
-  const align = cells(lines[i + 1]).map((c) => (c.endsWith(":") ? (c.startsWith(":") ? "center" : "right") : undefined));
+  const align = cells(lines[i + 1]).map((c) =>
+    c.endsWith(":") ? (c.startsWith(":") ? "center" : "right") : undefined,
+  );
   const row = (text: string, head: boolean, k: number) => (
     <tr key={k}>
       {cells(text).map((c, n) => {
         const style = align[n] ? { textAlign: align[n] as "center" | "right" } : undefined;
-        return head ? <th key={n} style={style}>{inline(c)}</th> : <td key={n} style={style}>{inline(c)}</td>;
+        return head ? (
+          <th key={n} style={style}>
+            {inline(c)}
+          </th>
+        ) : (
+          <td key={n} style={style}>
+            {inline(c)}
+          </td>
+        );
       })}
     </tr>
   );
   const body: ReactNode[] = [];
-  for (let j = i + 2; j < lines.length && !blank(lines[j]) && lines[j].includes("|"); j++) body.push(row(lines[j], false, j));
+  for (let j = i + 2; j < lines.length && !blank(lines[j]) && lines[j].includes("|"); j++)
+    body.push(row(lines[j], false, j));
   return (
     <div key={key} className="table-wrap">
       <table>
@@ -422,7 +547,15 @@ function blocks(src: string, tight = false, keep = false): ReactNode[] {
   return out;
 }
 
-export const Markdown = memo(function Markdown({ text, className, keep }: { text: string; className?: string; keep?: boolean }) {
+export const Markdown = memo(function Markdown({
+  text,
+  className,
+  keep,
+}: {
+  text: string;
+  className?: string;
+  keep?: boolean;
+}) {
   const cls = ["md", keep && "md-keep", className].filter(Boolean).join(" ");
   return <div className={cls}>{blocks(text, false, keep)}</div>;
 });

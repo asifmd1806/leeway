@@ -1,5 +1,33 @@
-import { DndContext, DragOverlay, PointerSensor, useDraggable, useDroppable, useSensor, useSensors, type DragEndEvent, type DragStartEvent } from "@dnd-kit/core";
-import { ArrowDown, ArrowUp, Bot, CalendarClock, ChevronRight, Ellipsis, Folder, FolderKanban, FolderPlus, GitFork, Layers, Pause, Pencil, Play, Plus, Search, Trash2 } from "lucide-react";
+import {
+  DndContext,
+  DragOverlay,
+  PointerSensor,
+  useDraggable,
+  useDroppable,
+  useSensor,
+  useSensors,
+  type DragEndEvent,
+  type DragStartEvent,
+} from "@dnd-kit/core";
+import {
+  ArrowDown,
+  ArrowUp,
+  Bot,
+  CalendarClock,
+  ChevronRight,
+  Ellipsis,
+  Folder,
+  FolderKanban,
+  FolderPlus,
+  GitFork,
+  Layers,
+  Pause,
+  Pencil,
+  Play,
+  Plus,
+  Search,
+  Trash2,
+} from "lucide-react";
 import { useState, type ReactNode } from "react";
 import { BotPicture } from "@/components/bots/BotPicture";
 import { openBotDialog } from "@/components/pages/BotsPage";
@@ -26,7 +54,16 @@ import {
   toggleCollapsed,
   useApp,
 } from "@/store/app";
-import { nextLabel, openScheduleDialog, repeatsLabel, runNow, setPaused, stateWord, useSched, waitingRun } from "@/store/schedules";
+import {
+  nextLabel,
+  openScheduleDialog,
+  repeatsLabel,
+  runNow,
+  setPaused,
+  stateWord,
+  useSched,
+  waitingRun,
+} from "@/store/schedules";
 import { usePanelWidth } from "@/store/panelWidth";
 import { LIGHTS_PAD, useLightsBesideRail } from "./WindowButtons";
 import { ChatMenu, InlineName, StatusMark, useRowMenu } from "./SessionRow";
@@ -100,8 +137,11 @@ export function Sidebar() {
   // Bots are listed under Bots, and their chats open from there.
   const live = projects.filter((p) => p.kind !== "bot" && !p.archived && (!q || has(p.name, q) || chatsOf(p).length));
   const liveBots = bots.filter((b) => !b.archived && (!q || has(b.name, q)));
-  const inSection = (id: string | null) => live.filter((p) => (id ? p.section === id : !p.section || !sections.some((s) => s.id === p.section)));
-  const loose = shown.filter((c) => !c.pinned && !(c.project && known.has(c.project)) && (!q || has(c.title || c.id, q)));
+  const inSection = (id: string | null) =>
+    live.filter((p) => (id ? p.section === id : !p.section || !sections.some((s) => s.id === p.section)));
+  const loose = shown.filter(
+    (c) => !c.pinned && !(c.project && known.has(c.project)) && (!q || has(c.title || c.id, q)),
+  );
   // A schedule's runs, newest first; with a search, those that match, or all of them when its name matches.
   const runsOf = (s: Schedule) => {
     const mine = all.filter((c) => c.schedule === s.id && !c.pinned);
@@ -123,12 +163,21 @@ export function Sidebar() {
   return (
     <aside
       aria-label="Chats and projects"
-      className={cn("relative flex h-full w-[272px] flex-col gap-2.5 border-r border-border bg-side pb-2", !width && "max-[860px]:w-[236px]")}
+      className={cn(
+        "relative flex h-full w-[272px] flex-col gap-2.5 border-r border-border bg-side pb-2",
+        !width && "max-[860px]:w-[236px]",
+      )}
       style={width ? { width } : undefined}
     >
       <ResizeHandle panel="sessions" edge="right" label="Resize the conversations list" />
       {/* The sidebar's piece of the window's title bar. On a Mac it starts past the traffic lights' corner. */}
-      <div data-tauri-drag-region="deep" className={cn("flex h-11 shrink-0 select-none items-center gap-1 border-b border-border pr-2", lights ? LIGHTS_PAD : "pl-[18px]")}>
+      <div
+        data-tauri-drag-region="deep"
+        className={cn(
+          "flex h-11 shrink-0 select-none items-center gap-1 border-b border-border pr-2",
+          lights ? LIGHTS_PAD : "pl-[18px]",
+        )}
+      >
         <h2 className="m-0 flex-1 truncate text-[13.5px] font-semibold">Conversations</h2>
         <NewMenu />
         <ViewMenu />
@@ -151,10 +200,21 @@ export function Sidebar() {
           className="min-w-0 flex-1 border-0 bg-transparent py-[5px] text-[13px] text-text outline-none"
         />
       </label>
-      <DndContext sensors={sensors} onDragStart={onDragStart} onDragEnd={onDragEnd} onDragCancel={() => setDragging(null)}>
+      <DndContext
+        sensors={sensors}
+        onDragStart={onDragStart}
+        onDragEnd={onDragEnd}
+        onDragCancel={() => setDragging(null)}
+      >
         <nav aria-label="Chats" className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto px-2 pb-4">
-          {nothing && <p className="m-0 px-2.5 py-1 text-[12.5px] text-text-3">No chats yet. Start one with the + button, or make a project for a folder you work in.</p>}
-          {q && !pinned.length && !liveBots.length && !live.length && !loose.length && !nothing && <p className="m-0 px-2.5 py-1 text-[12.5px] text-text-3">Nothing matches.</p>}
+          {nothing && (
+            <p className="m-0 px-2.5 py-1 text-[12.5px] text-text-3">
+              No chats yet. Start one with the + button, or make a project for a folder you work in.
+            </p>
+          )}
+          {q && !pinned.length && !liveBots.length && !live.length && !loose.length && !nothing && (
+            <p className="m-0 px-2.5 py-1 text-[12.5px] text-text-3">Nothing matches.</p>
+          )}
           {!!pinned.length && (
             <Group id="pinned" title="Pinned" forceOpen={!!q}>
               {nestForks(pinned).map(({ row, depth }) => (
@@ -169,7 +229,13 @@ export function Sidebar() {
               forceOpen={!!q}
               actions={
                 <Tip label="New bot">
-                  <Button variant="ghost" size="icon" aria-label="New bot" className="p-[3px] [&_svg]:size-[14px]" onClick={openBotDialog}>
+                  <Button
+                    variant="ghost"
+                    size="icon"
+                    aria-label="New bot"
+                    className="p-[3px] [&_svg]:size-[14px]"
+                    onClick={openBotDialog}
+                  >
                     <Plus />
                   </Button>
                 </Tip>
@@ -181,7 +247,16 @@ export function Sidebar() {
             </Group>
           )}
           {sections.map((s, i) => (
-            <SectionBlock key={s.id} s={s} index={i} count={sections.length} projects={inSection(s.id)} chatsOf={chatsOf} search={!!q} hidden={!!q && !inSection(s.id).length} />
+            <SectionBlock
+              key={s.id}
+              s={s}
+              index={i}
+              count={sections.length}
+              projects={inSection(s.id)}
+              chatsOf={chatsOf}
+              search={!!q}
+              hidden={!!q && !inSection(s.id).length}
+            />
           ))}
           {(!!inSection(null).length || (!!sections.length && !!dragging)) && (
             <DropGroup id="sec:" title="Projects" groupKey="projects" search={!!q}>
@@ -198,7 +273,13 @@ export function Sidebar() {
               forceOpen={!!q}
               actions={
                 <Tip label="New scheduled session">
-                  <Button variant="ghost" size="icon" aria-label="New scheduled session" className="p-[3px] [&_svg]:size-[14px]" onClick={() => openScheduleDialog(null)}>
+                  <Button
+                    variant="ghost"
+                    size="icon"
+                    aria-label="New scheduled session"
+                    className="p-[3px] [&_svg]:size-[14px]"
+                    onClick={() => openScheduleDialog(null)}
+                  >
                     <Plus />
                   </Button>
                 </Tip>
@@ -289,10 +370,24 @@ function ViewMenu() {
   );
 }
 
-const Hint = ({ children }: { children: ReactNode }) => <p className="m-0 py-1 pl-7 pr-2 text-[12px] text-text-3">{children}</p>;
+const Hint = ({ children }: { children: ReactNode }) => (
+  <p className="m-0 py-1 pl-7 pr-2 text-[12px] text-text-3">{children}</p>
+);
 
 // A heading that folds its rows away: Pinned, Other chats.
-function Group({ id, title, children, forceOpen, actions }: { id: string; title: ReactNode; children: ReactNode; forceOpen?: boolean; actions?: ReactNode }) {
+function Group({
+  id,
+  title,
+  children,
+  forceOpen,
+  actions,
+}: {
+  id: string;
+  title: ReactNode;
+  children: ReactNode;
+  forceOpen?: boolean;
+  actions?: ReactNode;
+}) {
   const shut = useApp((s) => !!s.collapsed[id]) && !forceOpen;
   return (
     <section className="flex flex-col">
@@ -304,7 +399,19 @@ function Group({ id, title, children, forceOpen, actions }: { id: string; title:
   );
 }
 
-function Heading({ title, open, onToggle, actions, className }: { title: ReactNode; open: boolean; onToggle: () => void; actions?: ReactNode; className?: string }) {
+function Heading({
+  title,
+  open,
+  onToggle,
+  actions,
+  className,
+}: {
+  title: ReactNode;
+  open: boolean;
+  onToggle: () => void;
+  actions?: ReactNode;
+  className?: string;
+}) {
   return (
     <div className={cn("group/h flex items-center rounded-sm pr-1 hover:bg-surface-2/60", className)}>
       <button
@@ -316,17 +423,36 @@ function Heading({ title, open, onToggle, actions, className }: { title: ReactNo
         <ChevronRight className={cn("size-3 shrink-0 transition-transform", open && "rotate-90")} />
         <span className="truncate">{title}</span>
       </button>
-      {actions && <span className="flex opacity-0 focus-within:opacity-100 group-hover/h:opacity-100 has-[[data-state=open]]:opacity-100">{actions}</span>}
+      {actions && (
+        <span className="flex opacity-0 focus-within:opacity-100 group-hover/h:opacity-100 has-[[data-state=open]]:opacity-100">
+          {actions}
+        </span>
+      )}
     </div>
   );
 }
 
 // The projects in no section; projects dropped here leave their section.
-function DropGroup({ id, title, groupKey, children, search }: { id: string; title: string; groupKey: string; children: ReactNode; search: boolean }) {
+function DropGroup({
+  id,
+  title,
+  groupKey,
+  children,
+  search,
+}: {
+  id: string;
+  title: string;
+  groupKey: string;
+  children: ReactNode;
+  search: boolean;
+}) {
   const { setNodeRef, isOver } = useDroppable({ id });
   const shut = useApp((s) => !!s.collapsed[groupKey]) && !search;
   return (
-    <section ref={setNodeRef} className={cn("flex flex-col rounded-sm", isOver && "bg-surface-2 outline outline-1 outline-border-strong")}>
+    <section
+      ref={setNodeRef}
+      className={cn("flex flex-col rounded-sm", isOver && "bg-surface-2 outline outline-1 outline-border-strong")}
+    >
       <Heading title={title} open={!shut} onToggle={() => toggleCollapsed(groupKey)} />
       <Reveal open={!shut} className="flex flex-col gap-px">
         {children}
@@ -358,10 +484,18 @@ function SectionBlock({
   const renaming = useApp((st) => st.editing === `section:${s.id}`);
   if (hidden) return null;
   return (
-    <section ref={setNodeRef} aria-label={s.name} className={cn("flex flex-col rounded-sm", isOver && "bg-surface-2 outline outline-1 outline-border-strong")}>
+    <section
+      ref={setNodeRef}
+      aria-label={s.name}
+      className={cn("flex flex-col rounded-sm", isOver && "bg-surface-2 outline outline-1 outline-border-strong")}
+    >
       {renaming ? (
         <div className="px-1.5 py-0.5">
-          <InlineName value={s.name} label={`New name for ${s.name}`} onDone={(v) => void (v === null ? useApp.setState({ editing: null }) : renameSection(s, v))} />
+          <InlineName
+            value={s.name}
+            label={`New name for ${s.name}`}
+            onDone={(v) => void (v === null ? useApp.setState({ editing: null }) : renameSection(s, v))}
+          />
         </div>
       ) : (
         <Heading
@@ -371,13 +505,24 @@ function SectionBlock({
           actions={
             <>
               <Tip label={`New project in ${s.name}`}>
-                <Button variant="ghost" size="icon" aria-label={`New project in ${s.name}`} className="p-[3px] [&_svg]:size-[14px]" onClick={() => openProjectDialog(null, s.id)}>
+                <Button
+                  variant="ghost"
+                  size="icon"
+                  aria-label={`New project in ${s.name}`}
+                  className="p-[3px] [&_svg]:size-[14px]"
+                  onClick={() => openProjectDialog(null, s.id)}
+                >
                   <Plus />
                 </Button>
               </Tip>
               <Menu>
                 <MenuTrigger asChild>
-                  <Button variant="ghost" size="icon" aria-label={`More for the section ${s.name}`} className="p-[3px] [&_svg]:size-[14px]">
+                  <Button
+                    variant="ghost"
+                    size="icon"
+                    aria-label={`More for the section ${s.name}`}
+                    className="p-[3px] [&_svg]:size-[14px]"
+                  >
                     <Ellipsis />
                   </Button>
                 </MenuTrigger>
@@ -454,7 +599,10 @@ function ProjectGroup({ p, chats, search }: { p: Project; chats: SessionRow[]; s
         <Folder className={cn("size-[14px] shrink-0", p.offline ? "text-text-3" : "text-text-2")} />
         <span className={cn("min-w-0 flex-1 truncate font-medium", p.offline && "text-text-3")}>{p.name}</span>
         {p.offline && <span className="shrink-0 text-[11px] text-text-3 group-hover/p:hidden">offline</span>}
-        <span className="flex opacity-0 focus-within:opacity-100 group-hover/p:opacity-100 has-[[data-state=open]]:opacity-100" onPointerDown={(e) => e.stopPropagation()}>
+        <span
+          className="flex opacity-0 focus-within:opacity-100 group-hover/p:opacity-100 has-[[data-state=open]]:opacity-100"
+          onPointerDown={(e) => e.stopPropagation()}
+        >
           {!p.offline && (
             <Tip label={`New chat in ${p.name}`}>
               <Button
@@ -479,12 +627,20 @@ function ProjectGroup({ p, chats, search }: { p: Project; chats: SessionRow[]; s
           <ChatRow key={row.id} row={row} indent depth={depth} />
         ))}
         {!chats.length && !search && !p.offline && (
-          <button type="button" className="py-1 pl-[46px] pr-2 text-left text-[12px] text-text-3 hover:text-text" onClick={() => void newChatIn(p.id)}>
+          <button
+            type="button"
+            className="py-1 pl-[46px] pr-2 text-left text-[12px] text-text-3 hover:text-text"
+            onClick={() => void newChatIn(p.id)}
+          >
             No chats yet. Start one
           </button>
         )}
         {!search && chats.length > FIRST && (
-          <button type="button" className="py-1 pl-[46px] pr-2 text-left text-[12px] text-text-3 hover:text-text" onClick={() => setMore(!more)}>
+          <button
+            type="button"
+            className="py-1 pl-[46px] pr-2 text-left text-[12px] text-text-3 hover:text-text"
+            onClick={() => setMore(!more)}
+          >
             {more ? "Show fewer" : `Show ${chats.length - FIRST} more`}
           </button>
         )}
@@ -497,9 +653,19 @@ function ProjectGroup({ p, chats, search }: { p: Project; chats: SessionRow[]; s
 function BotGroup({ b }: { b: BotRowType }) {
   const current = useApp((s) => !s.page && s.projectId === b.id);
   return (
-    <div className={cn("flex items-center gap-1.5 rounded-sm py-[5px] pl-1.5 pr-1 hover:bg-surface-2", current && "bg-surface-2")}>
+    <div
+      className={cn(
+        "flex items-center gap-1.5 rounded-sm py-[5px] pl-1.5 pr-1 hover:bg-surface-2",
+        current && "bg-surface-2",
+      )}
+    >
       <span className="w-3 shrink-0" />
-      <button type="button" title={b.purpose} onClick={() => void openBot(b.id)} className="flex min-w-0 flex-1 items-center gap-2 text-left">
+      <button
+        type="button"
+        title={b.purpose}
+        onClick={() => void openBot(b.id)}
+        className="flex min-w-0 flex-1 items-center gap-2 text-left"
+      >
         <BotPicture name={b.name} picture={b.picture} size="sm" dim={b.paused} />
         <span className="min-w-0 flex-1 truncate font-medium">{b.name}</span>
         {b.chat && <BotStatus chat={b.chat} />}
@@ -527,7 +693,12 @@ function ScheduleGroup({ s, runs, search }: { s: Schedule; runs: SessionRow[]; s
   const next = nextLabel(s);
   return (
     <div className="flex flex-col gap-px">
-      <div className={cn("group/p flex items-center gap-1.5 rounded-sm py-[5px] pl-1.5 pr-1 hover:bg-surface-2", onPage && "bg-surface-2")}>
+      <div
+        className={cn(
+          "group/p flex items-center gap-1.5 rounded-sm py-[5px] pl-1.5 pr-1 hover:bg-surface-2",
+          onPage && "bg-surface-2",
+        )}
+      >
         <button
           type="button"
           aria-expanded={!shut}
@@ -546,7 +717,9 @@ function ScheduleGroup({ s, runs, search }: { s: Schedule; runs: SessionRow[]; s
           <CalendarClock className={cn("size-[14px] shrink-0", stateWord(s) ? "text-text-3" : "text-text-2")} />
           <span className={cn("min-w-0 flex-1 truncate font-medium", stateWord(s) && "text-text-2")}>{s.name}</span>
           {asks ? (
-            <span className="shrink-0 rounded-full border border-text px-1.5 text-[10.5px] font-semibold leading-[15px]">needs you</span>
+            <span className="shrink-0 rounded-full border border-text px-1.5 text-[10.5px] font-semibold leading-[15px]">
+              needs you
+            </span>
           ) : (
             busy && <span aria-label="Running" className="size-1.5 shrink-0 animate-pulse rounded-full bg-text" />
           )}
@@ -554,14 +727,25 @@ function ScheduleGroup({ s, runs, search }: { s: Schedule; runs: SessionRow[]; s
         <span className="flex opacity-0 focus-within:opacity-100 group-hover/p:opacity-100 has-[[data-state=open]]:opacity-100">
           {!busy && (
             <Tip label={`Run ${s.name} now`}>
-              <Button variant="ghost" size="icon" aria-label={`Run ${s.name} now`} className="p-[3px] [&_svg]:size-[14px]" onClick={() => void runNow(s)}>
+              <Button
+                variant="ghost"
+                size="icon"
+                aria-label={`Run ${s.name} now`}
+                className="p-[3px] [&_svg]:size-[14px]"
+                onClick={() => void runNow(s)}
+              >
                 <Play />
               </Button>
             </Tip>
           )}
           <Menu>
             <MenuTrigger asChild>
-              <Button variant="ghost" size="icon" aria-label={`More for ${s.name}`} className="p-[3px] [&_svg]:size-[14px]">
+              <Button
+                variant="ghost"
+                size="icon"
+                aria-label={`More for ${s.name}`}
+                className="p-[3px] [&_svg]:size-[14px]"
+              >
                 <Ellipsis />
               </Button>
             </MenuTrigger>
@@ -588,9 +772,23 @@ function ScheduleGroup({ s, runs, search }: { s: Schedule; runs: SessionRow[]; s
         {rows.map((c) => (
           <ChatRow key={c.id} row={c} indent label={runLabel(c, s, tz)} />
         ))}
-        {!runs.length && !search && <Hint>{s.ended ? "Ended. No runs." : s.paused ? "Paused. No runs yet." : next ? `First run ${next}.` : "No runs yet."}</Hint>}
+        {!runs.length && !search && (
+          <Hint>
+            {s.ended
+              ? "Ended. No runs."
+              : s.paused
+                ? "Paused. No runs yet."
+                : next
+                  ? `First run ${next}.`
+                  : "No runs yet."}
+          </Hint>
+        )}
         {!search && runs.length > FIRST && (
-          <button type="button" className="py-1 pl-[46px] pr-2 text-left text-[12px] text-text-3 hover:text-text" onClick={() => setMore(!more)}>
+          <button
+            type="button"
+            className="py-1 pl-[46px] pr-2 text-left text-[12px] text-text-3 hover:text-text"
+            onClick={() => setMore(!more)}
+          >
             {more ? "Show fewer" : `Show ${runs.length - FIRST} more`}
           </button>
         )}
@@ -611,7 +809,17 @@ const runLabel = (c: SessionRow, s: Schedule, tz: string) => {
 
 // One chat: its name (or the label given) and its status mark; on hover the ⋯ menu takes the mark's place, to
 // rename, pin, archive or delete it (a right-click on the row opens that menu too). A fork listed under its chat (`depth` > 0) sits further in, marked with a fork.
-function ChatRow({ row, indent, label, depth = 0 }: { row: SessionRow; indent?: boolean; label?: string; depth?: number }) {
+function ChatRow({
+  row,
+  indent,
+  label,
+  depth = 0,
+}: {
+  row: SessionRow;
+  indent?: boolean;
+  label?: string;
+  depth?: number;
+}) {
   const open = useApp((s) => s.sessionId === row.id && !s.page);
   const renaming = useApp((s) => s.editing === `chat:${row.id}`);
   const title = row.title || row.id;
@@ -620,7 +828,11 @@ function ChatRow({ row, indent, label, depth = 0 }: { row: SessionRow; indent?: 
   if (renaming)
     return (
       <div className="flex py-0.5 pr-1" style={{ paddingLeft: pad - 4 }}>
-        <InlineName value={title} label={`New name for ${title}`} onDone={(v) => void (v === null ? useApp.setState({ editing: null }) : renameRow(row, v))} />
+        <InlineName
+          value={title}
+          label={`New name for ${title}`}
+          onDone={(v) => void (v === null ? useApp.setState({ editing: null }) : renameRow(row, v))}
+        />
       </div>
     );
   return (
@@ -639,7 +851,8 @@ function ChatRow({ row, indent, label, depth = 0 }: { row: SessionRow; indent?: 
       }}
       className={cn(
         "group/c relative flex cursor-pointer items-center gap-1.5 rounded-sm py-[5px] pr-8 text-[13px] text-text-2 hover:bg-surface-2 hover:text-text",
-        open && "bg-surface-2 font-medium text-text before:absolute before:inset-y-1.5 before:left-0 before:w-0.5 before:rounded-sm before:bg-text",
+        open &&
+          "bg-surface-2 font-medium text-text before:absolute before:inset-y-1.5 before:left-0 before:w-0.5 before:rounded-sm before:bg-text",
         row.archived && "text-text-3",
       )}
       style={{ paddingLeft: pad }}
@@ -650,7 +863,10 @@ function ChatRow({ row, indent, label, depth = 0 }: { row: SessionRow; indent?: 
         row={row}
         className="absolute right-1 top-1/2 -translate-y-1/2 group-hover/c:opacity-0 group-has-[[data-actions]:focus-within]/c:opacity-0 group-has-[[data-state=open]]/c:opacity-0"
       />
-      <span data-actions className="absolute right-1 top-1/2 flex -translate-y-1/2 opacity-0 focus-within:opacity-100 group-hover/c:opacity-100 has-[[data-state=open]]:opacity-100">
+      <span
+        data-actions
+        className="absolute right-1 top-1/2 flex -translate-y-1/2 opacity-0 focus-within:opacity-100 group-hover/c:opacity-100 has-[[data-state=open]]:opacity-100"
+      >
         <ChatMenu row={row} open={menu.open} onOpenChange={menu.onOpenChange} />
       </span>
     </div>

@@ -5,7 +5,15 @@
 import { MessageSquarePlus } from "lucide-react";
 import { useMemo, useState, type ReactNode } from "react";
 import { cn } from "@/lib/cn";
-import { addThread, lineKey, makeAnchor, useReviewThreads, type DiffSpec, type Placed, type Side } from "@/store/review";
+import {
+  addThread,
+  lineKey,
+  makeAnchor,
+  useReviewThreads,
+  type DiffSpec,
+  type Placed,
+  type Side,
+} from "@/store/review";
 import { CommentBox, OutdatedThread, Thread } from "./Thread";
 
 export interface DiffRow {
@@ -45,7 +53,8 @@ export function parseDiff(text: string): DiffRow[] {
     }
     if (line.startsWith("+")) rows.push({ kind: "add", text: line.slice(1), new: n++, hunk });
     else if (line.startsWith("-")) rows.push({ kind: "del", text: line.slice(1), old: o++, hunk });
-    else if (line.startsWith(" ") || line === "") rows.push({ kind: "ctx", text: line.slice(1), old: o++, new: n++, hunk });
+    else if (line.startsWith(" ") || line === "")
+      rows.push({ kind: "ctx", text: line.slice(1), old: o++, new: n++, hunk });
     else rows.push({ kind: "note", text: line, hunk }); // "\ No newline at end of file", a cut-off marker
   }
   // A trailing empty line from the final newline isn't a line of the file.
@@ -60,7 +69,11 @@ const lineOf = (r: DiffRow) => (r.kind === "del" ? r.old : r.new);
 // One side's lines of one hunk, in order.
 function sideLines(rows: DiffRow[], hunk: number, side: Side) {
   return rows
-    .filter((r) => r.hunk === hunk && (side === "old" ? r.kind === "del" || r.kind === "ctx" : r.kind === "add" || r.kind === "ctx"))
+    .filter(
+      (r) =>
+        r.hunk === hunk &&
+        (side === "old" ? r.kind === "del" || r.kind === "ctx" : r.kind === "add" || r.kind === "ctx"),
+    )
     .map((r) => ({ line: (side === "old" ? r.old : r.new) as number, text: r.text }));
 }
 
@@ -100,12 +113,20 @@ export function ReviewDiff({
     const l = pick.side === "old" ? (r.kind === "add" ? undefined : r.old) : r.kind === "del" ? undefined : r.new;
     return l != null && l >= Math.min(pick.start, pick.end) && l <= Math.max(pick.start, pick.end);
   };
-  const lastPicked = (r: DiffRow) => pick && picked(r) && lineOf(r) === Math.max(pick.start, pick.end) && sideOf(r) === pick.side;
+  const lastPicked = (r: DiffRow) =>
+    pick && picked(r) && lineOf(r) === Math.max(pick.start, pick.end) && sideOf(r) === pick.side;
 
   // Threads go under the row whose line they end on; for an unchanged line, threads on either side.
   const shown = new Set<string>();
   const threadsAt = (r: DiffRow): Placed[] => {
-    const keys = r.kind === "ctx" ? [lineKey("new", r.new!), lineKey("old", r.old!)] : r.kind === "add" ? [lineKey("new", r.new!)] : r.kind === "del" ? [lineKey("old", r.old!)] : [];
+    const keys =
+      r.kind === "ctx"
+        ? [lineKey("new", r.new!), lineKey("old", r.old!)]
+        : r.kind === "add"
+          ? [lineKey("new", r.new!)]
+          : r.kind === "del"
+            ? [lineKey("old", r.old!)]
+            : [];
     const out: Placed[] = [];
     for (const k of keys) {
       if (shown.has(k)) continue;
@@ -148,7 +169,12 @@ export function ReviewDiff({
               </button>
             )}
           </span>
-          <span className={cn("min-h-6 whitespace-pre-wrap py-[3px] pr-2 [overflow-wrap:anywhere]", r.kind === "del" && "line-through decoration-border-strong")}>
+          <span
+            className={cn(
+              "min-h-6 whitespace-pre-wrap py-[3px] pr-2 [overflow-wrap:anywhere]",
+              r.kind === "del" && "line-through decoration-border-strong",
+            )}
+          >
             {r.kind === "add" ? "+" : r.kind === "del" ? "-" : r.kind === "ctx" ? " " : ""}
             {r.text}
           </span>
@@ -163,11 +189,23 @@ export function ReviewDiff({
         {lastPicked(r) && pick && (
           <div className="border-y border-border bg-side px-2 py-1.5">
             <CommentBox
-              placeholder={pick.start === pick.end ? `Comment on line ${pick.start}` : `Comment on lines ${Math.min(pick.start, pick.end)}–${Math.max(pick.start, pick.end)}`}
+              placeholder={
+                pick.start === pick.end
+                  ? `Comment on line ${pick.start}`
+                  : `Comment on lines ${Math.min(pick.start, pick.end)}–${Math.max(pick.start, pick.end)}`
+              }
               submitLabel="Comment"
               onCancel={() => setPick(null)}
               onSubmit={async (b) => {
-                const a = makeAnchor(path, pick.side, sideLines(rows, pick.hunk, pick.side), pick.start, pick.end, diff, oldPath);
+                const a = makeAnchor(
+                  path,
+                  pick.side,
+                  sideLines(rows, pick.hunk, pick.side),
+                  pick.start,
+                  pick.end,
+                  diff,
+                  oldPath,
+                );
                 if (a && (await addThread(diff, a, b))) setPick(null);
               }}
             />
@@ -178,7 +216,9 @@ export function ReviewDiff({
   });
 
   // Threads on lines of this file that the diff doesn't show, and threads whose lines have changed.
-  const elsewhere = file.all.filter((p) => p.place.state !== "outdated" && !shown.has(lineKey(p.thread.anchor.side, p.place.end)));
+  const elsewhere = file.all.filter(
+    (p) => p.place.state !== "outdated" && !shown.has(lineKey(p.thread.anchor.side, p.place.end)),
+  );
   return (
     <div className={cn("font-code text-[11.5px] leading-normal", className)}>
       <div className="max-h-[420px] overflow-auto py-1">{body}</div>
@@ -187,7 +227,8 @@ export function ReviewDiff({
           {elsewhere.map((p) => (
             <div key={p.thread.id} className="flex flex-col gap-1">
               <div className="font-ui text-[11.5px] text-text-3">
-                Line {p.place.start === p.place.end ? p.place.start : `${p.place.start}–${p.place.end}`} ({p.thread.anchor.side}), outside this diff
+                Line {p.place.start === p.place.end ? p.place.start : `${p.place.start}–${p.place.end}`} (
+                {p.thread.anchor.side}), outside this diff
               </div>
               <Thread p={p} />
             </div>

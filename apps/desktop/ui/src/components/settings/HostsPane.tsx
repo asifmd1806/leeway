@@ -13,7 +13,15 @@ import { Dialog } from "@/components/ui/dialog";
 import { Segmented, Tag } from "@/components/ui/misc";
 import { cn } from "@/lib/cn";
 import { ask } from "@/store/app";
-import { hostAction, refreshHosts, useHosts, type ConfigHost, type HostEntry, type HostRow, type HostStatus } from "@/store/hosts";
+import {
+  hostAction,
+  refreshHosts,
+  useHosts,
+  type ConfigHost,
+  type HostEntry,
+  type HostRow,
+  type HostStatus,
+} from "@/store/hosts";
 import { toast } from "@/store/toast";
 import { PaneHead } from "./parts";
 
@@ -55,7 +63,13 @@ function describe(s: HostStatus): { text: string; ok: boolean; working: boolean 
 }
 
 // user@host:port, and the jump host it is reached through, if any.
-function address(h: { user?: string | null; hostname?: string | null; port?: number | null; name: string; proxy_jump?: string | null }) {
+function address(h: {
+  user?: string | null;
+  hostname?: string | null;
+  port?: number | null;
+  name: string;
+  proxy_jump?: string | null;
+}) {
   const at = `${h.user ? `${h.user}@` : ""}${h.hostname || h.name}${h.port && h.port !== 22 ? `:${h.port}` : ""}`;
   return h.proxy_jump ? `${at} via ${h.proxy_jump}` : at;
 }
@@ -106,11 +120,21 @@ function HostCard({ h }: { h: HostRow }) {
         entry: { ...h.entry, name: h.name },
         password_saved: h.password_saved,
         // What ~/.ssh/config gives, shown in the empty fields.
-        inherited: h.ssh_config ? { name: h.name, hostname: h.hostname, user: h.user, port: h.port, identity_file: h.identity_file, proxy_jump: h.proxy_jump } : undefined,
+        inherited: h.ssh_config
+          ? {
+              name: h.name,
+              hostname: h.hostname,
+              user: h.user,
+              port: h.port,
+              identity_file: h.identity_file,
+              proxy_jump: h.proxy_jump,
+            }
+          : undefined,
       },
     });
   const remove = async () => {
-    if (!(await ask(`Remove ${h.name}?`, "Leeway stops connecting to it. Projects on it stay, offline.", "Remove"))) return;
+    if (!(await ask(`Remove ${h.name}?`, "Leeway stops connecting to it. Projects on it stay, offline.", "Remove")))
+      return;
     await act("remove", h.name);
   };
   return (
@@ -118,7 +142,14 @@ function HostCard({ h }: { h: HostRow }) {
       <div className="flex items-center gap-3">
         <span
           aria-hidden
-          className={cn("size-2 shrink-0 rounded-full", d.ok ? "bg-text" : h.status.connection === "idle" ? "border border-text-3" : "border border-text-2 bg-surface-2")}
+          className={cn(
+            "size-2 shrink-0 rounded-full",
+            d.ok
+              ? "bg-text"
+              : h.status.connection === "idle"
+                ? "border border-text-3"
+                : "border border-text-2 bg-surface-2",
+          )}
         />
         <div className="flex min-w-0 flex-1 flex-col">
           <div className="flex min-w-0 items-baseline gap-2">
@@ -141,13 +172,23 @@ function HostCard({ h }: { h: HostRow }) {
             <Pencil />
           </Button>
           {h.leeway && (
-            <Button variant="ghost" size="icon" aria-label={`Remove ${h.name}`} title="Remove" onClick={() => void remove()}>
+            <Button
+              variant="ghost"
+              size="icon"
+              aria-label={`Remove ${h.name}`}
+              title="Remove"
+              onClick={() => void remove()}
+            >
               <Trash2 />
             </Button>
           )}
         </div>
       </div>
-      {h.status.error && !d.ok && <span className="truncate pl-5 text-[12px] text-text-3" title={h.status.error}>{h.status.error}</span>}
+      {h.status.error && !d.ok && (
+        <span className="truncate pl-5 text-[12px] text-text-3" title={h.status.error}>
+          {h.status.error}
+        </span>
+      )}
     </div>
   );
 }
@@ -161,9 +202,10 @@ function ImportDialog({ open, onClose }: { open: boolean; onClose: () => void })
   useEffect(() => {
     if (open) setAdded([]);
   }, [open]);
-  const rows = [...(list?.importable || []), ...added.filter((a) => !list?.importable.some((i) => i.name === a.name))].sort((a, b) =>
-    a.name.localeCompare(b.name),
-  );
+  const rows = [
+    ...(list?.importable || []),
+    ...added.filter((a) => !list?.importable.some((i) => i.name === a.name)),
+  ].sort((a, b) => a.name.localeCompare(b.name));
   const add = async (h: ConfigHost) => {
     setBusy(h.name);
     try {
@@ -196,7 +238,9 @@ function ImportDialog({ open, onClose }: { open: boolean; onClose: () => void })
               <div key={h.name} className="flex items-center gap-3 border-b border-border px-4 py-2.5 last:border-b-0">
                 <div className="flex min-w-0 flex-1 flex-col">
                   <strong className="truncate text-[14px]">{h.name}</strong>
-                  <span className="truncate font-code text-[12px] text-text-3 [font-variant-ligatures:none]">{address(h)}</span>
+                  <span className="truncate font-code text-[12px] text-text-3 [font-variant-ligatures:none]">
+                    {address(h)}
+                  </span>
                 </div>
                 {done ? (
                   <span className="flex items-center gap-1.5 text-[12.5px] text-text-2">
@@ -221,7 +265,8 @@ function ImportDialog({ open, onClose }: { open: boolean; onClose: () => void })
 function List() {
   const list = useHosts((s) => s.list);
   const [importing, setImporting] = useState(false);
-  const add = () => useHosts.setState({ form: { original: null, entry: { name: "", auth: "key" }, password_saved: false } });
+  const add = () =>
+    useHosts.setState({ form: { original: null, entry: { name: "", auth: "key" }, password_saved: false } });
   return (
     <div className="flex flex-col gap-3">
       <div className="flex items-center gap-2">
@@ -323,8 +368,13 @@ function HostForm({
     setError(null);
     try {
       const port = e.port ? Number(e.port) : undefined;
-      if (port !== undefined && (!Number.isInteger(port) || port < 1 || port > 65535)) throw new Error("The port must be between 1 and 65535.");
-      await hostAction("save", { entry: { ...e, port }, original: original ?? null, password: e.auth === "password" && password ? password : null });
+      if (port !== undefined && (!Number.isInteger(port) || port < 1 || port > 65535))
+        throw new Error("The port must be between 1 and 65535.");
+      await hostAction("save", {
+        entry: { ...e, port },
+        original: original ?? null,
+        password: e.auth === "password" && password ? password : null,
+      });
       close();
       toast(isNew ? `Added ${e.name}.` : `Saved ${e.name}.`);
     } catch (err) {
@@ -354,7 +404,12 @@ function HostForm({
           <input id="host-name" className={mono} placeholder="gpu-box" autoFocus={isNew} {...text("name")} />
         </Row>
         <Row label="Host name" htmlFor="host-hostname">
-          <input id="host-hostname" className={mono} placeholder={inherited?.hostname || "10.0.0.5"} {...text("hostname")} />
+          <input
+            id="host-hostname"
+            className={mono}
+            placeholder={inherited?.hostname || "10.0.0.5"}
+            {...text("hostname")}
+          />
         </Row>
         <Row label="User" htmlFor="host-user">
           <input id="host-user" className={mono} placeholder={inherited?.user || "ubuntu"} {...text("user")} />
@@ -366,7 +421,11 @@ function HostForm({
             inputMode="numeric"
             placeholder={String(inherited?.port || 22)}
             value={e.port ?? ""}
-            onChange={(ev) => put({ port: ev.target.value ? (Number(ev.target.value.replace(/\D/g, "")) as number) || undefined : undefined })}
+            onChange={(ev) =>
+              put({
+                port: ev.target.value ? (Number(ev.target.value.replace(/\D/g, "")) as number) || undefined : undefined,
+              })
+            }
           />
         </Row>
         <Row label="Sign in with">
@@ -382,7 +441,12 @@ function HostForm({
         </Row>
         {(e.auth || "key") === "key" ? (
           <Row label="Identity file" htmlFor="host-identity">
-            <input id="host-identity" className={mono} placeholder={inherited?.identity_file || "~/.ssh/id_ed25519"} {...text("identity_file")} />
+            <input
+              id="host-identity"
+              className={mono}
+              placeholder={inherited?.identity_file || "~/.ssh/id_ed25519"}
+              {...text("identity_file")}
+            />
           </Row>
         ) : (
           <Row label="Password" htmlFor="host-password">
@@ -400,7 +464,12 @@ function HostForm({
           </Row>
         )}
         <Row label="Jump host" htmlFor="host-jump">
-          <input id="host-jump" className={mono} placeholder={inherited?.proxy_jump || "me@bastion"} {...text("proxy_jump")} />
+          <input
+            id="host-jump"
+            className={mono}
+            placeholder={inherited?.proxy_jump || "me@bastion"}
+            {...text("proxy_jump")}
+          />
         </Row>
       </div>
       {error && <p className="m-0 rounded-sm border border-border-strong px-2.5 py-2 text-[12.5px]">{error}</p>}
@@ -423,7 +492,13 @@ export function HostsPane() {
   }, []);
   if (form)
     return (
-      <HostForm key={form.original ?? form.entry.name ?? "new"} original={form.original} start={form.entry} passwordSaved={form.password_saved} inherited={form.inherited} />
+      <HostForm
+        key={form.original ?? form.entry.name ?? "new"}
+        original={form.original}
+        start={form.entry}
+        passwordSaved={form.password_saved}
+        inherited={form.inherited}
+      />
     );
   return <List />;
 }

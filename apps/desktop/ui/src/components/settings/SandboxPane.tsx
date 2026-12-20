@@ -46,7 +46,11 @@ export function SandboxPane() {
         <Check name="sb_on">Run the model's commands in a sandbox</Check>
       </Setting>
       <Setting label="Preset">
-        <div role="radiogroup" aria-label="Preset" className="inline-flex gap-0.5 self-start rounded-sm border border-border-strong bg-surface p-0.5">
+        <div
+          role="radiogroup"
+          aria-label="Preset"
+          className="inline-flex gap-0.5 self-start rounded-sm border border-border-strong bg-surface p-0.5"
+        >
           {PRESETS.map((o) => (
             <label key={o.value} className="cursor-pointer">
               <input type="radio" value={o.value} {...presetField} className="peer sr-only" />

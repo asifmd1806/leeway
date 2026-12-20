@@ -90,7 +90,12 @@ export function SessionPane() {
         />
       </Setting>
       <Setting label="Permissions">
-        <Choices name="perm" label="Permissions" cols={3} options={PERMS.map((p) => ({ value: p.value, title: p.title, help: PERM_LINES[p.value] }))} />
+        <Choices
+          name="perm"
+          label="Permissions"
+          cols={3}
+          options={PERMS.map((p) => ({ value: p.value, title: p.title, help: PERM_LINES[p.value] }))}
+        />
       </Setting>
       <Setting label="Enter while the agent works">
         <SegmentedField
@@ -188,14 +193,18 @@ const CONTEXT_SIZES = [32_000, 64_000, 128_000, 200_000, 400_000];
 function MaxContext() {
   const { watch } = useFormContext<Form>();
   const saved = parseInt(watch("ctx_max") || "0", 10) || 0;
-  const sizes = saved && !CONTEXT_SIZES.includes(saved) ? [...CONTEXT_SIZES, saved].sort((a, b) => a - b) : CONTEXT_SIZES;
+  const sizes =
+    saved && !CONTEXT_SIZES.includes(saved) ? [...CONTEXT_SIZES, saved].sort((a, b) => a - b) : CONTEXT_SIZES;
   return (
     <Setting label="Max context" htmlFor="s-ctx-max">
       <FormSelect<Form>
         id="s-ctx-max"
         name="ctx_max"
         className="w-[200px] max-w-full self-start"
-        options={[{ value: "0", label: "The model's limit" }, ...sizes.map((n) => ({ value: String(n), label: `${n / 1000}K tokens` }))]}
+        options={[
+          { value: "0", label: "The model's limit" },
+          ...sizes.map((n) => ({ value: String(n), label: `${n / 1000}K tokens` })),
+        ]}
       />
     </Setting>
   );
@@ -216,7 +225,16 @@ function Artifacts() {
           Copy files into the chat up to
         </label>
         <div className="flex w-[140px] items-center gap-2">
-          <input id="s-art-copy" className="field min-w-0 flex-1 text-text" type="number" min="0" max="10000" step="10" inputMode="numeric" {...register("art_copy")} />
+          <input
+            id="s-art-copy"
+            className="field min-w-0 flex-1 text-text"
+            type="number"
+            min="0"
+            max="10000"
+            step="10"
+            inputMode="numeric"
+            {...register("art_copy")}
+          />
           <span className="text-text-3">MB</span>
         </div>
       </div>
@@ -228,7 +246,14 @@ function Dollars(props: React.ComponentProps<"input">) {
   return (
     <div className="flex w-[200px] items-center gap-2">
       <span className="text-text-3">$</span>
-      <input className="field min-w-0 flex-1 text-text" type="number" min="0" step="0.5" inputMode="decimal" {...props} />
+      <input
+        className="field min-w-0 flex-1 text-text"
+        type="number"
+        min="0"
+        step="0.5"
+        inputMode="decimal"
+        {...props}
+      />
     </div>
   );
 }

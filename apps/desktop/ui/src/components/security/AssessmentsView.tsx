@@ -9,7 +9,17 @@ import { Select } from "@/components/ui/select";
 import { cn } from "@/lib/cn";
 import { Markdown } from "@/lib/markdown";
 import { useApp } from "@/store/app";
-import { findingsOf, KIND_LABEL, loadAssessments, rank, useAsm, type Assessment, type Finding, type Target, type Work } from "@/store/security";
+import {
+  findingsOf,
+  KIND_LABEL,
+  loadAssessments,
+  rank,
+  useAsm,
+  type Assessment,
+  type Finding,
+  type Target,
+  type Work,
+} from "@/store/security";
 import { openFileTab } from "@/store/workbench";
 import { breakable } from "./EngagementView";
 
@@ -27,13 +37,30 @@ export function AssessmentsView() {
     void loadAssessments();
   }, [project]);
 
-  if (!project) return <Pad><Empty>Assessments belong to a project. Open a chat in a security project to see them.</Empty></Pad>;
-  if (error && !w) return <Pad><Empty>{error}</Empty></Pad>;
-  if (!w) return <Pad><Empty>Loading…</Empty></Pad>;
+  if (!project)
+    return (
+      <Pad>
+        <Empty>Assessments belong to a project. Open a chat in a security project to see them.</Empty>
+      </Pad>
+    );
+  if (error && !w)
+    return (
+      <Pad>
+        <Empty>{error}</Empty>
+      </Pad>
+    );
+  if (!w)
+    return (
+      <Pad>
+        <Empty>Loading…</Empty>
+      </Pad>
+    );
   if (!w.assessments.length)
     return (
       <Pad>
-        <Empty>No assessments yet. Ask the agent to record what it assessed on a target, and each one shows here as a row.</Empty>
+        <Empty>
+          No assessments yet. Ask the agent to record what it assessed on a target, and each one shows here as a row.
+        </Empty>
       </Pad>
     );
   return (
@@ -54,7 +81,9 @@ export function AssessmentsView() {
   );
 }
 
-const Pad = ({ children }: { children: ReactNode }) => <div className="h-full overflow-y-auto px-4 pb-4 pt-3">{children}</div>;
+const Pad = ({ children }: { children: ReactNode }) => (
+  <div className="h-full overflow-y-auto px-4 pb-4 pt-3">{children}</div>
+);
 
 const ModeSwitch = ({ mode, setMode }: { mode: Mode; setMode: (m: Mode) => void }) => (
   <Segmented
@@ -78,10 +107,23 @@ export function Severity({ s, label = true }: { s: string; label?: boolean }) {
   const n = rank(s);
   const crit = n === 4;
   return (
-    <span className={cn("inline-flex items-center gap-1.5 whitespace-nowrap text-[12.5px] font-medium", crit && "text-[var(--change-del)]")} title={`Severity: ${SEV_LABEL[n] || s}`}>
+    <span
+      className={cn(
+        "inline-flex items-center gap-1.5 whitespace-nowrap text-[12.5px] font-medium",
+        crit && "text-[var(--change-del)]",
+      )}
+      title={`Severity: ${SEV_LABEL[n] || s}`}
+    >
       <span className="inline-flex h-3 items-end gap-[2px]" aria-hidden>
         {[5, 7, 10, 12].map((h, i) => (
-          <i key={i} style={{ height: h }} className={cn("w-[3px] rounded-[1px]", crit ? "bg-[var(--change-del)]" : i < n ? "bg-text" : "bg-border-strong")} />
+          <i
+            key={i}
+            style={{ height: h }}
+            className={cn(
+              "w-[3px] rounded-[1px]",
+              crit ? "bg-[var(--change-del)]" : i < n ? "bg-text" : "bg-border-strong",
+            )}
+          />
         ))}
       </span>
       {label && (SEV_LABEL[n] || cap(s))}
@@ -97,7 +139,11 @@ export function Dot({ status }: { status: string }) {
       aria-hidden
       className={cn(
         "inline-block size-[9px] shrink-0 rounded-full border-[1.5px]",
-        s === "done" ? "border-text bg-text" : s === "in progress" ? "border-text-2 bg-[linear-gradient(90deg,var(--text-2)_50%,transparent_50%)]" : "border-dashed border-text-3",
+        s === "done"
+          ? "border-text bg-text"
+          : s === "in progress"
+            ? "border-text-2 bg-[linear-gradient(90deg,var(--text-2)_50%,transparent_50%)]"
+            : "border-dashed border-text-3",
       )}
     />
   );
@@ -149,9 +195,20 @@ function Outcome({ a, fs }: { a: Assessment; fs: Finding[] }) {
 const ALL = "\u0000all";
 // ID, what was assessed (with its target), status and outcome, and the opener. In a narrow panel (the side panel's
 // usual width) the status and outcome go on a line under the target; from 512px they get a column of their own.
-const COLS = "grid grid-cols-[38px_minmax(0,1fr)_14px] gap-x-2 @lg:grid-cols-[46px_minmax(0,1fr)_auto_14px] @lg:gap-x-2.5";
+const COLS =
+  "grid grid-cols-[38px_minmax(0,1fr)_14px] gap-x-2 @lg:grid-cols-[46px_minmax(0,1fr)_auto_14px] @lg:gap-x-2.5";
 
-function Table({ w, open, setOpen, mode }: { w: Work; open: string | null; setOpen: (id: string | null) => void; mode: ReactNode }) {
+function Table({
+  w,
+  open,
+  setOpen,
+  mode,
+}: {
+  w: Work;
+  open: string | null;
+  setOpen: (id: string | null) => void;
+  mode: ReactNode;
+}) {
   const [query, setQuery] = useState("");
   const [target, setTarget] = useState(ALL);
   const [status, setStatus] = useState(ALL);
@@ -163,7 +220,16 @@ function Table({ w, open, setOpen, mode }: { w: Work; open: string | null; setOp
     if (target !== ALL && a.target !== target) return false;
     if (status !== ALL && a.status.toLowerCase() !== status) return false;
     if (!q) return true;
-    const hay = [a.id, a.target, a.assessed, a.status, a.text, ...findingsOf(w, a.id).flatMap((f) => [f.id, f.title, f.cve])].join("\n").toLowerCase();
+    const hay = [
+      a.id,
+      a.target,
+      a.assessed,
+      a.status,
+      a.text,
+      ...findingsOf(w, a.id).flatMap((f) => [f.id, f.title, f.cve]),
+    ]
+      .join("\n")
+      .toLowerCase();
     return hay.includes(q);
   });
 
@@ -213,7 +279,13 @@ function Table({ w, open, setOpen, mode }: { w: Work; open: string | null; setOp
       <div className="@container min-h-0 flex-1 overflow-y-auto px-3 pb-4">
         {rows.length ? (
           <div className="overflow-hidden rounded-md border border-border" role="table" aria-label="Assessments">
-            <div role="row" className={cn(COLS, "hidden border-b border-border bg-surface px-3 py-1.5 text-[11.5px] text-text-3 @lg:grid")}>
+            <div
+              role="row"
+              className={cn(
+                COLS,
+                "hidden border-b border-border bg-surface px-3 py-1.5 text-[11.5px] text-text-3 @lg:grid",
+              )}
+            >
               <span role="columnheader">ID</span>
               <span role="columnheader">What was assessed</span>
               <span role="columnheader">Status and outcome</span>
@@ -251,11 +323,20 @@ function Row({ w, a, open, onToggle }: { w: Work; a: Assessment; open: boolean; 
             {a.target}
           </span>
         </span>
-        <span role="cell" className="col-start-2 row-start-2 mt-1 flex flex-wrap items-center gap-x-3 gap-y-0.5 @lg:col-start-3 @lg:row-start-1 @lg:mt-0 @lg:flex-col @lg:items-start @lg:gap-0.5 @lg:pt-px">
+        <span
+          role="cell"
+          className="col-start-2 row-start-2 mt-1 flex flex-wrap items-center gap-x-3 gap-y-0.5 @lg:col-start-3 @lg:row-start-1 @lg:mt-0 @lg:flex-col @lg:items-start @lg:gap-0.5 @lg:pt-px"
+        >
           <Status status={a.status} />
           <Outcome a={a} fs={fs} />
         </span>
-        <ChevronRight aria-hidden className={cn("col-start-3 row-start-1 mt-0.5 size-3.5 text-text-3 transition-transform @lg:col-start-4", open && "rotate-90")} />
+        <ChevronRight
+          aria-hidden
+          className={cn(
+            "col-start-3 row-start-1 mt-0.5 size-3.5 text-text-3 transition-transform @lg:col-start-4",
+            open && "rotate-90",
+          )}
+        />
       </button>
       {open && <Detail w={w} a={a} fs={fs} />}
     </div>
@@ -294,14 +375,19 @@ function Detail({ w, a, fs }: { w: Work; a: Assessment; fs: Finding[] }) {
 
 // "Found in A-09 Access control in code, confirmed here"
 function workBehind(w: Work, f: Finding, here: string): string {
-  const name = (id: string) => (id === here ? "here" : `${id} ${w.assessments.find((a) => a.id === id)?.assessed || ""}`.trim());
+  const name = (id: string) =>
+    id === here ? "here" : `${id} ${w.assessments.find((a) => a.id === id)?.assessed || ""}`.trim();
   const parts = [`Found ${f.found_in === here ? "here" : `in ${name(f.found_in)}`}`];
   if (f.confirmed_in) parts.push(`confirmed ${f.confirmed_in === here ? "here" : `in ${name(f.confirmed_in)}`}`);
   return parts.join(", ");
 }
 
 function FindingRow({ w, f, here }: { w: Work; f: Finding; here: string }) {
-  const extra = [f.cvss && `CVSS ${f.cvss}`, f.cve, f.evidence.length ? `${f.evidence.length} evidence file${f.evidence.length > 1 ? "s" : ""}` : ""].filter(Boolean);
+  const extra = [
+    f.cvss && `CVSS ${f.cvss}`,
+    f.cve,
+    f.evidence.length ? `${f.evidence.length} evidence file${f.evidence.length > 1 ? "s" : ""}` : "",
+  ].filter(Boolean);
   return (
     <button
       type="button"
@@ -342,7 +428,9 @@ function Coverage({ w, mode, onPick }: { w: Work; mode: ReactNode; onPick: (id: 
   }, [w]);
   const cols = useMemo(() => {
     const out: Target[] = [...w.targets];
-    for (const a of w.assessments) if (a.target && !out.some((t) => t.value === a.target)) out.push({ value: a.target, kind: "other", in_scope: false });
+    for (const a of w.assessments)
+      if (a.target && !out.some((t) => t.value === a.target))
+        out.push({ value: a.target, kind: "other", in_scope: false });
     return out;
   }, [w]);
   // Short column heads, or the whole value where two would read the same.
@@ -380,38 +468,74 @@ function Coverage({ w, mode, onPick }: { w: Work; mode: ReactNode; onPick: (id: 
       <div className="min-h-0 flex-1 overflow-y-auto px-3 pb-4">
         <div className="relative">
           <div ref={scroller} className="overflow-x-auto rounded-md border border-border">
-            <div className="text-[12.5px]" style={{ minWidth: AREA + cols.length * COL }} role="table" aria-label="Coverage">
+            <div
+              className="text-[12.5px]"
+              style={{ minWidth: AREA + cols.length * COL }}
+              role="table"
+              aria-label="Coverage"
+            >
               <div role="row" className="grid border-b border-border bg-surface" style={tmpl}>
-                <span role="columnheader" className={cn(sticky, "flex items-center bg-surface px-2.5 py-2 text-[12px] text-text-3")}>
+                <span
+                  role="columnheader"
+                  className={cn(sticky, "flex items-center bg-surface px-2.5 py-2 text-[12px] text-text-3")}
+                >
                   Area
                 </span>
                 {cols.map((t, i) => (
                   <span
                     key={t.value}
                     role="columnheader"
-                    className={cn("flex flex-col items-center justify-center gap-px px-1 py-1.5 text-center leading-tight", i && "border-l border-border")}
+                    className={cn(
+                      "flex flex-col items-center justify-center gap-px px-1 py-1.5 text-center leading-tight",
+                      i && "border-l border-border",
+                    )}
                     title={`${t.value} · ${t.in_scope ? KIND_LABEL[t.kind] || t.kind : "out of scope"}`}
                   >
-                    <span className="max-w-full font-code text-[11px] text-text-2 [overflow-wrap:break-word]">{breakable(heads[i])}</span>
+                    <span className="max-w-full font-code text-[11px] text-text-2 [overflow-wrap:break-word]">
+                      {breakable(heads[i])}
+                    </span>
                     <span className="text-[11px] text-text-3">{t.in_scope ? KIND_SHORT[t.kind] || t.kind : "Out"}</span>
                   </span>
                 ))}
               </div>
               {areas.map(([key, label]) => (
                 <div key={key} role="row" className="grid border-b border-border last:border-b-0" style={tmpl}>
-                  <span role="rowheader" className={cn(sticky, "flex items-center bg-bg px-2.5 py-1.5 leading-snug [overflow-wrap:break-word]")}>
+                  <span
+                    role="rowheader"
+                    className={cn(
+                      sticky,
+                      "flex items-center bg-bg px-2.5 py-1.5 leading-snug [overflow-wrap:break-word]",
+                    )}
+                  >
                     {label}
                   </span>
                   {cols.map((t, i) => (
-                    <Cell key={t.value} first={!i} w={w} t={t} as={w.assessments.filter((a) => a.target === t.value && a.assessed.trim().toLowerCase() === key)} onPick={onPick} />
+                    <Cell
+                      key={t.value}
+                      first={!i}
+                      w={w}
+                      t={t}
+                      as={w.assessments.filter((a) => a.target === t.value && a.assessed.trim().toLowerCase() === key)}
+                      onPick={onPick}
+                    />
                   ))}
                 </div>
               ))}
             </div>
           </div>
-          {more && <div aria-hidden className="pointer-events-none absolute inset-y-px right-px w-10 rounded-r-md" style={{ background: "linear-gradient(to left, var(--bg), transparent)" }} />}
+          {more && (
+            <div
+              aria-hidden
+              className="pointer-events-none absolute inset-y-px right-px w-10 rounded-r-md"
+              style={{ background: "linear-gradient(to left, var(--bg), transparent)" }}
+            />
+          )}
         </div>
-        {more && <div className="mt-1.5 text-[12px] text-text-3">Scroll sideways for all {cols.length} targets, or widen the panel.</div>}
+        {more && (
+          <div className="mt-1.5 text-[12px] text-text-3">
+            Scroll sideways for all {cols.length} targets, or widen the panel.
+          </div>
+        )}
         <div className="mt-2.5 flex flex-wrap gap-x-4 gap-y-1 text-[12px] text-text-3 [&>span]:inline-flex [&>span]:items-center [&>span]:gap-1.5">
           <span>
             <Check className="size-[13px]" strokeWidth={2.2} /> Done, no findings
@@ -432,7 +556,14 @@ function Coverage({ w, mode, onPick }: { w: Work; mode: ReactNode; onPick: (id: 
   );
 }
 
-const KIND_SHORT: Record<string, string> = { web: "Web", api: "API", host: "Host", network: "Network", repository: "Code", other: "Other" };
+const KIND_SHORT: Record<string, string> = {
+  web: "Web",
+  api: "API",
+  host: "Host",
+  network: "Network",
+  repository: "Code",
+  other: "Other",
+};
 
 // The part of a target worth a column head: a host's first name ("api" of api.northwind.example), a repository's
 // name, or the value itself (addresses and ranges).
@@ -444,19 +575,46 @@ function short(v: string): string {
   return host.split(".")[0] || host;
 }
 
-function Cell({ w, t, as, first, onPick }: { w: Work; t: Target; as: Assessment[]; first: boolean; onPick: (id: string) => void }) {
+function Cell({
+  w,
+  t,
+  as,
+  first,
+  onPick,
+}: {
+  w: Work;
+  t: Target;
+  as: Assessment[];
+  first: boolean;
+  onPick: (id: string) => void;
+}) {
   const base = cn("flex min-h-[38px] items-center justify-center gap-1.5 px-1.5", !first && "border-l border-border");
   if (!as.length)
     return (
-      <span role="cell" className={cn(base, "text-text-3", !t.in_scope && "bg-[repeating-linear-gradient(135deg,transparent_0_6px,var(--surface)_6px_12px)]")}>
+      <span
+        role="cell"
+        className={cn(
+          base,
+          "text-text-3",
+          !t.in_scope && "bg-[repeating-linear-gradient(135deg,transparent_0_6px,var(--surface)_6px_12px)]",
+        )}
+      >
         {t.in_scope ? "·" : "–"}
       </span>
     );
-  const fs = [...new Map(as.flatMap((a) => findingsOf(w, a.id)).map((f) => [f.id, f])).values()].sort((x, y) => rank(y.severity) - rank(x.severity));
+  const fs = [...new Map(as.flatMap((a) => findingsOf(w, a.id)).map((f) => [f.id, f])).values()].sort(
+    (x, y) => rank(y.severity) - rank(x.severity),
+  );
   const busy = as.some((a) => a.status.toLowerCase() === "in progress");
   const allPlanned = as.every(planned);
   return (
-    <button type="button" role="cell" className={cn(base, "hover:bg-surface")} title={as.map((a) => `${a.id} · ${cap(a.status)}`).join("\n")} onClick={() => onPick(as[0].id)}>
+    <button
+      type="button"
+      role="cell"
+      className={cn(base, "hover:bg-surface")}
+      title={as.map((a) => `${a.id} · ${cap(a.status)}`).join("\n")}
+      onClick={() => onPick(as[0].id)}
+    >
       {allPlanned && !fs.length ? (
         <Dot status="planned" />
       ) : (

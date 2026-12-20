@@ -84,7 +84,8 @@ export const useReview = create<Review>(() => ({ byDiff: {}, showResolved: false
 const get = useReview.getState;
 const set = useReview.setState;
 
-export const diffKey = (d: DiffSpec) => [d.folder ?? "", d.base, d.base_commit ?? "", d.head ?? "", d.head_commit ?? ""].join("→");
+export const diffKey = (d: DiffSpec) =>
+  [d.folder ?? "", d.base, d.base_commit ?? "", d.head ?? "", d.head_commit ?? ""].join("→");
 // The backend's arguments for a diff: its workdir (when it names one) and the diff itself.
 const argsOf = (d: DiffSpec) => {
   const { folder, ...diff } = d;
@@ -107,7 +108,10 @@ export async function loadThreads(diff: DiffSpec) {
   const key = diffKey(diff);
   const mine = gen;
   try {
-    const r = await invoke<{ repo: string; threads: Placed[] }>("review_threads", { ...argsOf(diff), include_resolved: true });
+    const r = await invoke<{ repo: string; threads: Placed[] }>("review_threads", {
+      ...argsOf(diff),
+      include_resolved: true,
+    });
     if (mine !== gen) return;
     for (const p of r.threads || []) folderOf.set(p.thread.id, diff.folder ?? null);
     set((s) => ({ byDiff: { ...s.byDiff, [key]: { spec: diff, repo: r.repo, threads: r.threads || [] } } }));
@@ -133,14 +137,21 @@ async function act<T>(cmd: string, args: Record<string, unknown>): Promise<T | n
 
 export async function addThread(diff: DiffSpec, anchor: Anchor, body: string) {
   const { workdir, diff: d } = argsOf(diff) as { workdir?: string; diff: Omit<DiffSpec, "folder"> };
-  const t = await act<ReviewThread>("review_add", { ...(workdir ? { workdir } : {}), anchor: { ...anchor, diff: { ...d, ...anchor.diff } }, body });
+  const t = await act<ReviewThread>("review_add", {
+    ...(workdir ? { workdir } : {}),
+    anchor: { ...anchor, diff: { ...d, ...anchor.diff } },
+    body,
+  });
   if (t && !get().byDiff[diffKey(diff)]) await loadThreads(diff);
   return t;
 }
 export const replyTo = (thread: string, body: string) => act<ReviewThread>("review_reply", { thread, body });
-export const editComment = (thread: string, comment: string, body: string) => act<ReviewThread>("review_edit", { thread, comment, body });
-export const deleteComment = (thread: string, comment: string) => act<ReviewThread | null>("review_delete", { thread, comment });
-export const resolveThread = (thread: string, resolved: boolean) => act<ReviewThread>("review_resolve", { thread, resolved });
+export const editComment = (thread: string, comment: string, body: string) =>
+  act<ReviewThread>("review_edit", { thread, comment, body });
+export const deleteComment = (thread: string, comment: string) =>
+  act<ReviewThread | null>("review_delete", { thread, comment });
+export const resolveThread = (thread: string, resolved: boolean) =>
+  act<ReviewThread>("review_resolve", { thread, resolved });
 
 // Send the open threads with something new from the person to the session, as one message.
 export async function sendToAgent(diff: DiffSpec) {
@@ -251,7 +262,12 @@ export function makeAnchor(
     lines: lines.map((l) => l.text),
     before: around(sideLines.slice(Math.max(0, i - 3), i).reverse(), lines[0].line, -1).reverse(),
     after: around(sideLines.slice(i + n, i + n + 3), lines[lines.length - 1].line, 1),
-    diff: { base: diff.base, head: diff.head, base_commit: diff.base_commit ?? null, head_commit: diff.head_commit ?? null },
+    diff: {
+      base: diff.base,
+      head: diff.head,
+      base_commit: diff.base_commit ?? null,
+      head_commit: diff.head_commit ?? null,
+    },
   };
 }
 

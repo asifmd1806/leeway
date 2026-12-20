@@ -47,10 +47,10 @@ export function FileDialog({ file: live, onClose }: { file: OpenFile | null; onC
 }
 
 function Body({ file }: { file: OpenFile }) {
-  const [text, setText] = useState<string | null>(file.memory || file.read ? null : file.text ?? null);
+  const [text, setText] = useState<string | null>(file.memory || file.read ? null : (file.text ?? null));
   const [error, setError] = useState("");
   // The text being edited, or null while the preview shows.
-  const [draft, setDraft] = useState<string | null>(file.editNow ? file.text ?? "" : null);
+  const [draft, setDraft] = useState<string | null>(file.editNow ? (file.text ?? "") : null);
   const [saving, setSaving] = useState(false);
   useEffect(() => {
     if (!file.memory && !file.read) return;
@@ -81,7 +81,11 @@ function Body({ file }: { file: OpenFile }) {
     setSaving(true);
     try {
       if (file.write) await file.write(draft);
-      else await invoke("save_activity_file", file.memory ? { memory: file.memory, text: draft } : { path: file.path, text: draft });
+      else
+        await invoke(
+          "save_activity_file",
+          file.memory ? { memory: file.memory, text: draft } : { path: file.path, text: draft },
+        );
       setText(draft);
       setDraft(null);
       setError("");
@@ -124,11 +128,14 @@ function Body({ file }: { file: OpenFile }) {
         "fixed left-1/2 top-1/2 z-[31] flex w-[min(860px,calc(100vw-32px))] -translate-x-1/2 -translate-y-1/2 flex-col rounded-lg border border-border-strong bg-bg shadow-pop modal outline-none",
         // A short file gets a short window; editing gets the whole height.
         editing ? "h-[min(86vh,820px)]" : "max-h-[min(86vh,820px)]",
-      )}>
+      )}
+    >
       <div className="flex items-start gap-3 border-b border-border px-5 pb-3 pt-3.5">
         <div className="min-w-0 flex-1">
           <D.Title className="m-0 truncate text-[15px] font-semibold">{file.name}</D.Title>
-          <D.Description className="m-0 mt-0.5 text-[12px] text-text-3">{file.facts || "A file this session uses"}</D.Description>
+          <D.Description className="m-0 mt-0.5 text-[12px] text-text-3">
+            {file.facts || "A file this session uses"}
+          </D.Description>
         </div>
         <div className="flex shrink-0 items-center gap-0.5">
           {editing ? (
@@ -175,7 +182,12 @@ function Body({ file }: { file: OpenFile }) {
         />
       ) : (
         <div ref={scroller} tabIndex={-1} className="min-h-0 flex-auto overflow-y-auto px-5 py-4 outline-none">
-          {error && <p className="m-0 mb-3 rounded-sm bg-surface px-2.5 py-2 text-[12.5px] text-text-2">{error}{text != null ? " Showing the start the panel already had." : ""}</p>}
+          {error && (
+            <p className="m-0 mb-3 rounded-sm bg-surface px-2.5 py-2 text-[12.5px] text-text-2">
+              {error}
+              {text != null ? " Showing the start the panel already had." : ""}
+            </p>
+          )}
           {text == null ? (
             !error && <p className="m-0 text-[13px] text-text-3">Loading…</p>
           ) : !text.trim() ? (
@@ -187,7 +199,9 @@ function Body({ file }: { file: OpenFile }) {
               </MarkdownFiles.Provider>
             </div>
           ) : (
-            <pre className="m-0 whitespace-pre-wrap font-code text-[12.5px] leading-[1.55] text-text [overflow-wrap:anywhere]">{text}</pre>
+            <pre className="m-0 whitespace-pre-wrap font-code text-[12.5px] leading-[1.55] text-text [overflow-wrap:anywhere]">
+              {text}
+            </pre>
           )}
         </div>
       )}

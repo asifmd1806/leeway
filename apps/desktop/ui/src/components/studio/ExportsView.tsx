@@ -48,23 +48,37 @@ export function ExportsView() {
                 aria-selected={shown?.path === e.path}
                 tabIndex={0}
                 onClick={() => e.running == null && setPicked(e.path)}
-                className={cn("flex cursor-default items-center gap-3 border-b border-border px-3 py-2 outline-none", shown?.path === e.path ? "bg-surface-2" : "hover:bg-surface-1")}
+                className={cn(
+                  "flex cursor-default items-center gap-3 border-b border-border px-3 py-2 outline-none",
+                  shown?.path === e.path ? "bg-surface-2" : "hover:bg-surface-1",
+                )}
               >
                 <Thumb path={e.path} kind={e.running == null ? e.kind : "other"} />
                 <div className="min-w-0 flex-1">
                   <div className="truncate text-[13px] font-medium">{e.name}</div>
                   <div className="truncate text-[12px] text-text-3">{details(e)}</div>
                   {e.running != null && (
-                    <div className="mt-1 h-1 overflow-hidden rounded-full bg-surface-2" role="progressbar" aria-valuenow={Math.round(e.running * 100)} aria-valuemin={0} aria-valuemax={100}>
+                    <div
+                      className="mt-1 h-1 overflow-hidden rounded-full bg-surface-2"
+                      role="progressbar"
+                      aria-valuenow={Math.round(e.running * 100)}
+                      aria-valuemin={0}
+                      aria-valuemax={100}
+                    >
                       <div className="h-full bg-text" style={{ width: `${e.running * 100}%` }} />
                     </div>
                   )}
                 </div>
-                {e.running != null && <span className="shrink-0 text-[12px] text-text-3 tabular-nums">{Math.floor(e.running * 100)}%</span>}
+                {e.running != null && (
+                  <span className="shrink-0 text-[12px] text-text-3 tabular-nums">{Math.floor(e.running * 100)}%</span>
+                )}
               </div>
             </ContextMenu.Trigger>
             <ContextMenu.Portal>
-              <ContextMenu.Content collisionPadding={8} className="float z-40 flex min-w-[160px] flex-col rounded-md border border-border-strong bg-bg p-[5px] shadow-pop">
+              <ContextMenu.Content
+                collisionPadding={8}
+                className="float z-40 flex min-w-[160px] flex-col rounded-md border border-border-strong bg-bg p-[5px] shadow-pop"
+              >
                 {host ? (
                   <Item disabled={e.running != null} onSelect={() => void download(e.path, e.name)}>
                     <Download /> Download
@@ -106,7 +120,13 @@ function Player({ row }: { row: ExportRow }) {
   useEffect(() => setEngine(false), [src]);
   const check = useVideoCheck(src, row.kind === "video" && !engine, () => setEngine(true));
   if (engine && row.kind === "video")
-    return <FilePlayer file={row.path} failed="This file can't be shown here." className="flex h-[45vh] shrink-0 flex-col border-b border-border" />;
+    return (
+      <FilePlayer
+        file={row.path}
+        failed="This file can't be shown here."
+        className="flex h-[45vh] shrink-0 flex-col border-b border-border"
+      />
+    );
   return (
     <div className="flex shrink-0 justify-center border-b border-border bg-black">
       {row.kind === "picture" ? (

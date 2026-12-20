@@ -70,7 +70,8 @@ function formOf(s: Schedule | null, project: string | null | undefined, draft?: 
     model: s?.model || "",
     // An older "every N minutes" schedule opens as hourly, at the minute it was counting from.
     repeat: !w ? "daily" : w.every === "interval" ? "hourly" : w.every,
-    minute: w?.every === "hourly" ? w.minute : w?.every === "interval" && w.from ? new Date(w.from * 1000).getMinutes() : 0,
+    minute:
+      w?.every === "hourly" ? w.minute : w?.every === "interval" && w.from ? new Date(w.from * 1000).getMinutes() : 0,
     times: w && "times" in w && w.times.length ? w.times : ["09:00"],
     days: w?.every === "weekly" ? w.days : WEEKDAYS,
     dates: w?.every === "monthly" ? w.days : [1],
@@ -102,7 +103,12 @@ function whenOf(f: Form): Recurrence {
 }
 
 // What stops each step from going on, if anything.
-const taskProblem = (f: Form) => (!f.name.trim() ? "Give the schedule a title." : !f.instructions.trim() ? "Write the instructions each run starts with." : null);
+const taskProblem = (f: Form) =>
+  !f.name.trim()
+    ? "Give the schedule a title."
+    : !f.instructions.trim()
+      ? "Write the instructions each run starts with."
+      : null;
 const cadenceProblem = (f: Form, keptEnd: string) =>
   f.repeat === "weekly" && !f.days.length
     ? "Pick at least one day of the week."
@@ -149,7 +155,18 @@ export function ScheduleDialog() {
         )
       }
     >
-      {dlg && <ScheduleForm key={s?.id || (dlg.draft ? `rec:${dlg.draft.name}` : "new")} schedule={s} project={dlg.project} suggested={dlg.draft} bot={bot} step={step} setStep={setStep} onDone={close} />}
+      {dlg && (
+        <ScheduleForm
+          key={s?.id || (dlg.draft ? `rec:${dlg.draft.name}` : "new")}
+          schedule={s}
+          project={dlg.project}
+          suggested={dlg.draft}
+          bot={bot}
+          step={step}
+          setStep={setStep}
+          onDone={close}
+        />
+      )}
     </Dialog>
   );
 }
@@ -160,7 +177,12 @@ function Stepper({ step, onPick }: { step: Step; onPick: (s: Step) => void }) {
     const done = step > n;
     const on = step === n;
     return (
-      <button type="button" onClick={() => onPick(n)} aria-current={on ? "step" : undefined} className="flex min-w-0 items-center gap-2.5 text-left">
+      <button
+        type="button"
+        onClick={() => onPick(n)}
+        aria-current={on ? "step" : undefined}
+        className="flex min-w-0 items-center gap-2.5 text-left"
+      >
         <span
           className={cn(
             "grid size-7 shrink-0 place-items-center rounded-full text-[12.5px] font-semibold",
@@ -185,7 +207,17 @@ function Stepper({ step, onPick }: { step: Step; onPick: (s: Step) => void }) {
   );
 }
 
-const Field = ({ label, hint, children, htmlFor }: { label: string; hint?: ReactNode; children: ReactNode; htmlFor?: string }) => (
+const Field = ({
+  label,
+  hint,
+  children,
+  htmlFor,
+}: {
+  label: string;
+  hint?: ReactNode;
+  children: ReactNode;
+  htmlFor?: string;
+}) => (
   <div className="flex min-w-0 flex-col gap-1.5">
     <label htmlFor={htmlFor} className="font-semibold">
       {label}
@@ -259,7 +291,9 @@ function ScheduleForm({
     shown.current = step;
     moved.current = true;
   }
-  const slide = moved.current ? { className: "enter-side", style: { "--slide": step === 2 ? "16px" : "-16px" } as CSSProperties } : {};
+  const slide = moved.current
+    ? { className: "enter-side", style: { "--slide": step === 2 ? "16px" : "-16px" } as CSSProperties }
+    : {};
 
   const save = async () => {
     const stop = taskProblem(f) || problem;
@@ -287,7 +321,11 @@ function ScheduleForm({
       onDone();
       await refreshSchedules();
       const first = nextLabel(row);
-      toast(s ? `Saved ${row.name}.` : `${bot ? "Added" : "Created"} ${row.name}${first ? `. Its first run is ${first}` : ""}.`);
+      toast(
+        s
+          ? `Saved ${row.name}.`
+          : `${bot ? "Added" : "Created"} ${row.name}${first ? `. Its first run is ${first}` : ""}.`,
+      );
       if (!bot) showPage({ kind: "schedule", id: row.id });
     } catch (e) {
       setError(String(e).replace(/^Error: /, ""));
@@ -295,9 +333,17 @@ function ScheduleForm({
   };
 
   // The model in Settings, which an empty model follows.
-  const settingsModel = info ? [info.settings.provider || info.effective.provider, info.settings.model || info.effective.model].filter(Boolean).join("/") : "";
+  const settingsModel = info
+    ? [info.settings.provider || info.effective.provider, info.settings.model || info.effective.model]
+        .filter(Boolean)
+        .join("/")
+    : "";
   const modelOptions: Option[] = [
-    { value: "", label: "Default", hint: settingsModel ? `The model in Settings: ${settingsModel}` : "The model in Settings" },
+    {
+      value: "",
+      label: "Default",
+      hint: settingsModel ? `The model in Settings: ${settingsModel}` : "The model in Settings",
+    },
     ...models.map((m) => ({ value: m.value, label: m.value })),
   ];
   if (f.model && !models.some((m) => m.value === f.model)) modelOptions.push({ value: f.model, label: f.model });
@@ -318,11 +364,27 @@ function ScheduleForm({
       {step === 1 ? (
         <div key="task" style={slide.style} className={cn("flex min-h-[544px] flex-col gap-4", slide.className)}>
           <Field label="Title" htmlFor="sch-name">
-            <input id="sch-name" className="field" maxLength={100} placeholder={bot ? "Monday competitor summary" : "Morning triage"} autoComplete="off" autoFocus value={f.name} onChange={(e) => put("name", e.target.value)} />
+            <input
+              id="sch-name"
+              className="field"
+              maxLength={100}
+              placeholder={bot ? "Monday competitor summary" : "Morning triage"}
+              autoComplete="off"
+              autoFocus
+              value={f.name}
+              onChange={(e) => put("name", e.target.value)}
+            />
           </Field>
           {!bot && (
             <Field label="Description" htmlFor="sch-desc" hint="A line on what it's for, shown in the list.">
-              <input id="sch-desc" className="field" maxLength={300} placeholder="Sorts new issues and flags the urgent ones" value={f.description} onChange={(e) => put("description", e.target.value)} />
+              <input
+                id="sch-desc"
+                className="field"
+                maxLength={300}
+                placeholder="Sorts new issues and flags the urgent ones"
+                value={f.description}
+                onChange={(e) => put("description", e.target.value)}
+              />
             </Field>
           )}
           <Field label="Instructions" htmlFor="sch-ins" hint="The message each run starts with.">
@@ -336,27 +398,41 @@ function ScheduleForm({
           </Field>
           {!bot && (
             <>
-          <div className="grid grid-cols-2 gap-x-3 gap-y-4 max-[560px]:grid-cols-1">
-            <Field label="Project" htmlFor="sch-project">
-              <Select
-                id="sch-project"
-                value={f.project}
-                onChange={(v) => put("project", v)}
-                options={[{ value: "", label: "No project", hint: "Runs in your home folder" }, ...projects.map((p) => ({ value: p.id, label: p.name, hint: p.workdir.kind === "ssh" ? `Runs on ${p.workdir.host}` : undefined }))]}
-              />
-            </Field>
-            <Field label="Model" htmlFor="sch-model">
-              <Select id="sch-model" value={f.model} onChange={(v) => put("model", v)} options={modelOptions} />
-            </Field>
-          </div>
-          <Field label="Permissions" htmlFor="sch-perm" hint={SCHEDULE_PERMS.find((p) => p.value === f.mode)!.scheduled}>
-            <Select
-              id="sch-perm"
-              value={f.mode}
-              onChange={(v) => put("mode", v)}
-              options={SCHEDULE_PERMS.map((p) => ({ value: p.value as SchedulePermissions["mode"], label: p.title }))}
-            />
-          </Field>
+              <div className="grid grid-cols-2 gap-x-3 gap-y-4 max-[560px]:grid-cols-1">
+                <Field label="Project" htmlFor="sch-project">
+                  <Select
+                    id="sch-project"
+                    value={f.project}
+                    onChange={(v) => put("project", v)}
+                    options={[
+                      { value: "", label: "No project", hint: "Runs in your home folder" },
+                      ...projects.map((p) => ({
+                        value: p.id,
+                        label: p.name,
+                        hint: p.workdir.kind === "ssh" ? `Runs on ${p.workdir.host}` : undefined,
+                      })),
+                    ]}
+                  />
+                </Field>
+                <Field label="Model" htmlFor="sch-model">
+                  <Select id="sch-model" value={f.model} onChange={(v) => put("model", v)} options={modelOptions} />
+                </Field>
+              </div>
+              <Field
+                label="Permissions"
+                htmlFor="sch-perm"
+                hint={SCHEDULE_PERMS.find((p) => p.value === f.mode)!.scheduled}
+              >
+                <Select
+                  id="sch-perm"
+                  value={f.mode}
+                  onChange={(v) => put("mode", v)}
+                  options={SCHEDULE_PERMS.map((p) => ({
+                    value: p.value as SchedulePermissions["mode"],
+                    label: p.title,
+                  }))}
+                />
+              </Field>
             </>
           )}
         </div>
@@ -385,7 +461,10 @@ function ScheduleForm({
                 listClassName={TIME_LIST}
                 value={String(f.minute)}
                 onChange={(v) => put("minute", Number(v))}
-                options={Array.from({ length: 60 }, (_, m) => ({ value: String(m), label: m ? `:${pad(m)}` : ":00 (on the hour)" }))}
+                options={Array.from({ length: 60 }, (_, m) => ({
+                  value: String(m),
+                  label: m ? `:${pad(m)}` : ":00 (on the hour)",
+                }))}
               />
             </Field>
           )}
@@ -396,7 +475,11 @@ function ScheduleForm({
                 {DAYS.map(([d, name]) => {
                   const on = f.days.includes(d);
                   return (
-                    <Chip key={d} on={on} onClick={() => put("days", on ? f.days.filter((x) => x !== d) : [...f.days, d])}>
+                    <Chip
+                      key={d}
+                      on={on}
+                      onClick={() => put("days", on ? f.days.filter((x) => x !== d) : [...f.days, d])}
+                    >
                       {name}
                     </Chip>
                   );
@@ -415,7 +498,9 @@ function ScheduleForm({
                       key={n}
                       type="button"
                       aria-pressed={on}
-                      onClick={() => put("dates", on ? f.dates.filter((x) => x !== n) : [...f.dates, n].sort((a, b) => a - b))}
+                      onClick={() =>
+                        put("dates", on ? f.dates.filter((x) => x !== n) : [...f.dates, n].sort((a, b) => a - b))
+                      }
                       className={cn(
                         "size-9 rounded-sm text-[12.5px] font-medium tabular-nums",
                         on ? "bg-invert font-semibold text-invert-text" : "text-text-2 hover:bg-surface-2",
@@ -448,7 +533,14 @@ function ScheduleForm({
               />
               {f.endsOn && (
                 <div className="flex items-center gap-1.5">
-                  <input type="date" aria-label="End date" className="field w-[160px] tabular-nums" value={f.endDate} min={dateOf(new Date())} onChange={(e) => put("endDate", e.target.value)} />
+                  <input
+                    type="date"
+                    aria-label="End date"
+                    className="field w-[160px] tabular-nums"
+                    value={f.endDate}
+                    min={dateOf(new Date())}
+                    onChange={(e) => put("endDate", e.target.value)}
+                  />
                   <TimePicker value={f.endTime} onChange={(v) => put("endTime", v)} />
                 </div>
               )}
@@ -464,12 +556,19 @@ function ScheduleForm({
                   {describeWhen(when)}
                   {ends ? ` until ${runTime(new Date(ends).getTime() / 1000)}` : ""}
                 </div>
-                <div className="mt-0.5 text-text-2">{next ? (next.length ? `Next: ${next.map((n) => runTime(n, tz)).join(", ")}` : "It won't run again.") : " "}</div>
+                <div className="mt-0.5 text-text-2">
+                  {next
+                    ? next.length
+                      ? `Next: ${next.map((n) => runTime(n, tz)).join(", ")}`
+                      : "It won't run again."
+                    : " "}
+                </div>
               </>
             )}
           </div>
           <p className="m-0 mt-auto text-[12.5px] text-text-3">
-            Schedules run while Leeway is open, or with <code className="font-code">leeway scheduler install</code>. Times it misses are skipped.
+            Schedules run while Leeway is open, or with <code className="font-code">leeway scheduler install</code>.
+            Times it misses are skipped.
           </p>
         </div>
       )}
@@ -485,7 +584,9 @@ const Chip = ({ on, onClick, children }: { on: boolean; onClick: () => void; chi
     onClick={onClick}
     className={cn(
       "h-8 min-w-[52px] rounded-full px-3 text-[12.5px] font-semibold",
-      on ? "bg-invert text-invert-text" : "text-text-2 shadow-[inset_0_0_0_1px_var(--border-strong)] hover:bg-surface-2",
+      on
+        ? "bg-invert text-invert-text"
+        : "text-text-2 shadow-[inset_0_0_0_1px_var(--border-strong)] hover:bg-surface-2",
     )}
   >
     {children}
@@ -503,9 +604,23 @@ function TimePicker({ value, onChange }: { value: string; onChange: (v: string) 
   const minutes = useMemo(() => Array.from({ length: 60 }, (_, n) => ({ value: String(n), label: pad(n) })), []);
   return (
     <div className="flex items-center gap-1.5">
-      <Select label="Hour" className="w-[100px] tabular-nums" listClassName={TIME_LIST} value={String(h)} onChange={(v) => onChange(`${pad(Number(v))}:${pad(m)}`)} options={hours} />
+      <Select
+        label="Hour"
+        className="w-[100px] tabular-nums"
+        listClassName={TIME_LIST}
+        value={String(h)}
+        onChange={(v) => onChange(`${pad(Number(v))}:${pad(m)}`)}
+        options={hours}
+      />
       <span className="font-semibold text-text-3">:</span>
-      <Select label="Minute" className="w-[84px] tabular-nums" listClassName={TIME_LIST} value={String(m)} onChange={(v) => onChange(`${pad(h)}:${pad(Number(v))}`)} options={minutes} />
+      <Select
+        label="Minute"
+        className="w-[84px] tabular-nums"
+        listClassName={TIME_LIST}
+        value={String(m)}
+        onChange={(v) => onChange(`${pad(h)}:${pad(Number(v))}`)}
+        options={minutes}
+      />
     </div>
   );
 }

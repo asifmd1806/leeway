@@ -9,10 +9,33 @@
 // file's diff one after another, scrolled to that file. Each file is coloured by its kind of change and shows the
 // lines it adds and removes.
 
-import { ArrowLeftRight, ArrowUpDown, ChevronDown, ChevronRight, ChevronUp, Columns2, Ellipsis, Files, FoldVertical, ListTree, Search, UnfoldVertical, X } from "lucide-react";
+import {
+  ArrowLeftRight,
+  ArrowUpDown,
+  ChevronDown,
+  ChevronRight,
+  ChevronUp,
+  Columns2,
+  Ellipsis,
+  Files,
+  FoldVertical,
+  ListTree,
+  Search,
+  UnfoldVertical,
+  X,
+} from "lucide-react";
 import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { Button } from "@/components/ui/button";
-import { Menu, MenuCheck, MenuContent, MenuHeading, MenuItem, MenuSep, MenuSub, MenuTrigger } from "@/components/ui/menu";
+import {
+  Menu,
+  MenuCheck,
+  MenuContent,
+  MenuHeading,
+  MenuItem,
+  MenuSep,
+  MenuSub,
+  MenuTrigger,
+} from "@/components/ui/menu";
 import { CopyButton } from "@/components/ui/misc";
 import { Select } from "@/components/ui/select";
 import { Tip } from "@/components/ui/tip";
@@ -77,11 +100,22 @@ export function changeClass(status: string): string {
   return "change-mod";
 }
 
-const LETTER: Record<string, string> = { added: "A", modified: "M", deleted: "D", renamed: "R", copied: "C", type: "T", untracked: "U" };
+const LETTER: Record<string, string> = {
+  added: "A",
+  modified: "M",
+  deleted: "D",
+  renamed: "R",
+  copied: "C",
+  type: "T",
+  untracked: "U",
+};
 
 function Kind({ status }: { status: string }) {
   return (
-    <span title={STATUS_WORD[status] || status} className={cn("w-3 shrink-0 text-center font-code text-[11px] font-semibold", changeClass(status))}>
+    <span
+      title={STATUS_WORD[status] || status}
+      className={cn("w-3 shrink-0 text-center font-code text-[11px] font-semibold", changeClass(status))}
+    >
       {LETTER[status] || "?"}
     </span>
   );
@@ -183,10 +217,14 @@ export function ChangesView() {
     lastMode = m;
     setModeState(m);
     if (m === "uncommitted") setSides({ base: "HEAD", target: WORKTREE, mergeBase: false });
-    else if (m === "base" && refs?.default_base) setSides({ base: refs.default_base, target: WORKTREE, mergeBase: true });
+    else if (m === "base" && refs?.default_base)
+      setSides({ base: refs.default_base, target: WORKTREE, mergeBase: true });
     else if (m === "compare") {
       const to = refs?.current || "HEAD";
-      const from = refs?.default_base && refs.default_base !== to ? refs.default_base : refs?.branches.find((b) => !b.remote && b.name !== to)?.name || to;
+      const from =
+        refs?.default_base && refs.default_base !== to
+          ? refs.default_base
+          : refs?.branches.find((b) => !b.remote && b.name !== to)?.name || to;
       const sides = lastCompare || { base: from, target: to };
       setSides({ ...sides, mergeBase: true });
     }
@@ -217,7 +255,9 @@ export function ChangesView() {
   const openAll = (path: string) => {
     selectFile(path);
     setView("all");
-    requestAnimationFrame(() => scroller.current?.querySelector(`[data-file="${CSS.escape(path)}"]`)?.scrollIntoView({ block: "start" }));
+    requestAnimationFrame(() =>
+      scroller.current?.querySelector(`[data-file="${CSS.escape(path)}"]`)?.scrollIntoView({ block: "start" }),
+    );
   };
   const folders = (paths: string[]) => {
     const out = new Set<string>();
@@ -228,7 +268,10 @@ export function ChangesView() {
     return out;
   };
   const collapseAll = () => {
-    setAllCollapsed(files.map((f) => f.path), true);
+    setAllCollapsed(
+      files.map((f) => f.path),
+      true,
+    );
     setFolded(folders(files.map((f) => f.path)));
   };
   const expandAll = () => {
@@ -358,7 +401,14 @@ export function ChangesView() {
     <div ref={box} className="flex h-full min-h-0 flex-col bg-bg">
       <div className="flex h-10 shrink-0 items-center gap-1 border-b border-border px-1.5">
         <Tip label={prefs.showFiles ? "Hide files" : "Show files"}>
-          <Button variant="ghost" size="icon" aria-label={prefs.showFiles ? "Hide files" : "Show files"} aria-pressed={prefs.showFiles} onClick={() => setPrefs({ showFiles: !prefs.showFiles })} className={cn(prefs.showFiles && "text-text")}>
+          <Button
+            variant="ghost"
+            size="icon"
+            aria-label={prefs.showFiles ? "Hide files" : "Show files"}
+            aria-pressed={prefs.showFiles}
+            onClick={() => setPrefs({ showFiles: !prefs.showFiles })}
+            className={cn(prefs.showFiles && "text-text")}
+          >
             <Files />
           </Button>
         </Tip>
@@ -369,8 +419,18 @@ export function ChangesView() {
           onChange={setMode}
           className="mr-auto h-[28px] min-w-0 max-w-[240px] flex-1"
           options={[
-            { value: "uncommitted", label: "Uncommitted changes", short: tight ? "Uncommitted" : undefined, disabled: !!refs && !refs.head },
-            { value: "base", label: `All changes vs ${baseName_}`, short: tight ? `vs ${baseName_}` : undefined, disabled: !refs?.default_base },
+            {
+              value: "uncommitted",
+              label: "Uncommitted changes",
+              short: tight ? "Uncommitted" : undefined,
+              disabled: !!refs && !refs.head,
+            },
+            {
+              value: "base",
+              label: `All changes vs ${baseName_}`,
+              short: tight ? `vs ${baseName_}` : undefined,
+              disabled: !refs?.default_base,
+            },
             { value: "compare", label: "Compare…", short: tight ? "Compare" : undefined },
           ]}
         />
@@ -426,14 +486,43 @@ export function ChangesView() {
         )}
       </div>
       {mode === "compare" && refs && (
-        <div className={cn("shrink-0 gap-1 border-b border-border px-2 pb-2 pt-1.5", tight ? "grid grid-cols-[minmax(0,1fr)_auto] items-center" : "flex items-end")}>
-          <RefPicker narrow inline={tight} label="From" value={s.base} refs={refs} history={history} onChange={(base) => pickSide({ base })} />
+        <div
+          className={cn(
+            "shrink-0 gap-1 border-b border-border px-2 pb-2 pt-1.5",
+            tight ? "grid grid-cols-[minmax(0,1fr)_auto] items-center" : "flex items-end",
+          )}
+        >
+          <RefPicker
+            narrow
+            inline={tight}
+            label="From"
+            value={s.base}
+            refs={refs}
+            history={history}
+            onChange={(base) => pickSide({ base })}
+          />
           <Tip label="Swap">
-            <Button variant="ghost" size="icon" aria-label="Swap from and to" disabled={s.target === WORKTREE} onClick={() => pickSide({ base: s.target, target: s.base })} className={cn(tight && "row-span-2")}>
+            <Button
+              variant="ghost"
+              size="icon"
+              aria-label="Swap from and to"
+              disabled={s.target === WORKTREE}
+              onClick={() => pickSide({ base: s.target, target: s.base })}
+              className={cn(tight && "row-span-2")}
+            >
               {tight ? <ArrowUpDown /> : <ArrowLeftRight />}
             </Button>
           </Tip>
-          <RefPicker narrow inline={tight} label="To" value={s.target} refs={refs} history={history} local={{ changed: refs.changed || 0 }} onChange={(target) => pickSide({ target })} />
+          <RefPicker
+            narrow
+            inline={tight}
+            label="To"
+            value={s.target}
+            refs={refs}
+            history={history}
+            local={{ changed: refs.changed || 0 }}
+            onChange={(target) => pickSide({ target })}
+          />
         </div>
       )}
       {finding && (
@@ -450,7 +539,9 @@ export function ChangesView() {
           }}
         />
       )}
-      {s.compared?.note && <p className="m-0 shrink-0 border-b border-border px-3 py-1.5 text-[12px] text-text-3">{s.compared.note}</p>}
+      {s.compared?.note && (
+        <p className="m-0 shrink-0 border-b border-border px-3 py-1.5 text-[12px] text-text-3">{s.compared.note}</p>
+      )}
       <div className={cn("flex min-h-0 flex-1", pos === "top" ? "flex-col" : "flex-row")}>
         {s.error ? (
           <Note>{s.error}</Note>
@@ -466,7 +557,14 @@ export function ChangesView() {
                 (view === "one" && current && !find ? (
                   <OneFile f={current} ctx={ctx} wrap={prefs.wrap} words={prefs.words} />
                 ) : (
-                  <AllFiles files={matched ? files.filter((f) => matched.has(f.path)) : files} ctx={ctx} wrap={prefs.wrap} words={prefs.words} find={find} root={scroller} />
+                  <AllFiles
+                    files={matched ? files.filter((f) => matched.has(f.path)) : files}
+                    ctx={ctx}
+                    wrap={prefs.wrap}
+                    words={prefs.words}
+                    find={find}
+                    root={scroller}
+                  />
                 ))}
             </div>
           </>
@@ -476,7 +574,9 @@ export function ChangesView() {
   );
 }
 
-const Note = ({ children }: { children: ReactNode }) => <p className="m-0 px-3 py-2.5 text-[12.5px] text-text-3">{children}</p>;
+const Note = ({ children }: { children: ReactNode }) => (
+  <p className="m-0 px-3 py-2.5 text-[12.5px] text-text-3">{children}</p>
+);
 
 // ---- the file list -----------------------------------------------------------------------------------------------
 
@@ -515,7 +615,22 @@ function tree(files: FileChange[]): Folder {
   return squash(root);
 }
 
-function FileList({ files, total, compared, group, folded, onFold, on, onOne, onAll, going, filter, setFilter, onGoDone, className }: {
+function FileList({
+  files,
+  total,
+  compared,
+  group,
+  folded,
+  onFold,
+  on,
+  onOne,
+  onAll,
+  going,
+  filter,
+  setFilter,
+  onGoDone,
+  className,
+}: {
   files: FileChange[];
   total: number;
   compared: { additions: number; deletions: number; truncated: boolean } | null;
@@ -532,7 +647,15 @@ function FileList({ files, total, compared, group, folded, onFold, on, onOne, on
   className?: string;
 }) {
   const row = (f: FileChange, depth: number) => (
-    <FileRow key={f.path} f={f} depth={depth} flat={!group} on={on(f.path)} onClick={() => onOne(f.path)} onDoubleClick={() => onAll(f.path)} />
+    <FileRow
+      key={f.path}
+      f={f}
+      depth={depth}
+      flat={!group}
+      on={on(f.path)}
+      onClick={() => onOne(f.path)}
+      onDoubleClick={() => onAll(f.path)}
+    />
   );
   const folder = (d: Folder, depth: number): ReactNode => (
     <Fragment key={d.path}>
@@ -576,7 +699,12 @@ function FileList({ files, total, compared, group, folded, onFold, on, onOne, on
             aria-label="Go to file"
             className="min-w-0 flex-1 bg-transparent py-0.5 text-[12.5px] outline-none placeholder:text-text-3"
           />
-          <button type="button" aria-label="Close" onClick={onGoDone} className="text-text-3 hover:text-text [&_svg]:size-3.5">
+          <button
+            type="button"
+            aria-label="Close"
+            onClick={onGoDone}
+            className="text-text-3 hover:text-text [&_svg]:size-3.5"
+          >
             <X />
           </button>
         </div>
@@ -590,13 +718,33 @@ function FileList({ files, total, compared, group, folded, onFold, on, onOne, on
         </div>
       )}
       <div className="min-h-0 flex-1 overflow-y-auto pb-1.5">
-        {!files.length ? <Note>No files match.</Note> : t ? [...t.folders.map((d) => folder(d, 0)), ...t.files.map((f) => row(f, 0))] : files.map((f) => row(f, 0))}
+        {!files.length ? (
+          <Note>No files match.</Note>
+        ) : t ? (
+          [...t.folders.map((d) => folder(d, 0)), ...t.files.map((f) => row(f, 0))]
+        ) : (
+          files.map((f) => row(f, 0))
+        )}
       </div>
     </nav>
   );
 }
 
-function FileRow({ f, depth, flat, on, onClick, onDoubleClick }: { f: FileChange; depth: number; flat: boolean; on: boolean; onClick: () => void; onDoubleClick: () => void }) {
+function FileRow({
+  f,
+  depth,
+  flat,
+  on,
+  onClick,
+  onDoubleClick,
+}: {
+  f: FileChange;
+  depth: number;
+  flat: boolean;
+  on: boolean;
+  onClick: () => void;
+  onDoubleClick: () => void;
+}) {
   const name = baseName(f.path);
   const dir = dirName(f.path);
   return (
@@ -607,11 +755,23 @@ function FileRow({ f, depth, flat, on, onClick, onDoubleClick }: { f: FileChange
       title={fullPath(f)}
       aria-current={on || undefined}
       style={{ paddingLeft: 8 + depth * 12 + (flat ? 0 : 4) }}
-      className={cn("flex w-full min-w-0 items-center gap-1.5 py-[4px] pr-2 text-left hover:bg-surface-2", on && "bg-surface-2")}
+      className={cn(
+        "flex w-full min-w-0 items-center gap-1.5 py-[4px] pr-2 text-left hover:bg-surface-2",
+        on && "bg-surface-2",
+      )}
     >
       <Kind status={f.status} />
       <span className="flex min-w-0 flex-1 items-baseline gap-1.5">
-        <span className={cn("shrink-0 truncate font-code text-[12px]", changeClass(f.status), f.status === "deleted" && "line-through decoration-1", on && "font-semibold")}>{name}</span>
+        <span
+          className={cn(
+            "shrink-0 truncate font-code text-[12px]",
+            changeClass(f.status),
+            f.status === "deleted" && "line-through decoration-1",
+            on && "font-semibold",
+          )}
+        >
+          {name}
+        </span>
         {flat && dir && (
           <span className="tail-cut min-w-0 text-[11px] text-text-3">
             <bdi>{dir}</bdi>
@@ -642,7 +802,12 @@ function FileHead({ f, whole, children }: { f: FileChange; whole: boolean; child
       <Counts f={f} />
       {!f.binary && (
         <Tip label={whole ? "Show only the changes" : "Show the whole file"}>
-          <Button variant="ghost" size="act" aria-label={whole ? "Show only the changes" : "Show the whole file"} onClick={() => void loadFile(f.path, !whole)}>
+          <Button
+            variant="ghost"
+            size="act"
+            aria-label={whole ? "Show only the changes" : "Show the whole file"}
+            onClick={() => void loadFile(f.path, !whole)}
+          >
             {whole ? <FoldVertical /> : <UnfoldVertical />}
           </Button>
         </Tip>
@@ -652,7 +817,19 @@ function FileHead({ f, whole, children }: { f: FileChange; whole: boolean; child
   );
 }
 
-function Body({ f, ctx, wrap, words, find }: { f: FileChange; ctx: ReviewContext; wrap: boolean; words: boolean; find?: string }) {
+function Body({
+  f,
+  ctx,
+  wrap,
+  words,
+  find,
+}: {
+  f: FileChange;
+  ctx: ReviewContext;
+  wrap: boolean;
+  words: boolean;
+  find?: string;
+}) {
   const state = useReview((s) => s.files[f.path]);
   const layout = useReview((s) => s.layout);
   const addons = useReviewAddons();
@@ -660,7 +837,16 @@ function Body({ f, ctx, wrap, words, find }: { f: FileChange; ctx: ReviewContext
   if (!state?.diff) return <Note>Loading…</Note>;
   return (
     <>
-      <DiffView diff={state.diff} layout={layout} ctx={ctx} whole={!!state.whole} onShowAll={() => void loadFile(f.path, true)} nowrap={!wrap} words={words} find={find} />
+      <DiffView
+        diff={state.diff}
+        layout={layout}
+        ctx={ctx}
+        whole={!!state.whole}
+        onShowAll={() => void loadFile(f.path, true)}
+        nowrap={!wrap}
+        words={words}
+        find={find}
+      />
       {addons.map((a) => {
         const node = a.afterFile?.(f.path, ctx);
         return node == null || node === false ? null : <div key={a.id}>{node}</div>;
@@ -687,7 +873,21 @@ function OneFile({ f, ctx, wrap, words }: { f: FileChange; ctx: ReviewContext; w
   );
 }
 
-function AllFiles({ files, ctx, wrap, words, find, root }: { files: FileChange[]; ctx: ReviewContext; wrap: boolean; words: boolean; find: string; root: React.RefObject<HTMLDivElement | null> }) {
+function AllFiles({
+  files,
+  ctx,
+  wrap,
+  words,
+  find,
+  root,
+}: {
+  files: FileChange[];
+  ctx: ReviewContext;
+  wrap: boolean;
+  words: boolean;
+  find: string;
+  root: React.RefObject<HTMLDivElement | null>;
+}) {
   return (
     <div className="flex min-w-0 flex-col gap-2 p-2 pb-8">
       <div className="empty:hidden">
@@ -701,7 +901,21 @@ function AllFiles({ files, ctx, wrap, words, find, root }: { files: FileChange[]
   );
 }
 
-function Card({ f, ctx, wrap, words, find, root }: { f: FileChange; ctx: ReviewContext; wrap: boolean; words: boolean; find: string; root: React.RefObject<HTMLDivElement | null> }) {
+function Card({
+  f,
+  ctx,
+  wrap,
+  words,
+  find,
+  root,
+}: {
+  f: FileChange;
+  ctx: ReviewContext;
+  wrap: boolean;
+  words: boolean;
+  find: string;
+  root: React.RefObject<HTMLDivElement | null>;
+}) {
   const state = useReview((s) => s.files[f.path]);
   const collapsed = useReview((s) => !!s.collapsed[f.path]);
   const el = useRef<HTMLElement>(null);
@@ -751,7 +965,14 @@ function Card({ f, ctx, wrap, words, find, root }: { f: FileChange; ctx: ReviewC
 
 // ---- find in changes ---------------------------------------------------------------------------------------------
 
-function FindBar({ query, setQuery, scroller, busy, files, onClose }: {
+function FindBar({
+  query,
+  setQuery,
+  scroller,
+  busy,
+  files,
+  onClose,
+}: {
   query: string;
   setQuery: (v: string) => void;
   scroller: React.RefObject<HTMLDivElement | null>;
@@ -793,7 +1014,11 @@ function FindBar({ query, setQuery, scroller, busy, files, onClose }: {
       />
       {query.trim() && (
         <span className="shrink-0 text-[11.5px] text-text-3">
-          {busy ? "Searching…" : count ? `${at >= 0 ? at + 1 : 0}/${count}${files ? ` · ${files} file${files === 1 ? "" : "s"}` : ""}` : "None"}
+          {busy
+            ? "Searching…"
+            : count
+              ? `${at >= 0 ? at + 1 : 0}/${count}${files ? ` · ${files} file${files === 1 ? "" : "s"}` : ""}`
+              : "None"}
         </span>
       )}
       <Button variant="ghost" size="act" aria-label="Previous match" disabled={!count} onClick={() => go(-1)}>

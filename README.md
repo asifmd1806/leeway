@@ -94,8 +94,8 @@ Run it as the **desktop app** (Linux, macOS, Windows), the same app in your **br
 ## Get it
 
 Installers for Linux, macOS and Windows, and the `leeway` program on its own, are on the
-[Releases](https://github.com/asifmd1806/leeway/releases) page. The Mac build isn't notarized, so open it once as
-[First launch](docs/desktop.md#first-launch) shows. To build from source, see [Getting started](docs/getting-started.md)
+[Releases](https://github.com/asifmd1806/leeway/releases) page. Each release's notes say whether its Mac build is
+notarized; if it isn't, open it once as [First launch](docs/desktop.md#first-launch) shows. To build from source, see [Getting started](docs/getting-started.md)
 for the `leeway` program and [Build and run](docs/desktop.md#build-and-run) for the desktop app.
 
 ## Learn more

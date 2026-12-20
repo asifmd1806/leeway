@@ -61,6 +61,8 @@ rust-version = "1.91"
 dbg_macro = "warn"
 todo = "warn"
 unimplemented = "warn"
+# Code that fails returns an error; tests, and values that can't fail with `expect` saying why, are the exceptions.
+unwrap_used = "warn"
 
 [workspace.dependencies]
 anyhow = "1"

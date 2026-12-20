@@ -1,6 +1,7 @@
 //! The Security workbench's vulnerability database: the panel's Update now reads NVD's feeds, GitHub's advisories,
 //! CISA's known exploited list and ExploitDB's index (served here by a local stand-in), the agent looks a version up and adds a Metasploit
 //! module name to an entry, and the panel shows the entry with the change.
+#![allow(clippy::unwrap_used)]
 
 use leeway_app::{Backend, BaseRegistry, PluginInfo, Sink};
 use leeway_core::plugin::Plugin;

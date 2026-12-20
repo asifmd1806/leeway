@@ -1,4 +1,5 @@
 //! Runs real commands in the sandbox, where this computer can run one (skipped otherwise).
+#![allow(clippy::unwrap_used)]
 
 use leeway_sandbox::{backend, NetMode, Policy, Preset, Vars};
 use std::path::Path;

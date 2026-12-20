@@ -1,5 +1,6 @@
 //! The cloud providers against local stand-ins: Bedrock signed and with an API key, Vertex with Google credentials,
 //! Azure OpenAI with an API key.
+#![allow(clippy::unwrap_used)]
 
 use leeway_core::item::Item;
 use leeway_core::provider::{Delta, Provider, Request, StreamSink};

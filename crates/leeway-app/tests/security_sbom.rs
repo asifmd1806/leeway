@@ -1,6 +1,7 @@
 //! The Security workbench's SBOM import: the person imports a CycloneDX file on the Vulnerabilities panel, the
 //! agent imports the XML form of the same file from the project folder and reads it, and the file's vulnerabilities
 //! join the vulnerability database.
+#![allow(clippy::unwrap_used)]
 
 use leeway_app::{Backend, BaseRegistry, PluginInfo, Sink};
 use leeway_core::plugin::Plugin;

@@ -2,6 +2,7 @@
 //! the person's pick for a picker, downloads into the chat's folder (and one too big), the profile's Chrome in a
 //! window and back, and clearing the profile. Runs only when `LEEWAY_CHROME` names a Chrome; otherwise it says so and
 //! passes.
+#![allow(clippy::unwrap_used)]
 
 use leeway_browser::{global, Owner};
 use serde_json::{json, Value};

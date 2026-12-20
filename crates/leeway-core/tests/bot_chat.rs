@@ -1,5 +1,6 @@
 //! A bot's chat: its sessions are told who the bot is (purpose, how to work, the other bots), a thread of its chat
 //! gets the short version, and the chat starts with the bot's greeting before the person writes.
+#![allow(clippy::unwrap_used)]
 
 use leeway_core::bot::{self, Persona};
 use leeway_core::config::Config;

@@ -1,5 +1,6 @@
 //! Sending one of the person's earlier messages again, changed, in place: the backend goes back to just before it
 //! (dropping it and what came after) and sends the new text in the same session.
+#![allow(clippy::unwrap_used)]
 
 use leeway_app::{Backend, BaseRegistry, PluginInfo, Sink};
 use leeway_core::plugin::Registry;

@@ -1,5 +1,6 @@
 //! Sign in with ChatGPT against a stand-in for OpenAI's sign-in server and API: registration, the ID token check,
 //! renewal, a streamed request, the plan's usage limit, and sign-out.
+#![allow(clippy::unwrap_used)]
 
 use base64::Engine;
 use leeway_core::item::Item;

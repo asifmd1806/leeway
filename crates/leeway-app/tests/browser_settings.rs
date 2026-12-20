@@ -1,6 +1,7 @@
 //! Settings > Browser through the backend the windows share: the window learns which browser this computer has, the
 //! settings live in config.json, an older Chrome pick is dropped when they're saved, and turning the browser off and
 //! on keeps the site list.
+#![allow(clippy::unwrap_used)]
 
 use leeway_app::{Backend, BaseRegistry, PluginInfo, Sink};
 use leeway_core::plugin::Registry;

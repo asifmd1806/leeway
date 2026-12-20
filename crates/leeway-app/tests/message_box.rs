@@ -1,5 +1,6 @@
 //! The message box through the backend the windows share: the slash menu, the @ menu's files and the session's
 //! own permission mode.
+#![allow(clippy::unwrap_used)]
 
 use leeway_app::{Backend, BaseRegistry, PluginInfo, Sink};
 use leeway_core::plugin::Registry;

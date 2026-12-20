@@ -1,3 +1,5 @@
+#![allow(clippy::unwrap_used)]
+
 use leeway_core::agent::NO_RESULT;
 use leeway_core::item::{Item, Part};
 use leeway_core::plugin::Registry;

@@ -1,5 +1,6 @@
 //! The activity panel's "open folder" action: the desktop app may open the open session's own folders, nothing else,
 //! and the web app's server has no such command.
+#![allow(clippy::unwrap_used)]
 
 use leeway_app::{Backend, BaseRegistry, PluginInfo, Sink};
 use leeway_core::plugin::Registry;

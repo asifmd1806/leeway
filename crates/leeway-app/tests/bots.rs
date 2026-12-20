@@ -1,5 +1,6 @@
 //! Bots through the backend: add one (its home folder is made, its purpose and picture kept in bot.json), see it start
 //! its one chat with a greeting, list it apart from projects' own list, and remove it (its home folder stays).
+#![allow(clippy::unwrap_used)]
 
 use leeway_app::{Backend, BaseRegistry, PluginInfo, Sink};
 use leeway_core::plugin::Registry;

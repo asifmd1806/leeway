@@ -741,7 +741,8 @@ pub(super) fn typed<T: serde::de::DeserializeOwned>(r: Res<Value>) -> Res<T> {
     serde_json::from_value(r?).map_err(err)
 }
 
-#[cfg(all(test, unix))]
+#[cfg(test)]
+#[cfg(unix)]
 mod tests {
     use super::*;
 

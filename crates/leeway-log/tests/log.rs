@@ -1,4 +1,5 @@
 //! The log as a program uses it: lines land in the day's file as JSON, with secrets out, at the level set.
+#![allow(clippy::unwrap_used)]
 
 #[test]
 fn lines_land_in_the_days_file_without_secrets() {

@@ -1,5 +1,6 @@
 //! Review comments on diffs, through the backend the windows share: threads placed in a diff, the person's
 //! comments, sending them to the agent, and the agent answering with its `review_comments` tool.
+#![allow(clippy::unwrap_used)]
 
 use leeway_app::{Backend, BaseRegistry, PluginInfo, Sink};
 use leeway_core::plugin::Registry;

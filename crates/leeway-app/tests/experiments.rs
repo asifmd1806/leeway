@@ -1,5 +1,6 @@
 //! The Research workbench's experiments through the backend the windows share: kept per project, listed without
 //! their blocks, made, renamed, given a status (by `you`) and removed.
+#![allow(clippy::unwrap_used)]
 
 use leeway_app::{Backend, BaseRegistry, PluginInfo, Sink};
 use leeway_core::plugin::Registry;

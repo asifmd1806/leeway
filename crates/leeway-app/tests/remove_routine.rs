@@ -1,4 +1,5 @@
 //! A bot's chat removes one of its routines with `remove_routine`: only its own, and only once the person confirms.
+#![allow(clippy::unwrap_used)]
 
 use leeway_app::{Backend, BaseRegistry, PluginInfo, Sink};
 use leeway_core::plugin::Registry;

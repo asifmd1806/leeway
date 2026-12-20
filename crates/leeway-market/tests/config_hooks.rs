@@ -1,5 +1,5 @@
 //! Hooks in config.json, run through a whole session.
-
+#![allow(clippy::unwrap_used)]
 #![cfg(unix)]
 
 use leeway_core::plugin::Registry;

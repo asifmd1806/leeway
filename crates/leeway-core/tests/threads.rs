@@ -1,3 +1,5 @@
+#![allow(clippy::unwrap_used)]
+
 use leeway_core::config::Config;
 use leeway_core::item::Item;
 use leeway_core::plugin::Registry;

@@ -1,5 +1,6 @@
 //! The Security workbench's reports: the agent writes a report with live parts drawn from the assessment files, and
 //! the Reports panel lists it, shows which live parts are out of date after a finding changes, and updates them.
+#![allow(clippy::unwrap_used)]
 
 use leeway_app::{Backend, BaseRegistry, PluginInfo, Sink};
 use leeway_core::plugin::Plugin;

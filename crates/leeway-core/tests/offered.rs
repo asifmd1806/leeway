@@ -1,5 +1,6 @@
 //! A tool the person turned off (the browser's, Settings > Browser) leaves the model's tool list at the next request,
 //! in a running chat too, and a call to it is refused without running it.
+#![allow(clippy::unwrap_used)]
 
 use leeway_core::plugin::Registry;
 use leeway_core::session::Session;

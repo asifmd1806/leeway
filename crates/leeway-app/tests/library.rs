@@ -1,6 +1,7 @@
 //! The Research workbench's paper library through the backend the windows share: papers are added with or without a
 //! PDF, pinned per project (pinned ones listed first), carry their notes count, give their PDF and BibTeX back, and
 //! go away with their PDF and notes.
+#![allow(clippy::unwrap_used)]
 
 use leeway_app::{Backend, BaseRegistry, PluginInfo, Sink};
 use leeway_core::plugin::Registry;

@@ -1,5 +1,6 @@
 //! Drives a real Chrome. Runs only when `LEEWAY_CHROME` names one (CI and screenshot machines set it); otherwise
 //! it says so and passes.
+#![allow(clippy::unwrap_used)]
 
 use leeway_browser::{global, Owner};
 use serde_json::{json, Value};

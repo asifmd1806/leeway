@@ -1,7 +1,7 @@
 //! A real-world `hooks` block (analytics, tracing and notification commands, a `*` matcher group, events that don't
 //! come up in this session, and events Leeway doesn't run), in config.json and run through a session.
 //! Its own test binary: it puts stand-in commands on PATH.
-
+#![allow(clippy::unwrap_used)]
 #![cfg(unix)]
 
 use leeway_core::plugin::Registry;

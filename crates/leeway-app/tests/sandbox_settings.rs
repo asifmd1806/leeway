@@ -1,5 +1,6 @@
 //! Settings > Sandbox through the backend the windows share: the sandbox is off until it is turned on, on a new install
 //! as on an existing one, and the policy is kept in config.json, where every session reads it.
+#![allow(clippy::unwrap_used)]
 
 use leeway_app::{Backend, BaseRegistry, PluginInfo, Sink};
 use leeway_core::plugin::Registry;

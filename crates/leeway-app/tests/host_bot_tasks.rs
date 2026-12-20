@@ -3,6 +3,7 @@
 //! connected, they say so.
 //!
 //! The host is this test program run again as a relay (`serve_as_host`), with its own Leeway folder.
+#![allow(clippy::unwrap_used)]
 
 use leeway_app::relay;
 use leeway_app::{Backend, BaseRegistry, PluginInfo, Sink};

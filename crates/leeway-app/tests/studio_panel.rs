@@ -1,6 +1,7 @@
 //! Studio's Edit panel: the agent makes an edit and puts clips on it, the person moves, trims and splits them on the
 //! panel, and the agent's undo and the panel's undo take back each other's changes. The Media panel lists the
 //! project's recordings and adds one to the edit; the Exports panel lists what the edit was exported to.
+#![allow(clippy::unwrap_used)]
 #![cfg(feature = "studio")]
 
 use leeway_app::{Backend, BaseRegistry, PluginInfo, Sink};

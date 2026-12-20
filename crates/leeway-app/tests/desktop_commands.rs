@@ -2,6 +2,7 @@
 //! in the web app (`leeway serve`); the web app's server sends any command to `Backend::call`, but the desktop app
 //! answers only the commands listed in its `generate_handler!`, and a missing one fails there alone, with "Command X
 //! not found". The desktop crate needs WebKitGTK to build, so this reads its source instead.
+#![allow(clippy::unwrap_used)]
 
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};

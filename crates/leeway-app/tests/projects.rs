@@ -1,5 +1,6 @@
 //! Projects through the backend the windows share: create, list, start a session in one (it starts in the working
 //! folder and the agent is told the source folders), archive its chats, edit, pin, archive and remove.
+#![allow(clippy::unwrap_used)]
 
 use leeway_app::{Backend, BaseRegistry, PluginInfo, Sink};
 use leeway_core::plugin::Registry;

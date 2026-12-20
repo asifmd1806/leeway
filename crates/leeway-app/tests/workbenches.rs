@@ -2,6 +2,7 @@
 //! it and its new sessions get it (its tools, its instructions, its panels and its MCP servers), a session without a
 //! project gets none, a panel runs with the session's folders, a workbench's own settings sign in to its MCP server or
 //! keep an API key, a removed workbench is neither offered nor used, and uninstalling leaves later sessions without it.
+#![allow(clippy::unwrap_used)]
 
 use leeway_app::{Backend, BaseRegistry, PluginInfo, Sink};
 use leeway_core::plugin::Plugin;

@@ -1,5 +1,6 @@
 //! A session's trace: one trace for the whole session, its subagent's run nested under the tool call that started
 //! it, nothing written while traces are off.
+#![allow(clippy::unwrap_used)]
 
 use leeway_core::config::Config;
 use leeway_core::plugin::Registry;

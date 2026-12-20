@@ -1,6 +1,7 @@
 //! The Security workbench through the backend the windows share: the engagement is kept per project and changed only
 //! by the person, the agent reads it with the workbench's tools, and a call that names an out-of-scope target is
 //! stopped before it runs, with no approval asked, even when every call is approved.
+#![allow(clippy::unwrap_used)]
 
 use leeway_app::{Backend, BaseRegistry, PluginInfo, Sink};
 use leeway_core::plugin::Plugin;

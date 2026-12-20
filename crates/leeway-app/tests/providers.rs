@@ -1,5 +1,6 @@
 //! Settings > Providers through the backend the windows share: the providers with their services and key
 //! variables, a provider's models with their details, and the default model saved from the app.
+#![allow(clippy::unwrap_used)]
 
 use leeway_app::{Backend, PluginInfo, Sink};
 use serde_json::{json, Value};

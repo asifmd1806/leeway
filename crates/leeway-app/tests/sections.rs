@@ -1,5 +1,6 @@
 //! Sections and many chats at once, through the backend the windows share: sections are made, renamed, reordered
 //! and removed, projects are filed under them, and a project's chats are archived, brought back and deleted together.
+#![allow(clippy::unwrap_used)]
 
 use leeway_app::{Backend, BaseRegistry, PluginInfo, Sink};
 use leeway_core::plugin::Registry;

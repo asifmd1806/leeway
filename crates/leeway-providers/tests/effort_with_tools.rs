@@ -1,5 +1,6 @@
 //! Chat Completions with function tools and reasoning effort, against a stand-in server that refuses the pair the
 //! way OpenAI's newer models do.
+#![allow(clippy::unwrap_used)]
 
 use leeway_core::item::Item;
 use leeway_core::provider::{Delta, Provider, ProviderError, Request, StreamSink};

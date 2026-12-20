@@ -1,6 +1,7 @@
 //! The agent acting in a real Chrome: typing, ticking, picking, pressing, dialogs, keys, pictures, scripts, the
 //! console and network lists, and who has the tab. Runs only when `LEEWAY_CHROME` names a Chrome; otherwise it says
 //! so and passes.
+#![allow(clippy::unwrap_used)]
 
 use leeway_browser::{global, Owner};
 use serde_json::{json, Value};

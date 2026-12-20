@@ -1,5 +1,6 @@
 //! Settings > Session > Logs and telemetry through the backend: the days kept and the traces switch are saved and normalized,
 //! the log stays at info, the window's own errors land in the app log, and the info names the log folder.
+#![allow(clippy::unwrap_used)]
 
 use leeway_app::{Backend, BaseRegistry, PluginInfo, Sink};
 use leeway_core::plugin::Registry;

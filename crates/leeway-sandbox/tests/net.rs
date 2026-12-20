@@ -1,5 +1,6 @@
 //! Runs real commands with only some sites allowed, where this computer can sandbox them (skipped otherwise). The
 //! test program is also the relay inside the sandbox on Linux, as Leeway's own program is in the apps.
+#![allow(clippy::unwrap_used)]
 
 use leeway_sandbox::net::{relay_if_asked, Refused};
 use leeway_sandbox::{backend, NetMode, Network, Policy, Preset, Vars};

@@ -1,5 +1,6 @@
 //! A message said out loud in talking mode comes with a note to answer in a sentence or two of plain speech; a typed
 //! one doesn't.
+#![allow(clippy::unwrap_used)]
 
 use leeway_app::{Backend, BaseRegistry, PluginInfo, Sink};
 use leeway_core::plugin::Registry;

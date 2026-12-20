@@ -1,5 +1,6 @@
 //! A provider whose key a command prints, against a stand-in server that only takes the second key the command
 //! prints: the first call is turned down, the command runs again and the call goes through.
+#![allow(clippy::unwrap_used)]
 #![cfg(unix)]
 
 use leeway_core::item::Item;

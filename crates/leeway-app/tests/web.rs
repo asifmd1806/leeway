@@ -1,5 +1,6 @@
 //! `leeway serve` end to end: the page, the token and host checks, and a session driven over HTTP with a scripted
 //! model, its events read from the event stream.
+#![allow(clippy::unwrap_used)]
 
 use leeway_app::web::Server;
 use leeway_app::{BaseRegistry, PluginInfo};

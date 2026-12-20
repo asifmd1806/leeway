@@ -1,5 +1,6 @@
 //! The Session settings through the backend the windows share: prompt suggestions after a turn, and archiving
 //! sessions that have been quiet for a while.
+#![allow(clippy::unwrap_used)]
 
 use leeway_app::{Backend, BaseRegistry, PluginInfo, Sink};
 use leeway_core::plugin::Registry;

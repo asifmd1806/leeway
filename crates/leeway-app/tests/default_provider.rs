@@ -1,5 +1,6 @@
 //! Settings > Default model: when nobody picked a provider and Leeway's own default can't be used, new sessions start
 //! with a provider the person added, so Settings never offers one they don't have.
+#![allow(clippy::unwrap_used)]
 
 use leeway_app::{Backend, PluginInfo, Sink};
 use serde_json::{json, Value};

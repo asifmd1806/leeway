@@ -1,6 +1,7 @@
 //! A project's own network for the sandbox, and the Security workbench keeping it to the engagement: the project
 //! page shows the in-scope targets as the sites commands may reach (out-of-scope ones kept out, even inside an
 //! in-scope range), the project adds a site of its own, the agent is told, and the proxy lets through only those.
+#![allow(clippy::unwrap_used)]
 
 use leeway_app::{Backend, BaseRegistry, PluginInfo, Sink};
 use leeway_core::plugin::Plugin;

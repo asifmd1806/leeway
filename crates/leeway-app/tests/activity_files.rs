@@ -1,5 +1,6 @@
 //! The activity panel's file view saves the user's edits: only a file already in the session's memory folder, or one
 //! of the instruction files the session was sent, and nothing else.
+#![allow(clippy::unwrap_used)]
 
 use leeway_app::{Backend, BaseRegistry, PluginInfo, Sink};
 use leeway_core::plugin::Registry;

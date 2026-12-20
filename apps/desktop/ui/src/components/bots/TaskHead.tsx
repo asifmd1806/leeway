@@ -42,9 +42,21 @@ function useTasks(chat: string): { tasks: ThreadInfo[]; again: () => void } {
   return { tasks, again: useCallback(() => setTick((t) => t + 1), []) };
 }
 
-const oneLine = (text: string) => text.replace(/[#*_`>]/g, "").replace(/\s+/g, " ").trim();
+const oneLine = (text: string) =>
+  text
+    .replace(/[#*_`>]/g, "")
+    .replace(/\s+/g, " ")
+    .trim();
 
-export function TaskHead({ id, chat, title, brief, plan, busy, scrolled }: {
+export function TaskHead({
+  id,
+  chat,
+  title,
+  brief,
+  plan,
+  busy,
+  scrolled,
+}: {
   id: string;
   chat: string; // the bot's chat, whose task this is
   title: string;
@@ -93,12 +105,26 @@ export function TaskHead({ id, chat, title, brief, plan, busy, scrolled }: {
     <div className="shrink-0 border-b border-border bg-bg px-4 py-2.5 font-ui">
       <div className="flex items-center gap-1">
         <Tip label={prev ? `Previous task: ${prev.title}` : null}>
-          <Button variant="ghost" size="icon" aria-label="Previous task" className="p-[4px]" disabled={!prev} onClick={() => go(prev)}>
+          <Button
+            variant="ghost"
+            size="icon"
+            aria-label="Previous task"
+            className="p-[4px]"
+            disabled={!prev}
+            onClick={() => go(prev)}
+          >
             <ChevronLeft />
           </Button>
         </Tip>
         <Tip label={next ? `Next task: ${next.title}` : null}>
-          <Button variant="ghost" size="icon" aria-label="Next task" className="p-[4px]" disabled={!next} onClick={() => go(next)}>
+          <Button
+            variant="ghost"
+            size="icon"
+            aria-label="Next task"
+            className="p-[4px]"
+            disabled={!next}
+            onClick={() => go(next)}
+          >
             <ChevronRight />
           </Button>
         </Tip>
@@ -109,23 +135,47 @@ export function TaskHead({ id, chat, title, brief, plan, busy, scrolled }: {
         )}
         <span className="ml-auto flex items-center gap-1">
           <Tip label="Open in the main view">
-            <Button variant="ghost" size="icon" aria-label="Open in the main view" className="p-[5px]" onClick={() => void resume(id).catch((e) => toast(String(e)))}>
+            <Button
+              variant="ghost"
+              size="icon"
+              aria-label="Open in the main view"
+              className="p-[5px]"
+              onClick={() => void resume(id).catch((e) => toast(String(e)))}
+            >
               <Maximize2 />
             </Button>
           </Tip>
         </span>
       </div>
 
-      <button type="button" aria-expanded={open} onClick={() => setChoice(!open)} className="mt-1.5 flex w-full items-start gap-2 text-left">
-        <span className={cn("min-w-0 flex-1 text-[15px] font-semibold leading-snug [overflow-wrap:anywhere]", open ? "line-clamp-3" : "truncate")}>{title}</span>
-        <ChevronDown className={cn("mt-1 size-3.5 shrink-0 text-text-3 transition-transform duration-150", open && "rotate-180")} />
+      <button
+        type="button"
+        aria-expanded={open}
+        onClick={() => setChoice(!open)}
+        className="mt-1.5 flex w-full items-start gap-2 text-left"
+      >
+        <span
+          className={cn(
+            "min-w-0 flex-1 text-[15px] font-semibold leading-snug [overflow-wrap:anywhere]",
+            open ? "line-clamp-3" : "truncate",
+          )}
+        >
+          {title}
+        </span>
+        <ChevronDown
+          className={cn("mt-1 size-3.5 shrink-0 text-text-3 transition-transform duration-150", open && "rotate-180")}
+        />
       </button>
       <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-[12.5px] text-text-2">
         <span className="flex min-w-0 max-w-full items-center gap-2">
           {t && <StateDot state={complete ? "done" : t.state} />}
-          <span className={cn("min-w-0 truncate", (t?.state === "waiting" || complete) && "font-semibold text-text")}>{status}</span>
+          <span className={cn("min-w-0 truncate", (t?.state === "waiting" || complete) && "font-semibold text-text")}>
+            {status}
+          </span>
           {/* In a narrow panel the time gives way first, so what the task is doing stays readable. */}
-          {t && <span className="min-w-0 shrink-[100] truncate whitespace-nowrap text-text-3">· {agoWords(t.updated)}</span>}
+          {t && (
+            <span className="min-w-0 shrink-[100] truncate whitespace-nowrap text-text-3">· {agoWords(t.updated)}</span>
+          )}
         </span>
         {progress && <PlanMeter p={progress} className="ml-auto shrink-0" />}
       </div>
@@ -134,9 +184,15 @@ export function TaskHead({ id, chat, title, brief, plan, busy, scrolled }: {
         <div className="flex flex-col gap-2.5 pt-2.5">
           {description && (
             <div className="text-[13px] text-text-2">
-              <div className={cn("whitespace-pre-wrap [overflow-wrap:anywhere]", !wholeBrief && "line-clamp-3")}>{description}</div>
+              <div className={cn("whitespace-pre-wrap [overflow-wrap:anywhere]", !wholeBrief && "line-clamp-3")}>
+                {description}
+              </div>
               {(description.split("\n").length > 3 || description.length > 240) && (
-                <button type="button" onClick={() => setWholeBrief(!wholeBrief)} className="mt-0.5 text-[12px] font-medium text-text-3 hover:text-text">
+                <button
+                  type="button"
+                  onClick={() => setWholeBrief(!wholeBrief)}
+                  className="mt-0.5 text-[12px] font-medium text-text-3 hover:text-text"
+                >
                   {wholeBrief ? "Show less" : "Show all"}
                 </button>
               )}
@@ -144,7 +200,12 @@ export function TaskHead({ id, chat, title, brief, plan, busy, scrolled }: {
           )}
           {!!arts.length && (
             <div className="flex flex-col gap-1.5">
-              <button type="button" aria-expanded={showArts} onClick={() => setShowArts(!showArts)} className="flex items-center gap-1 self-start text-[11.5px] font-medium text-text-3 hover:text-text">
+              <button
+                type="button"
+                aria-expanded={showArts}
+                onClick={() => setShowArts(!showArts)}
+                className="flex items-center gap-1 self-start text-[11.5px] font-medium text-text-3 hover:text-text"
+              >
                 Artifacts · {arts.length}
                 <ChevronDown className={cn("size-3 transition-transform duration-150", !showArts && "-rotate-90")} />
               </button>
@@ -160,7 +221,12 @@ export function TaskHead({ id, chat, title, brief, plan, busy, scrolled }: {
 
 // Mark as done, above the task's message box: shown only while the task is ready for review (it finished and nobody
 // has marked it yet), and marks it complete.
-export function TaskDone({ id, chat, busy, changed }: {
+export function TaskDone({
+  id,
+  chat,
+  busy,
+  changed,
+}: {
   id: string;
   chat: string;
   busy: boolean;

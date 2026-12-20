@@ -86,7 +86,12 @@ export function FilesView() {
   }, [roots]);
   return (
     <div className="flex h-full min-h-0">
-      <div className={cn("flex min-h-0 min-w-0 flex-col", peek ? "w-[clamp(170px,32%,300px)] shrink-0 border-r border-border" : "flex-1")}>
+      <div
+        className={cn(
+          "flex min-h-0 min-w-0 flex-col",
+          peek ? "w-[clamp(170px,32%,300px)] shrink-0 border-r border-border" : "flex-1",
+        )}
+      >
         <TreePane />
       </div>
       {peek && (
@@ -101,7 +106,10 @@ export function FilesView() {
 // A preview beside the tree needs room: a narrow panel widens, as Widen would, when the preview first opens.
 function roomForPreview() {
   if (useApp.getState().panelMaximized || useFiles.getState().peek) return;
-  const now = usePanelWidth.getState().widths[PANEL] || document.querySelector(`aside[aria-label="${PANEL}"]`)?.getBoundingClientRect().width || 0;
+  const now =
+    usePanelWidth.getState().widths[PANEL] ||
+    document.querySelector(`aside[aria-label="${PANEL}"]`)?.getBoundingClientRect().width ||
+    0;
   if (now < 560) setPanelWidth(PANEL, Math.min(maxWidth(), Math.max(760, Math.round(window.innerWidth * 0.55))));
 }
 
@@ -120,7 +128,12 @@ function WidenButton() {
         variant="ghost"
         size="act"
         aria-label={label}
-        onClick={() => setPanelWidth(PANEL, widened ? null : Math.min(maxWidth(), Math.max(760, Math.round(window.innerWidth * 0.55))))}
+        onClick={() =>
+          setPanelWidth(
+            PANEL,
+            widened ? null : Math.min(maxWidth(), Math.max(760, Math.round(window.innerWidth * 0.55))),
+          )
+        }
       >
         {widened ? <Minimize2 /> : <Maximize2 />}
       </Button>
@@ -148,7 +161,12 @@ function TreePane() {
             className="min-w-0 flex-1 bg-transparent text-[12.5px] outline-none placeholder:text-text-3"
           />
           {query && (
-            <button type="button" aria-label="Clear" className="text-text-3 hover:text-text" onClick={() => setQuery("")}>
+            <button
+              type="button"
+              aria-label="Clear"
+              className="text-text-3 hover:text-text"
+              onClick={() => setQuery("")}
+            >
               <X className="size-3.5" />
             </button>
           )}
@@ -183,11 +201,25 @@ function RootRow({ r }: { r: RootInfo }) {
   const open = useFiles((s) => !!s.open[keyOf(r.id, "")]);
   return (
     <div>
-      <Row depth={0} onClick={() => void toggleDir(r.id, "")} expanded={open} title={r.label} entry={{ root: r.id, path: "", dir: true }}>
-        {open ? <ChevronDown className="size-3.5 shrink-0 text-text-3" /> : <ChevronRight className="size-3.5 shrink-0 text-text-3" />}
+      <Row
+        depth={0}
+        onClick={() => void toggleDir(r.id, "")}
+        expanded={open}
+        title={r.label}
+        entry={{ root: r.id, path: "", dir: true }}
+      >
+        {open ? (
+          <ChevronDown className="size-3.5 shrink-0 text-text-3" />
+        ) : (
+          <ChevronRight className="size-3.5 shrink-0 text-text-3" />
+        )}
         <span className="truncate font-semibold">{r.name}</span>
         {r.role !== "working" && <Tag className="ml-1">source</Tag>}
-        {r.host !== "local" && <Tag className="ml-1" title={r.label}>{r.host.replace(/^ssh /, "")}</Tag>}
+        {r.host !== "local" && (
+          <Tag className="ml-1" title={r.label}>
+            {r.host.replace(/^ssh /, "")}
+          </Tag>
+        )}
       </Row>
       {open && <Dir root={r.id} path="" depth={1} />}
     </div>
@@ -216,7 +248,16 @@ function rowKeys(e: KeyboardEvent, entry: EntryRef) {
   }
 }
 
-function Row({ depth, onClick, onChevron, children, active, expanded, title, entry }: {
+function Row({
+  depth,
+  onClick,
+  onChevron,
+  children,
+  active,
+  expanded,
+  title,
+  entry,
+}: {
   depth: number;
   onClick: () => void;
   onChevron?: () => void; // the row's chevron does this instead of `onClick`
@@ -253,7 +294,17 @@ function Row({ depth, onClick, onChevron, children, active, expanded, title, ent
   );
 }
 
-function Item({ children, onSelect, disabled, keys }: { children: ReactNode; onSelect: () => void; disabled?: boolean; keys?: string }) {
+function Item({
+  children,
+  onSelect,
+  disabled,
+  keys,
+}: {
+  children: ReactNode;
+  onSelect: () => void;
+  disabled?: boolean;
+  keys?: string;
+}) {
   return (
     <ContextMenu.Item
       disabled={disabled}
@@ -277,7 +328,10 @@ function EntryMenu({ entry }: { entry: EntryRef }) {
   const copied = (what: string) => toast(`Copied the ${what}.`, 1800);
   return (
     <ContextMenu.Portal>
-      <ContextMenu.Content collisionPadding={8} className="float z-40 flex min-w-[200px] flex-col rounded-md border border-border-strong bg-bg p-[5px] shadow-pop">
+      <ContextMenu.Content
+        collisionPadding={8}
+        className="float z-40 flex min-w-[200px] flex-col rounded-md border border-border-strong bg-bg p-[5px] shadow-pop"
+      >
         {!dir && (
           <>
             <Item onSelect={() => void openFileTab(root, path)}>
@@ -296,9 +350,13 @@ function EntryMenu({ entry }: { entry: EntryRef }) {
         </Item>
         <ContextMenu.Separator className="mx-0.5 my-1 h-px bg-border" />
         <Item onSelect={() => void copyText(fullPath(root, path)).then(() => copied("path"))}>Copy path</Item>
-        {path && <Item onSelect={() => void copyText(path).then(() => copied("relative path"))}>Copy relative path</Item>}
+        {path && (
+          <Item onSelect={() => void copyText(path).then(() => copied("relative path"))}>Copy relative path</Item>
+        )}
         {local && CAN_OPEN_FOLDERS && (
-          <Item onSelect={() => invoke("open_folder", { path: fullPath(root, into) }).catch((e) => toast(String(e), 6000))}>
+          <Item
+            onSelect={() => invoke("open_folder", { path: fullPath(root, into) }).catch((e) => toast(String(e), 6000))}
+          >
             {dir ? "Open in the file manager" : `Show ${name} in its folder`}
           </Item>
         )}
@@ -329,8 +387,18 @@ function Dir({ root, path, depth }: { root: number; path: string; depth: number 
   const studio = useWb((s) => s.session) && !!editKind();
   const working = useFiles((s) => s.roots?.find((r) => r.role === "working")?.id);
   if (error) return <Note className="py-1">{error}</Note>;
-  if (!listing) return <div className="py-[3px] text-text-3" style={{ paddingLeft: 8 + depth * 12 }}>Loading…</div>;
-  if (!listing.entries.length) return <div className="py-[3px] text-text-3" style={{ paddingLeft: 26 + depth * 12 }}>Empty</div>;
+  if (!listing)
+    return (
+      <div className="py-[3px] text-text-3" style={{ paddingLeft: 8 + depth * 12 }}>
+        Loading…
+      </div>
+    );
+  if (!listing.entries.length)
+    return (
+      <div className="py-[3px] text-text-3" style={{ paddingLeft: 26 + depth * 12 }}>
+        Empty
+      </div>
+    );
   return (
     <div role="group">
       {listing.entries.map((e) => {
@@ -342,11 +410,28 @@ function Dir({ root, path, depth }: { root: number; path: string; depth: number 
           const edit = studio && root === working && /^edits\/[^/]+$/.test(p) ? e.name : null;
           return (
             <div key={e.name}>
-              <Row depth={depth} onClick={() => (edit ? openEditView(edit) : void toggleDir(root, p))} onChevron={edit ? () => void toggleDir(root, p) : undefined} expanded={o} title={p} entry={{ root, path: p, dir: true }}>
+              <Row
+                depth={depth}
+                onClick={() => (edit ? openEditView(edit) : void toggleDir(root, p))}
+                onChevron={edit ? () => void toggleDir(root, p) : undefined}
+                expanded={o}
+                title={p}
+                entry={{ root, path: p, dir: true }}
+              >
                 <span data-chevron className="flex shrink-0">
-                  {o ? <ChevronDown className="size-3.5 shrink-0 text-text-3" /> : <ChevronRight className="size-3.5 shrink-0 text-text-3" />}
+                  {o ? (
+                    <ChevronDown className="size-3.5 shrink-0 text-text-3" />
+                  ) : (
+                    <ChevronRight className="size-3.5 shrink-0 text-text-3" />
+                  )}
                 </span>
-                {edit ? <Clapperboard className="size-3.5 shrink-0 text-text-3" /> : o ? <FolderOpen className="size-3.5 shrink-0 text-text-3" /> : <Folder className="size-3.5 shrink-0 text-text-3" />}
+                {edit ? (
+                  <Clapperboard className="size-3.5 shrink-0 text-text-3" />
+                ) : o ? (
+                  <FolderOpen className="size-3.5 shrink-0 text-text-3" />
+                ) : (
+                  <Folder className="size-3.5 shrink-0 text-text-3" />
+                )}
                 <span className="truncate">{e.name}</span>
                 {e.link && <Link2 className="size-3 shrink-0 text-text-3" aria-label="link" />}
               </Row>
@@ -355,7 +440,14 @@ function Dir({ root, path, depth }: { root: number; path: string; depth: number 
           );
         }
         return (
-          <Row key={e.name} depth={depth} active={active === k} onClick={() => (e.kind === "file" ? preview(root, p) : undefined)} title={p} entry={e.kind === "file" ? { root, path: p, dir: false } : undefined}>
+          <Row
+            key={e.name}
+            depth={depth}
+            active={active === k}
+            onClick={() => (e.kind === "file" ? preview(root, p) : undefined)}
+            title={p}
+            entry={e.kind === "file" ? { root, path: p, dir: false } : undefined}
+          >
             <span className="w-3.5 shrink-0" />
             <FileIcon name={e.name} />
             <span className={cn("truncate", e.kind === "other" && "text-text-3")}>{e.name}</span>
@@ -400,7 +492,9 @@ function Found() {
           </Row>
         );
       })}
-      {more && <Note>Big folders (such as node_modules and target) are skipped, and only part of the rest was searched.</Note>}
+      {more && (
+        <Note>Big folders (such as node_modules and target) are skipped, and only part of the rest was searched.</Note>
+      )}
     </div>
   );
 }
@@ -444,7 +538,11 @@ export function DocPreview({ doc }: { doc: Doc }) {
   if (/\.svg$/i.test(doc.path))
     return (
       <div className="checker flex min-h-full items-center justify-center p-4">
-        <img src={`data:image/svg+xml;charset=utf-8,${encodeURIComponent(doc.draft)}`} alt={`Preview of ${doc.path}`} className="max-h-full max-w-full" />
+        <img
+          src={`data:image/svg+xml;charset=utf-8,${encodeURIComponent(doc.draft)}`}
+          alt={`Preview of ${doc.path}`}
+          className="max-h-full max-w-full"
+        />
       </div>
     );
   return (
@@ -501,14 +599,24 @@ export function FileView({ doc, onClose }: { doc: Doc; onClose?: () => void }) {
         )}
         {doc.text != null && (
           <Tip label={`Save (${shortcutLabel("save", IS_MAC)})`}>
-            <Button size="sm" variant={dirty ? "primary" : "outline"} disabled={!dirty || doc.saving} onClick={() => void (paper ? saveAndBuild(doc) : save(doc.key))}>
+            <Button
+              size="sm"
+              variant={dirty ? "primary" : "outline"}
+              disabled={!dirty || doc.saving}
+              onClick={() => void (paper ? saveAndBuild(doc) : save(doc.key))}
+            >
               Save
             </Button>
           </Tip>
         )}
         {media === "image" && (
           <Tip label={fit ? "Actual size" : "Fit"}>
-            <Button variant="ghost" size="act" aria-label={fit ? "Show at actual size" : "Fit to the panel"} onClick={() => setFit(!fit)}>
+            <Button
+              variant="ghost"
+              size="act"
+              aria-label={fit ? "Show at actual size" : "Fit to the panel"}
+              onClick={() => setFit(!fit)}
+            >
               {fit ? <ZoomIn /> : <ZoomOut />}
             </Button>
           </Tip>
@@ -518,7 +626,15 @@ export function FileView({ doc, onClose }: { doc: Doc; onClose?: () => void }) {
             <Button
               variant="ghost"
               size="act"
-              aria-label={preview ? "Hide the preview" : svg ? "Preview the drawing" : subs ? "Show the timed lines" : "Preview the Markdown"}
+              aria-label={
+                preview
+                  ? "Hide the preview"
+                  : svg
+                    ? "Preview the drawing"
+                    : subs
+                      ? "Show the timed lines"
+                      : "Preview the Markdown"
+              }
               aria-pressed={preview}
               onClick={() => togglePreview(doc.key, shown)}
             >
@@ -549,7 +665,15 @@ export function FileView({ doc, onClose }: { doc: Doc; onClose?: () => void }) {
           <Button size="sm" onClick={() => void reload(doc.key, true)}>
             Load the new version
           </Button>
-          <Button size="sm" variant="ghost" onClick={() => useFiles.setState((s) => ({ docs: s.docs.map((d) => (d.key === doc.key ? { ...d, changedOnDisk: false } : d)) }))}>
+          <Button
+            size="sm"
+            variant="ghost"
+            onClick={() =>
+              useFiles.setState((s) => ({
+                docs: s.docs.map((d) => (d.key === doc.key ? { ...d, changedOnDisk: false } : d)),
+              }))
+            }
+          >
             Keep mine
           </Button>
         </div>
@@ -559,18 +683,38 @@ export function FileView({ doc, onClose }: { doc: Doc; onClose?: () => void }) {
         {pdf ? (
           <PdfView source={{ kind: "file", root: doc.root, path: doc.path }} title={name} />
         ) : media ? (
-          <MediaView doc={doc} kind={media} name={name} fit={fit} remote={!local} engine={root?.role === "working" && !!editKind()} onInfo={setInfo} />
+          <MediaView
+            doc={doc}
+            kind={media}
+            name={name}
+            fit={fit}
+            remote={!local}
+            engine={root?.role === "working" && !!editKind()}
+            onInfo={setInfo}
+          />
         ) : doc.text == null ? (
           <Note className="p-4">{WHY[doc.reason || ""] || "This file can't be shown here."}</Note>
         ) : paper ? (
           <PaperBody doc={doc} />
         ) : preview ? (
           // The preview takes the editor's place while the eye is on.
-          <div aria-label={`Preview of ${name}`} className={cn("h-full min-h-0 overflow-auto", !svg && !subs && "px-4 py-3 font-chat text-chat leading-[var(--leading)]")}>
+          <div
+            aria-label={`Preview of ${name}`}
+            className={cn(
+              "h-full min-h-0 overflow-auto",
+              !svg && !subs && "px-4 py-3 font-chat text-chat leading-[var(--leading)]",
+            )}
+          >
             <DocPreview doc={doc} />
           </div>
         ) : (
-          <CodeEditor path={doc.path} value={doc.draft} onChange={(v) => edit(doc.key, v)} onSave={() => void save(doc.key)} label={`Editing ${doc.path}`} />
+          <CodeEditor
+            path={doc.path}
+            value={doc.draft}
+            onChange={(v) => edit(doc.key, v)}
+            onSave={() => void save(doc.key)}
+            label={`Editing ${doc.path}`}
+          />
         )}
       </div>
     </div>
@@ -595,7 +739,23 @@ const clock = (secs: number) => {
 // header: a picture's size in pixels, or how long a recording or video runs, and the file's size.
 // `engine`: a Studio project's file, so a video or recording the web view can't play (ProRes, MKV) plays in Studio's
 // engine instead.
-function MediaView({ doc, kind, name, fit, remote, engine, onInfo }: { doc: Doc; kind: MediaKind; name: string; fit: boolean; remote: boolean; engine: boolean; onInfo: (s: string | null) => void }) {
+function MediaView({
+  doc,
+  kind,
+  name,
+  fit,
+  remote,
+  engine,
+  onInfo,
+}: {
+  doc: Doc;
+  kind: MediaKind;
+  name: string;
+  fit: boolean;
+  remote: boolean;
+  engine: boolean;
+  onInfo: (s: string | null) => void;
+}) {
   const [failed, setFailed] = useState(false);
   const src = fileMediaUrl(doc.root, doc.path, doc.version);
   const size = bytes(doc.size);
@@ -605,18 +765,26 @@ function MediaView({ doc, kind, name, fit, remote, engine, onInfo }: { doc: Doc;
   }, [src]);
   // A Studio project's video that plays here only as sound, or not at all, plays in the engine.
   const check = useVideoCheck(src, engine && kind === "video" && !failed, () => setFailed(true));
-  if (failed && engine && kind !== "image") return <FilePlayer file={doc.path} failed={CANT[kind]} className="flex h-full min-h-0 flex-col" />;
+  if (failed && engine && kind !== "image")
+    return <FilePlayer file={doc.path} failed={CANT[kind]} className="flex h-full min-h-0 flex-col" />;
   if (failed)
     return (
       <Note className="p-4">
         {CANT[kind]}
-        {remote && doc.size > 64 * 1024 * 1024 ? " It's over 64 MB, more than is read from the other computer for a preview." : ""}
+        {remote && doc.size > 64 * 1024 * 1024
+          ? " It's over 64 MB, more than is read from the other computer for a preview."
+          : ""}
       </Note>
     );
   if (kind === "image")
     return (
       <div className="checker h-full overflow-auto">
-        <div className={cn("flex min-h-full p-4", fit ? "h-full items-center justify-center" : "items-start justify-start")}>
+        <div
+          className={cn(
+            "flex min-h-full p-4",
+            fit ? "h-full items-center justify-center" : "items-start justify-start",
+          )}
+        >
           <img
             src={src}
             alt={name}
@@ -649,7 +817,14 @@ function MediaView({ doc, kind, name, fit, remote, engine, onInfo }: { doc: Doc;
       <span className="grid size-12 place-items-center rounded-full border border-border bg-bg text-text-3 [&>svg]:size-5">
         <AudioLines />
       </span>
-      <audio src={src} controls preload="metadata" onLoadedMetadata={loaded} onError={() => setFailed(true)} className="w-full max-w-[420px]" />
+      <audio
+        src={src}
+        controls
+        preload="metadata"
+        onLoadedMetadata={loaded}
+        onError={() => setFailed(true)}
+        className="w-full max-w-[420px]"
+      />
     </div>
   );
 }

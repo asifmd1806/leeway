@@ -9,7 +9,18 @@ import { Empty } from "@/components/ui/misc";
 import { Tip } from "@/components/ui/tip";
 import { cn } from "@/lib/cn";
 import { useApp } from "@/store/app";
-import { addPaper, fileBase64, isPinned, lib, loadLibrary, paperLine, togglePin, useLib, type Paper, type PaperDetails } from "@/store/library";
+import {
+  addPaper,
+  fileBase64,
+  isPinned,
+  lib,
+  loadLibrary,
+  paperLine,
+  togglePin,
+  useLib,
+  type Paper,
+  type PaperDetails,
+} from "@/store/library";
 import { openPaperTab } from "@/store/workbench";
 
 export function LibraryView() {
@@ -27,10 +38,14 @@ export function LibraryView() {
     const words = query.toLowerCase().split(/\s+/).filter(Boolean);
     const list = (papers || []).filter((p) => {
       if (!words.length) return true;
-      const hay = `${p.title} ${p.authors.join(" ")} ${p.venue || ""} ${p.year || ""} ${p.arxiv || ""} ${p.doi || ""} ${p.key}`.toLowerCase();
+      const hay =
+        `${p.title} ${p.authors.join(" ")} ${p.venue || ""} ${p.year || ""} ${p.arxiv || ""} ${p.doi || ""} ${p.key}`.toLowerCase();
       return words.every((w) => hay.includes(w));
     });
-    return { pinned: list.filter((p) => isPinned(p, project || "")), rest: list.filter((p) => !isPinned(p, project || "")) };
+    return {
+      pinned: list.filter((p) => isPinned(p, project || "")),
+      rest: list.filter((p) => !isPinned(p, project || "")),
+    };
   }, [papers, query, project]);
 
   const total = papers?.length ?? 0;
@@ -69,7 +84,9 @@ export function LibraryView() {
             {shown.pinned.map((p) => (
               <Row key={p.id} p={p} pinned />
             ))}
-            {!!shown.pinned.length && !!shown.rest.length && <li aria-hidden className="my-1.5 border-t border-border" />}
+            {!!shown.pinned.length && !!shown.rest.length && (
+              <li aria-hidden className="my-1.5 border-t border-border" />
+            )}
             {shown.rest.map((p) => (
               <Row key={p.id} p={p} pinned={false} />
             ))}
@@ -85,8 +102,14 @@ function Row({ p, pinned }: { p: Paper; pinned: boolean }) {
   const project = useApp((s) => s.projectId);
   return (
     <li className="group flex items-start gap-2 border-b border-border last:border-b-0">
-      <button type="button" className="min-w-0 flex-1 rounded-sm px-1.5 py-2.5 text-left hover:bg-surface" onClick={() => openPaperTab(p.id)}>
-        <span className="block text-[13.5px] font-medium leading-snug text-text [overflow-wrap:anywhere]">{p.title}</span>
+      <button
+        type="button"
+        className="min-w-0 flex-1 rounded-sm px-1.5 py-2.5 text-left hover:bg-surface"
+        onClick={() => openPaperTab(p.id)}
+      >
+        <span className="block text-[13.5px] font-medium leading-snug text-text [overflow-wrap:anywhere]">
+          {p.title}
+        </span>
         <span className="mt-0.5 block truncate text-[12px] text-text-3">{paperLine(p)}</span>
       </button>
       {project && (
@@ -96,7 +119,12 @@ function Row({ p, pinned }: { p: Paper; pinned: boolean }) {
             size="act"
             aria-label={pinned ? `Unpin ${p.title}` : `Pin ${p.title}`}
             aria-pressed={pinned}
-            className={cn("mt-2.5", pinned ? "text-text [&_svg]:fill-current" : "text-text-3 opacity-60 hover:opacity-100 group-hover:opacity-100")}
+            className={cn(
+              "mt-2.5",
+              pinned
+                ? "text-text [&_svg]:fill-current"
+                : "text-text-3 opacity-60 hover:opacity-100 group-hover:opacity-100",
+            )}
             onClick={() => void togglePin(p)}
           >
             <Pin />
@@ -134,16 +162,32 @@ export function DetailsFields({ form, set }: { form: Form; set: (f: Form) => voi
     <>
       <label className="flex flex-col gap-1.5">
         <span className="font-semibold">Title</span>
-        <input className="field" value={form.title} maxLength={500} onChange={(e) => set({ ...form, title: e.target.value })} />
+        <input
+          className="field"
+          value={form.title}
+          maxLength={500}
+          onChange={(e) => set({ ...form, title: e.target.value })}
+        />
       </label>
       <label className="flex flex-col gap-1.5">
         <span className="font-semibold">Authors</span>
-        <input className="field" value={form.authors} placeholder="Ada Lovelace, Alan Turing" onChange={(e) => set({ ...form, authors: e.target.value })} />
+        <input
+          className="field"
+          value={form.authors}
+          placeholder="Ada Lovelace, Alan Turing"
+          onChange={(e) => set({ ...form, authors: e.target.value })}
+        />
       </label>
       <div className="grid grid-cols-2 gap-3">
         <label className="flex flex-col gap-1.5">
           <span className="font-semibold">Year</span>
-          <input className="field" value={form.year} inputMode="numeric" maxLength={4} onChange={(e) => set({ ...form, year: e.target.value.replace(/\D/g, "") })} />
+          <input
+            className="field"
+            value={form.year}
+            inputMode="numeric"
+            maxLength={4}
+            onChange={(e) => set({ ...form, year: e.target.value.replace(/\D/g, "") })}
+          />
         </label>
         <label className="flex flex-col gap-1.5">
           <span className="font-semibold">Journal</span>
@@ -173,7 +217,12 @@ function AddPaperDialog({ onClose }: { onClose: () => void }) {
     try {
       const d = await lib<PaperDetails>("lookup", { ref: r });
       setFound(d);
-      setForm({ title: d.title, authors: d.authors.join(", "), year: d.year ? String(d.year) : "", venue: d.venue || "" });
+      setForm({
+        title: d.title,
+        authors: d.authors.join(", "),
+        year: d.year ? String(d.year) : "",
+        venue: d.venue || "",
+      });
       setNote(null);
     } catch (e) {
       setFound(null);
@@ -235,7 +284,9 @@ function AddPaperDialog({ onClose }: { onClose: () => void }) {
             <Button size="sm" onClick={() => picker.current?.click()}>
               Choose a PDF
             </Button>
-            <span className="min-w-0 truncate text-[12.5px] text-text-3">{pdf ? pdf.name : found?.arxiv ? "Fetched from the link" : ""}</span>
+            <span className="min-w-0 truncate text-[12.5px] text-text-3">
+              {pdf ? pdf.name : found?.arxiv ? "Fetched from the link" : ""}
+            </span>
           </div>
           <input
             ref={picker}

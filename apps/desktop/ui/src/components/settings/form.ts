@@ -6,7 +6,20 @@ import { settingsPerm } from "@/store/app";
 import { cleanFontName, cleanLook, DEFAULT_LOOK, isKnownFont, motionOf, OTHER, viewOf } from "@/lib/appearance";
 import { chatOf, type UiPrefs } from "@/store/ui";
 import { isEffort } from "./efforts";
-import type { AppInfo, Appearance, ArtifactPrefs, BrowserSettings, PanelPrefs, SandboxFiles, SandboxInfo, SandboxPolicy, SessionPrefs, Settings, SpendLimits, ViewPrefs } from "@/lib/types";
+import type {
+  AppInfo,
+  Appearance,
+  ArtifactPrefs,
+  BrowserSettings,
+  PanelPrefs,
+  SandboxFiles,
+  SandboxInfo,
+  SandboxPolicy,
+  SessionPrefs,
+  Settings,
+  SpendLimits,
+  ViewPrefs,
+} from "@/lib/types";
 
 export const schema = z.object({
   provider: z.string(),
@@ -15,7 +28,12 @@ export const schema = z.object({
   api_key_env: z.string(),
   reasoning_effort: z.string(),
   spend_on: z.boolean(),
-  spend_session: z.string().refine((v) => v.trim() === "" || (Number.isFinite(Number(v)) && Number(v) > 0), "Enter an amount in US dollars, or leave it empty for no limit."),
+  spend_session: z
+    .string()
+    .refine(
+      (v) => v.trim() === "" || (Number.isFinite(Number(v)) && Number(v) > 0),
+      "Enter an amount in US dollars, or leave it empty for no limit.",
+    ),
   spend_warn: z.enum(["50", "75", "80", "90"]),
   // Settings > Session > Max context, in tokens; "0" is the model's own window.
   ctx_max: z.string(),
@@ -72,7 +90,9 @@ export const schema = z.object({
   // computer's Chrome when it can use it, else a download).
   // Settings > Session > Artifacts.
   art_auto: z.boolean(),
-  art_copy: z.string().refine((v) => /^\d+$/.test(v.trim()) && Number(v) >= 0 && Number(v) <= 10000, "Enter a size from 0 to 10000 MB."),
+  art_copy: z
+    .string()
+    .refine((v) => /^\d+$/.test(v.trim()) && Number(v) >= 0 && Number(v) <= 10000, "Enter a size from 0 to 10000 MB."),
   art_images: z.boolean(),
   canvas_open: z.boolean(),
   // Settings > Session > Logs and telemetry.
@@ -88,7 +108,8 @@ const effortOf = (v: unknown): string => (isEffort(v) ? v : "");
 
 export type Form = z.infer<typeof schema>;
 
-const warnOf = (n: number | undefined): Form["spend_warn"] => (["50", "75", "90"].includes(String(n)) ? (String(n) as Form["spend_warn"]) : "80");
+const warnOf = (n: number | undefined): Form["spend_warn"] =>
+  ["50", "75", "90"].includes(String(n)) ? (String(n) as Form["spend_warn"]) : "80";
 
 const amount = (v: string | undefined) => {
   const n = parseFloat(v || "");
@@ -104,7 +125,8 @@ export function spendFrom(f: Partial<Form>): SpendLimits {
   };
 }
 
-const archive = (n: number | undefined): Form["archive"] => (["7", "30", "90"].includes(String(n)) ? (String(n) as Form["archive"]) : "0");
+const archive = (n: number | undefined): Form["archive"] =>
+  ["7", "30", "90"].includes(String(n)) ? (String(n) as Form["archive"]) : "0";
 
 const EMPTY_FILES: SandboxFiles = { deny_read: [], write: [], deny_write: [] };
 
@@ -115,7 +137,8 @@ export function presetFiles(info: SandboxInfo | undefined, preset: Form["sb_pres
   return null;
 }
 
-export const presetNet = (preset: Form["sb_preset"]): Form["sb_net"] | null => (preset === "workspace" ? "all" : preset === "read-only" ? "off" : null);
+export const presetNet = (preset: Form["sb_preset"]): Form["sb_net"] | null =>
+  preset === "workspace" ? "all" : preset === "read-only" ? "off" : null;
 
 const lines = (v: string[] | undefined) => (v || []).join("\n");
 const unlines = (v: string | undefined) =>
@@ -124,7 +147,21 @@ const unlines = (v: string | undefined) =>
     .map((l) => l.trim())
     .filter(Boolean);
 
-function sandboxFields(info: AppInfo): Pick<Form, "sb_on" | "sb_preset" | "sb_write" | "sb_deny_write" | "sb_deny_read" | "sb_net" | "sb_sites" | "sb_escape" | "sb_unavailable" | "sb_was_set"> {
+function sandboxFields(
+  info: AppInfo,
+): Pick<
+  Form,
+  | "sb_on"
+  | "sb_preset"
+  | "sb_write"
+  | "sb_deny_write"
+  | "sb_deny_read"
+  | "sb_net"
+  | "sb_sites"
+  | "sb_escape"
+  | "sb_unavailable"
+  | "sb_was_set"
+> {
   const p = info.settings.sandbox;
   const preset = p?.preset === "read-only" || p?.preset === "custom" ? p.preset : "workspace";
   const files = presetFiles(info.sandbox, preset) ?? { ...(info.sandbox?.workspace ?? EMPTY_FILES), ...p?.filesystem };
@@ -134,7 +171,8 @@ function sandboxFields(info: AppInfo): Pick<Form, "sb_on" | "sb_preset" | "sb_wr
     sb_write: lines(files.write),
     sb_deny_write: lines(files.deny_write),
     sb_deny_read: lines(files.deny_read),
-    sb_net: presetNet(preset) ?? (p?.network?.mode === "off" || p?.network?.mode === "allowlist" ? p.network.mode : "all"),
+    sb_net:
+      presetNet(preset) ?? (p?.network?.mode === "off" || p?.network?.mode === "allowlist" ? p.network.mode : "all"),
     sb_sites: lines(p?.network?.allow ?? info.sandbox?.sites),
     sb_escape: p?.escape === "never" ? "never" : "ask",
     sb_unavailable: p?.if_unavailable === "refuse" ? "refuse" : "ask",
@@ -148,7 +186,11 @@ export function sandboxFrom(f: Form): SandboxPolicy | null {
   return {
     enabled: f.sb_on,
     preset: f.sb_preset,
-    filesystem: { write: unlines(f.sb_write), deny_write: unlines(f.sb_deny_write), deny_read: unlines(f.sb_deny_read) },
+    filesystem: {
+      write: unlines(f.sb_write),
+      deny_write: unlines(f.sb_deny_write),
+      deny_read: unlines(f.sb_deny_read),
+    },
     network: { mode: f.sb_net, allow: unlines(f.sb_sites) },
     escape: f.sb_escape,
     if_unavailable: f.sb_unavailable,
@@ -207,10 +249,16 @@ export function fromInfo(info: AppInfo, ui: UiPrefs): Form {
     art_images: s.artifacts?.images !== false,
     canvas_open: ui.panels.open_canvas !== false,
     enter: chatOf(ui.chat).enter,
-    log_keep: (["3", "7", "14", "30", "90"].includes(String(s.logs?.keep_days)) ? String(s.logs?.keep_days) : "14") as Form["log_keep"],
+    log_keep: (["3", "7", "14", "30", "90"].includes(String(s.logs?.keep_days))
+      ? String(s.logs?.keep_days)
+      : "14") as Form["log_keep"],
     traces: !!s.logs?.traces,
-    nt_digest: (["15", "30", "60"].includes(String(s.notifications?.digest_min)) ? String(s.notifications?.digest_min) : "30") as Form["nt_digest"],
-    nt_hour: (["3", "6", "12"].includes(String(s.notifications?.per_hour)) ? String(s.notifications?.per_hour) : "6") as Form["nt_hour"],
+    nt_digest: (["15", "30", "60"].includes(String(s.notifications?.digest_min))
+      ? String(s.notifications?.digest_min)
+      : "30") as Form["nt_digest"],
+    nt_hour: (["3", "6", "12"].includes(String(s.notifications?.per_hour))
+      ? String(s.notifications?.per_hour)
+      : "6") as Form["nt_hour"],
     nt_bots: { ...(s.notifications?.bots || {}) },
   };
 }
@@ -278,7 +326,9 @@ export function toSettings(saved: Settings, f: Form): Settings {
   };
 }
 
-function browserFields(info: AppInfo): Pick<Form, "br_on" | "br_mode" | "br_blocked" | "br_allowed" | "br_local" | "br_profiles" | "br_js"> {
+function browserFields(
+  info: AppInfo,
+): Pick<Form, "br_on" | "br_mode" | "br_blocked" | "br_allowed" | "br_local" | "br_profiles" | "br_js"> {
   const b = info.settings.browser;
   return {
     br_on: b?.enabled !== false,
@@ -311,7 +361,11 @@ export function panelsFrom(f: Partial<Form>): PanelPrefs {
 
 export function artifactsFrom(f: Partial<Form>): ArtifactPrefs {
   const mb = parseInt(f.art_copy || "", 10);
-  return { auto: f.art_auto !== false, copy_max_mb: Number.isFinite(mb) && mb >= 0 ? Math.min(mb, 10000) : 100, images: f.art_images !== false };
+  return {
+    auto: f.art_auto !== false,
+    copy_max_mb: Number.isFinite(mb) && mb >= 0 ? Math.min(mb, 10000) : 100,
+    images: f.art_images !== false,
+  };
 }
 
 // The variable a key is saved under: the one typed in, else the provider's.

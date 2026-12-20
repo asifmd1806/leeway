@@ -10,7 +10,12 @@ import { toast } from "@/store/toast";
 
 export type XStatus = "planned" | "running" | "done" | "failed";
 export const STATUSES: XStatus[] = ["planned", "running", "done", "failed"];
-export const STATUS_LABEL: Record<XStatus, string> = { planned: "Planned", running: "Running", done: "Done", failed: "Failed" };
+export const STATUS_LABEL: Record<XStatus, string> = {
+  planned: "Planned",
+  running: "Running",
+  done: "Done",
+  failed: "Failed",
+};
 
 export interface Experiment {
   id: string;
@@ -43,7 +48,8 @@ export const useXp = create<Xp>(() => ({ list: null, project: "", error: null, p
 
 const project = () => useApp.getState().projectId || "";
 
-const xp = <T>(action: string, args: Record<string, unknown> = {}) => invoke<T>("experiments", { action, args: { project: project(), ...args } });
+const xp = <T>(action: string, args: Record<string, unknown> = {}) =>
+  invoke<T>("experiments", { action, args: { project: project(), ...args } });
 
 let gen = 0;
 export async function loadExperiments() {
@@ -122,7 +128,7 @@ export async function removeExperiment(id: string) {
 // "7 of 12 runs", "9 runs", "0 runs".
 export function runsText(x: Experiment): string {
   const r = x.runs;
-  if (r && r.total) return `${r.done} of ${r.total} runs`;
+  if (r?.total) return `${r.done} of ${r.total} runs`;
   const n = r?.done || 0;
   return `${n} ${n === 1 ? "run" : "runs"}`;
 }

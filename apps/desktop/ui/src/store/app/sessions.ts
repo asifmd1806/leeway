@@ -37,7 +37,8 @@ export const useChatStatus = (row: SessionRow) => useApp((s) => chatStatus(row, 
 
 // The person has the chat open now: its news is seen.
 export async function markSeen(id: string) {
-  const clear = (rows: SessionRow[]) => (rows.some((r) => r.id === id && r.unseen) ? rows.map((r) => (r.id === id ? { ...r, unseen: false } : r)) : rows);
+  const clear = (rows: SessionRow[]) =>
+    rows.some((r) => r.id === id && r.unseen) ? rows.map((r) => (r.id === id ? { ...r, unseen: false } : r)) : rows;
   set((s) => ({ chats: clear(s.chats), sessions: clear(s.sessions) }));
   sessionRead(id); // its notifications too, at once on the bell
   await invoke("mark_seen", { id }).catch(() => {});
@@ -85,7 +86,11 @@ export async function refreshSessions() {
   const open = rows.find((r) => r.id === get().sessionId);
   set({ sessions: rows });
   if (open) {
-    set((st) => ({ pinned: !!open.pinned, archived: !!open.archived, title: st.renaming ? st.title : open.title || open.id }));
+    set((st) => ({
+      pinned: !!open.pinned,
+      archived: !!open.archived,
+      title: st.renaming ? st.title : open.title || open.id,
+    }));
   }
   void refreshProjects();
 }
@@ -138,13 +143,24 @@ export async function pinRow(r: SessionRow) {
 // The open session was deleted: nothing is open any more (the page in the main column stays).
 export function closeDeleted() {
   resetStream();
-  set({ sessionId: null, worker: 0, items: [], title: null, projectId: null, busy: false, waiting: null, activity: null, spend: null });
+  set({
+    sessionId: null,
+    worker: 0,
+    items: [],
+    title: null,
+    projectId: null,
+    busy: false,
+    waiting: null,
+    activity: null,
+    spend: null,
+  });
 }
 
 export async function deleteRow(r: SessionRow) {
   if (r.id === get().sessionId && !get().page) return deleteOpenSession();
   const title = r.title || r.id;
-  const text = "The chat, its transcript and its undo history are deleted from this computer for good. Files the agent changed stay as they are.";
+  const text =
+    "The chat, its transcript and its undo history are deleted from this computer for good. Files the agent changed stay as they are.";
   if (!(await ask(`Delete “${title}”?`, text, "Delete"))) return;
   await call("delete_session", { id: r.id });
   dropDraft(r.id);
@@ -170,7 +186,8 @@ export async function deleteChats(ids: string[]): Promise<string[]> {
   const out = await call<Deleted>("delete_sessions", { ids });
   out.deleted.forEach(dropDraft);
   if (out.deleted.includes(get().sessionId || "")) closeDeleted();
-  if (out.failed.length) toast(`Deleted ${out.deleted.length}; ${out.failed.length} couldn't be: ${out.failed[0][1]}`, 6000);
+  if (out.failed.length)
+    toast(`Deleted ${out.deleted.length}; ${out.failed.length} couldn't be: ${out.failed[0][1]}`, 6000);
   else toast(`Deleted ${plural(out.deleted.length, "chat", "chats")}.`);
   await afterDelete(out.deleted);
   return out.deleted;

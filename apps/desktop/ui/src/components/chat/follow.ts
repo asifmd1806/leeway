@@ -1,4 +1,14 @@
-import { useCallback, useEffect, useLayoutEffect, useRef, type PointerEvent, type RefObject, type TouchEvent, type UIEvent, type WheelEvent } from "react";
+import {
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  type PointerEvent,
+  type RefObject,
+  type TouchEvent,
+  type UIEvent,
+  type WheelEvent,
+} from "react";
 
 // How close to the end counts as "at the end" when you scroll back down: from there the chat follows a reply again.
 const NEAR_END = 80;
@@ -6,7 +16,12 @@ const NEAR_END = 80;
 // Whether the chat should keep following its end after a scroll event. `ours` is a scroll the chat made itself
 // (following the end), which says nothing about what you want. Moving up is you reading back, however little it moved;
 // coming back down near the end is you catching up again.
-export function followAfterScroll(prev: { top: number; follow: boolean }, top: number, gap: number, ours: boolean): boolean {
+export function followAfterScroll(
+  prev: { top: number; follow: boolean },
+  top: number,
+  gap: number,
+  ours: boolean,
+): boolean {
   if (ours) return prev.follow;
   if (gap <= 2) return true;
   if (top < prev.top - 0.5) return false;
@@ -91,7 +106,12 @@ export function useFollow(scroller: RefObject<HTMLDivElement | null>, onScroll?:
         const top = el.scrollTop;
         const mine = ours.current !== null && Math.abs(top - ours.current) < 1;
         ours.current = null;
-        follow.current = followAfterScroll({ top: last.current, follow: follow.current }, top, el.scrollHeight - top - el.clientHeight, mine);
+        follow.current = followAfterScroll(
+          { top: last.current, follow: follow.current },
+          top,
+          el.scrollHeight - top - el.clientHeight,
+          mine,
+        );
         last.current = top;
         onScroll?.(el);
       },

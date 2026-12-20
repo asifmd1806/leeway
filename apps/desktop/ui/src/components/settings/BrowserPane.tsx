@@ -27,7 +27,12 @@ export function BrowserPane() {
           render={({ field }) => (
             <div className="flex items-center justify-between gap-3">
               <span className="font-semibold">Use the browser</span>
-              <Switch on={!!field.value} onChange={() => field.onChange(!field.value)} label="Use the browser" tip={field.value ? "On" : "Off"} />
+              <Switch
+                on={!!field.value}
+                onChange={() => field.onChange(!field.value)}
+                label="Use the browser"
+                tip={field.value ? "On" : "Off"}
+              />
             </div>
           )}
         />
@@ -53,14 +58,30 @@ function BrowserSettings() {
           ]}
         />
         <span className="mt-2.5 font-semibold">{mode === "allow_all" ? "Blocked sites" : "Allowed sites"}</span>
-        <Controller key={list} control={control} name={list} render={({ field }) => <SiteList value={field.value as string[]} onChange={field.onChange} label={mode === "allow_all" ? "Blocked sites" : "Allowed sites"} />} />
+        <Controller
+          key={list}
+          control={control}
+          name={list}
+          render={({ field }) => (
+            <SiteList
+              value={field.value as string[]}
+              onChange={field.onChange}
+              label={mode === "allow_all" ? "Blocked sites" : "Allowed sites"}
+            />
+          )}
+        />
         <Controller
           control={control}
           name="br_local"
           render={({ field }) => (
             <div className="mt-1 flex items-center justify-between gap-3">
               <span>Allow local network</span>
-              <Switch on={!!field.value} onChange={() => field.onChange(!field.value)} label="Allow local network" tip={field.value ? "On" : "Off"} />
+              <Switch
+                on={!!field.value}
+                onChange={() => field.onChange(!field.value)}
+                label="Allow local network"
+                tip={field.value ? "On" : "Off"}
+              />
             </div>
           )}
         />
@@ -72,7 +93,12 @@ function BrowserSettings() {
           render={({ field }) => (
             <div className="flex items-center justify-between gap-3">
               <span>Agent can run JavaScript in pages</span>
-              <Switch on={!!field.value} onChange={() => field.onChange(!field.value)} label="Agent can run JavaScript in pages" tip={field.value ? "On" : "Off"} />
+              <Switch
+                on={!!field.value}
+                onChange={() => field.onChange(!field.value)}
+                label="Agent can run JavaScript in pages"
+                tip={field.value ? "On" : "Off"}
+              />
             </div>
           )}
         />
@@ -165,9 +191,18 @@ function SiteList({ value, onChange, label }: { value: string[]; onChange: (v: s
       {value.length > 0 && (
         <ul aria-label={label} className="m-0 flex list-none flex-col rounded-sm border border-border p-0">
           {value.map((site) => (
-            <li key={site} className="flex items-center justify-between gap-2 border-b border-border px-3 py-1.5 last:border-b-0">
+            <li
+              key={site}
+              className="flex items-center justify-between gap-2 border-b border-border px-3 py-1.5 last:border-b-0"
+            >
               <span className="min-w-0 truncate font-code text-[12.5px]">{site}</span>
-              <Button type="button" variant="ghost" size="act" aria-label={`Remove ${site}`} onClick={() => onChange(value.filter((s) => s !== site))}>
+              <Button
+                type="button"
+                variant="ghost"
+                size="act"
+                aria-label={`Remove ${site}`}
+                onClick={() => onChange(value.filter((s) => s !== site))}
+              >
                 <X />
               </Button>
             </li>

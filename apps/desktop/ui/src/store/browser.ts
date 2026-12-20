@@ -185,7 +185,12 @@ export async function browserGo(tab: string, action: "go" | "back" | "forward" |
 // ---- showing a tab -------------------------------------------------------------------------------------------------
 
 export function showBrowser(tab: string, width: number, height: number, scale: number) {
-  invoke("browser_show", { tab, width: Math.max(1, Math.round(width)), height: Math.max(1, Math.round(height)), scale }).catch(() => {});
+  invoke("browser_show", {
+    tab,
+    width: Math.max(1, Math.round(width)),
+    height: Math.max(1, Math.round(height)),
+    scale,
+  }).catch(() => {});
 }
 
 export function hideBrowser(tab: string) {
@@ -211,7 +216,9 @@ export function browserWindow(tab: string, open: boolean) {
 }
 
 function chooseFiles(tab: string, multiple: boolean) {
-  invoke("browser_choose_files", { tab, multiple }).catch((e) => toast(WEB ? "Choosing files for a page works in the desktop app" : String(e), 6000));
+  invoke("browser_choose_files", { tab, multiple }).catch((e) =>
+    toast(WEB ? "Choosing files for a page works in the desktop app" : String(e), 6000),
+  );
 }
 
 // ---- browser data --------------------------------------------------------------------------------------------------

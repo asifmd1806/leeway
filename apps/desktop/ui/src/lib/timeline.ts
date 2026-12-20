@@ -68,7 +68,12 @@ export interface Span {
 
 // Where a drag of `dragged` by `dt` and `dl` lanes sends each of `picked`: each keeps its length, starts no earlier
 // than 0, and changes lane only when the lane `dl` away has the same kind (else it stays on its own).
-export function moved(picked: Span[], dt: number, dl: number, lanes: { id: string; kind: string }[]): { clip: string; lane: string; start: number }[] {
+export function moved(
+  picked: Span[],
+  dt: number,
+  dl: number,
+  lanes: { id: string; kind: string }[],
+): { clip: string; lane: string; start: number }[] {
   const lowest = Math.min(...picked.map((p) => p.start));
   const shift = Math.max(dt, -lowest);
   return picked.map((p) => {

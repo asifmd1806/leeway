@@ -46,7 +46,11 @@ export function ProjectArtifacts({ p }: { p: Project }) {
   if (current)
     return (
       <section aria-label="Artifact" className="flex min-w-0 flex-col gap-2.5">
-        <Button variant="ghost" className="self-start py-[5px] pl-1.5 pr-[9px] text-text-3" onClick={() => setOpen(null)}>
+        <Button
+          variant="ghost"
+          className="self-start py-[5px] pl-1.5 pr-[9px] text-text-3"
+          onClick={() => setOpen(null)}
+        >
           <ArrowLeft />
           All artifacts
         </Button>
@@ -124,7 +128,12 @@ function Card({ a, onOpen, bot }: { a: ProjectArtifact; onOpen: () => void; bot?
           )}
         </span>
         <span className="flex min-w-0 flex-col gap-0.5 px-2.5 py-2">
-          <span className={cn("truncate text-[13px] font-medium text-text", a.gone && "text-text-3 line-through decoration-text-3/60")}>
+          <span
+            className={cn(
+              "truncate text-[13px] font-medium text-text",
+              a.gone && "text-text-3 line-through decoration-text-3/60",
+            )}
+          >
             {a.title}
           </span>
           <span className="truncate text-[11.5px] text-text-3">

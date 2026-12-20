@@ -14,7 +14,10 @@ export const Caption = ({ children, className }: { children: ReactNode; classNam
 export const Tag = ({ children, className, title }: { children: ReactNode; className?: string; title?: string }) => (
   <span
     title={title}
-    className={cn("whitespace-nowrap rounded-full border border-border-strong px-[7px] py-px text-[10.5px] font-semibold uppercase tracking-[.05em] text-text-3", className)}
+    className={cn(
+      "whitespace-nowrap rounded-full border border-border-strong px-[7px] py-px text-[10.5px] font-semibold uppercase tracking-[.05em] text-text-3",
+      className,
+    )}
   >
     {children}
   </span>
@@ -35,7 +38,14 @@ export function Segmented<T extends string>({
   className?: string;
 }) {
   return (
-    <div role="radiogroup" aria-label={label} className={cn("inline-flex gap-0.5 self-start rounded-sm border border-border-strong bg-surface p-0.5", className)}>
+    <div
+      role="radiogroup"
+      aria-label={label}
+      className={cn(
+        "inline-flex gap-0.5 self-start rounded-sm border border-border-strong bg-surface p-0.5",
+        className,
+      )}
+    >
       {options.map((o) => (
         <button
           key={o.value}
@@ -67,7 +77,11 @@ export function CopyButton({ value, what, className }: { value: string; what?: s
         variant="ghost"
         size="act"
         aria-label={label}
-        className={cn("opacity-55 hover:opacity-100 focus-visible:opacity-100", done && "text-text opacity-100", className)}
+        className={cn(
+          "opacity-55 hover:opacity-100 focus-visible:opacity-100",
+          done && "text-text opacity-100",
+          className,
+        )}
         onClick={async () => {
           await copyText(value);
           setDone(true);
@@ -82,7 +96,15 @@ export function CopyButton({ value, what, className }: { value: string; what?: s
 }
 
 // Opens a folder in the file manager (desktop app only; the web app's server may be on another computer).
-export function OpenFolderButton({ path, label = "Open the folder", className }: { path: string; label?: string; className?: string }) {
+export function OpenFolderButton({
+  path,
+  label = "Open the folder",
+  className,
+}: {
+  path: string;
+  label?: string;
+  className?: string;
+}) {
   if (!CAN_OPEN_FOLDERS) return null;
   return (
     <Tip label={label}>

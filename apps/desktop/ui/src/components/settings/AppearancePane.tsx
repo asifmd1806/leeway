@@ -1,7 +1,18 @@
 import { useEffect, useState } from "react";
 import { useFormContext } from "react-hook-form";
 import { Markdown } from "@/lib/markdown";
-import { CHARSETS, CODE_THEMES, DARK_THEMES, FONTS, LIGHT_THEMES, OTHER, paletteOf, resolvedScheme, SCROLLBACK_LINES, SIZES } from "@/lib/appearance";
+import {
+  CHARSETS,
+  CODE_THEMES,
+  DARK_THEMES,
+  FONTS,
+  LIGHT_THEMES,
+  OTHER,
+  paletteOf,
+  resolvedScheme,
+  SCROLLBACK_LINES,
+  SIZES,
+} from "@/lib/appearance";
 import { Segmented } from "@/components/ui/misc";
 import { terminalFont, TERMINAL_FONT_NAME } from "@/components/terminal/look";
 import type { Form } from "./form";
@@ -18,14 +29,35 @@ function FontPick({ kind, label }: { kind: Kind; label: string }) {
   const font = watch(`${kind}_font`);
   const size = parseInt(watch(`${kind}_size`), 10);
   const sizes = SIZES[kind].includes(size) || !size ? SIZES[kind] : [...SIZES[kind], size].sort((a, b) => a - b);
-  const names = FONTS[kind].map((f) => ({ value: f.id, label: f.id === "system" && kind === "terminal" ? `Terminal default (${TERMINAL_FONT_NAME})` : f.label }));
+  const names = FONTS[kind].map((f) => ({
+    value: f.id,
+    label: f.id === "system" && kind === "terminal" ? `Terminal default (${TERMINAL_FONT_NAME})` : f.label,
+  }));
   return (
     <Row label={label} htmlFor={`a-${kind}-font`}>
       <div className="flex gap-2">
-        <FormSelect<Form> id={`a-${kind}-font`} name={`${kind}_font`} className="min-w-0 flex-1" options={[...names, { value: OTHER, label: "Other installed font…" }]} />
-        <FormSelect<Form> name={`${kind}_size`} label={`${label} size`} className="w-[84px] shrink-0" options={sizes.map((n) => ({ value: String(n), label: `${n} px` }))} />
+        <FormSelect<Form>
+          id={`a-${kind}-font`}
+          name={`${kind}_font`}
+          className="min-w-0 flex-1"
+          options={[...names, { value: OTHER, label: "Other installed font…" }]}
+        />
+        <FormSelect<Form>
+          name={`${kind}_size`}
+          label={`${label} size`}
+          className="w-[84px] shrink-0"
+          options={sizes.map((n) => ({ value: String(n), label: `${n} px` }))}
+        />
       </div>
-      {font === OTHER && <input className="field text-text" spellCheck={false} placeholder="Installed font name" aria-label={`${label}: installed font name`} {...register(`${kind}_custom`)} />}
+      {font === OTHER && (
+        <input
+          className="field text-text"
+          spellCheck={false}
+          placeholder="Installed font name"
+          aria-label={`${label}: installed font name`}
+          {...register(`${kind}_custom`)}
+        />
+      )}
     </Row>
   );
 }
@@ -46,7 +78,9 @@ function Row({ label, htmlFor, children }: { label: string; htmlFor?: string; ch
   );
 }
 
-const Pair = ({ children }: { children: React.ReactNode }) => <div className="grid grid-cols-2 gap-x-3">{children}</div>;
+const Pair = ({ children }: { children: React.ReactNode }) => (
+  <div className="grid grid-cols-2 gap-x-3">{children}</div>
+);
 
 const REPLY = `### Fixed the retry test
 
@@ -101,7 +135,9 @@ function Preview() {
         </div>
         <div className="flex flex-col gap-2.5 px-4 pb-1 pt-3.5 font-chat text-chat leading-[var(--leading)]">
           <div className="flex justify-end">
-            <div className="max-w-[85%] rounded-[14px_14px_4px_14px] border border-border bg-surface px-3.5 py-2">Can you fix the failing retry test?</div>
+            <div className="max-w-[85%] rounded-[14px_14px_4px_14px] border border-border bg-surface px-3.5 py-2">
+              Can you fix the failing retry test?
+            </div>
           </div>
           <div className="flex items-center gap-2.5 font-ui text-[13px] leading-[1.45] text-text-2">
             <svg viewBox="0 0 16 16" className="size-3 text-text-3" aria-hidden="true">
@@ -111,7 +147,14 @@ function Preview() {
           </div>
           <Markdown text={REPLY} />
         </div>
-        <div className="border-t border-border bg-bg px-3 py-2" style={{ fontFamily: terminalFont(termFont === OTHER ? termCustom : termFont), fontSize: `${termSize}px`, lineHeight: 1.35 }}>
+        <div
+          className="border-t border-border bg-bg px-3 py-2"
+          style={{
+            fontFamily: terminalFont(termFont === OTHER ? termCustom : termFont),
+            fontSize: `${termSize}px`,
+            lineHeight: 1.35,
+          }}
+        >
           <div>
             <span className="text-text-3">~/retry $</span> cargo test retry
           </div>
@@ -120,7 +163,9 @@ function Preview() {
           </div>
         </div>
         <div className="border-t border-border bg-side px-3 py-2.5">
-          <div className="rounded-md border border-border-strong bg-bg px-3 py-2 font-ui text-[13px] text-text-3">Ask for a change…</div>
+          <div className="rounded-md border border-border-strong bg-bg px-3 py-2 font-ui text-[13px] text-text-3">
+            Ask for a change…
+          </div>
         </div>
       </div>
     </div>
@@ -130,14 +175,23 @@ function Preview() {
 function TerminalRows() {
   const { watch } = useFormContext<Form>();
   const lines = parseInt(watch("terminal_scrollback"), 10);
-  const presets = SCROLLBACK_LINES.includes(lines) || !lines ? SCROLLBACK_LINES : [...SCROLLBACK_LINES, lines].sort((a, b) => a - b);
+  const presets =
+    SCROLLBACK_LINES.includes(lines) || !lines ? SCROLLBACK_LINES : [...SCROLLBACK_LINES, lines].sort((a, b) => a - b);
   return (
     <Pair>
       <Row label="Scrollback" htmlFor="a-term-scrollback">
-        <FormSelect<Form> id="a-term-scrollback" name="terminal_scrollback" options={presets.map((n) => ({ value: String(n), label: `${n.toLocaleString("en-US")} lines` }))} />
+        <FormSelect<Form>
+          id="a-term-scrollback"
+          name="terminal_scrollback"
+          options={presets.map((n) => ({ value: String(n), label: `${n.toLocaleString("en-US")} lines` }))}
+        />
       </Row>
       <Row label="Character set" htmlFor="a-term-charset">
-        <FormSelect<Form> id="a-term-charset" name="terminal_charset" options={CHARSETS.map((c) => ({ value: c.id, label: c.label }))} />
+        <FormSelect<Form>
+          id="a-term-charset"
+          name="terminal_charset"
+          options={CHARSETS.map((c) => ({ value: c.id, label: c.label }))}
+        />
       </Row>
     </Pair>
   );
@@ -162,10 +216,18 @@ export function AppearancePane() {
         </Row>
         <Pair>
           <Row label="Light theme" htmlFor="a-light-theme">
-            <FormSelect<Form> id="a-light-theme" name="light_theme" options={LIGHT_THEMES.map((t) => ({ value: t.id, label: t.label }))} />
+            <FormSelect<Form>
+              id="a-light-theme"
+              name="light_theme"
+              options={LIGHT_THEMES.map((t) => ({ value: t.id, label: t.label }))}
+            />
           </Row>
           <Row label="Dark theme" htmlFor="a-dark-theme">
-            <FormSelect<Form> id="a-dark-theme" name="dark_theme" options={DARK_THEMES.map((t) => ({ value: t.id, label: t.label }))} />
+            <FormSelect<Form>
+              id="a-dark-theme"
+              name="dark_theme"
+              options={DARK_THEMES.map((t) => ({ value: t.id, label: t.label }))}
+            />
           </Row>
         </Pair>
         <PaneHead>Text</PaneHead>

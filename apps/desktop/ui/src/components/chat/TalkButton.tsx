@@ -26,7 +26,13 @@ export function TalkButton({ bot, off }: { bot: string; off: boolean }) {
         onClick={() => void (on ? endTalking() : startTalking(bot))}
         className={cn(!on && "text-text-2", phase === "live" && "mic-live")}
       >
-        {phase === "starting" ? <LoaderCircle className="animate-spin" /> : on ? <Square className="!size-3.5 fill-current" /> : <AudioLines />}
+        {phase === "starting" ? (
+          <LoaderCircle className="animate-spin" />
+        ) : on ? (
+          <Square className="!size-3.5 fill-current" />
+        ) : (
+          <AudioLines />
+        )}
       </Button>
     </Tip>
   );

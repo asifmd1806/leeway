@@ -65,7 +65,9 @@ export function VulnsView() {
     setImporting(true);
     try {
       const r = await importSbom(f.name, await f.text());
-      toast(`Imported ${r.sbom.name}: ${r.sbom.components} components, ${r.sbom.vulnerable} with known vulnerabilities`);
+      toast(
+        `Imported ${r.sbom.name}: ${r.sbom.components} components, ${r.sbom.vulnerable} with known vulnerabilities`,
+      );
       await reloadSboms();
       void run();
       setSbom(r.sbom.id);
@@ -90,7 +92,13 @@ export function VulnsView() {
     return () => clearInterval(t);
   }, [running]);
 
-  const q: VulnQuery = { query, version, severity: severity === ALL ? [] : [severity], known_exploited: exploited === "kev", exploit: exploited === "public" };
+  const q: VulnQuery = {
+    query,
+    version,
+    severity: severity === ALL ? [] : [severity],
+    known_exploited: exploited === "kev",
+    exploit: exploited === "public",
+  };
   const run = () => searchVulns(q);
   // Search as the person types, a moment after they stop.
   useEffect(() => {
@@ -138,13 +146,26 @@ export function VulnsView() {
           <Button size="sm" variant="outline" disabled={importing} onClick={() => file.current?.click()}>
             {importing ? <LoaderCircle className="animate-spin" /> : <Upload />} Import SBOM
           </Button>
-          <input ref={file} type="file" hidden accept=".json,.xml,application/json,text/xml" onChange={(e) => void pick(e.target.files?.[0])} />
+          <input
+            ref={file}
+            type="file"
+            hidden
+            accept=".json,.xml,application/json,text/xml"
+            onChange={(e) => void pick(e.target.files?.[0])}
+          />
           <Button size="sm" variant="outline" onClick={() => setEdit("new")}>
             <Plus /> Add entry
           </Button>
         </div>
         <div className="grid grid-cols-2 gap-2 @[620px]/vh:grid-cols-[120px_minmax(0,1fr)_minmax(0,1fr)]">
-          <input aria-label="Version" className="field col-span-2 w-full @[620px]/vh:col-span-1" placeholder="Version" value={version} spellCheck={false} onChange={(e) => setVersion(e.target.value)} />
+          <input
+            aria-label="Version"
+            className="field col-span-2 w-full @[620px]/vh:col-span-1"
+            placeholder="Version"
+            value={version}
+            spellCheck={false}
+            onChange={(e) => setVersion(e.target.value)}
+          />
           <Select
             size="sm"
             label="Severity"
@@ -177,9 +198,13 @@ export function VulnsView() {
         {browsing && <Imported list={sboms} onOpen={setSbom} />}
         {empty && browsing ? (
           <div className="flex flex-col items-start gap-3 pt-2">
-            <Empty>The database is empty. Update now reads NVD, GitHub's advisories, CISA's known exploited list and ExploitDB's index.</Empty>
+            <Empty>
+              The database is empty. Update now reads NVD, GitHub's advisories, CISA's known exploited list and
+              ExploitDB's index.
+            </Empty>
             <Button size="sm" disabled={running} onClick={() => void updateVulns()}>
-              {running ? <LoaderCircle className="animate-spin" /> : <RefreshCw />} {running ? "Updating" : "Update now"}
+              {running ? <LoaderCircle className="animate-spin" /> : <RefreshCw />}{" "}
+              {running ? "Updating" : "Update now"}
             </Button>
           </div>
         ) : browsing ? (
@@ -191,8 +216,18 @@ export function VulnsView() {
               {caption(found.total, found.entries.length, query, version)}
             </div>
             {found.entries.length ? (
-              <div className="overflow-hidden rounded-md border border-border" role="table" aria-label="Vulnerabilities">
-                <div role="row" className={cn(WIDE, "hidden border-b border-border bg-surface px-3 py-1.5 text-[11.5px] text-text-3 @[620px]/vl:grid")}>
+              <div
+                className="overflow-hidden rounded-md border border-border"
+                role="table"
+                aria-label="Vulnerabilities"
+              >
+                <div
+                  role="row"
+                  className={cn(
+                    WIDE,
+                    "hidden border-b border-border bg-surface px-3 py-1.5 text-[11.5px] text-text-3 @[620px]/vl:grid",
+                  )}
+                >
                   <span role="columnheader">Product</span>
                   <span role="columnheader">Affected</span>
                   <span role="columnheader">ID</span>
@@ -202,11 +237,21 @@ export function VulnsView() {
                   <span />
                 </div>
                 {found.entries.map((v) => (
-                  <Row key={v.id} v={v} open={open === v.id} onToggle={() => setOpen(open === v.id ? null : v.id)} onEdit={() => setEdit(v)} />
+                  <Row
+                    key={v.id}
+                    v={v}
+                    open={open === v.id}
+                    onToggle={() => setOpen(open === v.id ? null : v.id)}
+                    onEdit={() => setEdit(v)}
+                  />
                 ))}
               </div>
             ) : (
-              !searching && <Empty>No entry matches. That means nothing is known to the database, not that the version is safe.</Empty>
+              !searching && (
+                <Empty>
+                  No entry matches. That means nothing is known to the database, not that the version is safe.
+                </Empty>
+              )
             )}
           </>
         )}
@@ -222,7 +267,7 @@ export function VulnsView() {
 function caption(total: number, shown: number, query: string, version: string) {
   const what = query.trim() ? `${query.trim()}${version.trim() ? ` ${version.trim()}` : ""}` : "";
   const n = `${total} entr${total === 1 ? "y" : "ies"}`;
-  const head = what ? `${n} ${version.trim() ? "affect" + (total === 1 ? "s" : "") : "for"} ${what}` : n;
+  const head = what ? `${n} ${version.trim() ? `affect${total === 1 ? "s" : ""}` : "for"} ${what}` : n;
   return shown < total ? `${head}, the first ${shown} shown` : head;
 }
 
@@ -272,7 +317,11 @@ function when(t: number) {
   const today = new Date();
   const time = d.toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" });
   if (d.toDateString() === today.toDateString()) return `today ${time}`;
-  return d.toLocaleDateString(undefined, { day: "numeric", month: "short", year: d.getFullYear() === today.getFullYear() ? undefined : "numeric" });
+  return d.toLocaleDateString(undefined, {
+    day: "numeric",
+    month: "short",
+    year: d.getFullYear() === today.getFullYear() ? undefined : "numeric",
+  });
 }
 
 // A "YYYY-MM-DD" day as words, "23 Jan 2025", like the rest of the workbench.
@@ -355,7 +404,13 @@ function Row({ v, open, onToggle, onEdit }: { v: Vuln; open: boolean; onToggle: 
   const what = a?.name || v.headline.split(" - ")[0];
   return (
     <div className="border-b border-border last:border-b-0">
-      <button type="button" role="row" aria-expanded={open} onClick={onToggle} className={cn("w-full px-3 py-2 text-left hover:bg-surface", open && "bg-surface")}>
+      <button
+        type="button"
+        role="row"
+        aria-expanded={open}
+        onClick={onToggle}
+        className={cn("w-full px-3 py-2 text-left hover:bg-surface", open && "bg-surface")}
+      >
         {/* Narrow: the id and marks, the name, then what it affects. */}
         <span className="grid grid-cols-[minmax(0,1fr)_14px] gap-x-2 @[620px]/vl:hidden">
           <span className="min-w-0">
@@ -374,11 +429,18 @@ function Row({ v, open, onToggle, onEdit }: { v: Vuln; open: boolean; onToggle: 
               </span>
             )}
           </span>
-          <ChevronRight aria-hidden className={cn("mt-0.5 size-3.5 text-text-3 transition-transform", open && "rotate-90")} />
+          <ChevronRight
+            aria-hidden
+            className={cn("mt-0.5 size-3.5 text-text-3 transition-transform", open && "rotate-90")}
+          />
         </span>
         {/* Wide: the table's columns. */}
         <span className={cn(WIDE, "hidden items-center @[620px]/vl:grid")}>
-          <span role="cell" className={cn("min-w-0 truncate text-[13px] font-medium", !a && "text-text-2")} title={what}>
+          <span
+            role="cell"
+            className={cn("min-w-0 truncate text-[13px] font-medium", !a && "text-text-2")}
+            title={what}
+          >
             {what || "–"}
           </span>
           <span role="cell" className="min-w-0 truncate text-[12.5px] text-text-2" title={a?.versions}>
@@ -388,8 +450,24 @@ function Row({ v, open, onToggle, onEdit }: { v: Vuln; open: boolean; onToggle: 
           <span role="cell" className="truncate font-code text-[12px]">
             {v.id}
           </span>
-          <span role="cell">{v.severity ? <Severity s={v.severity} /> : <span className="text-[12.5px] text-text-3" title="Not scored">–</span>}</span>
-          <span role="cell">{v.known_exploited ? <Exploited short /> : <span className="text-[12.5px] text-text-3" title="Not on CISA's known exploited list">–</span>}</span>
+          <span role="cell">
+            {v.severity ? (
+              <Severity s={v.severity} />
+            ) : (
+              <span className="text-[12.5px] text-text-3" title="Not scored">
+                –
+              </span>
+            )}
+          </span>
+          <span role="cell">
+            {v.known_exploited ? (
+              <Exploited short />
+            ) : (
+              <span className="text-[12.5px] text-text-3" title="Not on CISA's known exploited list">
+                –
+              </span>
+            )}
+          </span>
           <span role="cell" className={cn("text-[12.5px]", exploits ? "font-medium" : "text-text-3")}>
             {exploits ? "Public" : "–"}
           </span>
@@ -408,9 +486,15 @@ const Exploited = ({ short }: { short?: boolean }) => (
   </span>
 );
 
-const Public = () => <span className="whitespace-nowrap rounded-full border border-border-strong px-2 text-[11.5px] font-medium leading-5">Public exploit</span>;
+const Public = () => (
+  <span className="whitespace-nowrap rounded-full border border-border-strong px-2 text-[11.5px] font-medium leading-5">
+    Public exploit
+  </span>
+);
 
-const Label = ({ children }: { children: ReactNode }) => <div className="mb-1 mt-3 text-[11px] font-medium tracking-wide text-text-3 first:mt-0">{children}</div>;
+const Label = ({ children }: { children: ReactNode }) => (
+  <div className="mb-1 mt-3 text-[11px] font-medium tracking-wide text-text-3 first:mt-0">{children}</div>
+);
 
 function openLink(url: string) {
   window.open(url, "_blank", "noopener,noreferrer");
@@ -477,14 +561,24 @@ function Detail({ v, onEdit }: { v: Vuln; onEdit: () => void }) {
             </Ref>
           );
         })}
-        {k && <Ref url={`https://www.cisa.gov/known-exploited-vulnerabilities-catalog?search_api_fulltext=${encodeURIComponent(v.id)}`}>CISA KEV</Ref>}
+        {k && (
+          <Ref
+            url={`https://www.cisa.gov/known-exploited-vulnerabilities-catalog?search_api_fulltext=${encodeURIComponent(v.id)}`}
+          >
+            CISA KEV
+          </Ref>
+        )}
         {v.exploits?.map((e) =>
           e.url ? (
             <Ref key={e.source + e.id} url={e.url}>
-              {e.source === "exploitdb" ? "ExploitDB" : e.source === "metasploit" ? "Metasploit" : e.source} <span className="font-code text-[11.5px] text-text-3">{e.label}</span>
+              {e.source === "exploitdb" ? "ExploitDB" : e.source === "metasploit" ? "Metasploit" : e.source}{" "}
+              <span className="font-code text-[11.5px] text-text-3">{e.label}</span>
             </Ref>
           ) : (
-            <span key={e.source + e.id} className="inline-flex items-center gap-1.5 rounded-md border border-border px-2 py-1 text-[12.5px]">
+            <span
+              key={e.source + e.id}
+              className="inline-flex items-center gap-1.5 rounded-md border border-border px-2 py-1 text-[12.5px]"
+            >
               {e.source} <span className="font-code text-[11.5px] text-text-3">{e.label}</span>
             </span>
           ),
@@ -499,7 +593,17 @@ function Detail({ v, onEdit }: { v: Vuln; onEdit: () => void }) {
       )}
       <div className="mt-3 flex items-center gap-3 text-[12px] text-text-3">
         <span className="min-w-0 flex-1">
-          {v.checked ? `Checked ${when(v.checked)}${v.by ? ` by ${v.by === "you" ? "you" : "a chat"}` : ""}` : v.source === "nvd" ? "From NVD" : v.source === "exploitdb" ? "From ExploitDB" : v.source === "github" ? "From GitHub" : v.source?.startsWith("cyclonedx:") ? `From ${v.source.slice(10)}` : ""}
+          {v.checked
+            ? `Checked ${when(v.checked)}${v.by ? ` by ${v.by === "you" ? "you" : "a chat"}` : ""}`
+            : v.source === "nvd"
+              ? "From NVD"
+              : v.source === "exploitdb"
+                ? "From ExploitDB"
+                : v.source === "github"
+                  ? "From GitHub"
+                  : v.source?.startsWith("cyclonedx:")
+                    ? `From ${v.source.slice(10)}`
+                    : ""}
         </span>
         <Button size="sm" variant="outline" onClick={onEdit}>
           Edit
@@ -544,7 +648,13 @@ function Editor({ v, onClose, onSaved }: { v: Vuln | null; onClose: () => void; 
   const [busy, setBusy] = useState(false);
   const first = useRef<HTMLInputElement>(null);
 
-  const rangeChanged = !v || product !== (a?.product || "") || vendor !== (a?.vendor || "") || from !== (a?.version && a.version !== "*" ? a.version : a?.start || "") || to !== (a?.end_excl ? "" : a?.end || "") || fixed !== (a?.fixed_in || "");
+  const rangeChanged =
+    !v ||
+    product !== (a?.product || "") ||
+    vendor !== (a?.vendor || "") ||
+    from !== (a?.version && a.version !== "*" ? a.version : a?.start || "") ||
+    to !== (a?.end_excl ? "" : a?.end || "") ||
+    fixed !== (a?.fixed_in || "");
 
   const save = async () => {
     const range: VulnRange = { vendor: vendor.trim(), product: product.trim() };
@@ -565,7 +675,10 @@ function Editor({ v, onClose, onSaved }: { v: Vuln | null; onClose: () => void; 
       severity,
       notes: notes.trim(),
       references: lines(refs).map((url) => ({ url })),
-      exploits: [...lines(edb).map((x) => ({ source: "exploitdb", id: x.replace(/^EDB-/i, "") })), ...lines(msf).map((x) => ({ source: "metasploit", id: x }))],
+      exploits: [
+        ...lines(edb).map((x) => ({ source: "exploitdb", id: x.replace(/^EDB-/i, "") })),
+        ...lines(msf).map((x) => ({ source: "metasploit", id: x })),
+      ],
     };
     if (rangeChanged && product.trim()) change.affected = [range];
     setBusy(true);
@@ -580,16 +693,35 @@ function Editor({ v, onClose, onSaved }: { v: Vuln | null; onClose: () => void; 
     }
   };
 
-  const field = (label: string, value: string, set: (s: string) => void, opts: { ref?: typeof first; mono?: boolean; placeholder?: string; disabled?: boolean } = {}) => (
+  const field = (
+    label: string,
+    value: string,
+    set: (s: string) => void,
+    opts: { ref?: typeof first; mono?: boolean; placeholder?: string; disabled?: boolean } = {},
+  ) => (
     <label className="flex min-w-0 flex-col gap-1.5">
       <span className="text-[12.5px] text-text-2">{label}</span>
-      <input ref={opts.ref} className={cn("field w-full", opts.mono && "font-code")} value={value} placeholder={opts.placeholder} disabled={opts.disabled} spellCheck={false} onChange={(e) => set(e.target.value)} />
+      <input
+        ref={opts.ref}
+        className={cn("field w-full", opts.mono && "font-code")}
+        value={value}
+        placeholder={opts.placeholder}
+        disabled={opts.disabled}
+        spellCheck={false}
+        onChange={(e) => set(e.target.value)}
+      />
     </label>
   );
   const area = (label: string, value: string, set: (s: string) => void, rows = 2, placeholder?: string) => (
     <label className="flex flex-col gap-1.5">
       <span className="text-[12.5px] text-text-2">{label}</span>
-      <textarea className="field w-full resize-y py-1.5" rows={rows} value={value} placeholder={placeholder} onChange={(e) => set(e.target.value)} />
+      <textarea
+        className="field w-full resize-y py-1.5"
+        rows={rows}
+        value={value}
+        placeholder={placeholder}
+        onChange={(e) => set(e.target.value)}
+      />
     </label>
   );
 
@@ -604,7 +736,10 @@ function Editor({ v, onClose, onSaved }: { v: Vuln | null; onClose: () => void; 
           <Button variant="ghost" onClick={onClose}>
             Cancel
           </Button>
-          <Button disabled={busy || (!v && (!product.trim() || (!title.trim() && !summary.trim())))} onClick={() => void save()}>
+          <Button
+            disabled={busy || (!v && (!product.trim() || (!title.trim() && !summary.trim())))}
+            onClick={() => void save()}
+          >
             {v ? "Save" : "Add"}
           </Button>
         </>

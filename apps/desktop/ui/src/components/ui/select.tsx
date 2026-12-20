@@ -99,7 +99,10 @@ export function Select<T extends string>({
         >
           <S.Viewport
             onFocusCapture={(e) => toTop(e.currentTarget)}
-            className={cn("select-list p-[5px]", listClassName || "max-h-[min(360px,var(--radix-select-content-available-height))]")}
+            className={cn(
+              "select-list p-[5px]",
+              listClassName || "max-h-[min(360px,var(--radix-select-content-available-height))]",
+            )}
           >
             {options.map((o) => (
               <S.Item

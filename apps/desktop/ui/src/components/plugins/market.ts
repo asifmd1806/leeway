@@ -1,7 +1,14 @@
 // What the plugins view reads from the backend's `plugin_market` command, and the call itself.
 import { invoke } from "@/lib/transport";
 
-export type MarketRow = { name: string; source: string; description: string; plugins: number; installed: number; error?: string | null };
+export type MarketRow = {
+  name: string;
+  source: string;
+  description: string;
+  plugins: number;
+  installed: number;
+  error?: string | null;
+};
 
 // One plugin a marketplace offers.
 export type Listing = {
@@ -54,6 +61,7 @@ export type MarketData = {
 
 export type Report = { id: string; changed?: boolean };
 
-export const pmCall = <T,>(action: string, args: Record<string, unknown> = {}) => invoke<T>("plugin_market", { action, args });
+export const pmCall = <T>(action: string, args: Record<string, unknown> = {}) =>
+  invoke<T>("plugin_market", { action, args });
 
 export const idOf = (name: string, marketplace: string) => `${name}@${marketplace}`;

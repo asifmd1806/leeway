@@ -30,12 +30,19 @@ export function SpendMeter() {
             spend.warning && "text-text",
           )}
         >
-          {reached ? <CircleStop className="size-3.5" /> : spend.warning ? <TriangleAlert className="size-3.5" /> : null}
+          {reached ? (
+            <CircleStop className="size-3.5" />
+          ) : spend.warning ? (
+            <TriangleAlert className="size-3.5" />
+          ) : null}
           <span className="flex flex-col items-stretch gap-[3px]">
             <span className="leading-none">{label}</span>
             {share != null && !reached && (
               <span className="block h-[2px] w-full overflow-hidden rounded-full bg-border-strong">
-                <span className={cn("block h-full rounded-full", spend.warning ? "bg-text" : "bg-text-2")} style={{ width: `${Math.max(2, share * 100)}%` }} />
+                <span
+                  className={cn("block h-full rounded-full", spend.warning ? "bg-text" : "bg-text-2")}
+                  style={{ width: `${Math.max(2, share * 100)}%` }}
+                />
               </span>
             )}
           </span>
@@ -43,7 +50,12 @@ export function SpendMeter() {
         </button>
       </Popover.Trigger>
       <Popover.Portal>
-        <Popover.Content align="end" sideOffset={6} collisionPadding={8} className="float z-40 w-[320px] rounded-md border border-border-strong bg-bg p-3.5 shadow-pop">
+        <Popover.Content
+          align="end"
+          sideOffset={6}
+          collisionPadding={8}
+          className="float z-40 w-[320px] rounded-md border border-border-strong bg-bg p-3.5 shadow-pop"
+        >
           <Details spend={spend} />
         </Popover.Content>
       </Popover.Portal>
@@ -70,15 +82,30 @@ function Details({ spend }: { spend: SpendReport }) {
         <span className="text-[11px] font-semibold uppercase tracking-[.07em] text-text-3">This session</span>
         <div className="flex items-baseline gap-1.5">
           <span className="text-[20px] font-semibold tabular-nums tracking-[-.01em]">{usd(spend.session_usd)}</span>
-          <span className="text-text-2">{cap ? `of ${usd(cap)} (${Math.round((spend.session_usd / cap) * 100)}%)` : "no session limit"}</span>
+          <span className="text-text-2">
+            {cap ? `of ${usd(cap)} (${Math.round((spend.session_usd / cap) * 100)}%)` : "no session limit"}
+          </span>
         </div>
         {cap ? <Bar share={spend.session_usd / cap} strong={spend.warning || spend.reached} /> : null}
-        {spend.reached && <p className="m-0 text-text">The session stopped at its limit. Raise or turn off the limit to go on.</p>}
+        {spend.reached && (
+          <p className="m-0 text-text">The session stopped at its limit. Raise or turn off the limit to go on.</p>
+        )}
       </div>
       {models.length ? (
         models.map((m) => <ModelPart key={m.model} m={m} />)
       ) : (
-        <ModelPart m={{ model: "", calls: 0, input_tokens: spend.input_tokens, cached_tokens: spend.cached_tokens, cache_write_tokens: spend.cache_write_tokens, output_tokens: spend.output_tokens, cost_usd: spend.session_usd, parts: spend.parts }} />
+        <ModelPart
+          m={{
+            model: "",
+            calls: 0,
+            input_tokens: spend.input_tokens,
+            cached_tokens: spend.cached_tokens,
+            cache_write_tokens: spend.cache_write_tokens,
+            output_tokens: spend.output_tokens,
+            cost_usd: spend.session_usd,
+            parts: spend.parts,
+          }}
+        />
       )}
       <p className="m-0 text-[12px] leading-snug text-text-2">
         {source(spend.reported_calls, spend.reported_usd, estimated)}
@@ -124,7 +151,8 @@ function ModelPart({ m }: { m: ModelSpend }) {
 }
 
 function source(calls: number, reported: number, estimated: number) {
-  if (calls > 0 && estimated > 0.000_05) return `${usd(reported)} is what the provider reported; ${usd(estimated)} is worked out from the model’s prices.`;
+  if (calls > 0 && estimated > 0.000_05)
+    return `${usd(reported)} is what the provider reported; ${usd(estimated)} is worked out from the model’s prices.`;
   if (calls > 0) return "All of it is what the provider reported.";
   return "Worked out from the model’s prices: providers other than OpenRouter and xAI report tokens, not cost.";
 }
@@ -138,7 +166,10 @@ const Row = ({ name, value }: { name: string; value: string }) => (
 
 const Bar = ({ share, strong }: { share: number; strong: boolean }) => (
   <span className="block h-1 w-full overflow-hidden rounded-full bg-surface-2">
-    <span className={cn("block h-full rounded-full", strong ? "bg-text" : "bg-text-3")} style={{ width: `${Math.min(100, Math.max(1, share * 100))}%` }} />
+    <span
+      className={cn("block h-full rounded-full", strong ? "bg-text" : "bg-text-3")}
+      style={{ width: `${Math.min(100, Math.max(1, share * 100))}%` }}
+    />
   </span>
 );
 

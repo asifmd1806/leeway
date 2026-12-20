@@ -1,4 +1,16 @@
-import { ArrowUp, AtSign, AudioLines, ChevronDown, Laptop, Pencil, Plus, Server, Square, SquareSlash, X } from "lucide-react";
+import {
+  ArrowUp,
+  AtSign,
+  AudioLines,
+  ChevronDown,
+  Laptop,
+  Pencil,
+  Plus,
+  Server,
+  Square,
+  SquareSlash,
+  X,
+} from "lucide-react";
 import { asPerm, PERMS, permName, permOf, SCHEDULE_PERMS, type Perm } from "@/lib/permissions";
 import { DropdownMenu } from "radix-ui";
 import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
@@ -222,7 +234,17 @@ const NO_QUEUE: Queued[] = [];
 
 // The conversation's queued messages, above the bar, first to be sent at the top. While the agent is free and no
 // message is being edited, the first one is sent.
-function QueueList({ queueKey, busy, off, now }: { queueKey: string; busy: boolean; off: boolean; now: (text: string, spoken?: boolean) => void }) {
+function QueueList({
+  queueKey,
+  busy,
+  off,
+  now,
+}: {
+  queueKey: string;
+  busy: boolean;
+  off: boolean;
+  now: (text: string, spoken?: boolean) => void;
+}) {
   const list = useQueue((s) => s.lists[queueKey] ?? NO_QUEUE);
   const editing = useQueue((s) => s.editing[queueKey] ?? null);
   const latest = useRef(now);
@@ -360,7 +382,14 @@ function QueueRow({
         </Button>
       </Tip>
       <Tip label="Remove">
-        <Button size="act" variant="ghost" aria-label="Remove" className="mt-0.5" onMouseDown={(e) => e.preventDefault()} onClick={onDrop}>
+        <Button
+          size="act"
+          variant="ghost"
+          aria-label="Remove"
+          className="mt-0.5"
+          onMouseDown={(e) => e.preventDefault()}
+          onClick={onDrop}
+        >
           <X />
         </Button>
       </Tip>
@@ -389,7 +418,13 @@ function syncScroll(t: HTMLTextAreaElement) {
 
 // The message drawn under the see-through textarea, with its Markdown shown (lib/mdinput.ts). It has the textarea's
 // box, font and wrapping, so each letter sits under the one typed.
-const Backdrop = memo(function Backdrop({ text, box }: { text: string; box: React.RefObject<HTMLTextAreaElement | null> }) {
+const Backdrop = memo(function Backdrop({
+  text,
+  box,
+}: {
+  text: string;
+  box: React.RefObject<HTMLTextAreaElement | null>;
+}) {
   const lines = useMemo(() => mdLines(text), [text]);
   useLayoutEffect(() => {
     if (box.current) syncScroll(box.current);
@@ -404,7 +439,13 @@ const Backdrop = memo(function Backdrop({ text, box }: { text: string; box: Reac
           {i > 0 && "\n"}
           {toks.map(([t, cls], j) =>
             cls ? (
-              <span key={j} className={cls.split(" ").map((c) => `md-${c}`).join(" ")}>
+              <span
+                key={j}
+                className={cls
+                  .split(" ")
+                  .map((c) => `md-${c}`)
+                  .join(" ")}
+              >
                 {t}
               </span>
             ) : (
@@ -419,7 +460,17 @@ const Backdrop = memo(function Backdrop({ text, box }: { text: string; box: Reac
 });
 
 // The plus at the start of the bar: add a file (starts an `@`) or pick a command or skill (starts a `/`).
-function PlusMenu({ menu, box, off, draft }: { menu: Suggest; box: React.RefObject<HTMLTextAreaElement | null>; off: boolean; draft: string }) {
+function PlusMenu({
+  menu,
+  box,
+  off,
+  draft,
+}: {
+  menu: Suggest;
+  box: React.RefObject<HTMLTextAreaElement | null>;
+  off: boolean;
+  draft: string;
+}) {
   const file = () => {
     const t = box.current;
     const at = t && document.activeElement === t ? (t.selectionStart ?? draft.length) : draft.length;
@@ -498,7 +549,10 @@ function PermissionPicker({ side }: { side?: SideBox }) {
       </Tip>
       <MenuContent align="end" className={bot ? "w-[270px]" : "w-[320px]"}>
         <MenuHeading>Permissions for this session</MenuHeading>
-        <DropdownMenu.RadioGroup value={value} onValueChange={(v) => (side ? side.setPerm(asPerm(v)) : void setPermission(asPerm(v)))}>
+        <DropdownMenu.RadioGroup
+          value={value}
+          onValueChange={(v) => (side ? side.setPerm(asPerm(v)) : void setPermission(asPerm(v)))}
+        >
           {(bot ? SCHEDULE_PERMS : PERMS).map((m) => (
             <DropdownMenu.RadioItem
               key={m.value}
@@ -507,7 +561,9 @@ function PermissionPicker({ side }: { side?: SideBox }) {
             >
               <m.icon />
               <span className="flex min-w-0 flex-col gap-0.5">
-                <span className="font-[450] group-data-[state=checked]:font-semibold">{permName(m.value, bot, true)}</span>
+                <span className="font-[450] group-data-[state=checked]:font-semibold">
+                  {permName(m.value, bot, true)}
+                </span>
                 {bot ? null : <span className="text-[12px] leading-snug text-text-3">{m.help}</span>}
               </span>
               <DropdownMenu.ItemIndicator className="absolute right-2.5 top-[13px] size-1.5 rounded-full bg-text" />

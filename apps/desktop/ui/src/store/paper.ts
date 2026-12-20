@@ -44,7 +44,15 @@ interface PaperState {
   tectonic: boolean | null; // whether Tectonic is downloaded yet
 }
 
-export const usePaper = create<PaperState>(() => ({ mode: {}, builds: {}, building: {}, errors: {}, existing: {}, cites: null, tectonic: null }));
+export const usePaper = create<PaperState>(() => ({
+  mode: {},
+  builds: {},
+  building: {},
+  errors: {},
+  existing: {},
+  cites: null,
+  tectonic: null,
+}));
 const set = usePaper.setState;
 const get = usePaper.getState;
 
@@ -101,9 +109,13 @@ export async function findExisting(key: string, root: number, path: string) {
   const dir = path.includes("/") ? path.slice(0, path.lastIndexOf("/")) : "";
   const pdf = path.replace(/\.tex$/i, ".pdf");
   try {
-    const r = await invoke<{ entries?: { name: string; kind: string }[] }>("files", { action: "list", args: { root, path: dir } });
+    const r = await invoke<{ entries?: { name: string; kind: string }[] }>("files", {
+      action: "list",
+      args: { root, path: dir },
+    });
     const name = pdf.split("/").pop();
-    if ((r.entries || []).some((e) => e.name === name && e.kind === "file")) set((s) => ({ existing: { ...s.existing, [key]: pdf } }));
+    if ((r.entries || []).some((e) => e.name === name && e.kind === "file"))
+      set((s) => ({ existing: { ...s.existing, [key]: pdf } }));
   } catch {
     // No listing: the preview waits for a build.
   }
@@ -112,7 +124,8 @@ export async function findExisting(key: string, root: number, path: string) {
 // When the last build was, as the bar says it: "Built 3 s ago · 1 warning".
 export function buildLine(b: Build, now: number): string {
   const ago = Math.max(0, Math.round(now / 1000 - b.at));
-  const when = ago < 60 ? `${ago} s ago` : ago < 3600 ? `${Math.round(ago / 60)} min ago` : `${Math.round(ago / 3600)} h ago`;
+  const when =
+    ago < 60 ? `${ago} s ago` : ago < 3600 ? `${Math.round(ago / 60)} min ago` : `${Math.round(ago / 3600)} h ago`;
   const rest = b.summary.split(" · ").slice(1);
   return [b.ok ? `Built ${when}` : `Build failed ${when}`, ...rest].join(" · ");
 }

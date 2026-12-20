@@ -38,12 +38,19 @@ const TABS: Kept<Tabs> = {
   fallback: { order: [], active: null },
   read: (raw) => {
     const v = (raw && typeof raw === "object" ? raw : {}) as Partial<Record<keyof Tabs, unknown>>;
-    return { order: Array.isArray(v.order) ? v.order.filter((x: unknown): x is string => typeof x === "string") : [], active: typeof v.active === "string" ? v.active : null };
+    return {
+      order: Array.isArray(v.order) ? v.order.filter((x: unknown): x is string => typeof x === "string") : [],
+      active: typeof v.active === "string" ? v.active : null,
+    };
   },
 };
 // A workbench just installed from Settings, whose first view shows when its session starts again. Plain text before
 // values had versions.
-const SHOW: Kept<string | null> = { key: "leeway-workbench-show", fallback: null, read: (raw) => (typeof raw === "string" && raw ? raw : null) };
+const SHOW: Kept<string | null> = {
+  key: "leeway-workbench-show",
+  fallback: null,
+  read: (raw) => (typeof raw === "string" && raw ? raw : null),
+};
 
 export function showAfterInstall(name: string) {
   save(SHOW, name);
@@ -126,7 +133,13 @@ export const APP_BENCH: WorkbenchInfo = {
     { id: "browser", title: "Browser", view: "browser" },
   ],
 };
-const appKinds: ViewKind[] = APP_BENCH.panels.map((p) => ({ id: `p:/${p.id}`, workbench: APP_BENCH, panel: p, title: p.title, view: p.view }));
+const appKinds: ViewKind[] = APP_BENCH.panels.map((p) => ({
+  id: `p:/${p.id}`,
+  workbench: APP_BENCH,
+  panel: p,
+  title: p.title,
+  view: p.view,
+}));
 
 // What a session's panel offers: the app's Files, Artifacts, Terminal and (in a project's chat) Scheduled tasks and
 // Browser, then its workbench's views. A bot's chat has the bot's tasks, grouped by where they stand, and its routines,
@@ -143,9 +156,13 @@ export function viewKinds(session: WorkbenchInfo[]): ViewKind[] {
   const inProject = !!app.projectId;
   const bot = isBotChat(app.sessionId, app.projectId);
   const browser = !!useBrowser.getState().owner && useBrowser.getState().enabled;
-  const shown = appKinds.filter((k) => (bot || !isBotView(k.view)) && (inProject || k.view !== "schedules") && (browser || k.view !== "browser"));
+  const shown = appKinds.filter(
+    (k) => (bot || !isBotView(k.view)) && (inProject || k.view !== "schedules") && (browser || k.view !== "browser"),
+  );
   if (!bot) return [...shown, ...benchKinds(session)];
-  const ordered = shown.filter((k) => BOT_ORDER.includes(k.view)).sort((a, b) => BOT_ORDER.indexOf(a.view) - BOT_ORDER.indexOf(b.view));
+  const ordered = shown
+    .filter((k) => BOT_ORDER.includes(k.view))
+    .sort((a, b) => BOT_ORDER.indexOf(a.view) - BOT_ORDER.indexOf(b.view));
   return [...ordered, ...benchKinds(session)];
 }
 
@@ -179,8 +196,21 @@ export type Tab =
 
 // The tabs as they stand: the ones opened that still exist, then any file or terminal opened some other way (a
 // terminal the backend still had after a reload).
-export function tabsOf(order: string[], session: WorkbenchInfo[], docs: Doc[], terms: TerminalInfo[], arts: Artifact[], pages: BrowserTab[] = [], papers: Paper[] = [], exps: Experiment[] = []): Tab[] {
-  const kinds = new Map(viewKinds(session).filter((k) => k.view !== "terminal" && k.view !== "browser").map((k) => [k.id, k]));
+export function tabsOf(
+  order: string[],
+  session: WorkbenchInfo[],
+  docs: Doc[],
+  terms: TerminalInfo[],
+  arts: Artifact[],
+  pages: BrowserTab[] = [],
+  papers: Paper[] = [],
+  exps: Experiment[] = [],
+): Tab[] {
+  const kinds = new Map(
+    viewKinds(session)
+      .filter((k) => k.view !== "terminal" && k.view !== "browser")
+      .map((k) => [k.id, k]),
+  );
   const pageMap = new Map(pages.map((t) => [`b:${t.id}`, t]));
   const docMap = new Map(docs.filter((d) => d.tab).map((d) => [`f:${d.key}`, d]));
   const termMap = new Map(terms.map((t) => [`t:${t.id}`, t]));
@@ -214,9 +244,9 @@ export function tabsOf(order: string[], session: WorkbenchInfo[], docs: Doc[], t
   // A bot's chat always has its tasks, first.
   if (kinds.has(BOT_TASKS)) add(BOT_TASKS);
   order.forEach(add);
-  docMap.forEach((_, id) => add(id));
-  termMap.forEach((_, id) => add(id));
-  pageMap.forEach((_, id) => add(id));
+  for (const id of docMap.keys()) add(id);
+  for (const id of termMap.keys()) add(id);
+  for (const id of pageMap.keys()) add(id);
   return out;
 }
 
@@ -241,11 +271,21 @@ export function usePanelTabs(): { tabs: Tab[]; active: Tab | null } {
 function currentTabs() {
   const a = useArt.getState();
   const b = useBrowser.getState();
-  return tabsOf(get().order, get().session, useFiles.getState().docs, useTerm.getState().list, [...a.list, ...a.others], b.list, useLib.getState().papers || [], useXp.getState().list || []);
+  return tabsOf(
+    get().order,
+    get().session,
+    useFiles.getState().docs,
+    useTerm.getState().list,
+    [...a.list, ...a.others],
+    b.list,
+    useLib.getState().papers || [],
+    useXp.getState().list || [],
+  );
 }
 
 // The tab shown: the one picked, or in a bot's chat its tasks, or the last one.
-const pickActive = (tabs: Tab[], id: string | null) => tabs.find((t) => t.id === id) || tabs.find((t) => t.id === BOT_TASKS) || tabs[tabs.length - 1] || null;
+const pickActive = (tabs: Tab[], id: string | null) =>
+  tabs.find((t) => t.id === id) || tabs.find((t) => t.id === BOT_TASKS) || tabs[tabs.length - 1] || null;
 
 function activeTab(): Tab | null {
   return pickActive(currentTabs(), get().active);
@@ -412,7 +452,9 @@ export async function openTerminalTab(fresh = false) {
   const list = useTerm.getState().list;
   if (!fresh && list.length) {
     const open = currentTabs().filter((t) => t.kind === "terminal");
-    return showTab(open.find((t) => t.id === get().active)?.id || open[open.length - 1]?.id || `t:${list[list.length - 1].id}`);
+    return showTab(
+      open.find((t) => t.id === get().active)?.id || open[open.length - 1]?.id || `t:${list[list.length - 1].id}`,
+    );
   }
   const t = await openTerminal(useApp.getState().projectId);
   if (t) showTab(`t:${t.id}`);
@@ -484,12 +526,32 @@ const panelShown = () => useApp.getState().right === "workbench";
 
 // Views the app fills itself, from its own commands (`ViewKind::app_drawn` in the leeway-workbench crate): the
 // backend has nothing to run for their panels.
-export const APP_VIEWS = ["bot-tasks", "bot-routines", "bot-memory", "bot-artifacts", "files", "artifacts", "review", "terminal", "schedules", "browser", "library", "experiments", "engagement", "assessments", "reports", "vulns", "edit", "media", "exports"];
+export const APP_VIEWS = [
+  "bot-tasks",
+  "bot-routines",
+  "bot-memory",
+  "bot-artifacts",
+  "files",
+  "artifacts",
+  "review",
+  "terminal",
+  "schedules",
+  "browser",
+  "library",
+  "experiments",
+  "engagement",
+  "assessments",
+  "reports",
+  "vulns",
+  "edit",
+  "media",
+  "exports",
+];
 
 // The workbench panels the shown tab draws: one, or every panel of a stacked workbench.
 function shownPanels(): { w: WorkbenchInfo; panels: PanelInfo[] } | null {
   const t = activeTab();
-  if (!t || t.kind !== "panel") return null;
+  if (t?.kind !== "panel") return null;
   const w = t.view.workbench;
   return { w, panels: t.view.panel ? [t.view.panel] : w.panels };
 }
@@ -500,7 +562,9 @@ export async function refreshPanels() {
   // The library: its view or a paper's tab shows, or a paper's tab waits for the list to show.
   const t0 = activeTab();
   const shows = (view: string, tab?: string) =>
-    (!!tab && get().order.some((id) => id.startsWith(tab))) || (t0?.kind === "panel" && (t0.view.view === view || (!t0.view.panel && t0.view.workbench.panels.some((p) => p.view === view))));
+    (!!tab && get().order.some((id) => id.startsWith(tab))) ||
+    (t0?.kind === "panel" &&
+      (t0.view.view === view || (!t0.view.panel && t0.view.workbench.panels.some((p) => p.view === view))));
   if (shows("library", "l:")) void loadLibrary();
   // The experiments: their view or an experiment's tab shows (its page is read again when its version changes).
   if (shows("experiments", "x:")) void loadExperiments();
@@ -564,10 +628,13 @@ function schedulePoll() {
   const app = useApp.getState();
   const polls = (cur?.panels || []).map((p) => p.poll_s || 0).filter((n) => n > 0);
   if (!cur || !panelShown() || !app.busy || !polls.length) return;
-  timer = window.setInterval(() => {
-    if (!useApp.getState().busy || !panelShown()) return schedulePoll();
-    void refreshPanels();
-  }, Math.max(1, Math.min(...polls)) * 1000);
+  timer = window.setInterval(
+    () => {
+      if (!useApp.getState().busy || !panelShown()) return schedulePoll();
+      void refreshPanels();
+    },
+    Math.max(1, Math.min(...polls)) * 1000,
+  );
 }
 
 let started = false;

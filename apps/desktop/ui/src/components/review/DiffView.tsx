@@ -15,7 +15,11 @@ export function langOf(path: string): string {
   if (/^(Makefile|makefile|GNUmakefile)$/.test(name)) return "make";
   if (name === "Dockerfile") return "dockerfile";
   const ext = name.includes(".") ? name.split(".").pop()!.toLowerCase() : "";
-  return ({ mts: "ts", cts: "ts", pyi: "py", hh: "hpp", cxx: "cpp", bash: "sh", jsonl: "json" } as Record<string, string>)[ext] || ext;
+  return (
+    ({ mts: "ts", cts: "ts", pyi: "py", hh: "hpp", cxx: "cpp", bash: "sh", jsonl: "json" } as Record<string, string>)[
+      ext
+    ] || ext
+  );
 }
 
 // The unchanged lines a hunk leaves out before it (between the previous hunk and this one).
@@ -63,13 +67,26 @@ export function DiffView({ diff, layout, ctx, whole, onShowAll, nowrap, words, f
   }, [diff, words]);
   const marks: Marks = { words: wordMap, find: (find || "").trim().toLowerCase() };
   if (diff.binary) return <Note>This is a binary file, so there are no lines to show.</Note>;
-  if (!diff.hunks.length) return <Note>{diff.old_path ? "Renamed without changes to its content." : "No changes to the content (only the file's mode or kind changed)."}</Note>;
+  if (!diff.hunks.length)
+    return (
+      <Note>
+        {diff.old_path
+          ? "Renamed without changes to its content."
+          : "No changes to the content (only the file's mode or kind changed)."}
+      </Note>
+    );
   const gutter = addons.filter((a) => a.gutter);
   const split = layout === "split";
   const cols = split ? 4 + (gutter.length ? 2 : 0) : 3 + (gutter.length ? 1 : 0);
   return (
     <div className="review-diff overflow-x-auto">
-      <table className={cn(nowrap ? "w-max min-w-full" : "w-full", "border-collapse font-code text-[var(--size-code)] leading-[1.55]", split && !nowrap && "table-fixed")}>
+      <table
+        className={cn(
+          nowrap ? "w-max min-w-full" : "w-full",
+          "border-collapse font-code text-[var(--size-code)] leading-[1.55]",
+          split && !nowrap && "table-fixed",
+        )}
+      >
         {split && (
           <colgroup>
             <col className="w-[52px]" />
@@ -89,7 +106,11 @@ export function DiffView({ diff, layout, ctx, whole, onShowAll, nowrap, words, f
                   <tr className="review-hunk">
                     <td colSpan={cols} className="px-3 py-1 font-ui text-[12px] text-text-3">
                       {hidden > 0 && (
-                        <button type="button" className="mr-3 underline decoration-border-strong underline-offset-2 hover:text-text" onClick={onShowAll}>
+                        <button
+                          type="button"
+                          className="mr-3 underline decoration-border-strong underline-offset-2 hover:text-text"
+                          onClick={onShowAll}
+                        >
                           {hidden} unchanged line{hidden === 1 ? "" : "s"} hidden
                         </button>
                       )}
@@ -98,9 +119,32 @@ export function DiffView({ diff, layout, ctx, whole, onShowAll, nowrap, words, f
                   </tr>
                 )}
                 {split ? (
-                  <SplitRows hunk={h} path={diff.path} lang={lang} ctx={ctx} addons={addons} gutter={gutter} cols={cols} nowrap={nowrap} marks={marks} />
+                  <SplitRows
+                    hunk={h}
+                    path={diff.path}
+                    lang={lang}
+                    ctx={ctx}
+                    addons={addons}
+                    gutter={gutter}
+                    cols={cols}
+                    nowrap={nowrap}
+                    marks={marks}
+                  />
                 ) : (
-                  h.lines.map((l, j) => <UnifiedRow key={j} l={l} path={diff.path} lang={lang} ctx={ctx} addons={addons} gutter={gutter} cols={cols} nowrap={nowrap} marks={marks} />)
+                  h.lines.map((l, j) => (
+                    <UnifiedRow
+                      key={j}
+                      l={l}
+                      path={diff.path}
+                      lang={lang}
+                      ctx={ctx}
+                      addons={addons}
+                      gutter={gutter}
+                      cols={cols}
+                      nowrap={nowrap}
+                      marks={marks}
+                    />
+                  ))
                 )}
               </Fragment>
             );
@@ -112,7 +156,9 @@ export function DiffView({ diff, layout, ctx, whole, onShowAll, nowrap, words, f
   );
 }
 
-const Note = ({ children }: { children: ReactNode }) => <p className="m-0 px-3 py-2.5 text-[12.5px] text-text-3">{children}</p>;
+const Note = ({ children }: { children: ReactNode }) => (
+  <p className="m-0 px-3 py-2.5 text-[12.5px] text-text-3">{children}</p>
+);
 
 const sign = (k: DiffLine["kind"]) => (k === "add" ? "+" : k === "del" ? "−" : " ");
 const rowTone = (k: DiffLine["kind"] | "empty") =>
@@ -122,7 +168,17 @@ function Num({ n }: { n?: number }) {
   return <td className="review-num select-none px-2 text-right align-top text-[0.92em] text-text-3">{n ?? ""}</td>;
 }
 
-function GutterCell({ a, l, ctx, gutter }: { a: LineAnchor | null; l: DiffLine | null; ctx: ReviewContext; gutter: ReviewAddon[] }) {
+function GutterCell({
+  a,
+  l,
+  ctx,
+  gutter,
+}: {
+  a: LineAnchor | null;
+  l: DiffLine | null;
+  ctx: ReviewContext;
+  gutter: ReviewAddon[];
+}) {
   if (!gutter.length) return null;
   return (
     <td className="review-gutter w-[22px] select-none p-0 align-top">
@@ -150,7 +206,15 @@ function Code({ l, lang, pieces }: { l: DiffLine; lang: string; pieces?: Piece[]
   return (
     <>
       {pieces
-        ? pieces.map((p, i) => (p.changed ? <span key={i} className="review-word">{highlight(p.text, lang)}</span> : <Fragment key={i}>{highlight(p.text, lang)}</Fragment>))
+        ? pieces.map((p, i) =>
+            p.changed ? (
+              <span key={i} className="review-word">
+                {highlight(p.text, lang)}
+              </span>
+            ) : (
+              <Fragment key={i}>{highlight(p.text, lang)}</Fragment>
+            ),
+          )
         : l.text
           ? highlight(l.text, lang)
           : " "}
@@ -163,7 +227,19 @@ function Code({ l, lang, pieces }: { l: DiffLine; lang: string; pieces?: Piece[]
   );
 }
 
-function Below({ a, l, ctx, addons, cols }: { a: LineAnchor; l: DiffLine; ctx: ReviewContext; addons: ReviewAddon[]; cols: number }) {
+function Below({
+  a,
+  l,
+  ctx,
+  addons,
+  cols,
+}: {
+  a: LineAnchor;
+  l: DiffLine;
+  ctx: ReviewContext;
+  addons: ReviewAddon[];
+  cols: number;
+}) {
   const parts = addons
     .map((x) => ({ id: x.id, node: x.belowLine?.(a, ctx, l) }))
     .filter((x) => x.node != null && x.node !== false)
@@ -190,17 +266,26 @@ interface RowProps {
   marks: Marks;
 }
 
-const matches = (l: DiffLine | null, m: Marks) => (m.find && l && l.text.toLowerCase().includes(m.find) ? "" : undefined);
+const matches = (l: DiffLine | null, m: Marks) => (m.find && l?.text.toLowerCase().includes(m.find) ? "" : undefined);
 
 function UnifiedRow({ l, path, lang, ctx, addons, gutter, cols, nowrap, marks }: RowProps) {
   const a = anchorOf(path, l);
   return (
     <>
-      <tr className={cn("review-line group/line", rowTone(l.kind))} data-anchor={anchorKey(a)} data-match={matches(l, marks)}>
+      <tr
+        className={cn("review-line group/line", rowTone(l.kind))}
+        data-anchor={anchorKey(a)}
+        data-match={matches(l, marks)}
+      >
         <Num n={l.old} />
         <Num n={l.new} />
         <GutterCell a={a} l={l} ctx={ctx} gutter={gutter} />
-        <td className={cn("review-code pr-3 align-top", nowrap ? "whitespace-pre" : "whitespace-pre-wrap pl-[1.4em] -indent-[1.4em] [overflow-wrap:anywhere]")}>
+        <td
+          className={cn(
+            "review-code pr-3 align-top",
+            nowrap ? "whitespace-pre" : "whitespace-pre-wrap pl-[1.4em] -indent-[1.4em] [overflow-wrap:anywhere]",
+          )}
+        >
           <span className="review-sign inline-block w-[1.4em] select-none indent-0 text-center">{sign(l.kind)}</span>
           <Code l={l} lang={lang} pieces={marks.words.get(l)} />
         </td>
@@ -230,12 +315,26 @@ export function pairLines(lines: DiffLine[]): [DiffLine | null, DiffLine | null]
   return rows;
 }
 
-function SplitRows({ hunk, path, lang, ctx, addons, gutter, cols, nowrap, marks }: Omit<RowProps, "l"> & { hunk: Hunk }) {
+function SplitRows({
+  hunk,
+  path,
+  lang,
+  ctx,
+  addons,
+  gutter,
+  cols,
+  nowrap,
+  marks,
+}: Omit<RowProps, "l"> & { hunk: Hunk }) {
   const wrap = nowrap ? "whitespace-pre" : "whitespace-pre-wrap [overflow-wrap:anywhere]";
   return (
     <>
       {pairLines(hunk.lines).map(([left, right], i) => {
-        const la = left ? (left.kind === "context" ? { path, side: "old" as const, line: left.old ?? 0, other: left.new } : anchorOf(path, left)) : null;
+        const la = left
+          ? left.kind === "context"
+            ? { path, side: "old" as const, line: left.old ?? 0, other: left.new }
+            : anchorOf(path, left)
+          : null;
         const ra = right ? anchorOf(path, right) : null;
         const leftKind = left ? (left.kind === "context" ? "context" : "del") : "empty";
         const rightKind = right ? (right.kind === "context" ? "context" : "add") : "empty";
@@ -244,12 +343,18 @@ function SplitRows({ hunk, path, lang, ctx, addons, gutter, cols, nowrap, marks 
             <tr className="review-line group/line" data-match={matches(left, marks) ?? matches(right, marks)}>
               <Num n={left?.old} />
               <GutterCell a={la} l={left} ctx={ctx} gutter={gutter} />
-              <td className={cn("review-code border-r border-border pl-3 pr-2 align-top", wrap, rowTone(leftKind))} data-anchor={la ? anchorKey(la) : undefined}>
+              <td
+                className={cn("review-code border-r border-border pl-3 pr-2 align-top", wrap, rowTone(leftKind))}
+                data-anchor={la ? anchorKey(la) : undefined}
+              >
                 {left && <Code l={left} lang={lang} pieces={marks.words.get(left)} />}
               </td>
               <Num n={right?.new} />
               <GutterCell a={ra} l={right} ctx={ctx} gutter={gutter} />
-              <td className={cn("review-code pl-3 pr-2 align-top", wrap, rowTone(rightKind))} data-anchor={ra ? anchorKey(ra) : undefined}>
+              <td
+                className={cn("review-code pl-3 pr-2 align-top", wrap, rowTone(rightKind))}
+                data-anchor={ra ? anchorKey(ra) : undefined}
+              >
                 {right && <Code l={right} lang={lang} pieces={marks.words.get(right)} />}
               </td>
             </tr>

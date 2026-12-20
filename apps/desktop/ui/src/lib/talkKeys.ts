@@ -13,12 +13,16 @@ interface Keys {
 
 // "Cmd" and "Ctrl" read as CmdOrCtrl on the system that has it as its main key, so a saved shortcut means the same keys.
 function parse(acc: string, mac: boolean): Keys | null {
-  const parts = acc.split("+").map((p) => p.trim()).filter(Boolean);
+  const parts = acc
+    .split("+")
+    .map((p) => p.trim())
+    .filter(Boolean);
   if (!parts.length) return null;
   const mods = new Set<Mod>();
   for (const p of parts.slice(0, -1)) {
     const m = p.toLowerCase();
-    if (m === "cmdorctrl" || m === "commandorcontrol" || m === "cmdorcontrol" || m === "commandorctrl") mods.add("CmdOrCtrl");
+    if (m === "cmdorctrl" || m === "commandorcontrol" || m === "cmdorcontrol" || m === "commandorctrl")
+      mods.add("CmdOrCtrl");
     else if (m === "cmd" || m === "command" || m === "meta" || m === "super") mods.add(mac ? "CmdOrCtrl" : "Super");
     else if (m === "ctrl" || m === "control") mods.add(mac ? "Ctrl" : "CmdOrCtrl");
     else if (m === "alt" || m === "option") mods.add("Alt");
@@ -50,11 +54,31 @@ function keyOf(e: KeyboardEvent): string | null {
   if (m) return m[1];
   if (/^F([1-9]|1\d|2[0-4])$/.test(c)) return c;
   const named: Record<string, string> = {
-    Space: "Space", Enter: "Enter", Tab: "Tab", Escape: "Escape", Backspace: "Backspace", Delete: "Delete",
-    ArrowUp: "Up", ArrowDown: "Down", ArrowLeft: "Left", ArrowRight: "Right", Home: "Home", End: "End",
-    PageUp: "PageUp", PageDown: "PageDown", Backquote: "Backquote", Minus: "Minus", Equal: "Equal", Comma: "Comma",
-    Period: "Period", Slash: "Slash", Semicolon: "Semicolon", Quote: "Quote", BracketLeft: "BracketLeft",
-    BracketRight: "BracketRight", Backslash: "Backslash",
+    Space: "Space",
+    Enter: "Enter",
+    Tab: "Tab",
+    Escape: "Escape",
+    Backspace: "Backspace",
+    Delete: "Delete",
+    ArrowUp: "Up",
+    ArrowDown: "Down",
+    ArrowLeft: "Left",
+    ArrowRight: "Right",
+    Home: "Home",
+    End: "End",
+    PageUp: "PageUp",
+    PageDown: "PageDown",
+    Backquote: "Backquote",
+    Minus: "Minus",
+    Equal: "Equal",
+    Comma: "Comma",
+    Period: "Period",
+    Slash: "Slash",
+    Semicolon: "Semicolon",
+    Quote: "Quote",
+    BracketLeft: "BracketLeft",
+    BracketRight: "BracketRight",
+    Backslash: "Backslash",
   };
   return named[c] ?? null;
 }
@@ -72,9 +96,29 @@ export function shortcutFrom(e: KeyboardEvent, mac: boolean): string | null {
 }
 
 const SHOWN: Record<string, string> = {
-  Space: "Space", Enter: "↩", Tab: "⇥", Escape: "Esc", Backspace: "⌫", Delete: "⌦", Up: "↑", Down: "↓", Left: "←",
-  Right: "→", Backquote: "`", Minus: "-", Equal: "=", Comma: ",", Period: ".", Slash: "/", Semicolon: ";", Quote: "'",
-  BracketLeft: "[", BracketRight: "]", Backslash: "\\", PageUp: "Page Up", PageDown: "Page Down",
+  Space: "Space",
+  Enter: "↩",
+  Tab: "⇥",
+  Escape: "Esc",
+  Backspace: "⌫",
+  Delete: "⌦",
+  Up: "↑",
+  Down: "↓",
+  Left: "←",
+  Right: "→",
+  Backquote: "`",
+  Minus: "-",
+  Equal: "=",
+  Comma: ",",
+  Period: ".",
+  Slash: "/",
+  Semicolon: ";",
+  Quote: "'",
+  BracketLeft: "[",
+  BracketRight: "]",
+  Backslash: "\\",
+  PageUp: "Page Up",
+  PageDown: "Page Down",
 };
 
 // The shortcut's keys one by one, as the system shows them: ["⇧", "⌘", "L"] on a Mac, ["Ctrl", "Shift", "L"] elsewhere.
@@ -83,10 +127,20 @@ export function shortcutKeys(acc: string, mac: boolean): string[] {
   if (!k) return [];
   const key = SHOWN[k.key] ?? (k.key.length === 1 ? k.key.toUpperCase() : k.key);
   if (mac) {
-    const sym: [Mod, string][] = [["Ctrl", "⌃"], ["Alt", "⌥"], ["Shift", "⇧"], ["CmdOrCtrl", "⌘"]];
+    const sym: [Mod, string][] = [
+      ["Ctrl", "⌃"],
+      ["Alt", "⌥"],
+      ["Shift", "⇧"],
+      ["CmdOrCtrl", "⌘"],
+    ];
     return [...sym.filter(([m]) => k.mods.has(m)).map(([, s]) => s), key];
   }
-  const word: [Mod, string][] = [["CmdOrCtrl", "Ctrl"], ["Super", "Win"], ["Alt", "Alt"], ["Shift", "Shift"]];
+  const word: [Mod, string][] = [
+    ["CmdOrCtrl", "Ctrl"],
+    ["Super", "Win"],
+    ["Alt", "Alt"],
+    ["Shift", "Shift"],
+  ];
   return [...word.filter(([m]) => k.mods.has(m)).map(([, s]) => s), key];
 }
 
@@ -126,9 +180,22 @@ const SYSTEM_OTHER: [string, string][] = [
 ];
 // Every app's own: a shortcut taken from anywhere would stop them working in other apps.
 const APPS: [string, string][] = [
-  ["C", "Copy"], ["V", "Paste"], ["X", "Cut"], ["Z", "Undo"], ["A", "Select All"], ["S", "Save"], ["Q", "Quit"],
-  ["W", "Close"], ["H", "Hide"], ["M", "Minimise"], ["N", "New"], ["T", "New Tab"], ["F", "Find"], ["P", "Print"],
-  ["O", "Open"], ["Shift+Z", "Redo"],
+  ["C", "Copy"],
+  ["V", "Paste"],
+  ["X", "Cut"],
+  ["Z", "Undo"],
+  ["A", "Select All"],
+  ["S", "Save"],
+  ["Q", "Quit"],
+  ["W", "Close"],
+  ["H", "Hide"],
+  ["M", "Minimise"],
+  ["N", "New"],
+  ["T", "New Tab"],
+  ["F", "Find"],
+  ["P", "Print"],
+  ["O", "Open"],
+  ["Shift+Z", "Redo"],
 ].map(([k, what]) => [`CmdOrCtrl+${k}`, what]);
 // Leeway's own window keys (App.tsx, lib/shortcuts.ts).
 const LEEWAY: string[] = [

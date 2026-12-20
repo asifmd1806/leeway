@@ -57,7 +57,8 @@ export const useSec = create<Sec>(() => ({ engagement: null, project: "", error:
 
 const project = () => useApp.getState().projectId || "";
 
-const sec = <T>(action: string, args: Record<string, unknown> = {}) => invoke<T>("security", { action, args: { project: project(), ...args } });
+const sec = <T>(action: string, args: Record<string, unknown> = {}) =>
+  invoke<T>("security", { action, args: { project: project(), ...args } });
 
 let gen = 0;
 export async function loadEngagement() {
@@ -82,7 +83,8 @@ export async function saveEngagement(e: Engagement, version: number) {
 }
 
 // Whether nothing has been filled in yet.
-export const blank = (e: Engagement) => !e.name && !e.client && !e.targets.length && !e.scope && !e.allowed.length && !e.not_allowed.length && !e.rules;
+export const blank = (e: Engagement) =>
+  !e.name && !e.client && !e.targets.length && !e.scope && !e.allowed.length && !e.not_allowed.length && !e.rules;
 
 // ---- assessments ----------------------------------------------------------------------------------------------------
 // The project's assessment and finding files (assessments/ and assessments/findings/ in its folder), which the agent
@@ -206,7 +208,10 @@ export async function loadReports() {
 
 const keep = (pr: string, r: Report) => {
   if (useRep.getState().project !== pr) return;
-  useRep.setState((s) => ({ pages: { ...s.pages, [r.id]: r }, list: s.list?.map((b) => (b.id === r.id ? { ...b, ...r } : b)) || s.list }));
+  useRep.setState((s) => ({
+    pages: { ...s.pages, [r.id]: r },
+    list: s.list?.map((b) => (b.id === r.id ? { ...b, ...r } : b)) || s.list,
+  }));
 };
 
 export async function loadReport(id: string) {
@@ -320,11 +325,20 @@ type Vul = {
   error: string | null;
 };
 
-export const useVul = create<Vul>(() => ({ status: null, products: [], empty: false, found: null, searching: false, error: null }));
+export const useVul = create<Vul>(() => ({
+  status: null,
+  products: [],
+  empty: false,
+  found: null,
+  searching: false,
+  error: null,
+}));
 
 export async function loadVulnStatus() {
   try {
-    const r = await sec<{ status: VulnStatus; products: { key: string; count: number }[]; empty: boolean }>("vulns_status");
+    const r = await sec<{ status: VulnStatus; products: { key: string; count: number }[]; empty: boolean }>(
+      "vulns_status",
+    );
     useVul.setState({ status: r.status, products: r.products, empty: r.empty, error: null });
   } catch (e) {
     useVul.setState({ error: String(e) });
@@ -350,7 +364,14 @@ export async function writeVuln(change: VulnChange, add: boolean) {
   const v = await sec<Vuln>("vuln_write", { change, add });
   useVul.setState((s) => ({
     empty: false,
-    found: s.found ? { ...s.found, entries: s.found.entries.some((x) => x.id === v.id) ? s.found.entries.map((x) => (x.id === v.id ? v : x)) : [v, ...s.found.entries] } : { entries: [v], total: 1, products: [] },
+    found: s.found
+      ? {
+          ...s.found,
+          entries: s.found.entries.some((x) => x.id === v.id)
+            ? s.found.entries.map((x) => (x.id === v.id ? v : x))
+            : [v, ...s.found.entries],
+        }
+      : { entries: [v], total: 1, products: [] },
   }));
   return v;
 }
@@ -402,9 +423,11 @@ export interface SbomRow {
 }
 
 // The file's word that a vulnerability doesn't apply.
-export const dismissed = (k: SbomKnown) => ["not_affected", "false_positive", "resolved", "resolved_with_pedigree"].includes(k.state || "");
+export const dismissed = (k: SbomKnown) =>
+  ["not_affected", "false_positive", "resolved", "resolved_with_pedigree"].includes(k.state || "");
 
 export const loadSboms = () => sec<{ sboms: SbomBrief[] }>("sboms").then((r) => r.sboms);
 export const loadSbom = (id: string) => sec<{ sbom: SbomBrief; rows: SbomRow[] }>("sbom", { id });
-export const importSbom = (name: string, text: string) => sec<{ sbom: SbomBrief; added: number; known: number }>("sbom_import", { name, text });
+export const importSbom = (name: string, text: string) =>
+  sec<{ sbom: SbomBrief; added: number; known: number }>("sbom_import", { name, text });
 export const removeSbom = (id: string) => sec<object>("sbom_remove", { id });

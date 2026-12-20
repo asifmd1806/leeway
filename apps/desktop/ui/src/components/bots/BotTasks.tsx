@@ -6,7 +6,25 @@
 //   asks the bot in its chat for a few more.
 // - Scheduled: the bot's routines.
 
-import { ArrowUp, ChevronDown, Circle, CircleCheck, CircleDashed, CircleDot, CircleDotDashed, CircleX, Ellipsis, Lightbulb, ListFilter, Pencil, Plus, Search, Settings, Sparkles, X } from "lucide-react";
+import {
+  ArrowUp,
+  ChevronDown,
+  Circle,
+  CircleCheck,
+  CircleDashed,
+  CircleDot,
+  CircleDotDashed,
+  CircleX,
+  Ellipsis,
+  Lightbulb,
+  ListFilter,
+  Pencil,
+  Plus,
+  Search,
+  Settings,
+  Sparkles,
+  X,
+} from "lucide-react";
 import { Popover } from "radix-ui";
 import { useCallback, useEffect, useMemo, useState, type FormEvent, type ReactNode } from "react";
 import { BotPicture } from "@/components/bots/BotPicture";
@@ -23,7 +41,15 @@ import type { Artifact, Bot, BotPictureValue, ProjectArtifact, SessionThreads, T
 import { call, openBot, refreshProjects, sendText, showPage, useApp, type BotView } from "@/store/app";
 import { invoke } from "@/lib/transport";
 import { useArt } from "@/store/artifacts";
-import { addSuggested, dismissSuggested, refreshSchedules, routineKey, suggestedWhen, useSched, type Suggested } from "@/store/schedules";
+import {
+  addSuggested,
+  dismissSuggested,
+  refreshSchedules,
+  routineKey,
+  suggestedWhen,
+  useSched,
+  type Suggested,
+} from "@/store/schedules";
 import { toast } from "@/store/toast";
 import { openChatTab, setBotTasksView, showBotView, useWb } from "@/store/workbench";
 import { activityLine } from "@/lib/activity";
@@ -46,7 +72,8 @@ const STANDS: Stand[] = [
   { key: "complete", word: "Complete", icon: CircleCheck, tone: "text-text-2", ring: "text-text-3" },
 ];
 const standOf = (t: ThreadInfo): Stand =>
-  STANDS.find((s) => s.key === (t.complete ? "complete" : t.state === "starting" ? "working" : t.state)) || STANDS[STANDS.length - 1];
+  STANDS.find((s) => s.key === (t.complete ? "complete" : t.state === "starting" ? "working" : t.state)) ||
+  STANDS[STANDS.length - 1];
 
 export function BotTasks({ b }: { b: Bot }) {
   const view = useWb((s) => s.botTasks);
@@ -61,7 +88,9 @@ export function BotTasks({ b }: { b: Bot }) {
   useFreshArtifacts(tasks.reduce((n, t) => Math.max(n, t.updated), 0));
   const q = query.trim().toLowerCase();
   const match = (title: string) => !q || title.toLowerCase().includes(q);
-  const shown = tasks.filter((t) => match(t.title || t.id) && (!only.length || only.includes(standOf(t).key))).sort((x, y) => y.updated - x.updated);
+  const shown = tasks
+    .filter((t) => match(t.title || t.id) && (!only.length || only.includes(standOf(t).key)))
+    .sort((x, y) => y.updated - x.updated);
   const open = shown.filter((t) => !t.complete);
   const resolved = shown.filter((t) => t.complete);
   const ideas = (suggested || []).filter((r) => match(r.name));
@@ -69,7 +98,12 @@ export function BotTasks({ b }: { b: Bot }) {
   const toggle = (key: string) => setOnly((o) => (o.includes(key) ? o.filter((k) => k !== key) : [...o, key]));
   return (
     <div className="scroll-hidden flex h-full flex-col overflow-y-auto pb-4" aria-live="polite">
-      <Head b={b} searching={searching} search={() => (setSearching(!searching), setQuery(""))} add={() => (setAdding(true), setBotTasksView("all"))} />
+      <Head
+        b={b}
+        searching={searching}
+        search={() => (setSearching(!searching), setQuery(""))}
+        add={() => (setAdding(true), setBotTasksView("all"))}
+      />
       <div className="flex items-center gap-0.5 px-2 pt-3" role="tablist" aria-label="Tasks">
         {VIEWS.map((v) => (
           <button
@@ -78,7 +112,10 @@ export function BotTasks({ b }: { b: Bot }) {
             role="tab"
             aria-selected={view === v.id}
             onClick={() => setBotTasksView(v.id)}
-            className={cn("rounded-md px-2.5 py-1 text-[13px]", view === v.id ? "bg-surface-2 font-medium text-text" : "text-text-2 hover:text-text")}
+            className={cn(
+              "rounded-md px-2.5 py-1 text-[13px]",
+              view === v.id ? "bg-surface-2 font-medium text-text" : "text-text-2 hover:text-text",
+            )}
           >
             {v.label}
           </button>
@@ -86,7 +123,12 @@ export function BotTasks({ b }: { b: Bot }) {
         {view === "all" && (
           <Menu>
             <MenuTrigger asChild>
-              <Button variant="ghost" size="act" aria-label="Filter" className={cn("ml-auto p-[5px] [&_svg]:size-[15px]", only.length && "text-text")}>
+              <Button
+                variant="ghost"
+                size="act"
+                aria-label="Filter"
+                className={cn("ml-auto p-[5px] [&_svg]:size-[15px]", only.length && "text-text")}
+              >
                 <ListFilter />
               </Button>
             </MenuTrigger>
@@ -166,7 +208,14 @@ function Head({ b, searching, search, add }: { b: Bot; searching: boolean; searc
     <div className="relative flex flex-col items-center px-3 pt-4">
       <span className="absolute right-2 top-2 flex items-center">
         <Tip label="Search">
-          <Button variant="ghost" size="act" aria-label="Search" aria-pressed={searching} className={cn("p-[5px] [&_svg]:size-4", searching && "text-text")} onClick={search}>
+          <Button
+            variant="ghost"
+            size="act"
+            aria-label="Search"
+            aria-pressed={searching}
+            className={cn("p-[5px] [&_svg]:size-4", searching && "text-text")}
+            onClick={search}
+          >
             <Search />
           </Button>
         </Tip>
@@ -224,7 +273,12 @@ function PictureEdit({ b }: { b: Bot }) {
         </Popover.Trigger>
       </span>
       <Popover.Portal>
-        <Popover.Content align="center" sideOffset={6} collisionPadding={8} className="float z-40 max-w-[300px] rounded-md border border-border-strong bg-bg p-2 shadow-pop">
+        <Popover.Content
+          align="center"
+          sideOffset={6}
+          collisionPadding={8}
+          className="float z-40 max-w-[300px] rounded-md border border-border-strong bg-bg p-2 shadow-pop"
+        >
           <PicturePicker name={b.name} value={b.picture} own={own} onChange={(p) => void save(p)} />
         </Popover.Content>
       </Popover.Portal>
@@ -236,7 +290,19 @@ function PictureEdit({ b }: { b: Bot }) {
 const FIRST = 4;
 
 // A group that folds: its name, a dot and its count, a chevron, and a note after (how many need the person).
-function Group({ label, count, note, folded, children }: { label: string; count: number; note?: string; folded?: boolean; children: ReactNode[] }) {
+function Group({
+  label,
+  count,
+  note,
+  folded,
+  children,
+}: {
+  label: string;
+  count: number;
+  note?: string;
+  folded?: boolean;
+  children: ReactNode[];
+}) {
   const [open, setOpen] = useState(!folded);
   const [all, setAll] = useState(false);
   const rows = all ? children : children.slice(0, FIRST);
@@ -244,7 +310,12 @@ function Group({ label, count, note, folded, children }: { label: string; count:
   return (
     <section aria-label={label} className="pt-4">
       <div className="mx-3 mb-1 flex items-center gap-2.5 text-[13.5px]">
-        <button type="button" aria-expanded={open} onClick={() => setOpen(!open)} className="flex items-center gap-1 text-text hover:text-text">
+        <button
+          type="button"
+          aria-expanded={open}
+          onClick={() => setOpen(!open)}
+          className="flex items-center gap-1 text-text hover:text-text"
+        >
           <span className="font-medium">{label}</span>
           <span className="text-text-3">· {count}</span>
           <ChevronDown className={cn("size-3.5 text-text-3 transition-transform", !open && "-rotate-90")} />
@@ -256,7 +327,11 @@ function Group({ label, count, note, folded, children }: { label: string; count:
           {rows}
           {more > 0 && (
             <li>
-              <button type="button" onClick={() => setAll(true)} className="ml-7 rounded-sm px-1.5 py-1.5 text-[12.5px] text-text-2 hover:text-text">
+              <button
+                type="button"
+                onClick={() => setAll(true)}
+                className="ml-7 rounded-sm px-1.5 py-1.5 text-[12.5px] text-text-2 hover:text-text"
+              >
                 Show {more} more
               </button>
             </li>
@@ -274,21 +349,35 @@ function MadeHere({ arts }: { arts: ReturnType<typeof useArtifacts> }) {
     <section aria-label="Made here" className="pt-5">
       <div className="mx-3 mb-1 flex items-center text-[13.5px]">
         <span className="font-medium">Made here</span>
-        <button type="button" onClick={() => showBotView("bot-artifacts")} className="ml-auto text-[12.5px] text-text-3 hover:text-text">
+        <button
+          type="button"
+          onClick={() => showBotView("bot-artifacts")}
+          className="ml-auto text-[12.5px] text-text-3 hover:text-text"
+        >
           See all
         </button>
       </div>
       <ul className="m-0 list-none p-0 px-1.5">
         {arts.slice(0, 3).map((a) => {
           const other = "chat" in a ? (a as ProjectArtifact) : null;
-          return <ArtifactRow key={`${a.made_by.session}:${a.id}`} a={a} session={other ? a.made_by.session : session || ""} gone={!!other?.gone} chat={other?.chat} />;
+          return (
+            <ArtifactRow
+              key={`${a.made_by.session}:${a.id}`}
+              a={a}
+              session={other ? a.made_by.session : session || ""}
+              gone={!!other?.gone}
+              chat={other?.chat}
+            />
+          );
         })}
       </ul>
     </section>
   );
 }
 
-const Empty = ({ children }: { children: ReactNode }) => <p className="m-0 px-3 py-3 text-[12.5px] text-text-3">{children}</p>;
+const Empty = ({ children }: { children: ReactNode }) => (
+  <p className="m-0 px-3 py-3 text-[12.5px] text-text-3">{children}</p>
+);
 
 // One task: its ring and title, then where it stands, how long ago it last moved and its latest line, and the first
 // few things it made. It opens in a tab beside the list; a picture opens beside the task's conversation.
@@ -298,8 +387,15 @@ function TaskRow({ t, arts }: { t: ThreadInfo; arts?: Artifact[] }) {
   const Icon = s.icon;
   return (
     <li className="rounded-sm hover:bg-surface-2">
-      <button type="button" onClick={() => openChatTab(t.id, t.title)} className={cn("flex w-full items-start gap-2.5 px-1.5 text-left", arts?.length ? "pb-1.5 pt-2" : "py-2")}>
-        <Icon strokeWidth={2.25} className={cn("mt-[1px] size-[18px] shrink-0", s.ring, s.spin && "animate-[spin_3s_linear_infinite]")} />
+      <button
+        type="button"
+        onClick={() => openChatTab(t.id, t.title)}
+        className={cn("flex w-full items-start gap-2.5 px-1.5 text-left", arts?.length ? "pb-1.5 pt-2" : "py-2")}
+      >
+        <Icon
+          strokeWidth={2.25}
+          className={cn("mt-[1px] size-[18px] shrink-0", s.ring, s.spin && "animate-[spin_3s_linear_infinite]")}
+        />
         <span className="flex min-w-0 flex-1 flex-col gap-0.5">
           <span className="truncate text-[13.5px] text-text">{t.title || t.id}</span>
           <span className="truncate text-[12px] text-text-3">
@@ -335,7 +431,13 @@ function SuggestedRow({ b, r }: { b: Bot; r: Suggested }) {
         {when && <span className="text-[11.5px] text-text-3">{when}</span>}
       </span>
       <Tip label="Dismiss">
-        <Button variant="ghost" size="act" aria-label={`Dismiss ${r.name}`} className="hidden p-[3px] focus-visible:inline-flex group-hover:inline-flex" onClick={() => void dismissSuggested(b.id, r)}>
+        <Button
+          variant="ghost"
+          size="act"
+          aria-label={`Dismiss ${r.name}`}
+          className="hidden p-[3px] focus-visible:inline-flex group-hover:inline-flex"
+          onClick={() => void dismissSuggested(b.id, r)}
+        >
           <X />
         </Button>
       </Tip>
@@ -347,7 +449,8 @@ function SuggestedRow({ b, r }: { b: Bot; r: Suggested }) {
 }
 
 // The message the Suggested tab's button sends in the bot's chat, as the person's own.
-const ASK_FOR_IDEAS = "Look at what we’ve been working on here, and suggest a few tasks you could take on next. Add them to suggested";
+const ASK_FOR_IDEAS =
+  "Look at what we’ve been working on here, and suggest a few tasks you could take on next. Add them to suggested";
 
 // Asks the bot, in its chat, for a few tasks it could take on next; what it suggests shows in this list.
 function AskForIdeas({ b }: { b: Bot }) {
@@ -399,7 +502,10 @@ function AddTask({ b, added, done }: { b: Bot; added: () => void; done: () => vo
   };
   const label = `Add a task and ${b.name} starts on it`;
   return (
-    <form onSubmit={(e) => void submit(e)} className="mx-2.5 mt-3 flex items-center gap-1.5 rounded-md border border-border-strong bg-bg py-1 pl-2 pr-1 focus-within:border-text">
+    <form
+      onSubmit={(e) => void submit(e)}
+      className="mx-2.5 mt-3 flex items-center gap-1.5 rounded-md border border-border-strong bg-bg py-1 pl-2 pr-1 focus-within:border-text"
+    >
       <Plus className="size-4 shrink-0 text-text-3" />
       <input
         autoFocus
@@ -411,7 +517,13 @@ function AddTask({ b, added, done }: { b: Bot; added: () => void; done: () => vo
         disabled={b.offline}
         className="min-w-0 flex-1 bg-transparent py-[3px] text-[13px] text-text outline-none placeholder:text-text-3"
       />
-      <Button type="submit" variant="primary" aria-label="Add task" disabled={!text.trim() || busy || b.offline} className="size-6 rounded-full p-0 [&_svg]:size-3.5">
+      <Button
+        type="submit"
+        variant="primary"
+        aria-label="Add task"
+        disabled={!text.trim() || busy || b.offline}
+        className="size-6 rounded-full p-0 [&_svg]:size-3.5"
+      >
         <ArrowUp />
       </Button>
     </form>
@@ -461,12 +573,26 @@ function useSuggested(b: Bot): Suggested[] | null {
     };
   }, [b.chat]);
   if (!list) return null;
-  return list.filter((r) => !b.dismissed.includes(routineKey(r)) && !routines.some((s) => s.bot === b.id && s.name.toLowerCase() === r.name.trim().toLowerCase()));
+  return list.filter(
+    (r) =>
+      !b.dismissed.includes(routineKey(r)) &&
+      !routines.some((s) => s.bot === b.id && s.name.toLowerCase() === r.name.trim().toLowerCase()),
+  );
 }
 
 const taskLine = (t: ThreadInfo) => {
   const working = t.state === "working" || t.state === "starting";
-  return t.waiting ? `Asks to run ${t.waiting.tool}: ${t.waiting.what}` : working ? activityLine(t.doing) : t.last ? oneLine(t.last) : "";
+  return t.waiting
+    ? `Asks to run ${t.waiting.tool}: ${t.waiting.what}`
+    : working
+      ? activityLine(t.doing)
+      : t.last
+        ? oneLine(t.last)
+        : "";
 };
 
-const oneLine = (text: string) => text.replace(/[#*_`>]/g, "").replace(/\s+/g, " ").trim();
+const oneLine = (text: string) =>
+  text
+    .replace(/[#*_`>]/g, "")
+    .replace(/\s+/g, " ")
+    .trim();

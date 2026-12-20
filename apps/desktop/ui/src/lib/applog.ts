@@ -15,10 +15,13 @@ export function logToApp(level: "error" | "warn" | "info", message: string, plac
   invoke("log_message", { level, message: message.slice(0, 4000), place: place ?? "" }).catch(() => {});
 }
 
-const describe = (e: unknown) => (e instanceof Error ? `${e.name}: ${e.message}${e.stack ? `\n${e.stack}` : ""}` : String(e));
+const describe = (e: unknown) =>
+  e instanceof Error ? `${e.name}: ${e.message}${e.stack ? `\n${e.stack}` : ""}` : String(e);
 
 export function startAppLog() {
-  window.addEventListener("error", (ev) => logToApp("error", describe(ev.error ?? ev.message), ev.filename ? `${ev.filename}:${ev.lineno}` : undefined));
+  window.addEventListener("error", (ev) =>
+    logToApp("error", describe(ev.error ?? ev.message), ev.filename ? `${ev.filename}:${ev.lineno}` : undefined),
+  );
   window.addEventListener("unhandledrejection", (ev) => logToApp("error", describe(ev.reason), "promise"));
 }
 

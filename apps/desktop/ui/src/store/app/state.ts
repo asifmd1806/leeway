@@ -3,7 +3,21 @@
 import { create } from "zustand";
 import type { Perm } from "@/lib/permissions";
 import { load, objectOf, type Kept } from "@/lib/persisted";
-import type { Activity, AppInfo, ApprovalPicture, Bookmark, Bot, Detail, ModelChoice, ForkParent, Plan, Project, Section, SessionRow, SpendReport } from "../../lib/types";
+import type {
+  Activity,
+  AppInfo,
+  ApprovalPicture,
+  Bookmark,
+  Bot,
+  Detail,
+  ModelChoice,
+  ForkParent,
+  Plan,
+  Project,
+  Section,
+  SessionRow,
+  SpendReport,
+} from "../../lib/types";
 
 // ---- the transcript ------------------------------------------------------------------------------------------------
 // Everything the session produces is kept as an item; the transcript view (Focused, Normal, Thinking, Verbose) only decides
@@ -74,17 +88,38 @@ export type Page =
 // activity (its folders, instructions, memory and context) is a drawer over the chat instead (`activityOpen`).
 export type RightPanel = "workbench";
 // Before values had versions this was plain text, "workbench" or "closed".
-export const RIGHT: Kept<RightPanel | null> = { key: "leeway-right-panel", fallback: null, read: (raw) => (raw === "workbench" ? "workbench" : null) };
+export const RIGHT: Kept<RightPanel | null> = {
+  key: "leeway-right-panel",
+  fallback: null,
+  read: (raw) => (raw === "workbench" ? "workbench" : null),
+};
 
 // Whether the side panel fills the window, hiding the chat (its bar's maximise button). Kept between runs; "1" or "0"
 // before values had versions.
-export const MAXIMIZED: Kept<boolean> = { key: "leeway-panel-maximized", fallback: false, read: (raw) => raw === true || raw === 1 || raw === "1" };
+export const MAXIMIZED: Kept<boolean> = {
+  key: "leeway-panel-maximized",
+  fallback: false,
+  read: (raw) => raw === true || raw === 1 || raw === "1",
+};
 
 // Which sidebar groups are folded.
 export const COLLAPSED: Kept<Record<string, boolean>> = { key: "leeway-collapsed", fallback: {}, read: objectOf({}) };
 
 // `wb:NAME` is an installed workbench's own section (its MCP servers' sign-in or API key).
-export type SettingsPane = "model" | "session" | "notifications" | "appearance" | "providers" | "plugins" | "skills" | "workbenches" | "sandbox" | "browser" | "hosts" | "voice" | `wb:${string}`;
+export type SettingsPane =
+  | "model"
+  | "session"
+  | "notifications"
+  | "appearance"
+  | "providers"
+  | "plugins"
+  | "skills"
+  | "workbenches"
+  | "sandbox"
+  | "browser"
+  | "hosts"
+  | "voice"
+  | `wb:${string}`;
 
 interface Confirm {
   title: string;

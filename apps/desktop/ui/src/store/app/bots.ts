@@ -31,7 +31,16 @@ export async function setPrimaryBot(id: string) {
   const next = bots.find((b) => b.id === id);
   const now = bots.find((b) => b.primary);
   if (!next || next.primary) return;
-  if (now && !(await ask(`Make ${next.name} the primary bot?`, `${now.name} is the primary bot now. ${next.name} takes its place.`, "Make primary", true))) return;
+  if (
+    now &&
+    !(await ask(
+      `Make ${next.name} the primary bot?`,
+      `${now.name} is the primary bot now. ${next.name} takes its place.`,
+      "Make primary",
+      true,
+    ))
+  )
+    return;
   try {
     await call("update_bot", { id, primary: true });
   } finally {

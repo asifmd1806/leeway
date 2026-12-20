@@ -34,9 +34,17 @@ export function TalkPicture({ tone, size = 24 }: { tone: Tone; size?: number }) 
   if (pic?.kind === "image")
     return <img aria-hidden alt="" src={pic.data} style={style} className="shrink-0 rounded-full object-cover" />;
   const Icon = pic?.kind === "icon" ? (BOT_ICONS.find(([n]) => n === pic.name)?.[1] ?? BotIcon) : null;
-  const tones = ["bg-text text-bg", "bg-surface-2 text-text border border-border-strong", "bg-bg text-text-2 border border-border-strong"];
+  const tones = [
+    "bg-text text-bg",
+    "bg-surface-2 text-text border border-border-strong",
+    "bg-bg text-text-2 border border-border-strong",
+  ];
   const look =
-    tone === "island" ? "bg-white text-black" : Icon ? tones[1] : tones[pic?.kind === "letter" ? pic.tone : 0] || tones[0];
+    tone === "island"
+      ? "bg-white text-black"
+      : Icon
+        ? tones[1]
+        : tones[pic?.kind === "letter" ? pic.tone : 0] || tones[0];
   return (
     <span aria-hidden style={style} className={cn("grid shrink-0 place-items-center rounded-full font-semibold", look)}>
       {Icon ? <Icon size={Math.round(size * 0.55)} strokeWidth={1.9} /> : (bot.name.trim()[0] || "?").toUpperCase()}
@@ -44,13 +52,26 @@ export function TalkPicture({ tone, size = 24 }: { tone: Tone; size?: number }) 
   );
 }
 
-export function Bars({ levels, tone, dim, height = 18 }: { levels: number[]; tone: Tone; dim?: boolean; height?: number }) {
+export function Bars({
+  levels,
+  tone,
+  dim,
+  height = 18,
+}: {
+  levels: number[];
+  tone: Tone;
+  dim?: boolean;
+  height?: number;
+}) {
   return (
     <span aria-hidden className="flex items-center gap-[2px]" style={{ height }}>
       {levels.map((l, i) => (
         <span
           key={i}
-          className={cn("w-[3px] rounded-[2px]", tone === "island" ? (dim ? "bg-[#6e6e73]" : "bg-white") : dim ? "bg-text-3" : "bg-text")}
+          className={cn(
+            "w-[3px] rounded-[2px]",
+            tone === "island" ? (dim ? "bg-[#6e6e73]" : "bg-white") : dim ? "bg-text-3" : "bg-text",
+          )}
           style={{ height: Math.max(3, Math.round(l * height)) }}
         />
       ))}
@@ -133,7 +154,9 @@ export function TalkBody({ tone }: { tone: Tone }) {
         )}
         {stop}
       </div>
-      <div className="scroll-hidden mt-1.5 max-h-[84px] overflow-y-auto px-0.5 text-[12px] leading-[1.45]">{t.saying}</div>
+      <div className="scroll-hidden mt-1.5 max-h-[84px] overflow-y-auto px-0.5 text-[12px] leading-[1.45]">
+        {t.saying}
+      </div>
     </>
   );
 }

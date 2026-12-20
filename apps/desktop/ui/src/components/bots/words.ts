@@ -5,8 +5,14 @@ import { useApp } from "@/store/app";
 
 // Whether the conversation in view (the main one, or the side panel's) is a bot's chat or one of its tasks.
 export function useInBot(): boolean {
-  const session = useScoped((c) => c.sessionId, (s) => s.sessionId);
-  const parent = useScoped((c) => c.threadOf?.id ?? null, (s) => s.threadOf?.id ?? null);
+  const session = useScoped(
+    (c) => c.sessionId,
+    (s) => s.sessionId,
+  );
+  const parent = useScoped(
+    (c) => c.threadOf?.id ?? null,
+    (s) => s.threadOf?.id ?? null,
+  );
   return useApp((s) => s.bots.some((b) => !!b.chat && (b.chat === session || b.chat === parent)));
 }
 

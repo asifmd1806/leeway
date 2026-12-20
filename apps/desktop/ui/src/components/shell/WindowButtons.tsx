@@ -42,7 +42,7 @@ function watchFullscreen() {
       .then((f) => {
         if (f === fullscreen) return;
         fullscreen = f;
-        subscribers.forEach((s) => s());
+        for (const s of subscribers) s();
       })
       .catch(() => {});
   check();
@@ -76,7 +76,11 @@ export function WindowButtons() {
     if (!w) return;
     let off: (() => void) | undefined;
     let live = true;
-    const check = () => void w.isMaximized().then((m) => live && setMax(m)).catch(() => {});
+    const check = () =>
+      void w
+        .isMaximized()
+        .then((m) => live && setMax(m))
+        .catch(() => {});
     check();
     void w.onResized(check).then((f) => (live ? (off = f) : f()));
     return () => {
@@ -88,13 +92,20 @@ export function WindowButtons() {
     const w = appWindow();
     if (w) void f(w).catch(() => {});
   };
-  const base = "flex h-8 w-10 items-center justify-center rounded-sm text-text-2 hover:bg-surface-2 hover:text-text [&_svg]:size-4";
+  const base =
+    "flex h-8 w-10 items-center justify-center rounded-sm text-text-2 hover:bg-surface-2 hover:text-text [&_svg]:size-4";
   return (
     <div className="ml-1 flex items-center border-l border-border pl-1.5">
       <button type="button" aria-label="Minimise" title="Minimise" className={base} onClick={act((w) => w.minimize())}>
         <Minus />
       </button>
-      <button type="button" aria-label={max ? "Restore" : "Maximise"} title={max ? "Restore" : "Maximise"} className={base} onClick={act((w) => w.toggleMaximize())}>
+      <button
+        type="button"
+        aria-label={max ? "Restore" : "Maximise"}
+        title={max ? "Restore" : "Maximise"}
+        className={base}
+        onClick={act((w) => w.toggleMaximize())}
+      >
         {max ? <Copy className="!size-3.5" /> : <Square className="!size-3.5" />}
       </button>
       <button
@@ -109,4 +120,3 @@ export function WindowButtons() {
     </div>
   );
 }
-

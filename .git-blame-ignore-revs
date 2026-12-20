@@ -3,3 +3,6 @@
 
 # Format the Rust code with cargo fmt
 f42664457a367a7c60c660b57321c62813030a85
+
+# Format the window's code with Biome
+23443e761cef1e87cd6340c22baf9675cc00f696

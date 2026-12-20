@@ -25,7 +25,8 @@ and `leeway serve`) turn that on; `cargo build -p leeway-cli --no-default-featur
 
 The front end in `apps/desktop/ui` needs Node.js 22 or newer. Without a build there, `cargo build` still works and
 prints a warning, and `leeway serve` shows a page that says to build it; the desktop app needs the build. `npm run
-build` type-checks (`tsc`) before it bundles, and `npm run typecheck` does only that.
+build` type-checks (`tsc`) before it bundles, and `npm run typecheck` does only that. `npm run lint` checks the code
+with Biome, by the lint and formatting rules in `biome.jsonc`, and `npm run format` formats it.
 
 Two integration tests in `crates/leeway-core/tests/agent_loop.rs` run `python3` inside the commands they script,
 so `cargo test` expects `python3` on the `PATH`.
@@ -89,7 +90,7 @@ workflows or the check itself runs everything, and a change only to `docs/` or t
 | Check | Runs | When |
 |-------|------|------|
 | Formatting | `cargo fmt --check`, by the rules in `rustfmt.toml` | always |
-| Front end | `npm ci`, `npm run build` (type check and bundle), `npm test` in `apps/desktop/ui` | the front end changed (the build also runs for any Rust change, since the app embeds it) |
+| Front end | `npm ci`, `npm run build` (type check and bundle), `npm run lint` (Biome's lint and formatting), `npm test` in `apps/desktop/ui` | the front end changed (the build also runs for any Rust change, since the app embeds it) |
 | `Cargo.lock` | `cargo metadata --locked`, as the release's `--locked` builds need | any Rust changed |
 | Rust lint | `cargo clippy --all-targets -- -D warnings` on each changed package and every package that uses it | any Rust changed |
 | Rust tests | `cargo test` on each changed package and every package that uses it | any Rust changed |

@@ -33,7 +33,11 @@ const schema = z.object({
 type Form = z.infer<typeof schema>;
 
 const STEPS = ["Bot", "Location", "Details"] as const;
-const STEP_FIELDS: (keyof Form)[][] = [["name", "picture", "purpose"], ["computer", "workdir"], ["workbench", "model"]];
+const STEP_FIELDS: (keyof Form)[][] = [
+  ["name", "picture", "purpose"],
+  ["computer", "workdir"],
+  ["workbench", "model"],
+];
 const LAST = STEPS.length - 1;
 
 // The home folder a bot gets when none is chosen, as the backend makes it.
@@ -81,7 +85,15 @@ export function BotDialog() {
 function BotForm({ step, onStep, onDone }: { step: number; onStep: (n: number) => void; onDone: () => void }) {
   const form = useForm<Form>({
     resolver: zodResolver(schema),
-    defaultValues: { name: "", picture: { kind: "letter", tone: 0 }, purpose: "", computer: "", workdir: "", workbench: "", model: "" },
+    defaultValues: {
+      name: "",
+      picture: { kind: "letter", tone: 0 },
+      purpose: "",
+      computer: "",
+      workdir: "",
+      workbench: "",
+      model: "",
+    },
   });
   const { register, handleSubmit, formState, watch, setValue, getValues } = form;
   const [error, setError] = useState<string | null>(null);
@@ -131,7 +143,11 @@ function BotForm({ step, onStep, onDone }: { step: number; onStep: (n: number) =
         void submit();
       }}
       onKeyDown={(e) => {
-        if (e.key === "Enter" && (e.target as HTMLElement).tagName === "INPUT" && (e.target as HTMLInputElement).type === "text") {
+        if (
+          e.key === "Enter" &&
+          (e.target as HTMLElement).tagName === "INPUT" &&
+          (e.target as HTMLInputElement).type === "text"
+        ) {
           e.preventDefault();
           void submit();
         }
@@ -143,7 +159,15 @@ function BotForm({ step, onStep, onDone }: { step: number; onStep: (n: number) =
         <>
           <label className="flex flex-col gap-1.5">
             <span className="font-semibold">Name</span>
-            <input className="field" maxLength={100} placeholder="Scout" spellCheck={false} autoComplete="off" autoFocus {...register("name")} />
+            <input
+              className="field"
+              maxLength={100}
+              placeholder="Scout"
+              spellCheck={false}
+              autoComplete="off"
+              autoFocus
+              {...register("name")}
+            />
           </label>
           <PictureChoice form={form} name={name} />
           <label className="flex flex-col gap-1.5">
@@ -164,7 +188,13 @@ function BotForm({ step, onStep, onDone }: { step: number; onStep: (n: number) =
           <div className="flex flex-col gap-1.5">
             <span className="font-semibold">Home folder</span>
             <div className="flex gap-1.5">
-              <input className="field flex-1 font-code text-[12.5px]" placeholder={defaultHome(name)} spellCheck={false} aria-label="Home folder" {...register("workdir")} />
+              <input
+                className="field flex-1 font-code text-[12.5px]"
+                placeholder={defaultHome(name)}
+                spellCheck={false}
+                aria-label="Home folder"
+                {...register("workdir")}
+              />
               <Tip label="Choose a folder">
                 <Button size="icon" aria-label="Choose the home folder" onClick={() => void pickHome()}>
                   <Folder />
@@ -180,7 +210,9 @@ function BotForm({ step, onStep, onDone }: { step: number; onStep: (n: number) =
           <ModelChoiceField form={form} />
         </>
       )}
-      {(error || firstError) && <p className="m-0 rounded-sm border border-border-strong px-2.5 py-2 text-[12.5px]">{error || firstError}</p>}
+      {(error || firstError) && (
+        <p className="m-0 rounded-sm border border-border-strong px-2.5 py-2 text-[12.5px]">{error || firstError}</p>
+      )}
     </form>
   );
 }
@@ -199,7 +231,10 @@ function Computers({ form }: { form: UseFormReturn<Form> }) {
     // The folder typed was for the other computer.
     form.setValue("workdir", "");
   };
-  const rows = [{ name: "", state: "" }, ...(list?.hosts || []).map((h) => ({ name: h.name, state: hostState(h.status) }))];
+  const rows = [
+    { name: "", state: "" },
+    ...(list?.hosts || []).map((h) => ({ name: h.name, state: hostState(h.status) })),
+  ];
   return (
     <div className="flex flex-col gap-1.5">
       <span className="font-semibold">Computer</span>
@@ -220,7 +255,13 @@ function Computers({ form }: { form: UseFormReturn<Form> }) {
                 away && !on && "text-text-3",
               )}
             >
-              <span aria-hidden className={cn("grid size-4 shrink-0 place-items-center rounded-full border-[1.5px]", on ? "border-text" : "border-border-strong")}>
+              <span
+                aria-hidden
+                className={cn(
+                  "grid size-4 shrink-0 place-items-center rounded-full border-[1.5px]",
+                  on ? "border-text" : "border-border-strong",
+                )}
+              >
                 {on && <span className="size-2 rounded-full bg-text" />}
               </span>
               {r.name ? <Server className="size-[15px] text-text-2" /> : <Laptop className="size-[15px] text-text-2" />}
@@ -254,7 +295,9 @@ function WorkbenchChoice({ form }: { form: UseFormReturn<Form> }) {
   const [rows, setRows] = useState<{ name: string; title: string }[] | null>(null);
   useEffect(() => {
     invoke<Catalog>("list_workbenches")
-      .then((c) => setRows(c.workbenches.filter((r) => r.installed).map((r) => ({ name: r.name, title: r.title || r.name }))))
+      .then((c) =>
+        setRows(c.workbenches.filter((r) => r.installed).map((r) => ({ name: r.name, title: r.title || r.name }))),
+      )
       .catch(() => setRows([]));
   }, []);
   return (
@@ -263,7 +306,12 @@ function WorkbenchChoice({ form }: { form: UseFormReturn<Form> }) {
       {rows === null ? (
         <span className="text-[12.5px] text-text-2">Loading…</span>
       ) : (
-        <FormSelect<Form> name="workbench" control={form.control} label="Workbench" options={[{ value: "", label: "None" }, ...rows.map((r) => ({ value: r.name, label: r.title }))]} />
+        <FormSelect<Form>
+          name="workbench"
+          control={form.control}
+          label="Workbench"
+          options={[{ value: "", label: "None" }, ...rows.map((r) => ({ value: r.name, label: r.title }))]}
+        />
       )}
     </label>
   );
@@ -276,11 +324,20 @@ function ModelChoiceField({ form }: { form: UseFormReturn<Form> }) {
       .then(setModels)
       .catch(() => setModels([]));
   }, []);
-  const options = [{ value: "", label: "Default" }, ...(models || []).filter((m) => m.value).map((m) => ({ value: m.value, label: m.name ? `${m.name} (${m.value})` : m.value }))];
+  const options = [
+    { value: "", label: "Default" },
+    ...(models || [])
+      .filter((m) => m.value)
+      .map((m) => ({ value: m.value, label: m.name ? `${m.name} (${m.value})` : m.value })),
+  ];
   return (
     <label className="flex flex-col gap-1.5">
       <span className="font-semibold">Model</span>
-      {models === null ? <span className="text-[12.5px] text-text-2">Loading…</span> : <FormSelect<Form> name="model" control={form.control} label="Model" options={options} />}
+      {models === null ? (
+        <span className="text-[12.5px] text-text-2">Loading…</span>
+      ) : (
+        <FormSelect<Form> name="model" control={form.control} label="Model" options={options} />
+      )}
     </label>
   );
 }

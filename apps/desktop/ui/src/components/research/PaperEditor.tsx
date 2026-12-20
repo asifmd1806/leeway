@@ -7,7 +7,19 @@ import { CodeEditor, type Completion } from "@/components/side/files/CodeEditor"
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/cn";
 import { edit, openFile, save, type Doc } from "@/store/files";
-import { buildLine, buildPaper, citeAt, findExisting, loadCites, loadTectonic, modeOf, setMode, usePaper, type BuildIssue, type PaperMode } from "@/store/paper";
+import {
+  buildLine,
+  buildPaper,
+  citeAt,
+  findExisting,
+  loadCites,
+  loadTectonic,
+  modeOf,
+  setMode,
+  usePaper,
+  type BuildIssue,
+  type PaperMode,
+} from "@/store/paper";
 
 const MODES: [PaperMode, string][] = [
   ["source", "Source"],
@@ -33,24 +45,39 @@ export function PaperBar({ doc }: { doc: Doc }) {
   const tectonic = usePaper((s) => s.tectonic);
   const now = useNow();
   useEffect(() => void loadTectonic(), []);
-  const line = building ? (tectonic === false ? "Building (first build downloads Tectonic)…" : "Building…") : error ? "Couldn't build" : b ? buildLine(b, now) : null;
+  const line = building
+    ? tectonic === false
+      ? "Building (first build downloads Tectonic)…"
+      : "Building…"
+    : error
+      ? "Couldn't build"
+      : b
+        ? buildLine(b, now)
+        : null;
   const bad = !building && (!!error || (b && !b.ok));
   return (
     <>
       <div role="radiogroup" aria-label="Show" className="flex shrink-0 rounded-md border border-border p-[2px]">
         {MODES.map(([m, label]) => (
           <button
+            type="button"
             key={m}
             role="radio"
             aria-checked={mode === m}
-            className={cn("rounded-[5px] px-2 py-[2px] text-[11.5px] font-medium", mode === m ? "bg-surface-2 text-text" : "text-text-3 hover:text-text")}
+            className={cn(
+              "rounded-[5px] px-2 py-[2px] text-[11.5px] font-medium",
+              mode === m ? "bg-surface-2 text-text" : "text-text-3 hover:text-text",
+            )}
             onClick={() => setMode(doc.key, m)}
           >
             {label}
           </button>
         ))}
       </div>
-      <span className={cn("min-w-0 flex-1 truncate text-[11.5px]", bad ? "font-medium text-text" : "text-text-3")} title={line || undefined}>
+      <span
+        className={cn("min-w-0 flex-1 truncate text-[11.5px]", bad ? "font-medium text-text" : "text-text-3")}
+        title={line || undefined}
+      >
         {line}
       </span>
       <Button
@@ -97,9 +124,19 @@ export function PaperBody({ doc }: { doc: Doc }) {
     if (!at || !cites?.length) return null;
     const q = at.typed.toLowerCase();
     const items = cites
-      .filter((c) => !q || c.key.toLowerCase().includes(q) || c.title.toLowerCase().includes(q) || c.authors.toLowerCase().includes(q))
+      .filter(
+        (c) =>
+          !q ||
+          c.key.toLowerCase().includes(q) ||
+          c.title.toLowerCase().includes(q) ||
+          c.authors.toLowerCase().includes(q),
+      )
       .slice(0, 8)
-      .map((c) => ({ value: c.key, label: c.key, detail: [c.title, [c.authors, c.year].filter(Boolean).join(" ")].filter(Boolean).join(" · ") }));
+      .map((c) => ({
+        value: c.key,
+        label: c.key,
+        detail: [c.title, [c.authors, c.year].filter(Boolean).join(" ")].filter(Boolean).join(" · "),
+      }));
     return items.length ? { from: at.from, title: "From your library", items } : null;
   };
 
@@ -135,16 +172,22 @@ export function PaperBody({ doc }: { doc: Doc }) {
               />
             </div>
             {(issues.length > 0 || error) && (
-              <div aria-label="Build problems" className="max-h-[30%] shrink-0 overflow-auto border-t border-border py-1 text-[12px]">
+              <div
+                aria-label="Build problems"
+                className="max-h-[30%] shrink-0 overflow-auto border-t border-border py-1 text-[12px]"
+              >
                 {error && <div className="px-3 py-1 text-text">{error}</div>}
                 {issues.map((i, n) => (
                   <button
+                    type="button"
                     key={n}
                     disabled={!i.file}
                     onClick={() => go(i)}
                     className="flex w-full items-baseline gap-2 px-3 py-[3px] text-left enabled:hover:bg-surface-2 disabled:cursor-default"
                   >
-                    <span className={cn("shrink-0 font-semibold", i.kind === "error" ? "text-text" : "text-text-2")}>{i.kind === "error" ? "Error" : "Warning"}</span>
+                    <span className={cn("shrink-0 font-semibold", i.kind === "error" ? "text-text" : "text-text-2")}>
+                      {i.kind === "error" ? "Error" : "Warning"}
+                    </span>
                     {i.line != null && (
                       <span className="shrink-0 text-text-3">
                         {i.file && i.file !== name ? `${i.file}, line ${i.line}` : `Line ${i.line}`}
@@ -158,9 +201,18 @@ export function PaperBody({ doc }: { doc: Doc }) {
           </div>
         )}
         {showPdf && (
-          <div className={cn("min-h-0 min-w-0 flex-1", showSource && "border-t border-border @2xl:border-t-0 @2xl:border-l")}>
+          <div
+            className={cn(
+              "min-h-0 min-w-0 flex-1",
+              showSource && "border-t border-border @2xl:border-t-0 @2xl:border-l",
+            )}
+          >
             {pdf ? (
-              <PdfView key={`${pdf}:${b?.at || 0}`} source={{ kind: "file", root: doc.root, path: pdf }} title={pdf.split("/").pop() || pdf} />
+              <PdfView
+                key={`${pdf}:${b?.at || 0}`}
+                source={{ kind: "file", root: doc.root, path: pdf }}
+                title={pdf.split("/").pop() || pdf}
+              />
             ) : (
               <p className="m-0 p-4 text-[12.5px] text-text-3">
                 {b && !b.ok

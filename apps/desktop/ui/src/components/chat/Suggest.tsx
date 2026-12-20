@@ -67,7 +67,11 @@ export interface Suggest {
 
 // The menus' state for the message box `ref`, whose text is `draft`. `replace` puts new text in the box; the caret
 // then goes after what was picked.
-export function useSuggest(ref: React.RefObject<HTMLTextAreaElement | null>, draft: string, replace: (text: string) => void): Suggest {
+export function useSuggest(
+  ref: React.RefObject<HTMLTextAreaElement | null>,
+  draft: string,
+  replace: (text: string) => void,
+): Suggest {
   const worker = useApp((s) => s.worker);
   const [caret, setCaret] = useState(0);
   const [active, setActive] = useState(0);
@@ -252,12 +256,22 @@ export function SuggestList({ s }: { s: Suggest }) {
   return (
     <Panel>
       <div className="px-2.5 pb-1 pt-1.5 text-[11px] font-semibold uppercase tracking-[.04em] text-text-3">
-        {slash ? "Commands and skills" : s.roots.length > 1 ? "Files in this session's folders" : "Files in the working folder"}
+        {slash
+          ? "Commands and skills"
+          : s.roots.length > 1
+            ? "Files in this session's folders"
+            : "Files in the working folder"}
       </div>
       {empty ? (
         <Note>{slash ? `No command or skill matches /${s.trigger.query}` : `No file matches ${s.trigger.query}`}</Note>
       ) : (
-        <div ref={list} role="listbox" id="composer-suggest" aria-label={slash ? "Commands and skills" : "Files"} className="overflow-y-auto">
+        <div
+          ref={list}
+          role="listbox"
+          id="composer-suggest"
+          aria-label={slash ? "Commands and skills" : "Files"}
+          className="overflow-y-auto"
+        >
           {s.rows.map((r, i) => (
             <div
               key={r.key}
@@ -265,19 +279,28 @@ export function SuggestList({ s }: { s: Suggest }) {
               role="option"
               aria-selected={i === s.active}
               data-index={i}
-              className={cn("flex cursor-pointer select-none items-center gap-2.5 rounded-sm px-2.5 py-[6px] [&_svg]:size-3.5 [&_svg]:shrink-0", i === s.active && "bg-surface-2")}
+              className={cn(
+                "flex cursor-pointer select-none items-center gap-2.5 rounded-sm px-2.5 py-[6px] [&_svg]:size-3.5 [&_svg]:shrink-0",
+                i === s.active && "bg-surface-2",
+              )}
               onMouseDown={(e) => {
                 e.preventDefault();
                 s.pick(i);
               }}
               onMouseMove={() => i !== s.active && s.setActive(i)}
             >
-              {r.kind === "slash" ? <SlashRow c={r.cmd} /> : <FileRow m={r.m} root={s.roots.length > 1 ? s.roots[r.m.root] : null} />}
+              {r.kind === "slash" ? (
+                <SlashRow c={r.cmd} />
+              ) : (
+                <FileRow m={r.m} root={s.roots.length > 1 ? s.roots[r.m.root] : null} />
+              )}
             </div>
           ))}
         </div>
       )}
-      <div className="mt-1 border-t border-border px-2.5 pt-1.5 text-[11px] text-text-3">↑↓ to move, Enter or Tab to pick, Esc to close</div>
+      <div className="mt-1 border-t border-border px-2.5 pt-1.5 text-[11px] text-text-3">
+        ↑↓ to move, Enter or Tab to pick, Esc to close
+      </div>
     </Panel>
   );
 }
@@ -288,7 +311,11 @@ function SlashRow({ c }: { c: SlashCommand }) {
       <span className="text-text-3">{c.kind === "command" ? <SquareSlash /> : <Sparkles />}</span>
       <span className="shrink-0 font-mono text-[12.5px] font-medium text-text">/{c.name}</span>
       <span className="min-w-0 flex-1 truncate text-[12.5px] text-text-3">{c.description}</span>
-      {c.kind !== "command" && <span className="ml-2 shrink-0 text-[11px] text-text-3">{c.from ? `${KIND[c.kind]} · ${c.from}` : KIND[c.kind]}</span>}
+      {c.kind !== "command" && (
+        <span className="ml-2 shrink-0 text-[11px] text-text-3">
+          {c.from ? `${KIND[c.kind]} · ${c.from}` : KIND[c.kind]}
+        </span>
+      )}
     </>
   );
 }
@@ -316,4 +343,6 @@ const Panel = ({ children }: { children: React.ReactNode }) => (
   </div>
 );
 
-const Note = ({ children }: { children: React.ReactNode }) => <div className="px-2.5 py-2 text-[12.5px] text-text-3">{children}</div>;
+const Note = ({ children }: { children: React.ReactNode }) => (
+  <div className="px-2.5 py-2 text-[12.5px] text-text-3">{children}</div>
+);

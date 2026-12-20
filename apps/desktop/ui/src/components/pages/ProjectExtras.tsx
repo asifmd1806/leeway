@@ -12,7 +12,14 @@ import { openProjectSettings } from "@/components/dialogs/ProjectSettingsDialog"
 import { plural, tokens } from "@/lib/format";
 import type { Project } from "@/lib/types";
 import { updateProject } from "@/store/app";
-import { projectPage, type ContextFile, type PluginRow, type ProjectContext, type ProjectMemory, type SkillRow } from "@/store/projectPage";
+import {
+  projectPage,
+  type ContextFile,
+  type PluginRow,
+  type ProjectContext,
+  type ProjectMemory,
+  type SkillRow,
+} from "@/store/projectPage";
 import { toast } from "@/store/toast";
 
 // One action's answer for a project, loaded when the page opens and again on reload().
@@ -35,7 +42,9 @@ function usePage<T>(p: Project, action: string) {
 
 const Note = ({ children }: { children: ReactNode }) => <p className="m-0 text-[13px] text-text-3">{children}</p>;
 const List = ({ children }: { children: ReactNode }) => (
-  <ul className="m-0 list-none overflow-hidden rounded-md border border-border p-0 [&>li+li]:border-t [&>li+li]:border-border">{children}</ul>
+  <ul className="m-0 list-none overflow-hidden rounded-md border border-border p-0 [&>li+li]:border-t [&>li+li]:border-border">
+    {children}
+  </ul>
 );
 
 const memoryFile = (p: Project, path: string, editNow = false, facts = "Memory"): OpenFile => ({
@@ -56,13 +65,15 @@ export function ProjectSkills({ p }: { p: Project }) {
   if (!data) return <Note>Loading…</Note>;
   return (
     <section aria-label="Skills" className="flex min-w-0 flex-col gap-2.5">
-      <span className="text-[12.5px] text-text-3">{[
-        plural(data.skills.filter((k) => k.role === "skill").length, "skill", "skills"),
-        ...(["command", "agent"] as const).flatMap((r) => {
-          const n = data.skills.filter((k) => k.role === r).length;
-          return n ? [plural(n, `plugin ${r}`, `plugin ${r}s`)] : [];
-        }),
-      ].join(" · ")}</span>
+      <span className="text-[12.5px] text-text-3">
+        {[
+          plural(data.skills.filter((k) => k.role === "skill").length, "skill", "skills"),
+          ...(["command", "agent"] as const).flatMap((r) => {
+            const n = data.skills.filter((k) => k.role === r).length;
+            return n ? [plural(n, `plugin ${r}`, `plugin ${r}s`)] : [];
+          }),
+        ].join(" · ")}
+      </span>
       {data.skills.length ? (
         <List>
           {data.skills.map((k) => (
@@ -111,11 +122,22 @@ export function ProjectPlugins({ p }: { p: Project }) {
         <List>
           {data.plugins.map((r) => {
             const s = r.summary;
-            const parts = s ? [plural(s.skills.length, "skill", "skills"), plural(s.commands.length, "command", "commands"), plural(s.agents.length, "agent", "agents"), plural(s.mcp_servers.length, "MCP server", "MCP servers")] : [];
+            const parts = s
+              ? [
+                  plural(s.skills.length, "skill", "skills"),
+                  plural(s.commands.length, "command", "commands"),
+                  plural(s.agents.length, "agent", "agents"),
+                  plural(s.mcp_servers.length, "MCP server", "MCP servers"),
+                ]
+              : [];
             const shown = open === r.id;
             return (
               <li key={r.id}>
-                <button type="button" onClick={() => setOpen(shown ? null : r.id)} className="flex w-full items-center gap-3 px-3.5 py-2.5 text-left hover:bg-side">
+                <button
+                  type="button"
+                  onClick={() => setOpen(shown ? null : r.id)}
+                  className="flex w-full items-center gap-3 px-3.5 py-2.5 text-left hover:bg-side"
+                >
                   <Puzzle className="size-[16px] shrink-0 text-text-2" />
                   <span className="flex min-w-0 flex-1 flex-col gap-0.5">
                     <span className="flex items-center gap-1.5 font-medium">
@@ -130,7 +152,11 @@ export function ProjectPlugins({ p }: { p: Project }) {
                       {parts.length ? ` · ${parts.join(" · ")}` : ""}
                     </span>
                   </span>
-                  {shown ? <ChevronDown className="size-4 text-text-3" /> : <ChevronRight className="size-4 text-text-3" />}
+                  {shown ? (
+                    <ChevronDown className="size-4 text-text-3" />
+                  ) : (
+                    <ChevronRight className="size-4 text-text-3" />
+                  )}
                 </button>
                 {shown && (
                   <div className="flex flex-col gap-2 border-t border-border bg-side px-3.5 py-2.5 pl-[44px] text-[12.5px]">
@@ -148,7 +174,9 @@ export function ProjectPlugins({ p }: { p: Project }) {
                         .map(([label, v]) => (
                           <div key={label} className="flex gap-2">
                             <span className="w-[92px] shrink-0 font-semibold text-text-2">{label}</span>
-                            <span className="min-w-0 font-code text-[12px] [overflow-wrap:anywhere]">{v.join(", ")}</span>
+                            <span className="min-w-0 font-code text-[12px] [overflow-wrap:anywhere]">
+                              {v.join(", ")}
+                            </span>
                           </div>
                         ))}
                   </div>
@@ -180,7 +208,9 @@ export function ProjectMemoryTab({ p }: { p: Project }) {
   return (
     <section aria-label="Memory" className="flex min-w-0 flex-col gap-2.5">
       <div className="flex items-center gap-2">
-        <span className="flex-1 text-[12.5px] text-text-3">{data.enabled ? plural(data.files.length, "memory file", "memory files") : "Memory is off"}</span>
+        <span className="flex-1 text-[12.5px] text-text-3">
+          {data.enabled ? plural(data.files.length, "memory file", "memory files") : "Memory is off"}
+        </span>
         {data.enabled && (
           <Button variant="outline" onClick={() => setNaming("")}>
             <Plus />
@@ -223,7 +253,11 @@ export function ProjectMemoryTab({ p }: { p: Project }) {
           <List>
             {data.files.map((f) => (
               <li key={f.path}>
-                <button type="button" onClick={() => setFile(memoryFile(p, f.path, false, `Memory · ${tokens(f.tokens)} tokens`))} className="flex w-full items-center gap-3 px-3.5 py-2.5 text-left hover:bg-side">
+                <button
+                  type="button"
+                  onClick={() => setFile(memoryFile(p, f.path, false, `Memory · ${tokens(f.tokens)} tokens`))}
+                  className="flex w-full items-center gap-3 px-3.5 py-2.5 text-left hover:bg-side"
+                >
                   <FileText className="size-[16px] shrink-0 text-text-2" />
                   <span className="min-w-0 flex-1 truncate font-code text-[12.5px]">{f.path}</span>
                   <span className="shrink-0 text-[12px] text-text-3">{tokens(f.tokens)} tokens</span>
@@ -264,8 +298,14 @@ export function ContextCard({ p }: { p: Project }) {
       </Card>
     );
   }
-  const options = [{ value: "", label: "Default" }, ...data.models.filter((m) => m.value !== "").map((m) => ({ value: m.value, label: m.name ? `${m.name} (${m.value})` : m.value }))];
-  if (data.project_model && !options.some((o) => o.value === data.project_model)) options.push({ value: data.project_model, label: data.project_model });
+  const options = [
+    { value: "", label: "Default" },
+    ...data.models
+      .filter((m) => m.value !== "")
+      .map((m) => ({ value: m.value, label: m.name ? `${m.name} (${m.value})` : m.value })),
+  ];
+  if (data.project_model && !options.some((o) => o.value === data.project_model))
+    options.push({ value: data.project_model, label: data.project_model });
   const agents = data.agents_md;
   const openAgents = () =>
     setFile({
@@ -274,23 +314,41 @@ export function ContextCard({ p }: { p: Project }) {
       facts: agents.path,
       text: agents.text ?? "",
       editNow: !agents.exists,
-      write: (text) => projectPage<ProjectContext>(p.id, "save_instructions", { path: agents.path, text }).then(setData),
+      write: (text) =>
+        projectPage<ProjectContext>(p.id, "save_instructions", { path: agents.path, text }).then(setData),
     });
   const mem = data.memory_md;
   return (
     <Card title="Context">
       <div className="flex flex-col gap-1">
         <span className="text-[12px] font-semibold text-text-2">Model</span>
-        <Select<string> label="Model" size="sm" value={data.project_model || ""} onChange={(v) => void pick(v)} options={options} className="w-full" />
+        <Select<string>
+          label="Model"
+          size="sm"
+          value={data.project_model || ""}
+          onChange={(v) => void pick(v)}
+          options={options}
+          className="w-full"
+        />
       </div>
       <FileLine
         name="AGENTS.md"
         file={agents}
-        tag={data.claude_md === "link" ? "CLAUDE.md links here" : data.claude_md === "file" ? "CLAUDE.md not read" : undefined}
+        tag={
+          data.claude_md === "link"
+            ? "CLAUDE.md links here"
+            : data.claude_md === "file"
+              ? "CLAUDE.md not read"
+              : undefined
+        }
         onOpen={openAgents}
       />
       {mem ? (
-        <FileLine name="MEMORY.md" file={mem} onOpen={() => setFile({ ...memoryFile(p, "MEMORY.md", !mem.exists, mem.path), name: "MEMORY.md" })} />
+        <FileLine
+          name="MEMORY.md"
+          file={mem}
+          onOpen={() => setFile({ ...memoryFile(p, "MEMORY.md", !mem.exists, mem.path), name: "MEMORY.md" })}
+        />
       ) : (
         <div className="flex items-center gap-2 text-[13px]">
           <span className="flex-1 font-code text-[12px]">MEMORY.md</span>
@@ -334,7 +392,18 @@ export function MediaCard({ p }: { p: Project }) {
   };
   if (!error && data && data.studio && !data.slots.length) return null;
   return (
-    <Card title="Media models" action={data && !data.studio ? <Switch on={data.generation} label="Media generation" onChange={() => void run("media_generation", { on: !data.generation })} /> : undefined}>
+    <Card
+      title="Media models"
+      action={
+        data && !data.studio ? (
+          <Switch
+            on={data.generation}
+            label="Media generation"
+            onChange={() => void run("media_generation", { on: !data.generation })}
+          />
+        ) : undefined
+      }
+    >
       {error || !data ? (
         <span className="text-[13px] text-text-3">{error || "Loading…"}</span>
       ) : (
@@ -347,7 +416,10 @@ export function MediaCard({ p }: { p: Project }) {
               size="sm"
               value={s.value}
               onChange={(v) => v !== s.value && void run("media_pick", { slot: s.id, value: v })}
-              options={[{ value: "", label: s.default ? `Studio default (${s.default})` : "Studio default" }, ...s.options]}
+              options={[
+                { value: "", label: s.default ? `Studio default (${s.default})` : "Studio default" },
+                ...s.options,
+              ]}
               className="w-full"
             />
           </div>
@@ -359,7 +431,12 @@ export function MediaCard({ p }: { p: Project }) {
 
 function FileLine({ name, file, tag, onOpen }: { name: string; file: ContextFile; tag?: string; onOpen: () => void }) {
   return (
-    <button type="button" title={file.path} onClick={onOpen} className="-mx-1.5 flex w-[calc(100%+12px)] flex-col gap-0.5 rounded-sm px-1.5 py-1 text-left hover:bg-surface-2">
+    <button
+      type="button"
+      title={file.path}
+      onClick={onOpen}
+      className="-mx-1.5 flex w-[calc(100%+12px)] flex-col gap-0.5 rounded-sm px-1.5 py-1 text-left hover:bg-surface-2"
+    >
       <span className="flex items-center gap-1.5">
         <FileText className="size-[14px] shrink-0 text-text-2" />
         <span className="flex-1 truncate font-code text-[12px]">{name}</span>

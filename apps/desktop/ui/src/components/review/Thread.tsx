@@ -11,7 +11,15 @@ import { ago, plural } from "@/lib/format";
 import { Markdown } from "@/lib/markdown";
 import { shortcutLabel } from "@/lib/shortcuts";
 import { IS_MAC } from "@/lib/transport";
-import { deleteComment, editComment, hasUnsent, replyTo, resolveThread, type Placed, type ReviewComment } from "@/store/review";
+import {
+  deleteComment,
+  editComment,
+  hasUnsent,
+  replyTo,
+  resolveThread,
+  type Placed,
+  type ReviewComment,
+} from "@/store/review";
 
 // A text box for a comment: Ctrl/Cmd+Enter saves, Escape cancels. It grows with its text.
 export function CommentBox({
@@ -25,7 +33,7 @@ export function CommentBox({
   initial?: string;
   placeholder: string;
   submitLabel: string;
-  onSubmit: (body: string) => Promise<unknown> | void;
+  onSubmit: (body: string) => Promise<unknown> | undefined;
   onCancel: () => void;
   autoFocus?: boolean;
 }) {
@@ -70,7 +78,9 @@ export function CommentBox({
         className="field min-h-[52px] resize-none py-1.5 font-ui text-[12.5px] leading-normal"
       />
       <div className="flex items-center justify-end gap-1.5">
-        <span className="mr-auto text-[11px] text-text-3">Markdown. {shortcutLabel("commentSave", IS_MAC)} to save.</span>
+        <span className="mr-auto text-[11px] text-text-3">
+          Markdown. {shortcutLabel("commentSave", IS_MAC)} to save.
+        </span>
         <Button size="sm" variant="ghost" onClick={onCancel}>
           Cancel
         </Button>
@@ -103,7 +113,12 @@ function CommentRow({ threadId, c }: { threadId: string; c: ReviewComment }) {
               </Button>
             </Tip>
             <Tip label="Delete">
-              <Button variant="ghost" size="act" aria-label="Delete the comment" onClick={() => void deleteComment(threadId, c.id)}>
+              <Button
+                variant="ghost"
+                size="act"
+                aria-label="Delete the comment"
+                onClick={() => void deleteComment(threadId, c.id)}
+              >
                 <Trash2 />
               </Button>
             </Tip>
@@ -138,16 +153,30 @@ export function Thread({ p, className }: { p: Placed; className?: string }) {
   useEffect(() => setOpen(!resolved), [resolved]);
   const by = t.resolved?.by === "agent" ? "the agent" : "you";
   return (
-    <div className={cn("flex min-w-0 flex-col gap-2 rounded-sm border border-border bg-bg px-2.5 py-2 font-ui", resolved && "bg-surface", className)} data-thread={t.id}>
+    <div
+      className={cn(
+        "flex min-w-0 flex-col gap-2 rounded-sm border border-border bg-bg px-2.5 py-2 font-ui",
+        resolved && "bg-surface",
+        className,
+      )}
+      data-thread={t.id}
+    >
       {resolved && (
-        <button type="button" aria-expanded={open} onClick={() => setOpen(!open)} className="flex items-center gap-1 text-left text-[11.5px] text-text-3 hover:text-text-2">
+        <button
+          type="button"
+          aria-expanded={open}
+          onClick={() => setOpen(!open)}
+          className="flex items-center gap-1 text-left text-[11.5px] text-text-3 hover:text-text-2"
+        >
           <ChevronRight className={cn("size-3.5 transition-transform", open && "rotate-90")} />
           Resolved by {by} · {plural(t.comments.length, "comment", "comments")}
         </button>
       )}
       {/* Under the folded line, -mt-2 and pt-2 move the gap above inside, so it closes with the fold. */}
       <Reveal open={open} className={cn("flex flex-col gap-2", resolved && "-mt-2 pt-2")}>
-        {p.place.state === "moved" && <div className="text-[11px] text-text-3">Moved here from line {t.anchor.start}</div>}
+        {p.place.state === "moved" && (
+          <div className="text-[11px] text-text-3">Moved here from line {t.anchor.start}</div>
+        )}
         {t.comments.map((c) => (
           <CommentRow key={c.id} threadId={t.id} c={c} />
         ))}
@@ -193,7 +222,9 @@ export function OutdatedThread({ p }: { p: Placed }) {
       <div className="text-[11.5px] text-text-3">
         <span className="font-code text-text-2">{a.path}</span>, {where} ({a.side}): these lines have changed since
       </div>
-      <pre className="m-0 max-h-24 overflow-auto rounded-sm bg-surface px-2 py-1 font-code text-[11px] leading-normal text-text-2">{a.lines.join("\n")}</pre>
+      <pre className="m-0 max-h-24 overflow-auto rounded-sm bg-surface px-2 py-1 font-code text-[11px] leading-normal text-text-2">
+        {a.lines.join("\n")}
+      </pre>
       <Thread p={p} />
     </div>
   );

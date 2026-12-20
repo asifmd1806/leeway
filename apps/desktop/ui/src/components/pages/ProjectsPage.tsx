@@ -32,14 +32,20 @@ export function ProjectsPage() {
       rows.push([p, null]);
       continue;
     }
-    const own = matches(p.name, q) || matches(folderLabel(p.workdir), q) || p.sources.some((f) => matches(folderLabel(f), q));
+    const own =
+      matches(p.name, q) || matches(folderLabel(p.workdir), q) || p.sources.some((f) => matches(folderLabel(f), q));
     const hits = chats.filter((c) => c.project === p.id && !c.archived && matches(c.title || c.id, q));
     if (own || hits.length) rows.push([p, hits]);
   }
   const archived = projects.filter((p) => p.archived).length;
   return (
     <PageWrap>
-      <PageHead title="Projects" sub={<p className="m-0 text-[12.5px] text-text-3">{`${plural(projects.length, "project", "projects")}, ${archived} archived`}</p>}>
+      <PageHead
+        title="Projects"
+        sub={
+          <p className="m-0 text-[12.5px] text-text-3">{`${plural(projects.length, "project", "projects")}, ${archived} archived`}</p>
+        }
+      >
         <Button variant="primary" onClick={() => openProjectDialog(null)}>
           <Plus />
           New project
@@ -66,7 +72,9 @@ export function ProjectsPage() {
           ))}
         </div>
       ) : (
-        <p className="m-0 p-1.5 text-text-3">{projects.length ? "No projects match." : "No projects yet. Make one with New project."}</p>
+        <p className="m-0 p-1.5 text-text-3">
+          {projects.length ? "No projects match." : "No projects yet. Make one with New project."}
+        </p>
       )}
     </PageWrap>
   );
@@ -125,7 +133,9 @@ function ProjectCard({ p, hits }: { p: Project; hits: SessionRow[] | null }) {
               <span className="whitespace-nowrap text-[11px] text-text-3">{ago(c.updated)}</span>
             </li>
           ))}
-          {hits.length > CARD_HITS && <li className="px-1.5 py-1 text-[11px] text-text-3">and {hits.length - CARD_HITS} more</li>}
+          {hits.length > CARD_HITS && (
+            <li className="px-1.5 py-1 text-[11px] text-text-3">and {hits.length - CARD_HITS} more</li>
+          )}
         </ul>
       ) : null}
     </div>

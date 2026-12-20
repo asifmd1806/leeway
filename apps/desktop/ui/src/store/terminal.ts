@@ -51,7 +51,9 @@ export function decode(b64: string): Uint8Array {
 
 export function onTerminalEvent(ev: TerminalEvent) {
   if (ev.kind === "terminals_reload") {
-    void loadTerminals().then(() => refills.forEach((refill) => refill()));
+    void loadTerminals().then(() => {
+      for (const refill of refills.values()) refill();
+    });
     return;
   }
   if (ev.kind === "terminal_output") {
@@ -104,7 +106,10 @@ export function resize(id: number, cols: number, rows: number) {
 export async function loadTerminals() {
   try {
     const list = await invoke<TerminalInfo[]>("terminal_list");
-    set((s) => ({ list, active: list.some((t) => t.id === s.active) ? s.active : (list[list.length - 1]?.id ?? null) }));
+    set((s) => ({
+      list,
+      active: list.some((t) => t.id === s.active) ? s.active : (list[list.length - 1]?.id ?? null),
+    }));
   } catch {
     // an older backend without terminals
   }

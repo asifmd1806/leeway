@@ -9,7 +9,17 @@ import { toast } from "@/store/toast";
 import { cn } from "@/lib/cn";
 import { ago, bytes, folderLabel, plural } from "@/lib/format";
 import type { Catalog, Project, SessionRow } from "@/lib/types";
-import { archiveChats, ask, deleteChats, newChatIn, renameRow, resume, showPage, useApp, useChatStatus } from "@/store/app";
+import {
+  archiveChats,
+  ask,
+  deleteChats,
+  newChatIn,
+  renameRow,
+  resume,
+  showPage,
+  useApp,
+  useChatStatus,
+} from "@/store/app";
 import { browserData, clearBrowserData, type BrowserData } from "@/store/browser";
 import { BackButton } from "./common";
 import { ProjectAgents } from "./ProjectAgents";
@@ -64,7 +74,11 @@ export function ProjectPage({ p }: { p: Project }) {
               {p.pinned && <Pin aria-label="Pinned" className="size-4 text-text-3" />}
               {p.archived && <Tag>archived</Tag>}
             </h1>
-            {p.description && <p className="m-0 whitespace-pre-line text-[13px] text-text-2 [overflow-wrap:anywhere]">{p.description}</p>}
+            {p.description && (
+              <p className="m-0 whitespace-pre-line text-[13px] text-text-2 [overflow-wrap:anywhere]">
+                {p.description}
+              </p>
+            )}
             <p className="m-0 text-[12.5px] text-text-3">
               {p.offline ? (
                 `${p.workdir.host} offline`
@@ -150,7 +164,12 @@ export function ProjectPage({ p }: { p: Project }) {
               </div>
 
               <div className="overflow-hidden rounded-md border border-border">
-                <div className={cn("flex min-h-[42px] items-center gap-2.5 border-b border-border bg-side px-3.5 py-1.5", chosen.length && "bg-surface-2")}>
+                <div
+                  className={cn(
+                    "flex min-h-[42px] items-center gap-2.5 border-b border-border bg-side px-3.5 py-1.5",
+                    chosen.length && "bg-surface-2",
+                  )}
+                >
                   <input
                     type="checkbox"
                     className="m-0"
@@ -167,13 +186,27 @@ export function ProjectPage({ p }: { p: Project }) {
                       <span className="text-[12.5px] font-semibold">{chosen.length} selected</span>
                       <span className="flex-1" />
                       {chosen.some((r) => !r.archived) && (
-                        <Bulk onClick={() => void archiveChats(chosen.filter((r) => !r.archived).map((r) => r.id), true).then(clear)}>
+                        <Bulk
+                          onClick={() =>
+                            void archiveChats(
+                              chosen.filter((r) => !r.archived).map((r) => r.id),
+                              true,
+                            ).then(clear)
+                          }
+                        >
                           <Archive />
                           Archive
                         </Bulk>
                       )}
                       {chosen.some((r) => r.archived) && (
-                        <Bulk onClick={() => void archiveChats(chosen.filter((r) => r.archived).map((r) => r.id), false).then(clear)}>
+                        <Bulk
+                          onClick={() =>
+                            void archiveChats(
+                              chosen.filter((r) => r.archived).map((r) => r.id),
+                              false,
+                            ).then(clear)
+                          }
+                        >
                           <ArchiveRestore />
                           Bring back
                         </Bulk>
@@ -182,13 +215,21 @@ export function ProjectPage({ p }: { p: Project }) {
                         <Trash2 />
                         Delete
                       </Bulk>
-                      <Button variant="ghost" size="icon" aria-label="Clear the selection" className="p-1" onClick={clear}>
+                      <Button
+                        variant="ghost"
+                        size="icon"
+                        aria-label="Clear the selection"
+                        className="p-1"
+                        onClick={clear}
+                      >
                         <X />
                       </Button>
                     </>
                   ) : (
                     <span className="text-[12.5px] text-text-3">
-                      {q ? `${plural(rows.length, "chat matches", "chats match")}` : plural(rows.length, "chat", "chats")}
+                      {q
+                        ? `${plural(rows.length, "chat matches", "chats match")}`
+                        : plural(rows.length, "chat", "chats")}
                     </span>
                   )}
                 </div>
@@ -207,7 +248,13 @@ export function ProjectPage({ p }: { p: Project }) {
                     </li>
                   )}
                   {rows.map((r) => (
-                    <ChatLine key={r.id} r={r} picked={picked.has(r.id)} selecting={!!chosen.length} onPick={(on) => pick(r.id, on)} />
+                    <ChatLine
+                      key={r.id}
+                      r={r}
+                      picked={picked.has(r.id)}
+                      selecting={!!chosen.length}
+                      onPick={(on) => pick(r.id, on)}
+                    />
                   ))}
                 </ul>
               </div>
@@ -216,9 +263,7 @@ export function ProjectPage({ p }: { p: Project }) {
 
           <div className="flex min-w-0 flex-col gap-4 max-[900px]:order-first">
             <Details p={p} />
-            {p.workdir.kind !== "ssh" && (
-              <ContextCard p={p} />
-            )}
+            {p.workdir.kind !== "ssh" && <ContextCard p={p} />}
             {p.workdir.kind !== "ssh" && <MediaCard p={p} />}
           </div>
         </div>
@@ -235,14 +280,30 @@ function Bulk({ children, onClick, danger }: { children: ReactNode; onClick: () 
   );
 }
 
-function ChatLine({ r, picked, selecting, onPick }: { r: SessionRow; picked: boolean; selecting: boolean; onPick: (on: boolean) => void }) {
+function ChatLine({
+  r,
+  picked,
+  selecting,
+  onPick,
+}: {
+  r: SessionRow;
+  picked: boolean;
+  selecting: boolean;
+  onPick: (on: boolean) => void;
+}) {
   const open = useApp((s) => s.sessionId === r.id);
   const renaming = useApp((s) => s.editing === `chat:${r.id}`);
   const title = r.title || r.id;
   const cost = r.cost == null ? "" : ` · $${r.cost.toFixed(2)}`;
   const status = useChatStatus(r);
   // A turn that stopped without ending (its process went away) leaves "running" in the session's details.
-  const state = r.archived ? "archived" : status === "running" ? "running" : r.status === "running" ? "stopped" : r.status;
+  const state = r.archived
+    ? "archived"
+    : status === "running"
+      ? "running"
+      : r.status === "running"
+        ? "stopped"
+        : r.status;
   const menu = useRowMenu();
   return (
     <li
@@ -254,11 +315,17 @@ function ChatLine({ r, picked, selecting, onPick }: { r: SessionRow; picked: boo
       onKeyDown={(e) => {
         if (e.key === "Enter" && e.target === e.currentTarget) void resume(r.id);
       }}
-      className={cn("group flex cursor-pointer items-center gap-3 py-2.5 pl-3.5 pr-2 hover:bg-side", (picked || open) && "bg-side")}
+      className={cn(
+        "group flex cursor-pointer items-center gap-3 py-2.5 pl-3.5 pr-2 hover:bg-side",
+        (picked || open) && "bg-side",
+      )}
     >
       <input
         type="checkbox"
-        className={cn("m-0 opacity-0 focus-visible:opacity-100 group-hover:opacity-100", (picked || selecting) && "opacity-100")}
+        className={cn(
+          "m-0 opacity-0 focus-visible:opacity-100 group-hover:opacity-100",
+          (picked || selecting) && "opacity-100",
+        )}
         aria-label={`Select ${title}`}
         checked={picked}
         onClick={(e) => e.stopPropagation()}
@@ -266,7 +333,11 @@ function ChatLine({ r, picked, selecting, onPick }: { r: SessionRow; picked: boo
       />
       <div className="flex min-w-0 flex-1 flex-col gap-0.5">
         {renaming ? (
-          <InlineName value={title} label={`New name for ${title}`} onDone={(v) => void (v === null ? useApp.setState({ editing: null }) : renameRow(r, v))} />
+          <InlineName
+            value={title}
+            label={`New name for ${title}`}
+            onDone={(v) => void (v === null ? useApp.setState({ editing: null }) : renameRow(r, v))}
+          />
         ) : (
           <span className={cn("flex min-w-0 items-center gap-1.5 font-medium", r.archived && "text-text-3")}>
             {r.pinned && <Pin aria-label="Pinned" className="size-[11px] shrink-0 text-text-2" />}
@@ -282,7 +353,10 @@ function ChatLine({ r, picked, selecting, onPick }: { r: SessionRow; picked: boo
       {/* The chat's status mark; on hover (or keyboard focus) the actions take its place: archive or bring back, delete
           (after asking), and the rest in the ⋯ menu. */}
       <span className="relative flex items-center">
-        <StatusMark row={r} className="absolute right-1 group-hover:opacity-0 group-has-[[data-actions]:focus-within]:opacity-0 group-has-[[data-state=open]]:opacity-0" />
+        <StatusMark
+          row={r}
+          className="absolute right-1 group-hover:opacity-0 group-has-[[data-actions]:focus-within]:opacity-0 group-has-[[data-state=open]]:opacity-0"
+        />
         <span
           data-actions
           onClick={(e) => e.stopPropagation()}
@@ -321,7 +395,10 @@ function ChatLine({ r, picked, selecting, onPick }: { r: SessionRow; picked: boo
 function Details({ p }: { p: Project }) {
   const wd = folderLabel(p.workdir);
   return (
-    <aside aria-label="Project details" className="flex flex-col gap-4 rounded-md border border-border bg-side px-4 py-3.5">
+    <aside
+      aria-label="Project details"
+      className="flex flex-col gap-4 rounded-md border border-border bg-side px-4 py-3.5"
+    >
       <div className="flex items-center">
         <Caption>Details</Caption>
         <span className="flex-1" />
@@ -347,7 +424,9 @@ function Details({ p }: { p: Project }) {
         )}
       </Detail>
       <Detail label="Workbench">
-        <span className="text-[13px]">{p.workbench ? <BenchTitle name={p.workbench} /> : <span className="text-text-3">None</span>}</span>
+        <span className="text-[13px]">
+          {p.workbench ? <BenchTitle name={p.workbench} /> : <span className="text-text-3">None</span>}
+        </span>
       </Detail>
       <Detail label="Network">
         <NetworkRow p={p} />
@@ -372,7 +451,14 @@ function BrowserDataRow({ project }: { project: string }) {
   }, [project]);
   if (!data) return null;
   const clear = async () => {
-    if (!(await ask("Clear this project's browser data?", "Closes its browser tabs and signs it out of every site.", "Clear"))) return;
+    if (
+      !(await ask(
+        "Clear this project's browser data?",
+        "Closes its browser tabs and signs it out of every site.",
+        "Clear",
+      ))
+    )
+      return;
     clearBrowserData(project)
       .then(setData)
       .catch((e) => toast(String(e), 6000));
@@ -399,7 +485,11 @@ function BenchTitle({ name }: { name: string }) {
   useEffect(() => {
     let live = true;
     invoke<Catalog>("list_workbenches")
-      .then((c) => live && setTitle(c.workbenches.find((r) => r.name === name && r.installed)?.title || `${name} (not installed)`))
+      .then(
+        (c) =>
+          live &&
+          setTitle(c.workbenches.find((r) => r.name === name && r.installed)?.title || `${name} (not installed)`),
+      )
       .catch(() => undefined);
     return () => {
       live = false;
@@ -407,7 +497,6 @@ function BenchTitle({ name }: { name: string }) {
   }, [name]);
   return <>{title || name}</>;
 }
-
 
 function Detail({ label, children }: { label: string; children: ReactNode }) {
   return (

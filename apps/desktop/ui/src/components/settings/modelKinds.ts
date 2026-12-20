@@ -30,7 +30,8 @@ export const UNITS = ["image", "second", "minute", "1K characters", "run"];
 export const kindNamed = (value: string) => MODEL_KINDS.find((k) => k.value === value) || MODEL_KINDS[0];
 
 // A model is for chat when it says nothing about making media, or makes text from what it is told.
-export const isChat = (input?: string[] | null, output?: string | null) => !output || (output === "text" && (!input?.length || input.includes("text")));
+export const isChat = (input?: string[] | null, output?: string | null) =>
+  !output || (output === "text" && (!input?.length || input.includes("text")));
 
 // The kind a model that takes `input` and makes `output` is listed under.
 export function kindOf(input?: string[] | null, output?: string | null): string {
@@ -56,4 +57,5 @@ export function does(m: Pick<ModelDetail, "input" | "output">): string {
 
 // The order models are listed in by what they make: chat first.
 const OUTPUT_ORDER = ["image", "video", "speech", "sound", "music", "text"];
-export const outputRank = (m: Pick<ModelDetail, "input" | "output">) => (isChat(m.input, m.output) ? 0 : OUTPUT_ORDER.indexOf(m.output || "") + 1 || 99);
+export const outputRank = (m: Pick<ModelDetail, "input" | "output">) =>
+  isChat(m.input, m.output) ? 0 : OUTPUT_ORDER.indexOf(m.output || "") + 1 || 99;

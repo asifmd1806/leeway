@@ -431,7 +431,12 @@ export interface AppInfo {
   sandbox?: SandboxInfo;
   browser?: BrowserInfo;
   // The window's own choices an older version kept in desktop.json, for the window to take into its storage once.
-  legacy_ui?: { appearance?: Partial<Appearance>; transcript?: string; width?: string; panels?: Partial<PanelPrefs> } | null;
+  legacy_ui?: {
+    appearance?: Partial<Appearance>;
+    transcript?: string;
+    width?: string;
+    panels?: Partial<PanelPrefs>;
+  } | null;
 }
 
 export interface Folder {
@@ -464,7 +469,8 @@ export interface Project {
 }
 
 // A bot's picture: its first letter on one of the tones, or an image (a data URL).
-export type BotPictureValue = { kind: "letter"; tone: number } | { kind: "icon"; name: string } | { kind: "image"; data: string };
+export type BotPictureValue =
+  { kind: "letter"; tone: number } | { kind: "icon"; name: string } | { kind: "image"; data: string };
 
 export interface Bot extends Project {
   kind: "bot";
@@ -698,7 +704,13 @@ export interface Opened {
   forked_from?: ForkParent | null;
   thread_of?: ForkParent | null; // the session that started it, for a thread
   busy?: boolean; // a turn is running: it was still at work in the background
-  asking?: { tool: string; args: unknown; reason?: string | null; summary?: string | null; picture?: ApprovalPicture | null } | null; // the tool call waiting for approval
+  asking?: {
+    tool: string;
+    args: unknown;
+    reason?: string | null;
+    summary?: string | null;
+    picture?: ApprovalPicture | null;
+  } | null; // the tool call waiting for approval
   doing?: Doing | null; // what the running turn is doing now
   plan?: Plan | null; // the steps the model keeps with update_plan, when it keeps them
 }
@@ -966,7 +978,14 @@ export type BackendEvent =
       | { kind: "sent"; text: string }
       | { kind: "tool_start"; name: string; args: unknown }
       | { kind: "tool_end"; name: string; ok: boolean; output: string }
-      | { kind: "approval"; tool: string; args: unknown; reason?: string | null; summary?: string | null; picture?: ApprovalPicture | null }
+      | {
+          kind: "approval";
+          tool: string;
+          args: unknown;
+          reason?: string | null;
+          summary?: string | null;
+          picture?: ApprovalPicture | null;
+        }
       | { kind: "approval_done" }
       | { kind: "report"; reports: HistoryEntry[] }
       | { kind: "plan"; plan: Plan | null }

@@ -32,9 +32,24 @@ export function ReportsView() {
   }, [project]);
 
   const newReport = () => fillInput("Write a new report on ");
-  if (!project) return <Pad><Empty>Reports belong to a project. Open a chat in a security project to see them.</Empty></Pad>;
-  if (error && !list) return <Pad><Empty>{error}</Empty></Pad>;
-  if (!list) return <Pad><Empty>Loading…</Empty></Pad>;
+  if (!project)
+    return (
+      <Pad>
+        <Empty>Reports belong to a project. Open a chat in a security project to see them.</Empty>
+      </Pad>
+    );
+  if (error && !list)
+    return (
+      <Pad>
+        <Empty>{error}</Empty>
+      </Pad>
+    );
+  if (!list)
+    return (
+      <Pad>
+        <Empty>Loading…</Empty>
+      </Pad>
+    );
   if (!list.length)
     return (
       <Pad>
@@ -50,7 +65,13 @@ export function ReportsView() {
   return (
     <div className="@container/rp h-full min-h-0">
       <div className={"grid h-full min-h-0 grid-cols-1 @[680px]/rp:grid-cols-[208px_minmax(0,1fr)]"}>
-        <nav aria-label="Reports" className={cn("min-h-0 flex-col overflow-y-auto border-border bg-side px-2 pb-3 pt-3 @[680px]/rp:border-r", picked ? "hidden @[680px]/rp:flex" : "flex")}>
+        <nav
+          aria-label="Reports"
+          className={cn(
+            "min-h-0 flex-col overflow-y-auto border-border bg-side px-2 pb-3 pt-3 @[680px]/rp:border-r",
+            picked ? "hidden @[680px]/rp:flex" : "flex",
+          )}
+        >
           <div className="mb-1.5 flex items-center gap-1 pl-2">
             <Caption className="flex-1">Reports</Caption>
             <Tip label="New report">
@@ -79,7 +100,9 @@ export function ReportsView() {
   );
 }
 
-const Pad = ({ children }: { children: ReactNode }) => <div className="h-full overflow-y-auto px-4 pb-4 pt-3">{children}</div>;
+const Pad = ({ children }: { children: ReactNode }) => (
+  <div className="h-full overflow-y-auto px-4 pb-4 pt-3">{children}</div>
+);
 
 const plural = (n: number, one: string) => `${n} ${one}${n === 1 ? "" : "s"}`;
 
@@ -90,7 +113,10 @@ function Item({ r, on, onPick }: { r: ReportBrief; on: boolean; onPick: () => vo
       type="button"
       onClick={onPick}
       aria-current={on || undefined}
-      className={cn("mb-0.5 flex w-full flex-col gap-0.5 rounded-[7px] px-2 py-1.5 text-left", on ? "bg-surface-2" : "hover:bg-surface-2/60")}
+      className={cn(
+        "mb-0.5 flex w-full flex-col gap-0.5 rounded-[7px] px-2 py-1.5 text-left",
+        on ? "bg-surface-2" : "hover:bg-surface-2/60",
+      )}
     >
       <span className="flex min-w-0 items-center gap-2 text-[13px] font-medium text-text [&_svg]:size-3.5 [&_svg]:shrink-0 [&_svg]:text-text-2">
         <FileText />
@@ -98,7 +124,9 @@ function Item({ r, on, onPick }: { r: ReportBrief; on: boolean; onPick: () => vo
           {r.title}
         </span>
       </span>
-      <span className="truncate pl-[22px] text-[11.5px] text-text-3">{old ? `${plural(old, "live part")} out of date` : `Edited ${ago(r.updated)}`}</span>
+      <span className="truncate pl-[22px] text-[11.5px] text-text-3">
+        {old ? `${plural(old, "live part")} out of date` : `Edited ${ago(r.updated)}`}
+      </span>
     </button>
   );
 }
@@ -126,7 +154,11 @@ function Page({ brief, onBack }: { brief: ReportBrief; onBack: () => void }) {
     }
   };
   // The bar's line, and a shorter one for a narrow panel.
-  const line = !live ? "No live parts" : old ? `${plural(old, "live part")} out of date` : `${plural(live, "live part")}, up to date`;
+  const line = !live
+    ? "No live parts"
+    : old
+      ? `${plural(old, "live part")} out of date`
+      : `${plural(live, "live part")}, up to date`;
   const short = !live ? "No live parts" : old ? `${old} out of date` : "Up to date";
 
   return (
@@ -146,13 +178,25 @@ function Page({ brief, onBack }: { brief: ReportBrief; onBack: () => void }) {
         </span>
         {chat && (
           <Tip label="Ask about this report">
-            <Button variant="ghost" size="act" aria-label="Ask about this report" className="hidden @[360px]/bar:inline-flex" onClick={() => fillInput(`About the report "${r.title}" (${r.id}): `)}>
+            <Button
+              variant="ghost"
+              size="act"
+              aria-label="Ask about this report"
+              className="hidden @[360px]/bar:inline-flex"
+              onClick={() => fillInput(`About the report "${r.title}" (${r.id}): `)}
+            >
               <MessageSquare />
             </Button>
           </Tip>
         )}
         {!!live && (
-          <Button size="sm" variant={old ? "primary" : "outline"} disabled={!old || busy} onClick={() => void update()} className="h-[26px] [&_svg]:size-3.5">
+          <Button
+            size="sm"
+            variant={old ? "primary" : "outline"}
+            disabled={!old || busy}
+            onClick={() => void update()}
+            className="h-[26px] [&_svg]:size-3.5"
+          >
             <RefreshCw className={cn(busy && "animate-spin")} /> Update
           </Button>
         )}
@@ -186,7 +230,11 @@ function Block({ b, report }: { b: CanvasBlock; report: Report }) {
       {(b.title || old) && (
         <div className="flex items-baseline gap-2">
           {b.title && <h2 className="m-0 min-w-0 flex-1 text-[15px] font-semibold text-text">{b.title}</h2>}
-          {old && <span className={cn("whitespace-nowrap text-[11.5px] text-text-3", !b.title && "ml-auto")}>Out of date</span>}
+          {old && (
+            <span className={cn("whitespace-nowrap text-[11.5px] text-text-3", !b.title && "ml-auto")}>
+              Out of date
+            </span>
+          )}
         </div>
       )}
       {live?.part === "counts" && b.type === "facts" ? (
@@ -214,7 +262,14 @@ function Counts({ b }: { b: CanvasBlock }) {
       <div className="grid grid-cols-2 gap-2 @[420px]/sheet:grid-cols-4">
         {sev.map((s) => (
           <div key={s} className="rounded-[8px] border border-border px-3 py-2">
-            <b className={cn("block text-[21px] font-semibold leading-tight", s === "critical" && n(s) !== "0" ? "text-[var(--change-del)]" : "text-text")}>{n(s)}</b>
+            <b
+              className={cn(
+                "block text-[21px] font-semibold leading-tight",
+                s === "critical" && n(s) !== "0" ? "text-[var(--change-del)]" : "text-text",
+              )}
+            >
+              {n(s)}
+            </b>
             <Severity s={s} />
           </div>
         ))}
@@ -287,4 +342,3 @@ function AssessmentRows({ b }: { b: CanvasBlock }) {
     </Rows>
   );
 }
-

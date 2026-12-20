@@ -13,7 +13,9 @@ export function NoProviders({ then }: { then?: string }) {
   return (
     <div className="flex flex-col items-center gap-3 rounded-md border border-dashed border-border-strong px-6 py-8 text-center">
       <span className="text-[14px] font-semibold">No providers yet</span>
-      <span className="max-w-[420px] text-[12.5px] text-text-2">Add a provider{then ? `, ${then}` : ""}. Its models show up here once it's added.</span>
+      <span className="max-w-[420px] text-[12.5px] text-text-2">
+        Add a provider{then ? `, ${then}` : ""}. Its models show up here once it's added.
+      </span>
       <Button
         size="sm"
         variant="primary"
@@ -55,7 +57,17 @@ export const PaneHead = ({ children }: { children: ReactNode }) => (
 );
 
 // A labelled field in the Model pane's grid.
-export function Field({ label, extra, children, wide }: { label: string; extra?: ReactNode; children: ReactNode; wide?: boolean }) {
+export function Field({
+  label,
+  extra,
+  children,
+  wide,
+}: {
+  label: string;
+  extra?: ReactNode;
+  children: ReactNode;
+  wide?: boolean;
+}) {
   return (
     <label className={cn("flex min-w-0 flex-col gap-1 text-[12.5px] font-medium text-text-2", wide && "col-span-2")}>
       <span>
@@ -77,18 +89,32 @@ export function Check({ name, children }: { name: keyof Form; children: ReactNod
 }
 
 // A row of choices on one bar, bound to a field.
-export function SegmentedField<T extends string>({ name, label, options }: { name: keyof Form; label: string; options: { value: T; label: string }[] }) {
+export function SegmentedField<T extends string>({
+  name,
+  label,
+  options,
+}: {
+  name: keyof Form;
+  label: string;
+  options: { value: T; label: string }[];
+}) {
   const { control } = useFormContext<Form>();
   return (
     <Controller
       control={control}
       name={name}
-      render={({ field }) => <Segmented<T> label={label} value={field.value as T} onChange={field.onChange} options={options} />}
+      render={({ field }) => (
+        <Segmented<T> label={label} value={field.value as T} onChange={field.onChange} options={options} />
+      )}
     />
   );
 }
 
-const COLS = { 2: "grid-cols-2 max-sm:grid-cols-1", 3: "grid-cols-3 max-sm:grid-cols-1", 4: "grid-cols-4 max-md:grid-cols-2 max-sm:grid-cols-1" };
+const COLS = {
+  2: "grid-cols-2 max-sm:grid-cols-1",
+  3: "grid-cols-3 max-sm:grid-cols-1",
+  4: "grid-cols-4 max-md:grid-cols-2 max-sm:grid-cols-1",
+};
 
 // Cards to pick one of, each with a title, help and an optional picture.
 export function Choices<T extends string>({

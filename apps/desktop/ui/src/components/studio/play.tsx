@@ -144,7 +144,8 @@ export function useFrame(src: Source, revision: number, time: number, size: numb
         const f = await frameOf(asked.src, asked.time, asked.size).catch(() => null);
         if (f) setFrame({ picture: f.picture, missing: f.missing });
         const w = want.current;
-        if (w.time === asked.time && w.revision === asked.revision && w.size === asked.size && w.key === asked.key) break;
+        if (w.time === asked.time && w.revision === asked.revision && w.size === asked.size && w.key === asked.key)
+          break;
         asked = { ...w };
       }
     } finally {
@@ -178,7 +179,6 @@ export function useHeight() {
   return [ref, h] as const;
 }
 
-
 // Play or pause, the playhead's time, a bar to scrub (with sound) and the edit's length.
 export function Transport({ player, duration }: { player: Player; duration: number }) {
   const bar = useRef<HTMLDivElement>(null);
@@ -190,7 +190,8 @@ export function Transport({ player, duration }: { player: Player; duration: numb
     e.currentTarget.setPointerCapture(e.pointerId);
     player.seek(at(e.clientX), true);
   };
-  const move = (e: React.PointerEvent) => e.currentTarget.hasPointerCapture(e.pointerId) && player.seek(at(e.clientX), true);
+  const move = (e: React.PointerEvent) =>
+    e.currentTarget.hasPointerCapture(e.pointerId) && player.seek(at(e.clientX), true);
   const share = duration ? Math.min(1, player.time / duration) : 0;
   return (
     <div className="flex shrink-0 items-center gap-2 border-b border-border px-2 py-1">
@@ -198,16 +199,31 @@ export function Transport({ player, duration }: { player: Player; duration: numb
         {player.playing ? <Pause /> : <Play />}
       </Tool>
       <span className="w-[52px] font-code text-[11.5px] tabular-nums text-text">{clock(player.time, true)}</span>
-      <div ref={bar} role="slider" aria-label="Playhead" aria-valuemin={0} aria-valuemax={duration} aria-valuenow={Math.round(player.time)} onPointerDown={down} onPointerMove={move} className="relative h-4 flex-1 cursor-pointer touch-none">
+      <div
+        ref={bar}
+        role="slider"
+        aria-label="Playhead"
+        aria-valuemin={0}
+        aria-valuemax={duration}
+        aria-valuenow={Math.round(player.time)}
+        onPointerDown={down}
+        onPointerMove={move}
+        className="relative h-4 flex-1 cursor-pointer touch-none"
+      >
         <div className="absolute inset-x-0 top-1/2 h-[3px] -translate-y-1/2 rounded-full bg-surface-2" />
-        <div className="absolute left-0 top-1/2 h-[3px] -translate-y-1/2 rounded-full bg-text-2" style={{ width: `${share * 100}%` }} />
-        <div className="absolute top-1/2 size-2.5 -translate-x-1/2 -translate-y-1/2 rounded-full bg-text" style={{ left: `${share * 100}%` }} />
+        <div
+          className="absolute left-0 top-1/2 h-[3px] -translate-y-1/2 rounded-full bg-text-2"
+          style={{ width: `${share * 100}%` }}
+        />
+        <div
+          className="absolute top-1/2 size-2.5 -translate-x-1/2 -translate-y-1/2 rounded-full bg-text"
+          style={{ left: `${share * 100}%` }}
+        />
       </div>
       <span className="font-code text-[11.5px] tabular-nums text-text-3">{clock(duration)}</span>
     </div>
   );
 }
-
 
 // A media file played in Studio's engine, for the files the web view can't play. `failed` says it can't be played at
 // all.
@@ -245,8 +261,12 @@ function Played({ file, state, className }: { file: string; state: EditState; cl
   return (
     <div className={className} tabIndex={-1} onKeyDown={onKey}>
       <div ref={viewer} className="relative min-h-0 flex-1 bg-black">
-        {frame && <img src={frame.picture} alt="" draggable={false} className="absolute inset-0 size-full object-contain" />}
-        {frame?.missing && <div className="absolute bottom-1.5 left-2 right-2 truncate text-[11px] text-white/70">{frame.missing}</div>}
+        {frame && (
+          <img src={frame.picture} alt="" draggable={false} className="absolute inset-0 size-full object-contain" />
+        )}
+        {frame?.missing && (
+          <div className="absolute bottom-1.5 left-2 right-2 truncate text-[11px] text-white/70">{frame.missing}</div>
+        )}
       </div>
       <Transport player={player} duration={state.duration} />
     </div>

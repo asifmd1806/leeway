@@ -82,10 +82,18 @@ export function useTalkMenu() {
     void (async () => {
       const list = ready
         ? await Promise.all(
-            bots.map(async (b) => ({ id: b.id, name: b.name, primary: !!b.primary, picture: await picture(b).catch(() => null) })),
+            bots.map(async (b) => ({
+              id: b.id,
+              name: b.name,
+              primary: !!b.primary,
+              picture: await picture(b).catch(() => null),
+            })),
           )
         : [];
-      if (live) await invoke("talk_setup", { bots: list, shortcut: ready ? shortcut : null, style, place }).catch(() => undefined);
+      if (live)
+        await invoke("talk_setup", { bots: list, shortcut: ready ? shortcut : null, style, place }).catch(
+          () => undefined,
+        );
     })();
     return () => {
       live = false;

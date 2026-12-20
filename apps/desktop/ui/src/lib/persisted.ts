@@ -112,5 +112,6 @@ export function usePersisted<T>(k: Kept<T>, delay = 0): [T, (next: T | ((cur: T)
 
 /** A plain object stored under an old key, merged over `defaults`; anything else is dropped. */
 export function objectOf<T extends object>(defaults: T) {
-  return (raw: unknown): T | undefined => (raw && typeof raw === "object" && !Array.isArray(raw) ? { ...defaults, ...(raw as Partial<T>) } : undefined);
+  return (raw: unknown): T | undefined =>
+    raw && typeof raw === "object" && !Array.isArray(raw) ? { ...defaults, ...(raw as Partial<T>) } : undefined;
 }

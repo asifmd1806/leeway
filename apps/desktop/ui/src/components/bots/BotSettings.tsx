@@ -36,7 +36,13 @@ export function BotSettings({ b }: { b: Bot }) {
           <PurposeField b={b} save={save} />
         </Row>
         <Row label="Primary bot">
-          <Switch on={!!b.primary} disabled={!!b.primary} onChange={() => void save({ primary: true })} label="Primary bot" tip="" />
+          <Switch
+            on={!!b.primary}
+            disabled={!!b.primary}
+            onChange={() => void save({ primary: true })}
+            label="Primary bot"
+            tip=""
+          />
         </Row>
       </Section>
       <Section title="Runs on">
@@ -78,7 +84,14 @@ export function BotSettings({ b }: { b: Bot }) {
           <Button
             size="sm"
             onClick={async () => {
-              if (!(await ask(`Clear ${b.name}'s browser data?`, "Closes its browser tabs and signs it out of every site.", "Clear"))) return;
+              if (
+                !(await ask(
+                  `Clear ${b.name}'s browser data?`,
+                  "Closes its browser tabs and signs it out of every site.",
+                  "Clear",
+                ))
+              )
+                return;
               clearBrowserData(b.id)
                 .then(() => toast("Browser data cleared."))
                 .catch((e) => toast(String(e), 6000));
@@ -113,7 +126,8 @@ function Row({ label, top, children }: { label: string; top?: boolean; children:
   );
 }
 
-const FIELD = "w-full rounded-sm border border-border-strong bg-bg px-2.5 py-[7px] text-text outline-none focus:border-text";
+const FIELD =
+  "w-full rounded-sm border border-border-strong bg-bg px-2.5 py-[7px] text-text outline-none focus:border-text";
 
 // Saved when the field loses focus or on Enter; a blank or unchanged name is put back.
 function NameField({ b, save }: { b: Bot; save: Save }) {
@@ -151,7 +165,16 @@ function PurposeField({ b, save }: { b: Bot; save: Save }) {
     if (!purpose || purpose === b.purpose) return setV(b.purpose);
     save({ purpose }).catch(() => setV(b.purpose));
   };
-  return <textarea aria-label="Purpose" value={v} rows={3} onChange={(e) => setV(e.target.value)} onBlur={commit} className={cn(FIELD, "resize-y")} />;
+  return (
+    <textarea
+      aria-label="Purpose"
+      value={v}
+      rows={3}
+      onChange={(e) => setV(e.target.value)}
+      onBlur={commit}
+      className={cn(FIELD, "resize-y")}
+    />
+  );
 }
 
 // The letter, the built-in icons, or an image of the person's own. An image picked earlier stays in the row.
@@ -171,10 +194,21 @@ function ModelField({ b, save }: { b: Bot; save: Save }) {
       .catch(() => setModels([]));
   }, []);
   if (models === null) return null;
-  const options = [{ value: "", label: "Default" }, ...models.filter((m) => m.value).map((m) => ({ value: m.value, label: m.name || m.value }))];
+  const options = [
+    { value: "", label: "Default" },
+    ...models.filter((m) => m.value).map((m) => ({ value: m.value, label: m.name || m.value })),
+  ];
   const value = b.model || "";
   if (value && !options.some((o) => o.value === value)) options.push({ value, label: value });
-  return <Select label="Model" value={value} onChange={(v) => void save({ model: v || null })} options={options} className="w-full max-w-[280px]" />;
+  return (
+    <Select
+      label="Model"
+      value={value}
+      onChange={(v) => void save({ model: v || null })}
+      options={options}
+      className="w-full max-w-[280px]"
+    />
+  );
 }
 
 // The speech-to-speech model the bot's voice mode uses: Default (the one in Settings > Voice), or one of its own.
@@ -202,7 +236,13 @@ function VoiceModelRow({ b, save }: { b: Bot; save: Save }) {
   if (value && !options.some((o) => o.value === value)) options.push({ value, label: value });
   return (
     <Row label="Voice model">
-      <Select label="Voice model" value={value} onChange={(v) => void save({ voice_model: v || null })} options={options} className="w-full max-w-[280px]" />
+      <Select
+        label="Voice model"
+        value={value}
+        onChange={(v) => void save({ voice_model: v || null })}
+        options={options}
+        className="w-full max-w-[280px]"
+      />
     </Row>
   );
 }

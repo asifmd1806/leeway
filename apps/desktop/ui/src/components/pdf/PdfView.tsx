@@ -1,7 +1,21 @@
 // The PDF viewer: every PDF the app shows (an artifact, a file in the session's folders, later a paper in the
 // Library and a paper's built preview) opens here, drawn by PDF.js, so it looks the same on every system, Linux
 // included. Pages draw as they scroll into view. Text can be selected, copied, quoted into the chat or searched.
-import { ChevronDown, ChevronUp, Copy, Highlighter, MessageSquareQuote, Minus, NotebookPen, PanelLeft, Plus, Search, StickyNote, Trash2, X } from "lucide-react";
+import {
+  ChevronDown,
+  ChevronUp,
+  Copy,
+  Highlighter,
+  MessageSquareQuote,
+  Minus,
+  NotebookPen,
+  PanelLeft,
+  Plus,
+  Search,
+  StickyNote,
+  Trash2,
+  X,
+} from "lucide-react";
 import { memo, useCallback, useEffect, useMemo, useRef, useState, type RefObject } from "react";
 import { Button } from "@/components/ui/button";
 import { Tip } from "@/components/ui/tip";
@@ -42,7 +56,17 @@ export interface PdfNotes {
 const squash = (t: string) => t.replace(/\s+/g, " ").trim().toLowerCase();
 
 // `onFail`, when given, takes over when the PDF can't be opened (the artifact viewer then offers the computer's own app).
-export function PdfView({ source, title, onFail, notes }: { source: PdfSource; title: string; onFail?: () => void; notes?: PdfNotes }) {
+export function PdfView({
+  source,
+  title,
+  onFail,
+  notes,
+}: {
+  source: PdfSource;
+  title: string;
+  onFail?: () => void;
+  notes?: PdfNotes;
+}) {
   const key = sourceKey(source);
   const [doc, setDoc] = useState<PDFDocumentProxy | null>(null);
   const [sizes, setSizes] = useState<Size[] | null>(null);
@@ -216,14 +240,28 @@ export function PdfView({ source, title, onFail, notes }: { source: PdfSource; t
     <div className="flex h-full min-h-0 flex-col" onKeyDown={onKey}>
       <div className="@container/bar flex min-h-[38px] items-center gap-1 border-b border-border px-2 py-1 text-[12.5px]">
         <Tip label={thumbs ? "Hide pages" : "Show pages"}>
-          <Button variant="ghost" size="icon" aria-label={thumbs ? "Hide pages" : "Show pages"} aria-pressed={thumbs} disabled={!doc} onClick={() => setThumbs(!thumbs)}>
+          <Button
+            variant="ghost"
+            size="icon"
+            aria-label={thumbs ? "Hide pages" : "Show pages"}
+            aria-pressed={thumbs}
+            disabled={!doc}
+            onClick={() => setThumbs(!thumbs)}
+          >
             <PanelLeft />
           </Button>
         </Tip>
         <PageBox page={page} total={total} onGo={goTo} />
         <span className="flex-1" />
         <Tip label="Zoom out">
-          <Button variant="ghost" size="icon" className="hidden @[400px]/bar:inline-flex" aria-label="Zoom out" disabled={!doc} onClick={() => step(-1)}>
+          <Button
+            variant="ghost"
+            size="icon"
+            className="hidden @[400px]/bar:inline-flex"
+            aria-label="Zoom out"
+            disabled={!doc}
+            onClick={() => step(-1)}
+          >
             <Minus />
           </Button>
         </Tip>
@@ -243,13 +281,26 @@ export function PdfView({ source, title, onFail, notes }: { source: PdfSource; t
           {zoom !== "fit" && !ZOOMS.includes(zoom) && <option value={String(zoom)}>{Math.round(zoom * 100)}%</option>}
         </select>
         <Tip label="Zoom in">
-          <Button variant="ghost" size="icon" className="hidden @[400px]/bar:inline-flex" aria-label="Zoom in" disabled={!doc} onClick={() => step(1)}>
+          <Button
+            variant="ghost"
+            size="icon"
+            className="hidden @[400px]/bar:inline-flex"
+            aria-label="Zoom in"
+            disabled={!doc}
+            onClick={() => step(1)}
+          >
             <Plus />
           </Button>
         </Tip>
         {notes && (
           <Tip label={showNotes ? "Hide notes" : "Notes"}>
-            <Button variant="ghost" size="icon" aria-label={showNotes ? "Hide notes" : "Show notes"} aria-pressed={showNotes} onClick={() => setShowNotes(!showNotes)}>
+            <Button
+              variant="ghost"
+              size="icon"
+              aria-label={showNotes ? "Hide notes" : "Show notes"}
+              aria-pressed={showNotes}
+              onClick={() => setShowNotes(!showNotes)}
+            >
               <StickyNote />
               {!!notes.list.length && <span className="text-[11.5px] tabular-nums">{notes.list.length}</span>}
             </Button>
@@ -296,10 +347,22 @@ export function PdfView({ source, title, onFail, notes }: { source: PdfSource; t
           <span className="w-[70px] shrink-0 text-center text-text-3" aria-live="polite">
             {query.trim() ? (hits.length ? `${hit + 1} of ${hits.length}` : "No matches") : ""}
           </span>
-          <Button variant="ghost" size="icon" aria-label="Previous match" disabled={!hits.length} onClick={() => moveHit(-1)}>
+          <Button
+            variant="ghost"
+            size="icon"
+            aria-label="Previous match"
+            disabled={!hits.length}
+            onClick={() => moveHit(-1)}
+          >
             <ChevronUp />
           </Button>
-          <Button variant="ghost" size="icon" aria-label="Next match" disabled={!hits.length} onClick={() => moveHit(1)}>
+          <Button
+            variant="ghost"
+            size="icon"
+            aria-label="Next match"
+            disabled={!hits.length}
+            onClick={() => moveHit(1)}
+          >
             <ChevronDown />
           </Button>
           <Button
@@ -317,15 +380,33 @@ export function PdfView({ source, title, onFail, notes }: { source: PdfSource; t
       )}
       <div className="flex min-h-0 flex-1">
         {thumbs && doc && sizes && <Thumbs doc={doc} sizes={sizes} page={page} onGo={goTo} />}
-        <div ref={scroller} tabIndex={-1} onScroll={onScroll} className="relative min-w-0 flex-1 overflow-auto bg-surface outline-none" data-pdf-scroller="">
+        <div
+          ref={scroller}
+          tabIndex={-1}
+          onScroll={onScroll}
+          className="relative min-w-0 flex-1 overflow-auto bg-surface outline-none"
+          data-pdf-scroller=""
+        >
           {error ? (
             <p className="m-0 px-5 py-4 text-[13px] text-text-2">This PDF couldn't be opened: {error}</p>
           ) : !doc || !sizes ? (
             <p className="m-0 px-5 py-4 text-[13px] text-text-3">Loading…</p>
           ) : (
-            <div className="flex flex-col items-center" style={{ padding: PAD, gap: GAP, minWidth: widest * scale + PAD * 2 }}>
+            <div
+              className="flex flex-col items-center"
+              style={{ padding: PAD, gap: GAP, minWidth: widest * scale + PAD * 2 }}
+            >
               {sizes.map((s, i) => (
-                <Page key={i} doc={doc} n={i + 1} size={s} scale={scale} root={scroller} query={query.trim()} marks={marks[i + 1]} />
+                <Page
+                  key={i}
+                  doc={doc}
+                  n={i + 1}
+                  size={s}
+                  scale={scale}
+                  root={scroller}
+                  query={query.trim()}
+                  marks={marks[i + 1]}
+                />
               ))}
             </div>
           )}
@@ -388,7 +469,10 @@ const Page = memo(function Page({
     const el = box.current;
     if (!el) return;
     if (typeof IntersectionObserver !== "function") return setNear(true);
-    const io = new IntersectionObserver((es) => setNear(es.some((e) => e.isIntersecting)), { root: root.current, rootMargin: "800px 0px" });
+    const io = new IntersectionObserver((es) => setNear(es.some((e) => e.isIntersecting)), {
+      root: root.current,
+      rootMargin: "800px 0px",
+    });
     io.observe(el);
     return () => io.disconnect();
   }, [root]);
@@ -470,7 +554,7 @@ const Page = memo(function Page({
     const t = textBox.current;
     if (!t) return;
     const spans = [...t.querySelectorAll<HTMLElement>("span")].filter((s) => !s.querySelector("span"));
-    spans.forEach((s) => s.classList.remove("pdf-mark"));
+    for (const s of spans) s.classList.remove("pdf-mark");
     if (!marks?.length) return;
     let joined = "";
     const at: { s: HTMLElement; from: number; to: number }[] = [];
@@ -504,13 +588,27 @@ const Page = memo(function Page({
 });
 
 // The pages down the left, small, to jump between.
-function Thumbs({ doc, sizes, page, onGo }: { doc: PDFDocumentProxy; sizes: Size[]; page: number; onGo: (n: number) => void }) {
+function Thumbs({
+  doc,
+  sizes,
+  page,
+  onGo,
+}: {
+  doc: PDFDocumentProxy;
+  sizes: Size[];
+  page: number;
+  onGo: (n: number) => void;
+}) {
   const list = useRef<HTMLDivElement>(null);
   useEffect(() => {
     list.current?.querySelector<HTMLElement>(`[data-thumb="${page}"]`)?.scrollIntoView({ block: "nearest" });
   }, [page]);
   return (
-    <nav ref={list} aria-label="Pages" className="flex w-[124px] shrink-0 flex-col items-center gap-3 overflow-y-auto border-r border-border bg-side px-3 py-3">
+    <nav
+      ref={list}
+      aria-label="Pages"
+      className="flex w-[124px] shrink-0 flex-col items-center gap-3 overflow-y-auto border-r border-border bg-side px-3 py-3"
+    >
       {sizes.map((s, i) => (
         <button
           key={i}
@@ -529,7 +627,19 @@ function Thumbs({ doc, sizes, page, onGo }: { doc: PDFDocumentProxy; sizes: Size
   );
 }
 
-function Thumb({ doc, n, size, on, root }: { doc: PDFDocumentProxy; n: number; size: Size; on: boolean; root: RefObject<HTMLDivElement | null> }) {
+function Thumb({
+  doc,
+  n,
+  size,
+  on,
+  root,
+}: {
+  doc: PDFDocumentProxy;
+  n: number;
+  size: Size;
+  on: boolean;
+  root: RefObject<HTMLDivElement | null>;
+}) {
   const canvas = useRef<HTMLCanvasElement>(null);
   const [near, setNear] = useState(false);
   const scale = 96 / size.w;
@@ -537,7 +647,10 @@ function Thumb({ doc, n, size, on, root }: { doc: PDFDocumentProxy; n: number; s
     const el = canvas.current;
     if (!el) return;
     if (typeof IntersectionObserver !== "function") return setNear(true);
-    const io = new IntersectionObserver((es) => es.some((e) => e.isIntersecting) && setNear(true), { root: root.current, rootMargin: "400px 0px" });
+    const io = new IntersectionObserver((es) => es.some((e) => e.isIntersecting) && setNear(true), {
+      root: root.current,
+      rootMargin: "400px 0px",
+    });
     io.observe(el);
     return () => io.disconnect();
   }, [root]);
@@ -551,7 +664,11 @@ function Thumb({ doc, n, size, on, root }: { doc: PDFDocumentProxy; n: number; s
       const ratio = window.devicePixelRatio || 1;
       canvas.current.width = Math.floor(v.width * ratio);
       canvas.current.height = Math.floor(v.height * ratio);
-      const t = p.render({ canvas: canvas.current, viewport: v, transform: ratio !== 1 ? [ratio, 0, 0, ratio, 0, 0] : undefined });
+      const t = p.render({
+        canvas: canvas.current,
+        viewport: v,
+        transform: ratio !== 1 ? [ratio, 0, 0, ratio, 0, 0] : undefined,
+      });
       task = t;
       t.promise.catch(() => undefined);
     });
@@ -570,7 +687,15 @@ function Thumb({ doc, n, size, on, root }: { doc: PDFDocumentProxy; n: number; s
 }
 
 // Text selected on a page: a small bar over it to quote it into the chat or copy it.
-function Selection({ scroller, title, notes }: { scroller: RefObject<HTMLDivElement | null>; title: string; notes?: PdfNotes }) {
+function Selection({
+  scroller,
+  title,
+  notes,
+}: {
+  scroller: RefObject<HTMLDivElement | null>;
+  title: string;
+  notes?: PdfNotes;
+}) {
   const [sel, setSel] = useState<{ text: string; page: number; x: number; y: number } | null>(null);
   const [writing, setWriting] = useState<{ text: string; page: number; x: number; y: number } | null>(null);
   const chat = useApp((s) => !!s.worker);
@@ -582,11 +707,18 @@ function Selection({ scroller, title, notes }: { scroller: RefObject<HTMLDivElem
       const text = s?.toString().replace(/\s+/g, " ").trim() || "";
       if (!s || !text || s.rangeCount === 0) return setSel(null);
       const range = s.getRangeAt(0);
-      const start = (range.startContainer instanceof Element ? range.startContainer : range.startContainer.parentElement)?.closest<HTMLElement>("[data-page]");
+      const start = (
+        range.startContainer instanceof Element ? range.startContainer : range.startContainer.parentElement
+      )?.closest<HTMLElement>("[data-page]");
       if (!start || !el.contains(start)) return setSel(null);
       const r = range.getBoundingClientRect();
       const o = el.getBoundingClientRect();
-      setSel({ text, page: Number(start.dataset.page), x: r.left - o.left + el.scrollLeft + r.width / 2, y: r.top - o.top + el.scrollTop });
+      setSel({
+        text,
+        page: Number(start.dataset.page),
+        x: r.left - o.left + el.scrollLeft + r.width / 2,
+        y: r.top - o.top + el.scrollTop,
+      });
     };
     const up = () => setTimeout(read, 0);
     el.addEventListener("mouseup", up);
@@ -615,7 +747,10 @@ function Selection({ scroller, title, notes }: { scroller: RefObject<HTMLDivElem
     );
   if (!sel) return null;
   const quote = () => {
-    const lines = sel.text.split("\n").map((l) => `> ${l}`).join("\n");
+    const lines = sel.text
+      .split("\n")
+      .map((l) => `> ${l}`)
+      .join("\n");
     fillInput(`${lines}\n\n(${title}, page ${sel.page})\n\n`);
     window.getSelection()?.removeAllRanges();
     setSel(null);
@@ -678,7 +813,17 @@ function Selection({ scroller, title, notes }: { scroller: RefObject<HTMLDivElem
 }
 
 // The box a note is written in, over the text it is made on.
-function NoteBox({ x, y, onSave, onCancel }: { x: number; y: number; onSave: (text: string) => void; onCancel: () => void }) {
+function NoteBox({
+  x,
+  y,
+  onSave,
+  onCancel,
+}: {
+  x: number;
+  y: number;
+  onSave: (text: string) => void;
+  onCancel: () => void;
+}) {
   const [text, setText] = useState("");
   return (
     <div
@@ -728,7 +873,11 @@ function NotesList({ notes, onGo }: { notes: PdfNotes; onGo: (page: number) => v
               <li key={n.id} className="group flex flex-col gap-1">
                 <div className="flex items-center gap-2 text-[11.5px] text-text-3">
                   {n.page > 0 ? (
-                    <button type="button" className="font-medium text-text-2 underline-offset-2 hover:underline" onClick={() => onGo(n.page)}>
+                    <button
+                      type="button"
+                      className="font-medium text-text-2 underline-offset-2 hover:underline"
+                      onClick={() => onGo(n.page)}
+                    >
                       Page {n.page}
                     </button>
                   ) : (
@@ -736,11 +885,21 @@ function NotesList({ notes, onGo }: { notes: PdfNotes; onGo: (page: number) => v
                   )}
                   <span>{new Date(n.created * 1000).toLocaleDateString([], { month: "short", day: "numeric" })}</span>
                   <span className="flex-1" />
-                  <Button variant="ghost" size="act" aria-label="Remove this note" className="opacity-0 focus-visible:opacity-100 group-hover:opacity-100" onClick={() => notes.remove(n.id)}>
+                  <Button
+                    variant="ghost"
+                    size="act"
+                    aria-label="Remove this note"
+                    className="opacity-0 focus-visible:opacity-100 group-hover:opacity-100"
+                    onClick={() => notes.remove(n.id)}
+                  >
                     <Trash2 />
                   </Button>
                 </div>
-                {n.quote && <blockquote className="m-0 line-clamp-4 border-l-2 border-[rgba(255,196,0,.8)] pl-2 text-[12.5px] text-text-2">{n.quote}</blockquote>}
+                {n.quote && (
+                  <blockquote className="m-0 line-clamp-4 border-l-2 border-[rgba(255,196,0,.8)] pl-2 text-[12.5px] text-text-2">
+                    {n.quote}
+                  </blockquote>
+                )}
                 {editing?.id === n.id ? (
                   <textarea
                     autoFocus
@@ -755,7 +914,11 @@ function NotesList({ notes, onGo }: { notes: PdfNotes; onGo: (page: number) => v
                     onKeyDown={(e) => e.key === "Escape" && setEditing(null)}
                   />
                 ) : (
-                  <button type="button" className="whitespace-pre-wrap text-left text-[13px] text-text [overflow-wrap:anywhere]" onClick={() => setEditing({ id: n.id, text: n.text || "" })}>
+                  <button
+                    type="button"
+                    className="whitespace-pre-wrap text-left text-[13px] text-text [overflow-wrap:anywhere]"
+                    onClick={() => setEditing({ id: n.id, text: n.text || "" })}
+                  >
                     {n.text || <span className="text-text-3">Add a note</span>}
                   </button>
                 )}

@@ -4,7 +4,7 @@
 // larger size, its title. A click opens the artifact in a dialog beside the task's conversation (TaskArtifactDialog).
 
 import { Play } from "lucide-react";
-import { useEffect, useMemo, useState } from "react";
+import { type ReactNode, useEffect, useMemo, useState } from "react";
 import { create } from "zustand";
 import { kindIcon } from "@/components/side/Artifacts";
 import { Tip } from "@/components/ui/tip";
@@ -57,13 +57,25 @@ export function ArtifactThumbs({ arts, size, max }: { arts: Artifact[]; size: Si
   return (
     <div className={cn("flex items-center", size === "sm" ? "gap-1" : "flex-wrap gap-1.5")}>
       {shown.map((a) => (
-        <Thumb key={`${a.made_by.session}:${a.id}`} a={a} size={size} gone={"gone" in a ? !!a.gone : missing.includes(a.id)} />
+        <Thumb
+          key={`${a.made_by.session}:${a.id}`}
+          a={a}
+          size={size}
+          gone={"gone" in a ? !!a.gone : missing.includes(a.id)}
+        />
       ))}
       {more > 0 &&
         (size === "sm" ? (
           <span className="pl-0.5 text-[11.5px] text-text-3">+{more}</span>
         ) : (
-          <span className={cn("grid place-items-center rounded-[4px] border border-border text-[12px] text-text-3", BOX.md.cls)}>+{more}</span>
+          <span
+            className={cn(
+              "grid place-items-center rounded-[4px] border border-border text-[12px] text-text-3",
+              BOX.md.cls,
+            )}
+          >
+            +{more}
+          </span>
         ))}
     </div>
   );
@@ -80,12 +92,21 @@ function Thumb({ a, size, gone }: { a: Artifact; size: Size; gone: boolean }) {
   const src = mediaUrl(a.made_by.session, a.id);
   const live = !gone && !broken;
   const fail = () => setBroken(true);
-  let body;
-  if (live && a.kind === "image") body = <img src={src} alt="" loading="lazy" onError={fail} className="size-full object-cover" />;
+  let body: ReactNode;
+  if (live && a.kind === "image")
+    body = <img src={src} alt="" loading="lazy" onError={fail} className="size-full object-cover" />;
   else if (live && a.kind === "video")
     body = (
       <>
-        <video src={`${src}#t=0.1`} preload="metadata" muted playsInline tabIndex={-1} onError={fail} className="pointer-events-none size-full object-cover" />
+        <video
+          src={`${src}#t=0.1`}
+          preload="metadata"
+          muted
+          playsInline
+          tabIndex={-1}
+          onError={fail}
+          className="pointer-events-none size-full object-cover"
+        />
         {size === "md" && (
           <span className="absolute bottom-1 left-1 grid size-4 place-items-center rounded-full bg-black/55 text-white [&>svg]:size-2.5">
             <Play fill="currentColor" />
@@ -100,7 +121,9 @@ function Thumb({ a, size, gone }: { a: Artifact; size: Size; gone: boolean }) {
       size === "md" ? (
         <span className="flex w-full flex-col items-center gap-1 px-1.5 [&>svg]:size-4">
           {kindIcon(a.kind)}
-          <span className="line-clamp-2 w-full text-center text-[10.5px] leading-[1.2] text-text-2 [overflow-wrap:anywhere]">{a.title}</span>
+          <span className="line-clamp-2 w-full text-center text-[10.5px] leading-[1.2] text-text-2 [overflow-wrap:anywhere]">
+            {a.title}
+          </span>
         </span>
       ) : (
         kindIcon(a.kind)
@@ -143,7 +166,12 @@ function PageThumb({ src, title, w, h }: { src: string; title: string; w: number
         loading="lazy"
         tabIndex={-1}
         aria-hidden
-        style={{ width: PAGE_WIDTH, height: Math.ceil(h / scale), transform: `scale(${scale})`, transformOrigin: "0 0" }}
+        style={{
+          width: PAGE_WIDTH,
+          height: Math.ceil(h / scale),
+          transform: `scale(${scale})`,
+          transformOrigin: "0 0",
+        }}
         className="pointer-events-none block border-0"
       />
     </span>

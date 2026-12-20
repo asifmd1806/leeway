@@ -44,7 +44,13 @@ function useMetrics() {
       const span = document.createElement("span");
       span.className = "font-code";
       const size = parseFloat(getComputedStyle(document.documentElement).getPropertyValue("--size-code")) || 13;
-      Object.assign(span.style, { position: "absolute", visibility: "hidden", whiteSpace: "pre", fontSize: `${size}px`, fontVariantLigatures: "none" });
+      Object.assign(span.style, {
+        position: "absolute",
+        visibility: "hidden",
+        whiteSpace: "pre",
+        fontSize: `${size}px`,
+        fontVariantLigatures: "none",
+      });
       span.textContent = "M".repeat(200);
       document.body.appendChild(span);
       const cw = span.getBoundingClientRect().width / 200 || size * 0.6;
@@ -60,7 +66,15 @@ function useMetrics() {
 const Line = memo(function Line({ toks, h }: { toks: Tok[]; h: number }) {
   return (
     <div style={{ height: h }}>
-      {toks.map(([t, c], i) => (c ? <span key={i} className={c}>{t}</span> : t))}
+      {toks.map(([t, c], i) =>
+        c ? (
+          <span key={i} className={c}>
+            {t}
+          </span>
+        ) : (
+          t
+        ),
+      )}
     </div>
   );
 });
@@ -88,7 +102,11 @@ function detectIndent(text: string, path: string): string {
   }
   if (tabs > spaces) return "\t";
   if (unit >= 2 && unit <= 8) return " ".repeat(unit);
-  return /\.(go)$/i.test(path) || /makefile$/i.test(path) ? "\t" : /\.(rs|py|java|kt|c|h|cpp|cs|swift)$/i.test(path) ? "    " : "  ";
+  return /\.(go)$/i.test(path) || /makefile$/i.test(path)
+    ? "\t"
+    : /\.(rs|py|java|kt|c|h|cpp|cs|swift)$/i.test(path)
+      ? "    "
+      : "  ";
 }
 
 export function CodeEditor({ path, value, onChange, onSave, readOnly, label, complete, jump }: Props) {
@@ -160,7 +178,7 @@ export function CodeEditor({ path, value, onChange, onSave, readOnly, label, com
   const offerAt = (ta: HTMLTextAreaElement) => {
     if (!complete || readOnly || ta.selectionStart !== ta.selectionEnd) return setOffer(null);
     const c = complete(ta.value, ta.selectionStart);
-    setOffer(c && c.items.length ? { ...c, at: ta.selectionStart, pick: 0 } : null);
+    setOffer(c?.items.length ? { ...c, at: ta.selectionStart, pick: 0 } : null);
   };
 
   const take = (value: string) => {
@@ -301,7 +319,8 @@ export function CodeEditor({ path, value, onChange, onSave, readOnly, label, com
       insert(out, start, end, [start, start + out.length]);
       return;
     }
-    if (e.key.startsWith("Arrow") || e.key === "Home" || e.key === "End" || e.key.startsWith("Page")) requestAnimationFrame(follow);
+    if (e.key.startsWith("Arrow") || e.key === "Home" || e.key === "End" || e.key.startsWith("Page"))
+      requestAnimationFrame(follow);
   };
 
   const first = Math.max(0, Math.floor((view.top - PAD) / lh) - BUFFER);
@@ -351,9 +370,17 @@ export function CodeEditor({ path, value, onChange, onSave, readOnly, label, com
         </div>
         <div className="relative min-w-0 flex-1" style={{ height }}>
           {focused && (
-            <div aria-hidden className="absolute inset-x-0 bg-[var(--code-border,var(--surface))] opacity-60" style={{ top: PAD + caretLine * lh, height: lh }} />
+            <div
+              aria-hidden
+              className="absolute inset-x-0 bg-[var(--code-border,var(--surface))] opacity-60"
+              style={{ top: PAD + caretLine * lh, height: lh }}
+            />
           )}
-          <pre aria-hidden className="pointer-events-none absolute m-0 whitespace-pre" style={{ font: "inherit", ...font, top: PAD + first * lh, left: PAD }}>
+          <pre
+            aria-hidden
+            className="pointer-events-none absolute m-0 whitespace-pre"
+            style={{ font: "inherit", ...font, top: PAD + first * lh, left: PAD }}
+          >
             {shown.map((i) => (
               <Line key={i} toks={hl.line(i)} h={lh} />
             ))}
@@ -396,7 +423,19 @@ export function CodeEditor({ path, value, onChange, onSave, readOnly, label, com
 }
 
 // What `complete` offers, under the caret. Pressing an item puts it in (the textarea keeps the focus).
-function Offer({ offer, top, left, width, onTake }: { offer: Completion & { pick: number }; top: number; left: number; width: number; onTake: (v: string) => void }) {
+function Offer({
+  offer,
+  top,
+  left,
+  width,
+  onTake,
+}: {
+  offer: Completion & { pick: number };
+  top: number;
+  left: number;
+  width: number;
+  onTake: (v: string) => void;
+}) {
   return (
     <div
       role="listbox"
@@ -405,7 +444,11 @@ function Offer({ offer, top, left, width, onTake }: { offer: Completion & { pick
       style={{ top, left, width }}
       onMouseDown={(e) => e.preventDefault()}
     >
-      {offer.title && <div className="px-2.5 pt-2 pb-1 text-[10.5px] font-semibold tracking-wide text-text-3 uppercase">{offer.title}</div>}
+      {offer.title && (
+        <div className="px-2.5 pt-2 pb-1 text-[10.5px] font-semibold tracking-wide text-text-3 uppercase">
+          {offer.title}
+        </div>
+      )}
       {offer.items.map((it, i) => (
         <div
           key={it.value}

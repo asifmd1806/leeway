@@ -56,13 +56,22 @@ export function canvasPage(session: string, id: string): Promise<CanvasPage> {
   return invoke<CanvasPage>("artifacts", { action: "canvas", args: { session, id } });
 }
 
-const KIND_LABEL: Record<string, string> = { plan: "Plan", report: "Report", notes: "Notes", design: "Design", doc: "Document" };
+const KIND_LABEL: Record<string, string> = {
+  plan: "Plan",
+  report: "Report",
+  notes: "Notes",
+  design: "Design",
+  doc: "Document",
+};
 
 export function CanvasBody({ a, session, onFail }: { a: Artifact; session: string; onFail: () => void }) {
   const [page, setPage] = useState<CanvasPage | null>(null);
   useEffect(() => {
     let live = true;
-    canvasPage(session, a.id).then((p) => live && setPage(p), () => live && onFail());
+    canvasPage(session, a.id).then(
+      (p) => live && setPage(p),
+      () => live && onFail(),
+    );
     return () => {
       live = false;
     };
@@ -72,7 +81,9 @@ export function CanvasBody({ a, session, onFail }: { a: Artifact; session: strin
     <article className="min-h-full bg-bg px-6 py-5">
       <div className="mx-auto flex max-w-[760px] flex-col gap-4">
         <header className="flex flex-col gap-1 border-b border-border pb-3">
-          <span className="text-[11px] font-semibold uppercase tracking-[.07em] text-text-3">{KIND_LABEL[page.kind] || page.kind}</span>
+          <span className="text-[11px] font-semibold uppercase tracking-[.07em] text-text-3">
+            {KIND_LABEL[page.kind] || page.kind}
+          </span>
           <h1 className="m-0 font-chat text-[22px] font-semibold leading-tight text-text">{page.title}</h1>
           <span className="text-[12px] text-text-3">
             Version {page.version} · {timeText(page.updated || page.created)}
@@ -112,7 +123,11 @@ export function BlockBody({ b }: { b: CanvasBlock }) {
             <li key={it.id || i} className="flex items-start gap-2 text-[13.5px] leading-[1.5]">
               <StateIcon state={it.state || "todo"} />
               <span className="flex min-w-0 flex-col">
-                <span className={cn("text-text", it.state === "skip" && "text-text-3 line-through decoration-text-3/60")}>{it.text}</span>
+                <span
+                  className={cn("text-text", it.state === "skip" && "text-text-3 line-through decoration-text-3/60")}
+                >
+                  {it.text}
+                </span>
                 {it.evidence && <span className="text-[12px] text-text-3 [overflow-wrap:anywhere]">{it.evidence}</span>}
               </span>
             </li>
@@ -169,17 +184,41 @@ function StateIcon({ state }: { state: State }) {
   const box = "mt-[3px] shrink-0 [&>svg]:size-4";
   switch (state) {
     case "done":
-      return <span className={cn(box, "text-text")}><CheckCircle2 /></span>;
+      return (
+        <span className={cn(box, "text-text")}>
+          <CheckCircle2 />
+        </span>
+      );
     case "pass":
-      return <span className={cn(box, "change-add")}><CheckCircle2 /></span>;
+      return (
+        <span className={cn(box, "change-add")}>
+          <CheckCircle2 />
+        </span>
+      );
     case "fail":
-      return <span className={cn(box, "change-del")}><XCircle /></span>;
+      return (
+        <span className={cn(box, "change-del")}>
+          <XCircle />
+        </span>
+      );
     case "doing":
-      return <span className={cn(box, "text-text")}><CircleDot /></span>;
+      return (
+        <span className={cn(box, "text-text")}>
+          <CircleDot />
+        </span>
+      );
     case "skip":
-      return <span className={cn(box, "text-text-3")}><MinusCircle /></span>;
+      return (
+        <span className={cn(box, "text-text-3")}>
+          <MinusCircle />
+        </span>
+      );
     default:
-      return <span className={cn(box, "text-text-3")}><Circle /></span>;
+      return (
+        <span className={cn(box, "text-text-3")}>
+          <Circle />
+        </span>
+      );
   }
 }
 
@@ -200,7 +239,23 @@ function PlanSteps({ steps }: { steps: PlanStep[] }) {
 const TABLE_ROWS = 1000;
 
 // A run's state in a table's Status column, drawn with its mark: done, running, queued, failed, skipped.
-const RUN_STATE: Record<string, State> = { done: "done", passed: "pass", pass: "pass", ok: "pass", running: "doing", doing: "doing", queued: "todo", planned: "todo", todo: "todo", waiting: "todo", failed: "fail", fail: "fail", error: "fail", skipped: "skip", skip: "skip" };
+const RUN_STATE: Record<string, State> = {
+  done: "done",
+  passed: "pass",
+  pass: "pass",
+  ok: "pass",
+  running: "doing",
+  doing: "doing",
+  queued: "todo",
+  planned: "todo",
+  todo: "todo",
+  waiting: "todo",
+  failed: "fail",
+  fail: "fail",
+  error: "fail",
+  skipped: "skip",
+  skip: "skip",
+};
 
 function Cell({ text, status }: { text: string; status: boolean }) {
   const state = status ? RUN_STATE[text.trim().toLowerCase()] : undefined;
@@ -234,21 +289,39 @@ function Table({ columns, rows }: { columns: string[]; rows: string[][] }) {
   return (
     <div className="md overflow-x-auto text-[13px] [scrollbar-width:thin]">
       <table style={{ tableLayout: "fixed", minWidth }}>
-        <colgroup>{widths.map((w, j) => <col key={j} style={w ? { width: w } : undefined} />)}</colgroup>
+        <colgroup>
+          {widths.map((w, j) => (
+            <col key={j} style={w ? { width: w } : undefined} />
+          ))}
+        </colgroup>
         {!!columns.length && (
           <thead>
-            <tr>{columns.map((c, i) => <th key={i} style={pad} className="truncate" title={c}>{c}</th>)}</tr>
+            <tr>
+              {columns.map((c, i) => (
+                <th key={i} style={pad} className="truncate" title={c}>
+                  {c}
+                </th>
+              ))}
+            </tr>
           </thead>
         )}
         <tbody>
           {shown.map((r, i) => (
             <tr key={i}>
-              {r.map((c, j) => <td key={j} style={pad} className="truncate" title={c || undefined}><Cell text={c} status={!!status[j]} /></td>)}
+              {r.map((c, j) => (
+                <td key={j} style={pad} className="truncate" title={c || undefined}>
+                  <Cell text={c} status={!!status[j]} />
+                </td>
+              ))}
             </tr>
           ))}
         </tbody>
       </table>
-      {rows.length > TABLE_ROWS && <p className="m-0 mt-2 text-[12px] text-text-3">Showing the first {TABLE_ROWS} rows of {rows.length}.</p>}
+      {rows.length > TABLE_ROWS && (
+        <p className="m-0 mt-2 text-[12px] text-text-3">
+          Showing the first {TABLE_ROWS} rows of {rows.length}.
+        </p>
+      )}
     </div>
   );
 }
@@ -262,8 +335,18 @@ function MediaBlock({ b }: { b: CanvasBlock }) {
   if (b.type === "image" && m.kind === "image" && !failed)
     return (
       <figure className="m-0 flex flex-col gap-1.5">
-        <button type="button" onClick={() => openArtifactTab(b.artifact!)} className="block self-start" aria-label={`Open ${m.title}`}>
-          <img src={src} alt={b.caption || m.title} onError={() => setFailed(true)} className="block max-h-[420px] max-w-full rounded-[4px] border border-border bg-surface" />
+        <button
+          type="button"
+          onClick={() => openArtifactTab(b.artifact!)}
+          className="block self-start"
+          aria-label={`Open ${m.title}`}
+        >
+          <img
+            src={src}
+            alt={b.caption || m.title}
+            onError={() => setFailed(true)}
+            className="block max-h-[420px] max-w-full rounded-[4px] border border-border bg-surface"
+          />
         </button>
         {caption}
       </figure>
@@ -271,7 +354,13 @@ function MediaBlock({ b }: { b: CanvasBlock }) {
   if (b.type === "video" && m.kind === "video" && !failed)
     return (
       <figure className="m-0 flex flex-col gap-1.5">
-        <video src={src} controls preload="metadata" onError={() => setFailed(true)} className="max-h-[420px] max-w-full rounded-[4px] bg-black" />
+        <video
+          src={src}
+          controls
+          preload="metadata"
+          onError={() => setFailed(true)}
+          className="max-h-[420px] max-w-full rounded-[4px] bg-black"
+        />
         {caption}
       </figure>
     );

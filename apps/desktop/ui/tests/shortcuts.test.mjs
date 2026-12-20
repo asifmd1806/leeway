@@ -5,7 +5,15 @@ import { readdirSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { keyLabel, panelShortcut, shortcutLabel, SHORTCUTS } from "../src/lib/shortcuts.ts";
 
-const press = (key, code, mods = {}) => ({ key, code, ctrlKey: false, metaKey: false, altKey: false, shiftKey: false, ...mods });
+const press = (key, code, mods = {}) => ({
+  key,
+  code,
+  ctrlKey: false,
+  metaKey: false,
+  altKey: false,
+  shiftKey: false,
+  ...mods,
+});
 
 test("Windows and Linux use Ctrl", () => {
   assert.equal(panelShortcut(press("`", "Backquote", { ctrlKey: true }), false), "terminal");
@@ -71,7 +79,8 @@ test("no screen writes a key by hand: every shown key comes from lib/shortcuts.t
     for (const n of readdirSync(d)) {
       const p = join(d, n);
       if (statSync(p).isDirectory()) walk(p);
-      else if (/\.tsx?$/.test(n) && !p.endsWith(join("lib", "shortcuts.ts")) && !p.endsWith(join("lib", "talkKeys.ts"))) files.push(p);
+      else if (/\.tsx?$/.test(n) && !p.endsWith(join("lib", "shortcuts.ts")) && !p.endsWith(join("lib", "talkKeys.ts")))
+        files.push(p);
     }
   };
   walk(src);

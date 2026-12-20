@@ -10,7 +10,18 @@ import { cn } from "@/lib/cn";
 import { describeArgs, extraArgs, replyKey } from "@/lib/format";
 import { Markdown, MarkdownFiles, PlainText, type MdFiles } from "@/lib/markdown";
 import type { Detail } from "@/lib/types";
-import { answerApproval, editInFork, editInPlace, useApp, useDetail, type Item, type ReasoningItem, type ReportItem, type TextItem, type ToolItem } from "@/store/app";
+import {
+  answerApproval,
+  editInFork,
+  editInPlace,
+  useApp,
+  useDetail,
+  type Item,
+  type ReasoningItem,
+  type ReportItem,
+  type TextItem,
+  type ToolItem,
+} from "@/store/app";
 import { addSuggested, dismissSuggested, routineKey, suggestedWhen, useSched, type Suggested } from "@/store/schedules";
 import { useThreads } from "@/store/threads";
 import { threadWord, useInBot } from "@/components/bots/words";
@@ -21,7 +32,15 @@ import { PlanCard, PlanMeter } from "./Plan";
 import { useScoped, useSideScope } from "./scope";
 import { MessageActions, ReplyActions } from "./ReplyActions";
 
-const QUIET_TOOLS = new Set(["artifact_save", "artifact_list", "artifact_read", "canvas_write", "canvas_edit", "canvas_read", "update_plan"]);
+const QUIET_TOOLS = new Set([
+  "artifact_save",
+  "artifact_list",
+  "artifact_read",
+  "canvas_write",
+  "canvas_edit",
+  "canvas_read",
+  "update_plan",
+]);
 
 // What is drawn: each visible item, with runs of tool calls folded into one row in Normal and Thinking.
 type Block = { kind: "item"; item: Item } | { kind: "group"; id: number; tools: ToolItem[] };
@@ -89,7 +108,8 @@ function replyTurns(items: Item[], busy: boolean) {
   const turns: { message: string; last: TextItem | null }[] = [];
   for (const it of items) {
     if (startsTurn(it)) turns.push({ message: "text" in it ? it.text : "", last: null });
-    else if (it.kind === "assistant" && !it.streaming && it.text.trim() && turns.length) turns[turns.length - 1].last = it;
+    else if (it.kind === "assistant" && !it.streaming && it.text.trim() && turns.length)
+      turns[turns.length - 1].last = it;
   }
   const map = new Map<number, { turn: number; message: string }>();
   turns.forEach((t, i) => {
@@ -135,7 +155,9 @@ export function Transcript() {
       <div className="flex flex-1 flex-col items-center justify-center gap-1 px-6 text-center text-[14px] text-text-3">
         <Mark big />
         <h1 className="m-0 mt-3.5 text-[24px] font-semibold tracking-[-.02em] text-text">Leeway</h1>
-        <p className="m-0 max-w-[30em]">Open a project or a session from the sidebar on the left, or start a new one.</p>
+        <p className="m-0 max-w-[30em]">
+          Open a project or a session from the sidebar on the left, or start a new one.
+        </p>
       </div>
     );
   }
@@ -160,7 +182,16 @@ const FIRST_DRAWN = 40;
 // A conversation's transcript: the open session's in the main view, and another one's in a side panel tab (inside a
 // ChatScopeContext), drawn the same way: the goal card, messages, steps, cards and the actions under them. `head`
 // takes the goal card's place (a bot's task in the side panel shows its own); it is told whether the chat is scrolled.
-export function ChatColumn({ items, busy, waiting, thread, scrollDown, flash, historyEnd, head }: {
+export function ChatColumn({
+  items,
+  busy,
+  waiting,
+  thread,
+  scrollDown,
+  flash,
+  historyEnd,
+  head,
+}: {
   items: Item[];
   busy: boolean;
   waiting: string | null;
@@ -253,7 +284,15 @@ export function ChatColumn({ items, busy, waiting, thread, scrollDown, flash, hi
 
   return (
     <div className="relative flex min-h-0 flex-1 flex-col">
-      {head ? head(scrolled) : <PlanCard goal={goal && "text" in goal ? goal.text : null} from={goal && "from" in goal ? goal.from : undefined} scrolled={scrolled} />}
+      {head ? (
+        head(scrolled)
+      ) : (
+        <PlanCard
+          goal={goal && "text" in goal ? goal.text : null}
+          from={goal && "from" in goal ? goal.from : undefined}
+          scrolled={scrolled}
+        />
+      )}
       <div
         ref={scroller}
         aria-live="polite"
@@ -261,19 +300,28 @@ export function ChatColumn({ items, busy, waiting, thread, scrollDown, flash, hi
         className="flex flex-1 flex-col gap-[18px] overflow-y-auto px-6 pb-3 pt-7 font-chat text-chat leading-[var(--leading)] [&>*]:w-full [&>*]:max-w-[calc(var(--measure)*var(--size-chat))] [&>*]:self-center"
       >
         <MarkdownFiles.Provider value={CHAT_FILES}>
-        {shown.map((b) =>
-          b.kind === "group" ? (
-            <div key={`g${b.id}`} className={cn(b.id > floor && "enter")}>
-              <StepsGroup tools={b.tools} />
-            </div>
-          ) : (
-            <div key={b.item.id} className={cn(b.item.id > floor && "enter")}>
-              <Message item={b.item} detail={detail} reply={bare ? undefined : replies.get(b.item.id)} number={bare ? undefined : numbers.get(b.item.id)} />
-            </div>
-          ),
-        )}
+          {shown.map((b) =>
+            b.kind === "group" ? (
+              <div key={`g${b.id}`} className={cn(b.id > floor && "enter")}>
+                <StepsGroup tools={b.tools} />
+              </div>
+            ) : (
+              <div key={b.item.id} className={cn(b.item.id > floor && "enter")}>
+                <Message
+                  item={b.item}
+                  detail={detail}
+                  reply={bare ? undefined : replies.get(b.item.id)}
+                  number={bare ? undefined : numbers.get(b.item.id)}
+                />
+              </div>
+            ),
+          )}
         </MarkdownFiles.Provider>
-        {waiting && <div className="wait-dots enter-fade flex items-center gap-2.5 font-ui text-[13px] text-text-3">{waiting}</div>}
+        {waiting && (
+          <div className="wait-dots enter-fade flex items-center gap-2.5 font-ui text-[13px] text-text-3">
+            {waiting}
+          </div>
+        )}
       </div>
       {far && (
         <Tip label="Jump to latest" side="top">
@@ -312,7 +360,10 @@ function UserMessage({ item, number }: { item: TextItem; number?: number }) {
 
 function MessageEditor({ item, number, done }: { item: TextItem; number: number; done: () => void }) {
   const side = useSideScope();
-  const busy = useScoped((c) => c.busy, (s) => s.busy);
+  const busy = useScoped(
+    (c) => c.busy,
+    (s) => s.busy,
+  );
   const [text, setText] = useState(item.text);
   const box = useRef<HTMLTextAreaElement>(null);
   useLayoutEffect(() => {
@@ -374,7 +425,17 @@ function MessageEditor({ item, number, done }: { item: TextItem; number: number;
   );
 }
 
-function Message({ item, detail, reply, number }: { item: Item; detail: Detail; reply?: { turn: number; message: string }; number?: number }) {
+function Message({
+  item,
+  detail,
+  reply,
+  number,
+}: {
+  item: Item;
+  detail: Detail;
+  reply?: { turn: number; message: string };
+  number?: number;
+}) {
   switch (item.kind) {
     case "user":
       return <UserMessage item={item} number={number} />;
@@ -448,11 +509,15 @@ function SuggestedRoutine({ tool, detail }: { tool: ToolItem; detail: Detail }) 
         <Repeat className="size-3.5 shrink-0 text-text-3" />
         <span className="shrink-0 text-text-3">Suggested routine</span>
         <span className="min-w-0 truncate font-semibold">{r.name}</span>
-        <span className="ml-auto shrink-0 text-[11.5px] text-text-3">{added ? "Added" : dismissed ? "Dismissed" : when}</span>
+        <span className="ml-auto shrink-0 text-[11.5px] text-text-3">
+          {added ? "Added" : dismissed ? "Dismissed" : when}
+        </span>
       </div>
       {!dismissed && (
         <div className="px-3.5 py-2.5">
-          <div className="line-clamp-4 whitespace-pre-wrap text-[13px] text-text-2 [overflow-wrap:anywhere]">{r.instructions}</div>
+          <div className="line-clamp-4 whitespace-pre-wrap text-[13px] text-text-2 [overflow-wrap:anywhere]">
+            {r.instructions}
+          </div>
           {!added && (
             <div className="mt-2.5 flex justify-end gap-2">
               <Button size="sm" variant="ghost" onClick={() => void dismissSuggested(bot.id, r)}>
@@ -471,7 +536,10 @@ function SuggestedRoutine({ tool, detail }: { tool: ToolItem; detail: Detail }) 
 
 // In a thread, a message from the session that started it: the task, or more work.
 function FromParent({ text, from }: { text: string; from?: string }) {
-  const parent = useScoped((c) => c.threadOf, (s) => s.threadOf);
+  const parent = useScoped(
+    (c) => c.threadOf,
+    (s) => s.threadOf,
+  );
   const word = threadWord(useInBot());
   return (
     <div className="flex flex-col items-start gap-1">
@@ -494,7 +562,14 @@ function Report({ item }: { item: ReportItem }) {
         <Split className="size-3.5 shrink-0 text-text-3" />
         <span className="shrink-0 text-text-3">Report from</span>
         <span className="min-w-0 truncate font-semibold">{item.title}</span>
-        <span className={cn("ml-auto shrink-0 text-[11.5px] text-text-3", item.state === "waiting" && "font-semibold text-text")}>{threadState(item.state)}</span>
+        <span
+          className={cn(
+            "ml-auto shrink-0 text-[11.5px] text-text-3",
+            item.state === "waiting" && "font-semibold text-text",
+          )}
+        >
+          {threadState(item.state)}
+        </span>
         <Button size="sm" variant="ghost" onClick={() => openChatTab(item.thread, item.title)}>
           Open
         </Button>
@@ -523,7 +598,11 @@ function ThreadStarted({ tool, detail }: { tool: ToolItem; detail: Detail }) {
         <span className="min-w-0 truncate font-semibold">{title}</span>
         <span className="ml-auto flex shrink-0 items-center gap-2.5">
           {info?.plan && <PlanMeter p={info.plan} />}
-          {info && <span className={cn("text-[11.5px] text-text-3", info.state === "waiting" && "font-semibold text-text")}>{threadState(info.state)}</span>}
+          {info && (
+            <span className={cn("text-[11.5px] text-text-3", info.state === "waiting" && "font-semibold text-text")}>
+              {threadState(info.state)}
+            </span>
+          )}
         </span>
         <Button size="sm" variant="ghost" onClick={() => openChatTab(id, title)}>
           Open
@@ -553,7 +632,11 @@ function BotAsked({ tool, detail }: { tool: ToolItem; detail: Detail }) {
 }
 
 function Chevron({ open }: { open: boolean }) {
-  return <ChevronRight className={cn("size-3.5 shrink-0 text-text-3 transition-transform duration-150", open && "rotate-90")} />;
+  return (
+    <ChevronRight
+      className={cn("size-3.5 shrink-0 text-text-3 transition-transform duration-150", open && "rotate-90")}
+    />
+  );
 }
 
 function Reasoning({ item }: { item: ReasoningItem }) {
@@ -600,19 +683,23 @@ function hookWhy(reason: string): string {
 const STOPPED = "Stopped: ";
 
 // A hook stopped the call outright (no Allow card can let it run).
-const stopped = (t: ToolItem) => !!t.done && !t.ok && (t.output || "").startsWith(`${t.name}: blocked by hook: ${STOPPED}`);
+const stopped = (t: ToolItem) =>
+  !!t.done && !t.ok && (t.output || "").startsWith(`${t.name}: blocked by hook: ${STOPPED}`);
 
 // The sandbox stopped part of what the call did (its output ends with "[sandbox] blocked:" notes).
 const blocked = (t: ToolItem) => !!t.done && /(^|\n)\[sandbox\] blocked:/.test(t.output || "");
 
 // A question from the sandbox rather than from Auto-approve's check.
-const sandboxAsk = (reason: string | null | undefined) => !!reason && /^(It asks to run outside the sandbox|The sandbox can't start here)/.test(reason);
+const sandboxAsk = (reason: string | null | undefined) =>
+  !!reason && /^(It asks to run outside the sandbox|The sandbox can't start here)/.test(reason);
 
 // What the person reads under "Run this?". Auto-approve's check marks a reason "Couldn't check: " when it couldn't judge the call.
 function askReason(reason: string): string {
   if (sandboxAsk(reason)) return reason;
   const couldnt = "Couldn't check: ";
-  return reason.startsWith(couldnt) ? `Auto-approve couldn’t check this: ${reason.slice(couldnt.length)}` : `Auto-approve’s check asks you: ${reason}`;
+  return reason.startsWith(couldnt)
+    ? `Auto-approve couldn’t check this: ${reason.slice(couldnt.length)}`
+    : `Auto-approve’s check asks you: ${reason}`;
 }
 
 function toolState(t: ToolItem): { text: string; running?: boolean; fail?: boolean } {
@@ -630,7 +717,13 @@ function toolState(t: ToolItem): { text: string; running?: boolean; fail?: boole
 function StateLabel({ s }: { s: { text: string; running?: boolean; fail?: boolean } }) {
   if (!s.text) return null;
   return (
-    <span className={cn("ml-auto flex shrink-0 items-center gap-1.5 text-[11.5px] text-text-3", s.running && "live-dot", s.fail && "font-semibold text-text")}>
+    <span
+      className={cn(
+        "ml-auto flex shrink-0 items-center gap-1.5 text-[11.5px] text-text-3",
+        s.running && "live-dot",
+        s.fail && "font-semibold text-text",
+      )}
+    >
       {s.text}
     </span>
   );
@@ -650,7 +743,12 @@ function ToolCard({ tool, detail }: { tool: ToolItem; detail: Detail }) {
     if (tool.waiting) allow.current?.focus();
   }, [tool.waiting]);
   return (
-    <div className={cn("overflow-hidden rounded-md border border-border bg-bg font-ui text-[13px] leading-[1.45]", tool.done && !tool.ok && "border-dashed border-text-3")}>
+    <div
+      className={cn(
+        "overflow-hidden rounded-md border border-border bg-bg font-ui text-[13px] leading-[1.45]",
+        tool.done && !tool.ok && "border-dashed border-text-3",
+      )}
+    >
       <button
         type="button"
         aria-expanded={open}
@@ -666,17 +764,30 @@ function ToolCard({ tool, detail }: { tool: ToolItem; detail: Detail }) {
         <div className="[&>pre]:m-0 [&>pre]:max-h-[380px] [&>pre]:overflow-auto [&>pre]:whitespace-pre-wrap [&>pre]:break-words [&>pre]:border-t [&>pre]:border-border [&>pre]:bg-surface [&>pre]:px-3.5 [&>pre]:py-3 [&>pre]:text-code [&>pre]:leading-[1.6]">
           {typeof command === "string" && <pre className="font-medium text-text">$ {command}</pre>}
           {extra && <pre className="text-text-2">{extra}</pre>}
-          {tool.done && (stopped(tool) ? <pre className="font-ui text-text">Stopped: {notRunWhy(tool)}. Leeway stops every call that names a target outside the engagement's scope.</pre> : <pre>{tool.output}</pre>)}
+          {tool.done &&
+            (stopped(tool) ? (
+              <pre className="font-ui text-text">
+                Stopped: {notRunWhy(tool)}. Leeway stops every call that names a target outside the engagement's scope.
+              </pre>
+            ) : (
+              <pre>{tool.output}</pre>
+            ))}
         </div>
       </Reveal>
       {tool.waiting && tool.picture && <PagePicture picture={tool.picture} />}
       {tool.waiting && (
         <div className="flex items-center gap-2 border-t border-border bg-surface px-3 py-2.5">
           <span className="flex min-w-0 flex-1 flex-col">
-            <span className="font-semibold">{tool.summary ? <InWords text={`${tool.summary}?`} /> : sandboxAsk(tool.reason) ? "Run this without the sandbox?" : "Run this?"}</span>
-            {tool.reason && (
-              <span className="text-[12px] text-text-3">{askReason(tool.reason)}</span>
-            )}
+            <span className="font-semibold">
+              {tool.summary ? (
+                <InWords text={`${tool.summary}?`} />
+              ) : sandboxAsk(tool.reason) ? (
+                "Run this without the sandbox?"
+              ) : (
+                "Run this?"
+              )}
+            </span>
+            {tool.reason && <span className="text-[12px] text-text-3">{askReason(tool.reason)}</span>}
           </span>
           <Button onClick={() => void answerApproval(tool.id, false)}>Decline</Button>
           <Button ref={allow} variant="primary" onClick={() => void answerApproval(tool.id, true)}>
@@ -714,11 +825,21 @@ function PagePicture({ picture }: { picture: NonNullable<ToolItem["picture"]> })
   return (
     <div className="border-t border-border bg-surface px-3 pt-2.5">
       <div className="relative max-w-[260px] overflow-hidden rounded-sm border border-border bg-white">
-        <img alt="The page" src={`data:image/jpeg;base64,${picture.data}`} className="block h-auto w-full" draggable={false} />
+        <img
+          alt="The page"
+          src={`data:image/jpeg;base64,${picture.data}`}
+          className="block h-auto w-full"
+          draggable={false}
+        />
         {b && (
           <div
             className="pointer-events-none absolute rounded-[3px] border-2 border-[#2f6feb]"
-            style={{ left: pct(b.x, picture.width), top: pct(b.y, picture.height), width: pct(b.w, picture.width), height: pct(b.h, picture.height) }}
+            style={{
+              left: pct(b.x, picture.width),
+              top: pct(b.y, picture.height),
+              width: pct(b.w, picture.width),
+              height: pct(b.h, picture.height),
+            }}
           />
         )}
       </div>
@@ -765,7 +886,17 @@ function StepsGroup({ tools }: { tools: ToolItem[] }) {
   const stop = !!skippedOne && stopped(skippedOne);
   // While a call runs, the row names it; once all are done, it counts them.
   const label = live ? `${waiting ? "Asking to run" : "Running"} ${live.name}` : summarize(done);
-  const state = waiting ? { text: "waiting for you" } : live ? { text: "running", running: true } : sandboxed ? { text: `${sandboxed} blocked by the sandbox`, fail: true } : stop ? { text: "stopped", fail: true } : failed ? { text: `${failed} failed`, fail: true } : { text: "" };
+  const state = waiting
+    ? { text: "waiting for you" }
+    : live
+      ? { text: "running", running: true }
+      : sandboxed
+        ? { text: `${sandboxed} blocked by the sandbox`, fail: true }
+        : stop
+          ? { text: "stopped", fail: true }
+          : failed
+            ? { text: `${failed} failed`, fail: true }
+            : { text: "" };
   const shown = open || waiting;
   return (
     <div className="font-ui text-[13px] leading-[1.45]">

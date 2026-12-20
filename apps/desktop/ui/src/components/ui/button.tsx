@@ -12,7 +12,8 @@ export const buttonVariants = cva(
         outline: "border-border-strong bg-bg hover:enabled:bg-surface",
         primary: "border-invert bg-invert text-invert-text hover:enabled:opacity-85",
         ghost: "border-transparent bg-transparent text-text-2 hover:enabled:bg-surface-2 hover:enabled:text-text",
-        danger: "border-text-3 bg-bg text-text hover:enabled:border-invert hover:enabled:bg-invert hover:enabled:text-invert-text",
+        danger:
+          "border-text-3 bg-bg text-text hover:enabled:border-invert hover:enabled:bg-invert hover:enabled:text-invert-text",
         link: "border-0 bg-transparent p-0 font-normal text-text-2 underline underline-offset-[3px] hover:enabled:text-text",
       },
       size: {
@@ -31,6 +32,11 @@ export const buttonVariants = cva(
 
 export type ButtonProps = ButtonHTMLAttributes<HTMLButtonElement> & VariantProps<typeof buttonVariants>;
 
-export const Button = forwardRef<HTMLButtonElement, ButtonProps>(function Button({ className, variant, size, type, ...props }, ref) {
-  return <button ref={ref} type={type || "button"} className={cn(buttonVariants({ variant, size }), className)} {...props} />;
+export const Button = forwardRef<HTMLButtonElement, ButtonProps>(function Button(
+  { className, variant, size, type, ...props },
+  ref,
+) {
+  return (
+    <button ref={ref} type={type || "button"} className={cn(buttonVariants({ variant, size }), className)} {...props} />
+  );
 });

@@ -27,7 +27,8 @@ export interface Commit {
 export const commitSides = (c: Commit) => ({ base: c.parents[0] || EMPTY, target: c.commit, mergeBase: false });
 
 // A branch's history, newest first, a page at a time.
-export const readLog = (folder: string, base: string, skip = 0, limit = 50) => call<Commit[]>("log", { folder, base, skip, limit });
+export const readLog = (folder: string, base: string, skip = 0, limit = 50) =>
+  call<Commit[]>("log", { folder, base, skip, limit });
 
 // Any comparison, read without changing the one on screen (for a view that shows more than one).
 export const readCompare = (folder: string, base: string, target: string, mergeBase: boolean) =>
@@ -138,8 +139,16 @@ interface Review {
 }
 
 // Before values had versions these were plain text: "split" or "unified", and "1" or "0".
-const LAYOUT: Kept<ReviewLayout> = { key: "leeway-review-layout", fallback: "unified", read: (raw) => (raw === "split" ? "split" : "unified") };
-const WS: Kept<boolean> = { key: "leeway-review-ignore-whitespace", fallback: false, read: (raw) => raw === true || raw === 1 || raw === "1" };
+const LAYOUT: Kept<ReviewLayout> = {
+  key: "leeway-review-layout",
+  fallback: "unified",
+  read: (raw) => (raw === "split" ? "split" : "unified"),
+};
+const WS: Kept<boolean> = {
+  key: "leeway-review-ignore-whitespace",
+  fallback: false,
+  read: (raw) => raw === true || raw === 1 || raw === "1",
+};
 
 export const useReview = create<Review>(() => ({
   folders: [],
@@ -203,7 +212,12 @@ export async function compare() {
   if (!s.folder || !s.base) return;
   set({ loading: true, error: null, files: {} });
   try {
-    const compared = await call<Compared>("compare", { folder: s.folder, base: s.base, target: s.target, merge_base: s.mergeBase });
+    const compared = await call<Compared>("compare", {
+      folder: s.folder,
+      base: s.base,
+      target: s.target,
+      merge_base: s.mergeBase,
+    });
     if (mine !== gen) return;
     set({ compared, loading: false, selected: compared.files.some((f) => f.path === s.selected) ? s.selected : null });
   } catch (e) {
@@ -314,7 +328,18 @@ export function startReviewStore() {
   // A new session may have other folders: start over.
   onSessionOpened(() => {
     gen++;
-    set({ folders: [], folder: null, refs: null, compared: null, files: {}, collapsed: {}, selected: null, ready: false, error: null, loading: false });
+    set({
+      folders: [],
+      folder: null,
+      refs: null,
+      compared: null,
+      files: {},
+      collapsed: {},
+      selected: null,
+      ready: false,
+      error: null,
+      loading: false,
+    });
     closeReview();
   });
 }

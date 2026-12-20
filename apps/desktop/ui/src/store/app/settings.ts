@@ -19,10 +19,14 @@ const get = useApp.getState;
 export function mcpHealth(h: McpHealth) {
   const info = get().info;
   const before = info?.mcp?.find((m) => m.name === h.server)?.connection?.state;
-  if (info) set({ info: { ...info, mcp: (info.mcp || []).map((m) => (m.name === h.server ? { ...m, connection: h } : m)) } });
+  if (info)
+    set({ info: { ...info, mcp: (info.mcp || []).map((m) => (m.name === h.server ? { ...m, connection: h } : m)) } });
   if (h.state === "disconnected" && before !== "disconnected") {
     toast(`Lost the MCP server ${h.server}. Retry it in the project's settings.`, 10000);
-    void notify("MCP server disconnected", `${h.server} stopped answering and didn't come back after ${MCP_RETRIES} tries.`);
+    void notify(
+      "MCP server disconnected",
+      `${h.server} stopped answering and didn't come back after ${MCP_RETRIES} tries.`,
+    );
   } else if (h.state === "connected" && before === "disconnected") {
     toast(`Reconnected to ${h.server}.`);
   }

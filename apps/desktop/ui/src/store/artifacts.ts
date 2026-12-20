@@ -23,7 +23,15 @@ interface Arts {
   skew: number; // seconds the jobs' computer's clock is ahead of this one's
 }
 
-export const useArt = create<Arts>(() => ({ session: null, list: [], missing: [], loaded: false, others: [], jobs: [], skew: 0 }));
+export const useArt = create<Arts>(() => ({
+  session: null,
+  list: [],
+  missing: [],
+  loaded: false,
+  others: [],
+  jobs: [],
+  skew: 0,
+}));
 
 const get = useArt.getState;
 const set = useArt.setState;
@@ -39,7 +47,10 @@ export async function refreshArtifacts() {
     return;
   }
   try {
-    const r = await invoke<{ session: string | null; artifacts: Artifact[]; missing: string[] }>("artifacts", { action: "list", args: { session } });
+    const r = await invoke<{ session: string | null; artifacts: Artifact[]; missing: string[] }>("artifacts", {
+      action: "list",
+      args: { session },
+    });
     if (mine !== gen) return;
     set({ session: r.session, list: r.artifacts || [], missing: r.missing || [], loaded: true });
   } catch {
@@ -123,7 +134,8 @@ export async function downloadArtifact(id: string, title: string, session = get(
   }
 }
 
-export const artifactById = (id: string): Artifact | undefined => get().list.find((a) => a.id === id) || get().others.find((a) => a.id === id);
+export const artifactById = (id: string): Artifact | undefined =>
+  get().list.find((a) => a.id === id) || get().others.find((a) => a.id === id);
 
 let started = false;
 export function startArtifacts() {
@@ -225,7 +237,10 @@ export function jobMakes(kind: string): string {
 let since: number | null = null;
 async function checkDone() {
   try {
-    const r = await invoke<{ done: { session: string; job: MediaJob }[]; now: number }>("artifacts", { action: "jobs_done", args: since === null ? {} : { since } });
+    const r = await invoke<{ done: { session: string; job: MediaJob }[]; now: number }>("artifacts", {
+      action: "jobs_done",
+      args: since === null ? {} : { since },
+    });
     since = r.now || since;
     for (const d of r.done || []) {
       if (d.session === useApp.getState().sessionId) {
@@ -271,7 +286,11 @@ export const KIND_NAME: Record<Artifact["kind"], string> = {
   canvas: "Canvas",
 };
 
-const HOW: Record<Artifact["how"], string> = { auto: "picked up from a tool", saved: "saved by the agent", you: "added by you" };
+const HOW: Record<Artifact["how"], string> = {
+  auto: "picked up from a tool",
+  saved: "saved by the agent",
+  you: "added by you",
+};
 
 export function artifactLine(a: Artifact): string {
   if (a.kind === "canvas") return a.how === "you" ? "Canvas · added by you" : "Canvas · written by the agent";

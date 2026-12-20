@@ -18,7 +18,23 @@ import { refreshProjects } from "./projects";
 import { seenIfViewing, refreshSessions } from "./sessions";
 import { mcpHealth, refreshInfo } from "./settings";
 import { type TextItem, type ToolItem, useApp } from "./state";
-import { addItem, patchItem, addMessage, addTool, finishTool, renderHistory, reportItem, stream, cancelFlush, streamDelta, endStream, streamThought, endThought, busyListeners, setBusy } from "./transcript";
+import {
+  addItem,
+  patchItem,
+  addMessage,
+  addTool,
+  finishTool,
+  renderHistory,
+  reportItem,
+  stream,
+  cancelFlush,
+  streamDelta,
+  endStream,
+  streamThought,
+  endThought,
+  busyListeners,
+  setBusy,
+} from "./transcript";
 
 const set = useApp.setState;
 const get = useApp.getState;
@@ -29,8 +45,15 @@ const THREAD_NEWS = new Set(["approval", "approval_done", "turn_end", "report", 
 // ---- events from the session thread --------------------------------------------------------------------------------
 
 export function onEvent(ev: BackendEvent) {
-  if (ev.kind === "terminal_output" || ev.kind === "terminal_exit" || ev.kind === "terminals_reload") return onTerminalEvent(ev);
-  if (ev.kind === "browser_tab" || ev.kind === "browser_closed" || ev.kind === "browser_frame" || ev.kind === "browser_download") return onBrowserEvent(ev);
+  if (ev.kind === "terminal_output" || ev.kind === "terminal_exit" || ev.kind === "terminals_reload")
+    return onTerminalEvent(ev);
+  if (
+    ev.kind === "browser_tab" ||
+    ev.kind === "browser_closed" ||
+    ev.kind === "browser_frame" ||
+    ev.kind === "browser_download"
+  )
+    return onBrowserEvent(ev);
   if (ev.kind === "account") {
     const info = get().info;
     if (info) set({ info: { ...info, chatgpt: ev.account } });
@@ -47,7 +70,10 @@ export function onEvent(ev: BackendEvent) {
   // The open chat's host came back but couldn't send everything missed while it was away: read the chat again.
   if (ev.kind === "reload_session") {
     const id = get().sessionId;
-    if (id) call<Opened>("resume_session", { id }).then(showOpened).catch(() => {});
+    if (id)
+      call<Opened>("resume_session", { id })
+        .then(showOpened)
+        .catch(() => {});
     return;
   }
   // A question came or was answered, or a turn ended, in any session this window runs: the counts change.
@@ -104,7 +130,12 @@ export function onEvent(ev: BackendEvent) {
       set({ waiting: "Waiting for your answer" });
       // The tool's card is already up (the loop announces a call before hooks see it): the question goes under it.
       if (!stream.openTool) stream.openTool = addTool(ev.tool, ev.args);
-      patchItem(stream.openTool, { waiting: true, reason: ev.reason || null, summary: ev.summary || null, picture: ev.picture || null } as Partial<ToolItem>);
+      patchItem(stream.openTool, {
+        waiting: true,
+        reason: ev.reason || null,
+        summary: ev.summary || null,
+        picture: ev.picture || null,
+      } as Partial<ToolItem>);
       break;
     }
     case "approval_done":
@@ -133,7 +164,9 @@ export function onEvent(ev: BackendEvent) {
     case "report":
       // Threads reported back: the session takes them in a turn of its own.
       endStream();
-      ev.reports.forEach((r, i) => addItem(reportItem(r, i === 0)));
+      ev.reports.forEach((r, i) => {
+        addItem(reportItem(r, i === 0));
+      });
       setBusy(true);
       break;
     case "retry":
@@ -174,7 +207,7 @@ export function onEvent(ev: BackendEvent) {
       set({ activity: ev.activity });
       break;
     case "plan":
-      set({ plan: ev.plan && ev.plan.steps.length ? ev.plan : null });
+      set({ plan: ev.plan?.steps.length ? ev.plan : null });
       break;
     case "artifacts":
       // Not shown in the chat (ASIF): the side panel's Artifacts view lists them.
@@ -196,7 +229,8 @@ export function onEvent(ev: BackendEvent) {
       if (!ev.ok) {
         // A spend or context limit's summary already says which limit and what to do.
         const plain = ev.status === "stopped_max_cost" || ev.status === "context_full";
-        const what = ev.status === "interrupted" ? "Stopped." : plain && ev.summary ? ev.summary : `${ev.status}: ${ev.summary}`;
+        const what =
+          ev.status === "interrupted" ? "Stopped." : plain && ev.summary ? ev.summary : `${ev.status}: ${ev.summary}`;
         addMessage(ev.status === "interrupted" ? "note" : "error", what);
       }
       void seenIfViewing().finally(refreshSessions);

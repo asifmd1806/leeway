@@ -33,7 +33,11 @@ export function BotPage({ b, tab: start }: { b: Bot; tab?: BotTab }) {
             </div>
             <p className="m-0 line-clamp-2 text-[13px] text-text-2">{b.purpose}</p>
           </div>
-          <Button onClick={() => void call("update_bot", { id: b.id, paused: !b.paused }).finally(() => void refreshProjects())}>
+          <Button
+            onClick={() =>
+              void call("update_bot", { id: b.id, paused: !b.paused }).finally(() => void refreshProjects())
+            }
+          >
             {b.paused ? <Play /> : <Pause />}
             {b.paused ? "Resume" : "Pause"}
           </Button>
@@ -54,7 +58,10 @@ export function BotPage({ b, tab: start }: { b: Bot; tab?: BotTab }) {
               role="tab"
               aria-selected={tab === t}
               onClick={() => setTab(t)}
-              className={cn("-mb-px border-b-2 px-3 pb-2 pt-1", tab === t ? "border-text font-medium" : "border-transparent text-text-2 hover:text-text")}
+              className={cn(
+                "-mb-px border-b-2 px-3 pb-2 pt-1",
+                tab === t ? "border-text font-medium" : "border-transparent text-text-2 hover:text-text",
+              )}
             >
               {t}
             </button>

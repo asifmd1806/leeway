@@ -53,7 +53,13 @@ export function App() {
           <Rail />
           <AnimatePresence initial={false}>
             {sidebarOpen && !page && (
-              <motion.div key="sidebar" className="shrink-0 overflow-hidden" initial={{ width: 0 }} animate={{ width: "auto" }} exit={{ width: 0 }}>
+              <motion.div
+                key="sidebar"
+                className="shrink-0 overflow-hidden"
+                initial={{ width: 0 }}
+                animate={{ width: "auto" }}
+                exit={{ width: 0 }}
+              >
                 <Sidebar />
               </motion.div>
             )}
@@ -127,7 +133,13 @@ function useShortcuts() {
       const mod = e.ctrlKey || e.metaKey;
       if (!mod) return;
       const s = useApp.getState();
-      const dialog = !!(s.settings || s.projectDialog || s.sectionDialog || s.confirm || useProjectSettings.getState().id);
+      const dialog = !!(
+        s.settings ||
+        s.projectDialog ||
+        s.sectionDialog ||
+        s.confirm ||
+        useProjectSettings.getState().id
+      );
       const view = panelShortcut(e, IS_MAC);
       if (view === "terminal" || (view && !dialog)) {
         e.preventDefault();

@@ -30,7 +30,10 @@ export async function refreshProjects() {
   const chats = listed || get().chats;
   set((s) => {
     // A project page whose project is gone goes back to all projects.
-    const page = s.page?.kind === "project" && !list.some((p) => p.id === (s.page as { id: string }).id) ? { kind: "all" as const } : s.page;
+    const page =
+      s.page?.kind === "project" && !list.some((p) => p.id === (s.page as { id: string }).id)
+        ? { kind: "all" as const }
+        : s.page;
     return { projects: list, bots, chats, sections, page };
   });
 }
@@ -42,7 +45,11 @@ export async function updateProject(p: Project, edit: Partial<Project>) {
 
 export async function setProjectArchived(p: Project, archived: boolean) {
   await updateProject(p, { archived });
-  toast(archived ? `Archived ${p.name}. Find it under Archived on the projects page.` : `${p.name} is back with the active projects.`);
+  toast(
+    archived
+      ? `Archived ${p.name}. Find it under Archived on the projects page.`
+      : `${p.name} is back with the active projects.`,
+  );
 }
 
 export async function archiveProjectChats(p: Project) {

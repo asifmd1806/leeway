@@ -6,7 +6,11 @@ import { load, save, type Kept } from "@/lib/persisted";
 
 // Whether the rail shows each icon's name beside it. The window keeps the choice between launches. The bars beside the
 // rail read it too: on a Mac they make room for the traffic lights only while the rail is narrow (see WindowButtons).
-const EXPANDED: Kept<boolean> = { key: "leeway-rail-expanded", fallback: false, read: (raw) => (typeof raw === "boolean" ? raw : undefined) };
+const EXPANDED: Kept<boolean> = {
+  key: "leeway-rail-expanded",
+  fallback: false,
+  read: (raw) => (typeof raw === "boolean" ? raw : undefined),
+};
 let expanded: boolean | null = null;
 const listeners = new Set<() => void>();
 const current = () => (expanded ??= load(EXPANDED));
@@ -15,16 +19,13 @@ function setExpanded(next: boolean | ((cur: boolean) => boolean)) {
   if (v === current()) return;
   expanded = v;
   save(EXPANDED, v);
-  listeners.forEach((l) => l());
+  for (const l of listeners) l();
 }
 export function useRailExpanded(): [boolean, typeof setExpanded] {
-  const v = useSyncExternalStore(
-    (cb) => {
-      listeners.add(cb);
-      return () => void listeners.delete(cb);
-    },
-    current,
-  );
+  const v = useSyncExternalStore((cb) => {
+    listeners.add(cb);
+    return () => void listeners.delete(cb);
+  }, current);
   return [v, setExpanded];
 }
 

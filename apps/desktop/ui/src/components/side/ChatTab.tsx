@@ -66,7 +66,8 @@ export function ChatTab({ id, bare, about }: { id: string; bare?: boolean; about
           setView(v);
           setReads((r) => Math.max(r, n));
           setError("");
-          if (v.title) useChatTitles.setState((s) => (s.titles[id] === v.title ? s : { titles: { ...s.titles, [id]: v.title! } }));
+          if (v.title)
+            useChatTitles.setState((s) => (s.titles[id] === v.title ? s : { titles: { ...s.titles, [id]: v.title! } }));
         })
         .catch((e) => live && setError(String(e)));
     };
@@ -83,9 +84,15 @@ export function ChatTab({ id, bare, about }: { id: string; bare?: boolean; about
     () => (view ? historyItems(view.history).map((it, i) => ({ ...it, id: i + 1 }) as Item) : []),
     [view?.history.length, view?.id],
   );
-  useEffect(() => setSent((list) => (list.some((m) => m.read < reads) ? list.filter((m) => m.read >= reads) : list)), [reads]);
+  useEffect(
+    () => setSent((list) => (list.some((m) => m.read < reads) ? list.filter((m) => m.read >= reads) : list)),
+    [reads],
+  );
   const items = useMemo(
-    () => [...saved, ...sent.map((m, i) => ({ kind: "user", text: m.text, level: "normal", id: saved.length + 1 + i }) as Item)],
+    () => [
+      ...saved,
+      ...sent.map((m, i) => ({ kind: "user", text: m.text, level: "normal", id: saved.length + 1 + i }) as Item),
+    ],
     [saved, sent],
   );
 
@@ -106,7 +113,7 @@ export function ChatTab({ id, bare, about }: { id: string; bare?: boolean; about
         sessionId: view.id,
         busy,
         threadOf: view.thread_of || null,
-        plan: view.plan && view.plan.steps.length ? view.plan : null,
+        plan: view.plan?.steps.length ? view.plan : null,
         replied: saved.some((i) => i.kind === "assistant" && !!i.text.trim()),
         bare: !!botChat,
         editInPlace: (text, message, newText) =>
@@ -187,18 +194,18 @@ export function ChatTab({ id, bare, about }: { id: string; bare?: boolean; about
             bare
               ? () => null
               : botChat
-              ? (scrolled) => (
-                  <TaskHead
-                    id={id}
-                    chat={botChat}
-                    title={view.title || useChatTitles.getState().titles[id] || "Task"}
-                    brief={brief}
-                    plan={view.plan && view.plan.steps.length ? view.plan : null}
-                    busy={busy}
-                    scrolled={scrolled}
-                  />
-                )
-              : undefined
+                ? (scrolled) => (
+                    <TaskHead
+                      id={id}
+                      chat={botChat}
+                      title={view.title || useChatTitles.getState().titles[id] || "Task"}
+                      brief={brief}
+                      plan={view.plan?.steps.length ? view.plan : null}
+                      busy={busy}
+                      scrolled={scrolled}
+                    />
+                  )
+                : undefined
           }
         />
         {botChat && !bare && <TaskDone id={id} chat={botChat} busy={busy} changed={again} />}

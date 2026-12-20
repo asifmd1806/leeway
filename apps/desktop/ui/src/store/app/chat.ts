@@ -43,7 +43,7 @@ export function showOpened(o: Opened) {
     title: o.title || o.session_id || "New session",
     parent: o.forked_from || null,
     threadOf: o.thread_of || null,
-    plan: o.plan && o.plan.steps.length ? o.plan : null,
+    plan: o.plan?.steps.length ? o.plan : null,
     models: o.models || [],
     perm: asPerm(o.permission),
     permOwn: false,
@@ -60,7 +60,12 @@ export function showOpened(o: Opened) {
   // A thread still at work in the background, waiting on a question: the question shows under its tool's card.
   if (o.asking) {
     stream.openTool = addTool(o.asking.tool, o.asking.args);
-    patchItem(stream.openTool, { waiting: true, reason: o.asking.reason || null, summary: o.asking.summary || null, picture: o.asking.picture || null } as Partial<ToolItem>);
+    patchItem(stream.openTool, {
+      waiting: true,
+      reason: o.asking.reason || null,
+      summary: o.asking.summary || null,
+      picture: o.asking.picture || null,
+    } as Partial<ToolItem>);
     stream.beforeAsk = toolActivity(o.asking.tool, o.asking.args);
     set({ waiting: "Waiting for your answer" });
   } else if (o.busy) set({ waiting: activityLine(o.doing) });
@@ -141,7 +146,10 @@ export async function newChatIn(id: string) {
 
 // A chat outside any project: choose the folder it works in, then start it there.
 export async function newChatInFolder() {
-  const dir = await call<string | null>("pick_folder", { start: get().workdirInput.trim() || null, title: "Folder for the new chat" }).catch(() => null);
+  const dir = await call<string | null>("pick_folder", {
+    start: get().workdirInput.trim() || null,
+    title: "Folder for the new chat",
+  }).catch(() => null);
   if (!dir) return;
   set({ workdirInput: dir });
   await newSession();
@@ -254,7 +262,11 @@ export function addToInput(text: string) {
   const s = get();
   if (!s.worker) return;
   const d = s.draft;
-  set({ draft: d && !/\s$/.test(d) ? `${d} ${text} ` : `${d}${text} `, suggestion: null, focusInput: s.focusInput + 1 });
+  set({
+    draft: d && !/\s$/.test(d) ? `${d} ${text} ` : `${d}${text} `,
+    suggestion: null,
+    focusInput: s.focusInput + 1,
+  });
 }
 
 // ---- the session header's actions ------------------------------------------------------------------------------------
@@ -289,7 +301,11 @@ export async function toggleArchive() {
   const archived = !s.archived;
   await call("archive_session", { id: s.sessionId, archived });
   set({ archived });
-  toast(archived ? "Archived the chat. It stays open here; find it again under Archived in the sidebar." : "Brought the chat back.");
+  toast(
+    archived
+      ? "Archived the chat. It stays open here; find it again under Archived in the sidebar."
+      : "Brought the chat back.",
+  );
   void refreshSessions();
 }
 

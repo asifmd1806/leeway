@@ -75,7 +75,8 @@ interface HostsState {
 
 export const useHosts = create<HostsState>(() => ({ list: null, form: null }));
 
-export const hosts = <T = HostList>(action: string, args: Record<string, unknown> = {}) => invoke<T>("hosts", { action, args });
+export const hosts = <T = HostList>(action: string, args: Record<string, unknown> = {}) =>
+  invoke<T>("hosts", { action, args });
 
 export async function refreshHosts() {
   const l = await hosts("list").catch(() => null);

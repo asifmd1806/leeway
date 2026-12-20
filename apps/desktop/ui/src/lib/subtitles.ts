@@ -21,7 +21,10 @@ function time(s: string): number {
 // such as <i> are left out.
 export function parseSubtitles(text: string): Cue[] {
   const cues: Cue[] = [];
-  for (const block of text.replace(/^﻿/, "").replace(/\r\n?/g, "\n").split(/\n\s*\n/)) {
+  for (const block of text
+    .replace(/^﻿/, "")
+    .replace(/\r\n?/g, "\n")
+    .split(/\n\s*\n/)) {
     const lines = block.split("\n");
     const at = lines.findIndex((l) => l.includes("-->"));
     if (at < 0) continue;

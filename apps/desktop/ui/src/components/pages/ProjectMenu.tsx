@@ -1,13 +1,36 @@
-import { Archive, ArchiveRestore, Check, Ellipsis, FolderOpen, Layers, Pencil, Pin, PinOff, Plus, Settings2, Trash2 } from "lucide-react";
+import {
+  Archive,
+  ArchiveRestore,
+  Check,
+  Ellipsis,
+  FolderOpen,
+  Layers,
+  Pencil,
+  Pin,
+  PinOff,
+  Plus,
+  Settings2,
+  Trash2,
+} from "lucide-react";
 import { openProjectSettings } from "@/components/dialogs/ProjectSettingsDialog";
 import { Button } from "@/components/ui/button";
 import { Menu, MenuContent, MenuItem, MenuSep, MenuSub, MenuTrigger } from "@/components/ui/menu";
 import { Tip } from "@/components/ui/tip";
 import { cn } from "@/lib/cn";
 import type { Project } from "@/lib/types";
-import { archiveProjectChats, newChatIn, removeProject, setProjectArchived, setProjectSection, showPage, updateProject, useApp } from "@/store/app";
+import {
+  archiveProjectChats,
+  newChatIn,
+  removeProject,
+  setProjectArchived,
+  setProjectSection,
+  showPage,
+  updateProject,
+  useApp,
+} from "@/store/app";
 
-export const openProjectDialog = (project: Project | null, section?: string | null) => useApp.setState({ projectDialog: { project, section } });
+export const openProjectDialog = (project: Project | null, section?: string | null) =>
+  useApp.setState({ projectDialog: { project, section } });
 
 // A project's ⋯ menu: on its card, on its page and in the sidebar.
 export function ProjectMenu({ p, outlined, inSidebar }: { p: Project; outlined?: boolean; inSidebar?: boolean }) {

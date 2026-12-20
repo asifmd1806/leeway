@@ -8,7 +8,7 @@ function run(text, edit) {
   if (!edit) return null;
   const out = text.slice(0, edit.from) + edit.insert + text.slice(edit.to);
   const [a, b] = edit.select ?? [edit.from + edit.insert.length, edit.from + edit.insert.length];
-  return a === b ? out.slice(0, a) + "|" + out.slice(a) : out.slice(0, a) + "|" + out.slice(a, b) + "|" + out.slice(b);
+  return a === b ? `${out.slice(0, a)}|${out.slice(a)}` : `${out.slice(0, a)}|${out.slice(a, b)}|${out.slice(b)}`;
 }
 const enter = (text) => {
   const at = text.indexOf("|");
@@ -17,15 +17,36 @@ const enter = (text) => {
 };
 
 test("the pieces put back together give the text", () => {
-  const text = "# Plan\n\n- **one** and `two`\n1. [x](y) *it* _too_ ~~no~~\n> quote\n```js\nconst a = 1;\n```\nsnake_case 2*3\n";
-  assert.equal(mdLines(text).map((l) => l.map((t) => t[0]).join("")).join("\n"), text);
+  const text =
+    "# Plan\n\n- **one** and `two`\n1. [x](y) *it* _too_ ~~no~~\n> quote\n```js\nconst a = 1;\n```\nsnake_case 2*3\n";
+  assert.equal(
+    mdLines(text)
+      .map((l) => l.map((t) => t[0]).join(""))
+      .join("\n"),
+    text,
+  );
 });
 
 test("markers, bold, code and headings get their looks", () => {
   const [h] = mdLines("# Title **x**");
-  assert.deepEqual(h, [["#", "h mk"], [" ", "h"], ["Title ", "h"], ["**", "h mk"], ["x", "h b"], ["**", "h mk"]]);
+  assert.deepEqual(h, [
+    ["#", "h mk"],
+    [" ", "h"],
+    ["Title ", "h"],
+    ["**", "h mk"],
+    ["x", "h b"],
+    ["**", "h mk"],
+  ]);
   const [l] = mdLines("- use `cargo` now");
-  assert.deepEqual(l, [["-", "mk"], [" ", ""], ["use ", ""], ["`", "c mk"], ["cargo", "c"], ["`", "c mk"], [" now", ""]]);
+  assert.deepEqual(l, [
+    ["-", "mk"],
+    [" ", ""],
+    ["use ", ""],
+    ["`", "c mk"],
+    ["cargo", "c"],
+    ["`", "c mk"],
+    [" now", ""],
+  ]);
   const [w] = mdLines("snake_case_name and 2*3*4");
   assert.deepEqual(w, [["snake_case_name and 2*3*4", ""]]);
 });
@@ -92,7 +113,10 @@ test("review fixes: inline ``` is not a block, nested lists and quotes, rules, n
   assert.deepEqual(mdLines("```npm``` x")[0][0][1], "c mk");
   assert.equal(enter(">> reply|"), ">> reply\n>> |");
   assert.equal(enter("- - -|"), null);
-  assert.equal(enter("1. a|\n2. b\n   more\n   - sub\n3. c\n\nafter"), "1. a\n2. |\n3. b\n   more\n   - sub\n4. c\n\nafter");
+  assert.equal(
+    enter("1. a|\n2. b\n   more\n   - sub\n3. c\n\nafter"),
+    "1. a\n2. |\n3. b\n   more\n   - sub\n4. c\n\nafter",
+  );
   assert.equal(enter("1. a|\n2. b"), "1. a\n2. |\n3. b");
   const t = "- a\n  - b\n    - c";
   assert.equal(run(t, onTab(t, 4, t.length, true)), "- a\n|- b\n  - c|");

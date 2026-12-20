@@ -27,8 +27,9 @@ export function TalkPanel() {
   }, [phase]);
 
   // Idle it stays under dialogs; talking, over them.
-  const box = "fixed left-1/2 top-[52px] -translate-x-1/2 border border-border bg-bg text-text shadow-[0_4px_16px_rgba(0,0,0,0.10)]";
-  const turn = useTalk((s) => (s.phase === "live" && !!s.saying && !s.hearing));
+  const box =
+    "fixed left-1/2 top-[52px] -translate-x-1/2 border border-border bg-bg text-text shadow-[0_4px_16px_rgba(0,0,0,0.10)]";
+  const turn = useTalk((s) => s.phase === "live" && !!s.saying && !s.hearing);
   if (phase === "off") {
     if (!ready || !primary) return null;
     return (
@@ -47,7 +48,11 @@ export function TalkPanel() {
   }
   if (!WEB) return null;
   return (
-    <div role="dialog" aria-label="Talking" className={`${box} pointer-events-auto z-[45] ${turn ? "w-[380px] rounded-[14px] p-2" : "w-[300px] rounded-full py-1 pl-1 pr-1.5"} max-w-[calc(100vw-24px)]`}>
+    <div
+      role="dialog"
+      aria-label="Talking"
+      className={`${box} pointer-events-auto z-[45] ${turn ? "w-[380px] rounded-[14px] p-2" : "w-[300px] rounded-full py-1 pl-1 pr-1.5"} max-w-[calc(100vw-24px)]`}
+    >
       <TalkBody tone="window" />
     </div>
   );

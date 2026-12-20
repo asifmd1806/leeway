@@ -103,8 +103,16 @@ fn update_now_fills_the_database_and_the_agent_looks_up_and_adds_to_it() {
 
     let model = ScriptedProvider::new(vec![
         tool_call("c1", "vuln_search", json!({"query": "jquery 3.4.1"})),
-        tool_call("c2", "vuln_update", json!({"id": "CVE-2020-11023", "exploits": [{"source": "metasploit", "id": "auxiliary/scanner/http/jquery_placeholder"}], "notes": "On the marketing pages."})),
-        tool_call("c3", "vuln_add", json!({"title": "Hard-coded admin password", "notes": "```\nimport os\n```", "affected": [{"product": "widget"}]})),
+        tool_call(
+            "c2",
+            "vuln_update",
+            json!({"id": "CVE-2020-11023", "exploits": [{"source": "metasploit", "id": "auxiliary/scanner/http/jquery_placeholder"}], "notes": "On the marketing pages."}),
+        ),
+        tool_call(
+            "c3",
+            "vuln_add",
+            json!({"title": "Hard-coded admin password", "notes": "```\nimport os\n```", "affected": [{"product": "widget"}]}),
+        ),
         reply("Done."),
         reply("\"Lookup\""),
     ]);
@@ -113,7 +121,10 @@ fn update_now_fills_the_database_and_the_agent_looks_up_and_adds_to_it() {
     let registry: BaseRegistry = Arc::new(move |config, cwd, purpose| {
         let mut r = base_reg(config, cwd, purpose)?;
         let m = m.clone();
-        r.add_provider("scripted", Arc::new(move |_: &leeway_core::Config| Ok(Box::new(m.clone()) as Box<dyn Provider>)));
+        r.add_provider(
+            "scripted",
+            Arc::new(move |_: &leeway_core::Config| Ok(Box::new(m.clone()) as Box<dyn Provider>)),
+        );
         Ok(r)
     });
     let (tx, rx) = mpsc::channel::<Value>();
@@ -143,13 +154,36 @@ fn update_now_fills_the_database_and_the_agent_looks_up_and_adds_to_it() {
         std::thread::sleep(Duration::from_millis(100));
     };
     assert_eq!(s["empty"], false);
-    let sources: Vec<(String, u64, String)> = s["status"]["sources"].as_array().unwrap().iter().map(|x| (x["name"].as_str().unwrap().to_string(), x["count"].as_u64().unwrap(), x["error"].as_str().unwrap_or("").to_string())).collect();
-    assert_eq!(sources, [("nvd".into(), 1, String::new()), ("kev".into(), 1, String::new()), ("exploitdb".into(), 1, String::new()), ("github".into(), 1, String::new())]);
+    let sources: Vec<(String, u64, String)> = s["status"]["sources"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|x| {
+            (
+                x["name"].as_str().unwrap().to_string(),
+                x["count"].as_u64().unwrap(),
+                x["error"].as_str().unwrap_or("").to_string(),
+            )
+        })
+        .collect();
+    assert_eq!(
+        sources,
+        [
+            ("nvd".into(), 1, String::new()),
+            ("kev".into(), 1, String::new()),
+            ("exploitdb".into(), 1, String::new()),
+            ("github".into(), 1, String::new())
+        ]
+    );
     assert_eq!(s["products"], json!([{"key": "jquery:jquery", "count": 1}]));
     assert!(seen.lock().unwrap().iter().any(|p| p == "/nvd/nvdcve-2.0-2002.json.gz"));
 
     // The agent looks the version up and adds what it learned.
-    let p = call("create_project", json!({"name": "Northwind", "workdir": {"kind": "local", "path": work}, "workbench": "security"})).unwrap();
+    let p = call(
+        "create_project",
+        json!({"name": "Northwind", "workdir": {"kind": "local", "path": work}, "workbench": "security"}),
+    )
+    .unwrap();
     let project = p["id"].as_str().unwrap().to_string();
     call("new_session", json!({"workdir": "", "project": project})).unwrap();
     let wbs = call("session_workbenches", json!({})).unwrap();

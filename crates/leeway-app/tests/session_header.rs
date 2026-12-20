@@ -43,7 +43,10 @@ fn titles_rename_pin_view_and_delete() {
     let registry: BaseRegistry = Arc::new(move |config, cwd, _| {
         let mut r = Registry::core(config, cwd);
         let m = m.clone();
-        r.add_provider("scripted", Arc::new(move |_: &leeway_core::Config| Ok(Box::new(m.clone()) as Box<dyn Provider>)));
+        r.add_provider(
+            "scripted",
+            Arc::new(move |_: &leeway_core::Config| Ok(Box::new(m.clone()) as Box<dyn Provider>)),
+        );
         Ok(r)
     });
     let (tx, rx) = mpsc::channel::<Value>();
@@ -81,7 +84,13 @@ fn titles_rename_pin_view_and_delete() {
     }
     assert_eq!(model.requests().len(), 3);
     let row = |id: &str| {
-        call("list_sessions", json!({"include_archived": true})).unwrap().as_array().unwrap().iter().find(|r| r["id"] == id).cloned()
+        call("list_sessions", json!({"include_archived": true}))
+            .unwrap()
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|r| r["id"] == id)
+            .cloned()
     };
     assert_eq!(row(&id).unwrap()["title"], "Build fix");
     let resumed = call("resume_session", json!({"id": id})).unwrap();
@@ -90,7 +99,10 @@ fn titles_rename_pin_view_and_delete() {
     // A second, newer session; pinning the first puts it back on top.
     call("new_session", json!({"workdir": workdir})).unwrap();
     call("send_message", json!({"text": "another thing"})).unwrap();
-    let other = until(&rx, "turn_end").into_iter().find(|e| e["kind"] == "session").unwrap()["id"].as_str().unwrap().to_string();
+    let other = until(&rx, "turn_end").into_iter().find(|e| e["kind"] == "session").unwrap()["id"]
+        .as_str()
+        .unwrap()
+        .to_string();
     // The model's script is empty now, so the title call fails and the stand-in stays.
     std::thread::sleep(Duration::from_millis(300));
     assert_eq!(row(&other).unwrap()["title"], "another thing");

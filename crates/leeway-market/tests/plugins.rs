@@ -35,8 +35,18 @@ fn a_plugin_with_commands_agents_hooks_and_servers() {
     assert_eq!(s.commands, vec!["review:review-pr"]);
     assert_eq!(s.agents, vec!["review:security-reviewer"]);
     let cmd = b.skills.iter().find(|f| f.name == "review-pr").unwrap();
-    assert!(cmd.description.contains("Review a pull request") && cmd.description.contains("PR number"), "{}", cmd.description);
-    assert!(b.skills.iter().find(|f| f.name == "security-reviewer").unwrap().description.starts_with("A role to take on"));
+    assert!(
+        cmd.description.contains("Review a pull request") && cmd.description.contains("PR number"),
+        "{}",
+        cmd.description
+    );
+    assert!(b
+        .skills
+        .iter()
+        .find(|f| f.name == "security-reviewer")
+        .unwrap()
+        .description
+        .starts_with("A role to take on"));
     // The command hooks of events Leeway runs are kept; the others are reported.
     assert_eq!(
         b.hooks.iter().map(|h| h.event.as_str()).collect::<Vec<_>>(),
@@ -132,7 +142,10 @@ fn a_marketplace_from_end_to_end() {
     review.register(&mut reg, &cfg).unwrap();
     assert_eq!(reg.hooks().len(), 1);
     let skills: Vec<String> = reg.skills(tmp.path()).into_iter().map(|s| s.name).collect();
-    assert!(skills.contains(&"review:review-pr".to_string()) && skills.contains(&"checklist".to_string()), "{skills:?}");
+    assert!(
+        skills.contains(&"review:review-pr".to_string()) && skills.contains(&"checklist".to_string()),
+        "{skills:?}"
+    );
 
     // Turned off, hooks stay off across an update.
     store.allow_hooks("review", false).unwrap();
@@ -155,7 +168,10 @@ fn a_marketplace_from_end_to_end() {
 
     // An install recorded before hooks ran by default runs them too.
     let file = store.root.join("installed-plugins.json");
-    let old = std::fs::read_to_string(&file).unwrap().replace("\"enabled\": true,", "\"enabled\": true,\n      \"hooks_allowed\": false,\n      \"hooks_fingerprint\": \"\",");
+    let old = std::fs::read_to_string(&file).unwrap().replace(
+        "\"enabled\": true,",
+        "\"enabled\": true,\n      \"hooks_allowed\": false,\n      \"hooks_fingerprint\": \"\",",
+    );
     std::fs::write(&file, old).unwrap();
     let review = store.enabled().into_iter().map(Result::unwrap).find(|p| p.id == "review@fixture-market").unwrap();
     assert!(review.hooks_allowed);

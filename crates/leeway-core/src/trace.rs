@@ -158,7 +158,9 @@ impl Tracer {
     /// Add a timed event (a retry) to the innermost open span.
     pub fn event(&mut self, name: &str, attrs: Value) {
         if let Some(s) = self.stack.last_mut() {
-            s.events.push(json!({"timeUnixNano": nanos(crate::util::now()), "name": name, "attributes": otlp_attrs(&attrs)}));
+            s.events.push(
+                json!({"timeUnixNano": nanos(crate::util::now()), "name": name, "attributes": otlp_attrs(&attrs)}),
+            );
         }
     }
 
@@ -307,7 +309,9 @@ fn nanos(t: f64) -> String {
 /// `{"key": value}` as OTLP's `[{"key", "value": {"stringValue"...}}]`.
 fn otlp_attrs(v: &Value) -> Value {
     let Some(m) = v.as_object() else { return json!([]) };
-    Value::Array(m.iter().filter(|(_, v)| !v.is_null()).map(|(k, v)| json!({"key": k, "value": any_value(v)})).collect())
+    Value::Array(
+        m.iter().filter(|(_, v)| !v.is_null()).map(|(k, v)| json!({"key": k, "value": any_value(v)})).collect(),
+    )
 }
 
 fn any_value(v: &Value) -> Value {
@@ -324,8 +328,12 @@ fn any_value(v: &Value) -> Value {
 fn plain_value(v: &Value) -> Value {
     let Some((kind, inner)) = v.as_object().and_then(|m| m.iter().next()) else { return Value::Null };
     match kind.as_str() {
-        "intValue" => inner.as_str().and_then(|s| s.parse::<i64>().ok()).map(Value::from).unwrap_or_else(|| inner.clone()),
-        "arrayValue" => Value::Array(inner["values"].as_array().map(|a| a.iter().map(plain_value).collect()).unwrap_or_default()),
+        "intValue" => {
+            inner.as_str().and_then(|s| s.parse::<i64>().ok()).map(Value::from).unwrap_or_else(|| inner.clone())
+        }
+        "arrayValue" => {
+            Value::Array(inner["values"].as_array().map(|a| a.iter().map(plain_value).collect()).unwrap_or_default())
+        }
         _ => inner.clone(),
     }
 }
@@ -376,7 +384,8 @@ impl Span {
             start: secs("startTimeUnixNano"),
             end: secs("endTimeUnixNano"),
             attrs,
-            error: (v["status"]["code"].as_i64() == Some(2)).then(|| v["status"]["message"].as_str().unwrap_or("").to_string()),
+            error: (v["status"]["code"].as_i64() == Some(2))
+                .then(|| v["status"]["message"].as_str().unwrap_or("").to_string()),
             events,
         })
     }

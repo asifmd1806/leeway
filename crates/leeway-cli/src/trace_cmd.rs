@@ -47,7 +47,9 @@ pub fn run(cmd: &TraceCmd) -> anyhow::Result<i32> {
                 },
             };
             let headers = trace::otlp_headers(
-                &env("OTEL_EXPORTER_OTLP_TRACES_HEADERS").or_else(|| env("OTEL_EXPORTER_OTLP_HEADERS")).unwrap_or_default(),
+                &env("OTEL_EXPORTER_OTLP_TRACES_HEADERS")
+                    .or_else(|| env("OTEL_EXPORTER_OTLP_HEADERS"))
+                    .unwrap_or_default(),
             );
             let n = send(&trace::raw(&file), &url, &headers)?;
             println!("Sent {n} span{} of session {id} to {}.", if n == 1 { "" } else { "s" }, redact_url(&url));
@@ -83,7 +85,9 @@ fn send(spans: &[serde_json::Value], url: &str, headers: &[(String, String)]) ->
 /// The address without a user name or password in it, for messages.
 fn redact_url(url: &str) -> String {
     match (url.find("://"), url.find('@')) {
-        (Some(s), Some(at)) if at > s && !url[s + 3..at].contains('/') => format!("{}{}", &url[..s + 3], &url[at + 1..]),
+        (Some(s), Some(at)) if at > s && !url[s + 3..at].contains('/') => {
+            format!("{}{}", &url[..s + 3], &url[at + 1..])
+        }
         _ => url.to_string(),
     }
 }
@@ -126,7 +130,8 @@ mod tests {
             }
             bodies
         });
-        let spans: Vec<Value> = (0..BATCH + 3).map(|i| json!({"spanId": format!("{i:016x}"), "name": "chat m"})).collect();
+        let spans: Vec<Value> =
+            (0..BATCH + 3).map(|i| json!({"spanId": format!("{i:016x}"), "name": "chat m"})).collect();
         let n = send(&spans, &url, &[("Authorization".into(), "Bearer k1".into())]).unwrap();
         assert_eq!(n, BATCH + 3);
         let bodies = got.join().unwrap();

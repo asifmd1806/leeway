@@ -54,7 +54,11 @@ pub fn run(action: &SkillsCmd, all_skills: &[Skill], config: &Config, cwd: &Path
     };
     let query = words.join(" ");
     let home = leeway_core::config::home();
-    let res = if *all { skills::rank_all(all_skills, &query, &model, &home, cwd) } else { skills::search(all_skills, &query, &s, &model, &home, cwd) };
+    let res = if *all {
+        skills::rank_all(all_skills, &query, &model, &home, cwd)
+    } else {
+        skills::search(all_skills, &query, &s, &model, &home, cwd)
+    };
     if *json {
         println!("{}", serde_json::to_string_pretty(&res)?);
         return Ok(if res.hits.is_empty() { 1 } else { 0 });

@@ -45,18 +45,13 @@ pub fn list(path: &str, hidden: bool) -> Result<Listing, String> {
     if !asked.is_absolute() {
         return Err(format!("{} is not an absolute path", asked.display()));
     }
-    let dir = asked
-        .canonicalize()
-        .map_err(|e| format!("{}: {e}", asked.display()))?;
+    let dir = asked.canonicalize().map_err(|e| format!("{}: {e}", asked.display()))?;
     if !dir.is_dir() {
         return Err(format!("{} is not a folder", dir.display()));
     }
     let mut dirs = vec![];
     let mut truncated = false;
-    for entry in std::fs::read_dir(&dir)
-        .map_err(|e| format!("{}: {e}", dir.display()))?
-        .flatten()
-    {
+    for entry in std::fs::read_dir(&dir).map_err(|e| format!("{}: {e}", dir.display()))?.flatten() {
         let name = entry.file_name().to_string_lossy().to_string();
         if !hidden && name.starts_with('.') {
             continue;
@@ -109,15 +104,9 @@ mod tests {
         std::fs::write(t.path().join("file.txt"), "x").unwrap();
         let l = list(&t.path().display().to_string(), false).unwrap();
         assert_eq!(l.dirs, vec!["Alpha", "beta"]);
-        assert_eq!(
-            l.path,
-            t.path().canonicalize().unwrap().display().to_string()
-        );
+        assert_eq!(l.path, t.path().canonicalize().unwrap().display().to_string());
         assert!(l.parent.is_some());
-        assert_eq!(
-            list(&l.path, true).unwrap().dirs,
-            vec![".hidden", "Alpha", "beta"]
-        );
+        assert_eq!(list(&l.path, true).unwrap().dirs, vec![".hidden", "Alpha", "beta"]);
         assert!(list("relative/path", false).is_err());
         assert!(list(&t.path().join("file.txt").display().to_string(), false).is_err());
     }
@@ -128,9 +117,7 @@ mod tests {
         let at = t.path().display().to_string();
         let l = make(&at, "app", false).unwrap();
         assert!(l.path.ends_with("app") && l.dirs.is_empty());
-        assert!(make(&at, "app", false)
-            .unwrap_err()
-            .contains("already exists"));
+        assert!(make(&at, "app", false).unwrap_err().contains("already exists"));
         for bad in ["", "..", "a/b"] {
             assert!(make(&at, bad, false).is_err(), "{bad}");
         }

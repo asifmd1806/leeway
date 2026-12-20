@@ -197,7 +197,10 @@ struct AskHook {
 
 impl AskHook {
     fn running(&self, id: &str) {
-        self.conn.update(&self.session, json!({"sessionUpdate": "tool_call_update", "toolCallId": id, "status": "in_progress"}));
+        self.conn.update(
+            &self.session,
+            json!({"sessionUpdate": "tool_call_update", "toolCallId": id, "status": "in_progress"}),
+        );
     }
 }
 
@@ -317,7 +320,9 @@ fn message(conn: &Conn, session: &str, text: &str) {
 fn editor_servers(list: Option<&Value>) -> Result<Map<String, Value>, Failure> {
     let mut out = Map::new();
     for s in list.and_then(Value::as_array).into_iter().flatten() {
-        let Some(name) = s.get("name").and_then(Value::as_str) else { return Err(invalid("an MCP server has no name")) };
+        let Some(name) = s.get("name").and_then(Value::as_str) else {
+            return Err(invalid("an MCP server has no name"));
+        };
         let pairs = |k: &str| -> Value {
             let mut m = Map::new();
             for p in s.get(k).and_then(Value::as_array).into_iter().flatten() {
@@ -345,7 +350,8 @@ fn uri_path(uri: &str) -> Option<String> {
         let path = rest.split(['#', '?']).next().unwrap_or("");
         let path = percent_decode(path);
         // file://host/path is rare; file:///path is the usual form.
-        let path = if path.starts_with('/') { path } else { format!("/{}", path.split_once('/').map(|x| x.1).unwrap_or("")) };
+        let path =
+            if path.starts_with('/') { path } else { format!("/{}", path.split_once('/').map(|x| x.1).unwrap_or("")) };
         #[cfg(windows)]
         let path = path.trim_start_matches('/').replace('/', "\\");
         return Some(path);
@@ -433,10 +439,16 @@ fn prompt_parts(blocks: &Value, attachments: &Path) -> Result<(String, Vec<Part>
                 } else if let Some(blob) = r["blob"].as_str() {
                     let mime = r["mimeType"].as_str().unwrap_or("application/octet-stream");
                     if mime.starts_with("image/") {
-                        images.push(Part::Image { path: None, data: Some(blob.to_string()), mime: Some(mime.to_string()) });
+                        images.push(Part::Image {
+                            path: None,
+                            data: Some(blob.to_string()),
+                            mime: Some(mime.to_string()),
+                        });
                         continue;
                     }
-                    let bytes = base64::engine::general_purpose::STANDARD.decode(blob).map_err(|e| invalid(format!("resource {uri}: {e}")))?;
+                    let bytes = base64::engine::general_purpose::STANDARD
+                        .decode(blob)
+                        .map_err(|e| invalid(format!("resource {uri}: {e}")))?;
                     std::fs::create_dir_all(attachments).map_err(internal)?;
                     let name = file_name(uri).replace(['/', '\\'], "_");
                     let path = attachments.join(format!("{}-{name}", leeway_core::util::new_session_id()));
@@ -448,7 +460,8 @@ fn prompt_parts(blocks: &Value, attachments: &Path) -> Result<(String, Vec<Part>
             }
             "resource_link" => {
                 let uri = b["uri"].as_str().unwrap_or("");
-                let name = b["name"].as_str().filter(|n| !n.is_empty()).map(str::to_string).unwrap_or_else(|| file_name(uri));
+                let name =
+                    b["name"].as_str().filter(|n| !n.is_empty()).map(str::to_string).unwrap_or_else(|| file_name(uri));
                 let target = uri_path(uri).unwrap_or_else(|| uri.to_string());
                 text.push(format!("[{name}]({target})"));
             }
@@ -593,7 +606,13 @@ impl Server {
     }
 
     /// Build an agent for `session` (new, loaded, resumed or forked), wired to report to the editor.
-    fn open(&self, session: Session, mut config: Config, servers: Map<String, Value>, dirs: Vec<String>) -> anyhow::Result<Arc<Live>> {
+    fn open(
+        &self,
+        session: Session,
+        mut config: Config,
+        servers: Map<String, Value>,
+        dirs: Vec<String>,
+    ) -> anyhow::Result<Arc<Live>> {
         let meta = session.load_meta()?;
         let id = meta.session_id.clone();
         if let Some(old) = self.sessions.lock().expect("lock").get(&id) {
@@ -628,7 +647,10 @@ impl Server {
         };
         let before = saved_dirs(&agent.session);
         if before != dirs {
-            std::fs::write(agent.session.state_dir().join("acp.json"), json!({"additionalDirectories": dirs}).to_string())?;
+            std::fs::write(
+                agent.session.state_dir().join("acp.json"),
+                json!({"additionalDirectories": dirs}).to_string(),
+            )?;
             if !dirs.is_empty() {
                 agent.add_note(format!(
                     "[harness] the editor added these directories to the workspace; you may read and change files in them \
@@ -744,7 +766,10 @@ impl Server {
             }
         }
         let mut seen = HashSet::new();
-        models.retain(|m| m.split_once('/').is_some_and(|(p, m)| providers.iter().any(|x| x == p) && !m.is_empty()) && seen.insert(m.clone()));
+        models.retain(|m| {
+            m.split_once('/').is_some_and(|(p, m)| providers.iter().any(|x| x == p) && !m.is_empty())
+                && seen.insert(m.clone())
+        });
         models.sort();
         let models = models
             .into_iter()
@@ -857,7 +882,8 @@ impl Server {
     /// must be the session's directory.
     fn existing(&self, params: &Value) -> Result<(Session, Config, Vec<String>), Failure> {
         let sid = params["sessionId"].as_str().unwrap_or("");
-        let s = Session::find_exact(&self.setup.root, sid).ok_or_else(|| invalid(format!("session not found: {sid:?}")))?;
+        let s =
+            Session::find_exact(&self.setup.root, sid).ok_or_else(|| invalid(format!("session not found: {sid:?}")))?;
         let meta = s.load_meta().map_err(internal)?;
         if let Some(cwd) = params["cwd"].as_str() {
             if !Path::new(cwd).is_absolute() {
@@ -1037,7 +1063,9 @@ impl Server {
 
     fn list(&self, params: &Value) -> Result<Value, Failure> {
         let cwd = match params["cwd"].as_str() {
-            Some(c) if !Path::new(c).is_absolute() => return Err(invalid(format!("cwd must be an absolute path, got {c:?}"))),
+            Some(c) if !Path::new(c).is_absolute() => {
+                return Err(invalid(format!("cwd must be an absolute path, got {c:?}")))
+            }
             Some(c) => Some(PathBuf::from(c)),
             None => None,
         };
@@ -1092,7 +1120,9 @@ impl Server {
                     .split_once('/')
                     .filter(|(p, m)| !m.is_empty() && live.catalog.providers.iter().any(|x| x == p));
                 let Some((p, m)) = ok else {
-                    return Err(invalid(format!("model not found: {value:?}; use provider/model with a provider from `leeway providers`")));
+                    return Err(invalid(format!(
+                        "model not found: {value:?}; use provider/model with a provider from `leeway providers`"
+                    )));
                 };
                 let mut sel = live.selection.lock().expect("lock");
                 if sel.provider != p || sel.model != m {
@@ -1172,7 +1202,10 @@ impl Server {
         let mut agent = live.agent.lock().expect("lock");
         if let Err(e) = self.apply_selection(live, &mut agent) {
             message(conn, sid, &format!("Could not switch the model: {e:#}. The previous one is used.\n\n"));
-            conn.update(sid, json!({"sessionUpdate": "config_option_update", "configOptions": self.config_options(live)}));
+            conn.update(
+                sid,
+                json!({"sessionUpdate": "config_option_update", "configOptions": self.config_options(live)}),
+            );
         }
         if images.is_empty() {
             if let Some((name, _)) = slash(&text) {
@@ -1227,18 +1260,24 @@ impl Server {
         let standard = self.caps().compaction;
         let cid = format!("compaction_{}", self.compactions.fetch_add(1, Ordering::SeqCst) + 1);
         if standard {
-            conn.update(sid, json!({"sessionUpdate": "compaction_update", "compactionId": cid, "status": "in_progress"}));
+            conn.update(
+                sid,
+                json!({"sessionUpdate": "compaction_update", "compactionId": cid, "status": "in_progress"}),
+            );
         }
         live.compacting.store(true, Ordering::SeqCst);
         let done = agent.compact();
         live.compacting.store(false, Ordering::SeqCst);
         let (status, error, text) = match done {
             Ok(Some((b, a))) => ("completed", None, format!("Compacted the conversation: {b} → {a} items.")),
-            Ok(None) => ("failed", Some("There is too little to compact yet."), "There is too little to compact yet.".into()),
+            Ok(None) => {
+                ("failed", Some("There is too little to compact yet."), "There is too little to compact yet.".into())
+            }
             Err(e) => ("failed", Some("Compaction failed"), format!("{e:#}")),
         };
         if standard {
-            let mut u = json!({"sessionUpdate": "compaction_update", "compactionId": cid, "status": status, "summary": null});
+            let mut u =
+                json!({"sessionUpdate": "compaction_update", "compactionId": cid, "status": status, "summary": null});
             if let Some(e) = error {
                 u["error"] = json!(e);
             }
@@ -1252,7 +1291,9 @@ impl Server {
         let sid = match method {
             "session/cancel" => params["sessionId"].as_str().map(str::to_string),
             // Cancelling a `session/prompt` request cancels its turn, which then answers with `cancelled`.
-            "$/cancel_request" => self.prompts.lock().ok().and_then(|p| p.get(&params["requestId"].to_string()).cloned()),
+            "$/cancel_request" => {
+                self.prompts.lock().ok().and_then(|p| p.get(&params["requestId"].to_string()).cloned())
+            }
             _ => None,
         };
         if let Some(live) = sid.and_then(|s| self.sessions.lock().ok()?.get(&s).cloned()) {
@@ -1266,7 +1307,10 @@ impl Live {
     /// Where files attached to prompts are saved.
     fn agent_attachments(&self) -> PathBuf {
         // The session directory is fixed for the session's life; read it without waiting for a running turn.
-        self.agent.try_lock().map(|a| a.session.dir.join("attachments")).unwrap_or_else(|_| std::env::temp_dir().join("leeway-attachments").join(&self.id))
+        self.agent
+            .try_lock()
+            .map(|a| a.session.dir.join("attachments"))
+            .unwrap_or_else(|_| std::env::temp_dir().join("leeway-attachments").join(&self.id))
     }
 }
 
@@ -1318,7 +1362,11 @@ fn undo(conn: &Conn, sid: &str, agent: &mut Agent) -> Value {
 
 /// Serve one editor connection until `input` ends.
 pub fn serve(input: impl BufRead, output: Box<dyn Write + Send>, setup: Setup) {
-    let conn = Arc::new(Conn { out: Arc::new(Mutex::new(output)), pending: Mutex::new(HashMap::new()), next: AtomicU64::new(1) });
+    let conn = Arc::new(Conn {
+        out: Arc::new(Mutex::new(output)),
+        pending: Mutex::new(HashMap::new()),
+        next: AtomicU64::new(1),
+    });
     let server = Arc::new(Server {
         conn: conn.clone(),
         setup,
@@ -1507,8 +1555,10 @@ mod tests {
     }
 
     fn find<'a>(msgs: &'a [Value], kind: &str) -> &'a Value {
-        &msgs.iter().find(|m| m["params"]["update"]["sessionUpdate"] == kind).unwrap_or_else(|| panic!("no {kind} in {msgs:?}"))["params"]
-            ["update"]
+        &msgs
+            .iter()
+            .find(|m| m["params"]["update"]["sessionUpdate"] == kind)
+            .unwrap_or_else(|| panic!("no {kind} in {msgs:?}"))["params"]["update"]
     }
 
     #[test]
@@ -1537,7 +1587,8 @@ mod tests {
 
     #[test]
     fn prompt_runs_tools_and_reports_them() {
-        let script = vec![call("c1", "bash", json!({"command": "echo hi > f.txt && cat f.txt"})), reply("Wrote f.txt.")];
+        let script =
+            vec![call("c1", "bash", json!({"command": "echo hi > f.txt && cat f.txt"})), reply("Wrote f.txt.")];
         let mut cfg = script_config();
         cfg.context_window = Some(100_000);
         let mut h = Harness::with(script, false, cfg, Value::Null);
@@ -1545,7 +1596,14 @@ mod tests {
         let msgs = h.prompt(&sid, "make f");
         assert_eq!(
             updates(&msgs),
-            ["tool_call", "tool_call_update", "tool_call_update", "agent_message_chunk", "usage_update", "session_info_update"]
+            [
+                "tool_call",
+                "tool_call_update",
+                "tool_call_update",
+                "agent_message_chunk",
+                "usage_update",
+                "session_info_update"
+            ]
         );
         let start = &msgs[0]["params"]["update"];
         assert_eq!(start["kind"], "execute");
@@ -1554,7 +1612,10 @@ mod tests {
         assert_eq!(start["rawInput"]["cwd"], json!(h.work));
         assert_eq!(start["locations"][0]["path"], json!(h.work));
         let id = start["toolCallId"].clone();
-        assert_eq!(msgs[1]["params"]["update"], json!({"sessionUpdate": "tool_call_update", "toolCallId": id, "status": "in_progress"}));
+        assert_eq!(
+            msgs[1]["params"]["update"],
+            json!({"sessionUpdate": "tool_call_update", "toolCallId": id, "status": "in_progress"})
+        );
         assert_eq!(msgs[2]["params"]["update"]["status"], "completed");
         assert!(msgs[2]["params"]["update"]["content"][0]["content"]["text"].as_str().unwrap().contains("hi"));
         assert_eq!(msgs[3]["params"]["update"]["content"]["text"], "Wrote f.txt.");
@@ -1644,7 +1705,10 @@ mod tests {
 
         let r = h.call("session/set_config_option", json!({"sessionId": sid, "configId": "effort", "value": "low"}));
         assert_eq!(r[0]["result"]["configOptions"][1]["currentValue"], "low");
-        let r = h.call("session/set_config_option", json!({"sessionId": sid, "configId": "model", "value": "anthropic/claude-test"}));
+        let r = h.call(
+            "session/set_config_option",
+            json!({"sessionId": sid, "configId": "model", "value": "anthropic/claude-test"}),
+        );
         assert_eq!(r[0]["result"]["configOptions"][0]["currentValue"], "anthropic/claude-test");
         // The switch is saved with the session.
         let saved = leeway_core::session::Session::find_exact(&h.tmp.path().join("sessions"), &sid).unwrap();
@@ -1652,7 +1716,8 @@ mod tests {
         assert_eq!(cfg["model"], "claude-test");
         assert_eq!(cfg["provider"], "anthropic");
         assert_eq!(cfg["reasoning_effort"], "low");
-        let r = h.call("session/set_config_option", json!({"sessionId": sid, "configId": "effort", "value": "default"}));
+        let r =
+            h.call("session/set_config_option", json!({"sessionId": sid, "configId": "effort", "value": "default"}));
         assert_eq!(r[0]["result"]["configOptions"][1]["currentValue"], "default");
 
         for (id, v) in [("model", "nope/x"), ("model", "no-slash"), ("colour", "red")] {
@@ -1739,7 +1804,10 @@ mod tests {
         let id = h.request("session/prompt", json!({"sessionId": sid, "prompt": [{"type": "text", "text": "wait"}]}));
         assert_eq!(h.next()["params"]["update"]["sessionUpdate"], "tool_call");
         let sid2 = sid.clone();
-        let sid_req = h.request("_session/steering", json!({"sessionId": sid2, "prompt": [{"type": "text", "text": "also say hello"}]}));
+        let sid_req = h.request(
+            "_session/steering",
+            json!({"sessionId": sid2, "prompt": [{"type": "text", "text": "also say hello"}]}),
+        );
         let msgs = h.until_answer(sid_req);
         assert_eq!(msgs.last().unwrap()["result"], json!({"outcome": "injected"}));
         let msgs = h.until_answer(id);
@@ -1780,8 +1848,12 @@ mod tests {
         let r = h.call("session/new", json!({"cwd": cwd, "mcpServers": []}));
         let sid = r[0]["result"]["sessionId"].as_str().unwrap().to_string();
         let cmds = h.next();
-        let names: Vec<&str> =
-            cmds["params"]["update"]["availableCommands"].as_array().unwrap().iter().map(|c| c["name"].as_str().unwrap()).collect();
+        let names: Vec<&str> = cmds["params"]["update"]["availableCommands"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|c| c["name"].as_str().unwrap())
+            .collect();
         assert!(names.starts_with(&["compact", "undo"]), "{names:?}");
 
         let msgs = h.prompt(&sid, "/compact");
@@ -1836,7 +1908,9 @@ mod tests {
         let mut h = Harness::new(vec![], false);
         h.send(json!({"jsonrpc": "2.0", "id": 9, "method": "session/teleport", "params": {}}));
         assert_eq!(h.next()["error"]["code"], -32601);
-        h.send(json!({"jsonrpc": "2.0", "id": 10, "method": "session/prompt", "params": {"sessionId": "x", "prompt": []}}));
+        h.send(
+            json!({"jsonrpc": "2.0", "id": 10, "method": "session/prompt", "params": {"sessionId": "x", "prompt": []}}),
+        );
         assert_eq!(h.next()["error"]["code"], -32602);
         h.send(json!({"jsonrpc": "2.0", "id": 11, "method": "session/new", "params": {"cwd": "relative"}}));
         assert!(h.next()["error"]["message"].as_str().unwrap().contains("absolute"));
@@ -1846,7 +1920,11 @@ mod tests {
 
     #[test]
     fn rejected_credentials_are_auth_required() {
-        let script = vec![Err(leeway_core::provider::ProviderError::Http { status: 401, body: "bad key".into(), retry_after: None })];
+        let script = vec![Err(leeway_core::provider::ProviderError::Http {
+            status: 401,
+            body: "bad key".into(),
+            retry_after: None,
+        })];
         let mut h = Harness::new(script, false);
         let sid = h.new_session();
         let msgs = h.prompt(&sid, "hi");

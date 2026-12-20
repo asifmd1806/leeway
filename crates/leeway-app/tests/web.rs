@@ -50,13 +50,17 @@ fn serve_a_session_over_http() {
     let registry: BaseRegistry = Arc::new(move |config, cwd, _| {
         let mut r = Registry::core(config, cwd);
         let m = model.clone();
-        r.add_provider("scripted", Arc::new(move |_: &leeway_core::Config| Ok(Box::new(m.clone()) as Box<dyn Provider>)));
+        r.add_provider(
+            "scripted",
+            Arc::new(move |_: &leeway_core::Config| Ok(Box::new(m.clone()) as Box<dyn Provider>)),
+        );
         Ok(r)
     });
     std::fs::create_dir_all(tmp.path().join("home")).unwrap();
     std::fs::write(tmp.path().join("home/config.json"), r#"{"provider":"scripted","model":"m"}"#).unwrap();
 
-    let server = Server::bind(0, registry, vec![PluginInfo { name: "none".into(), description: String::new() }]).unwrap();
+    let server =
+        Server::bind(0, registry, vec![PluginInfo { name: "none".into(), description: String::new() }]).unwrap();
     let addr = server.addr();
     let token = server.token().to_string();
     assert!(server.url().contains(&format!("#token={token}")));
@@ -100,7 +104,9 @@ fn serve_a_session_over_http() {
     // The window's own fonts are served without the token; anything else under /fonts/ is not.
     if leeway_app::web::UI_BUILT {
         let mut raw = Vec::new();
-        request(addr, "GET", "/fonts/inter-latin-wght-normal.woff2", &[("Host", &host)], "").read_to_end(&mut raw).unwrap();
+        request(addr, "GET", "/fonts/inter-latin-wght-normal.woff2", &[("Host", &host)], "")
+            .read_to_end(&mut raw)
+            .unwrap();
         assert!(raw.starts_with(b"HTTP/1.1 200"));
         assert!(raw.windows(10).any(|w| w == b"font/woff2"));
     }
@@ -167,12 +173,26 @@ fn serve_a_session_over_http() {
     assert_eq!(a["session"]["id"], a["session_id"]);
     assert!(a["session"]["dir"].as_str().unwrap().ends_with(a["session_id"].as_str().unwrap()));
     assert!(a["session"]["created"].is_f64());
-    let cats: Vec<&str> = a["context"]["categories"].as_array().unwrap().iter().map(|c| c["key"].as_str().unwrap()).collect();
-    assert_eq!(cats, ["system_prompt", "system_tools", "mcp_tools", "mcp_instructions", "memory_files", "skills", "environment", "messages"]);
+    let cats: Vec<&str> =
+        a["context"]["categories"].as_array().unwrap().iter().map(|c| c["key"].as_str().unwrap()).collect();
+    assert_eq!(
+        cats,
+        [
+            "system_prompt",
+            "system_tools",
+            "mcp_tools",
+            "mcp_instructions",
+            "memory_files",
+            "skills",
+            "environment",
+            "messages"
+        ]
+    );
     assert_eq!(a["context"]["system_tools"][0]["name"], "bash");
     // The window's script draws that report and the workbenches' structure viewer.
     if leeway_app::web::UI_BUILT {
-        let script = page.split('"').find(|p| p.starts_with("/assets/index-") && p.ends_with(".js")).expect("the page's script");
+        let script =
+            page.split('"').find(|p| p.starts_with("/assets/index-") && p.ends_with(".js")).expect("the page's script");
         let (st, js) = fetch(addr, "GET", script, &[("Host", &host)], "");
         assert_eq!(st, 200);
         assert!(js.contains("Sizes are estimates, at about four characters a token."));

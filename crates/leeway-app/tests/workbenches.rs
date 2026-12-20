@@ -67,7 +67,10 @@ fn install_use_narrow_and_uninstall() {
     let registry: BaseRegistry = Arc::new(move |config, cwd, purpose| {
         let mut r = base(config, cwd, purpose)?;
         let m = m.clone();
-        r.add_provider("scripted", Arc::new(move |_: &leeway_core::Config| Ok(Box::new(m.clone()) as Box<dyn Provider>)));
+        r.add_provider(
+            "scripted",
+            Arc::new(move |_: &leeway_core::Config| Ok(Box::new(m.clone()) as Box<dyn Provider>)),
+        );
         Ok(r)
     });
     let (tx, rx) = mpsc::channel::<Value>();
@@ -83,7 +86,11 @@ fn install_use_narrow_and_uninstall() {
     let list = call("list_workbenches", json!({})).unwrap();
     let rows = list["workbenches"].as_array().unwrap();
     let names: Vec<&str> = rows.iter().map(|r| r["name"].as_str().unwrap()).collect();
-    let shipped: &[&str] = if cfg!(feature = "studio") { &["dev", "research", "security", "studio"] } else { &["dev", "research", "security"] };
+    let shipped: &[&str] = if cfg!(feature = "studio") {
+        &["dev", "research", "security", "studio"]
+    } else {
+        &["dev", "research", "security"]
+    };
     assert_eq!(names, shipped);
     assert!(rows.iter().all(|r| r["installed"] == false && r["bundled"] == true));
     assert_eq!(list["errors"], json!([]));
@@ -107,7 +114,12 @@ fn install_use_narrow_and_uninstall() {
     assert!(call("install_workbench", json!({"name": "chemistry"})).unwrap_err().contains("no workbench named"));
     assert!(call("install_workbench", json!({})).is_err());
     let list = call("list_workbenches", json!({})).unwrap();
-    assert!(list["workbenches"].as_array().unwrap().iter().filter(|r| r["name"] == "dev" || r["name"] == "research").all(|r| r["installed"] == true && r["update"] == false));
+    assert!(list["workbenches"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|r| r["name"] == "dev" || r["name"] == "research")
+        .all(|r| r["installed"] == true && r["update"] == false));
     // Installing writes the skills and instructions the session reads; the code is in Leeway itself.
     assert!(home.join("workbenches/dev/INSTRUCTIONS.md").is_file());
     assert!(!home.join("workbenches/dev/skills").exists(), "Dev ships no skills");
@@ -142,7 +154,9 @@ fn install_use_narrow_and_uninstall() {
     let activity = serde_json::to_string(&call("session_activity", json!({})).unwrap()).unwrap();
     assert!(activity.contains("run_tests"), "{activity}");
     assert!(activity.contains("workbench"), "{activity}");
-    assert!(call("workbench_panel", json!({"workbench": "research", "panel": "papers"})).unwrap_err().contains("does not use"));
+    assert!(call("workbench_panel", json!({"workbench": "research", "panel": "papers"}))
+        .unwrap_err()
+        .contains("does not use"));
 
     {
         call("send_message", json!({"text": "run the tests"})).unwrap();
@@ -172,7 +186,10 @@ fn install_use_narrow_and_uninstall() {
     // Research: its panels, and alphaXiv among the project's MCP servers. Its sessions open though alphaXiv can't
     // be reached.
     let r = call("create_project", json!({"name": "Papers", "workdir": folder, "workbench": "research"})).unwrap();
-    assert_eq!(call("new_session", json!({"workdir": "", "project": "papers"})).unwrap()["workbenches"], json!(["research"]));
+    assert_eq!(
+        call("new_session", json!({"workdir": "", "project": "papers"})).unwrap()["workbenches"],
+        json!(["research"])
+    );
     let wbs = call("session_workbenches", json!({})).unwrap();
     assert_eq!(wbs[0]["mcp_servers"], json!(["alphaxiv"]), "{wbs}");
     let papers = call("workbench_panel", json!({"workbench": "research", "panel": "papers"})).unwrap();
@@ -180,10 +197,14 @@ fn install_use_narrow_and_uninstall() {
     // The Library is drawn by the app from its own library command.
     let panels = wbs[0]["panels"].as_array().unwrap();
     assert!(panels.iter().any(|p| p["id"] == "library" && p["view"] == "library"), "{wbs}");
-    assert!(call("workbench_panel", json!({"workbench": "research", "panel": "library"})).unwrap_err().contains("the app fills"));
+    assert!(call("workbench_panel", json!({"workbench": "research", "panel": "library"}))
+        .unwrap_err()
+        .contains("the app fills"));
     // So are the Experiments.
     assert!(panels.iter().any(|p| p["id"] == "experiments" && p["view"] == "experiments"), "{wbs}");
-    assert!(call("workbench_panel", json!({"workbench": "research", "panel": "experiments"})).unwrap_err().contains("the app fills"));
+    assert!(call("workbench_panel", json!({"workbench": "research", "panel": "experiments"}))
+        .unwrap_err()
+        .contains("the app fills"));
     let mcp = call("project_mcp", json!({"action": "list", "args": {"project": r["id"]}})).unwrap();
     let ax = mcp.as_array().unwrap().iter().find(|m| m["name"] == "alphaxiv").cloned().unwrap();
     assert_eq!(ax["from"], "workbench:research", "{mcp}");
@@ -206,7 +227,9 @@ fn install_use_narrow_and_uninstall() {
     let s = ws("logout", json!({"workbench": "research", "name": "alphaxiv"})).unwrap();
     assert_eq!(s["mcp"][0]["signed_in"], false, "{s}");
     assert!(s["mcp"][0].get("api_key").is_none(), "{s}");
-    assert!(ws("key", json!({"workbench": "research", "name": "nope", "key": "k"})).unwrap_err().contains("no MCP server"));
+    assert!(ws("key", json!({"workbench": "research", "name": "nope", "key": "k"}))
+        .unwrap_err()
+        .contains("no MCP server"));
     assert!(ws("list", json!({"workbench": "protein"})).unwrap_err().contains("no workbench called protein"));
     assert!(ws("dance", json!({"workbench": "research"})).is_err());
 
@@ -217,7 +240,10 @@ fn install_use_narrow_and_uninstall() {
 
     // A project made with Protein before it was removed opens without a workbench, though its old folder is still there.
     call("create_project", json!({"name": "Lab protein", "workdir": own("protein"), "workbench": "protein"})).unwrap();
-    assert_eq!(call("new_session", json!({"workdir": "", "project": "lab protein"})).unwrap()["workbenches"], json!([]));
+    assert_eq!(
+        call("new_session", json!({"workdir": "", "project": "lab protein"})).unwrap()["workbenches"],
+        json!([])
+    );
 
     // Uninstalled: new sessions go without it, and Settings offers it again.
     call("uninstall_workbench", json!({"name": "dev"})).unwrap();

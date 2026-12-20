@@ -179,7 +179,9 @@ mod tests {
     fn parses_events() {
         let mut p = Parser::default();
         let mut out = vec![];
-        for l in ["event: a\n", "data: {\"x\":1}\r\n", "\n", ": comment\n", "data: one\n", "data: two\n", "\n", "data:3\n"] {
+        for l in
+            ["event: a\n", "data: {\"x\":1}\r\n", "\n", ": comment\n", "data: one\n", "data: two\n", "\n", "data:3\n"]
+        {
             out.extend(p.line(l.as_bytes()));
         }
         out.extend(p.flush());

@@ -109,7 +109,10 @@ impl Connected {
             let servers = self
                 .clients
                 .iter()
-                .map(|c| code::ServerInfo { name: c.name().to_string(), instructions: c.client().instructions().map(str::to_string) })
+                .map(|c| code::ServerInfo {
+                    name: c.name().to_string(),
+                    instructions: c.client().instructions().map(str::to_string),
+                })
                 .collect();
             let cm =
                 CodeMode::start(code, servers).map_err(|e| anyhow::anyhow!("MCP code mode could not start: {e}"))?;
@@ -129,10 +132,7 @@ pub fn connect(servers: &serde_json::Map<String, serde_json::Value>, cwd: &Path)
             Ok(Some(s)) => Some(s),
             Ok(None) => None,
             Err(e) => {
-                out.failures.push(Failure {
-                    server: name.clone(),
-                    error: e.to_string(),
-                });
+                out.failures.push(Failure { server: name.clone(), error: e.to_string() });
                 None
             }
         })
@@ -194,10 +194,7 @@ impl Plugin for McpPlugin {
     }
 
     fn register(&self, r: &mut Registry, config: &Config) -> anyhow::Result<()> {
-        let cwd = config
-            .workdir
-            .clone()
-            .unwrap_or_else(|| std::env::current_dir().unwrap_or_default());
+        let cwd = config.workdir.clone().unwrap_or_else(|| std::env::current_dir().unwrap_or_default());
         let c = connect(&config.session_mcp_servers(), &cwd);
         c.register(r, &config.mcp_mode)?;
         if let Ok(mut f) = self.failures.lock() {

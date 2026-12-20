@@ -31,10 +31,7 @@ fn registry(script: ScriptedProvider) -> BaseRegistry {
 }
 
 fn plugins() -> Vec<PluginInfo> {
-    vec![PluginInfo {
-        name: "none".into(),
-        description: String::new(),
-    }]
+    vec![PluginInfo { name: "none".into(), description: String::new() }]
 }
 
 fn eventually(what: &str, mut ok: impl FnMut() -> bool) {
@@ -55,18 +52,10 @@ fn serve_as_host() {
     std::env::set_var("LEEWAY_HOME", &home);
     let marker = std::env::var("LEEWAY_TEST_MARKER").unwrap();
     let script = ScriptedProvider::new(vec![
-        call(
-            "c1",
-            "bash",
-            json!({"command": format!("echo on-the-host > {marker}")}),
-        ),
+        call("c1", "bash", json!({"command": format!("echo on-the-host > {marker}")})),
         reply("Done on the host."),
         // A scheduled run of the project, started from the other computer.
-        call(
-            "c2",
-            "bash",
-            json!({"command": format!("echo on-the-host > {marker}")}),
-        ),
+        call("c2", "bash", json!({"command": format!("echo on-the-host > {marker}")})),
         reply("Scheduled run done on the host."),
     ]);
     // The test runner has written "test serve_as_host ... " on the line: the relay's own lines start after it.
@@ -100,9 +89,7 @@ fn serve_as_host() {
 }
 
 fn sessions_in(home: &Path) -> usize {
-    std::fs::read_dir(home.join("sessions"))
-        .map(|d| d.count())
-        .unwrap_or(0)
+    std::fs::read_dir(home.join("sessions")).map(|d| d.count()).unwrap_or(0)
 }
 
 #[test]
@@ -126,23 +113,15 @@ fn a_projects_sessions_run_on_its_host() {
     let sink: Sink = Arc::new(move |v: Value| s.lock().unwrap().push(v));
     let backend = Backend::new(registry(ScriptedProvider::new(vec![])), plugins(), sink);
     backend
-        .call(
-            "save_settings",
-            json!({"settings": {"session": {"titles": false, "suggestions": false}}, "keys": {}}),
-        )
+        .call("save_settings", json!({"settings": {"session": {"titles": false, "suggestions": false}}, "keys": {}}))
         .unwrap();
 
     let marker = work.join("marker.txt");
     let mut host = Command::new(std::env::current_exe().unwrap());
-    host.args([
-        "serve_as_host",
-        "--exact",
-        "--nocapture",
-        "--test-threads=1",
-    ])
-    .env("LEEWAY_TEST_HOST_HOME", &there)
-    .env("LEEWAY_HOME", &there)
-    .env("LEEWAY_TEST_MARKER", &marker);
+    host.args(["serve_as_host", "--exact", "--nocapture", "--test-threads=1"])
+        .env("LEEWAY_TEST_HOST_HOME", &there)
+        .env("LEEWAY_HOME", &there)
+        .env("LEEWAY_TEST_MARKER", &marker);
     backend.remote_hosts().adopt("testbox", host).unwrap();
 
     let project = backend
@@ -154,37 +133,18 @@ fn a_projects_sessions_run_on_its_host() {
     let pid = project["id"].as_str().unwrap().to_string();
 
     // A new chat in the project starts on the host; the window's numbers and the project are this computer's.
-    let opened = backend
-        .call("new_session", json!({"workdir": "", "project": pid}))
-        .unwrap();
+    let opened = backend.call("new_session", json!({"workdir": "", "project": pid})).unwrap();
     let worker = opened["worker"].as_u64().unwrap();
-    assert!(
-        worker >= 1 << 40,
-        "a host's worker gets a number of its own: {worker}"
-    );
+    assert!(worker >= 1 << 40, "a host's worker gets a number of its own: {worker}");
     assert_eq!(opened["project"], pid);
-    backend
-        .call("set_permission", json!({"mode": "bypass"}))
-        .unwrap();
-    backend
-        .call("send_message", json!({"text": "Run it there."}))
-        .unwrap();
+    backend.call("set_permission", json!({"mode": "bypass"})).unwrap();
+    backend.call("send_message", json!({"text": "Run it there."})).unwrap();
     eventually("the turn on the host to end", || {
-        seen.lock()
-            .unwrap()
-            .iter()
-            .any(|e| e["kind"] == "turn_end" && e["worker"] == worker)
+        seen.lock().unwrap().iter().any(|e| e["kind"] == "turn_end" && e["worker"] == worker)
     });
-    assert_eq!(
-        std::fs::read_to_string(&marker).unwrap(),
-        "on-the-host\n",
-        "the command ran on the host"
-    );
+    assert_eq!(std::fs::read_to_string(&marker).unwrap(), "on-the-host\n", "the command ran on the host");
     assert!(
-        seen.lock()
-            .unwrap()
-            .iter()
-            .any(|e| e["kind"] == "assistant" && e["text"] == "Done on the host."),
+        seen.lock().unwrap().iter().any(|e| e["kind"] == "assistant" && e["text"] == "Done on the host."),
         "the host's reply came to the window"
     );
     assert_eq!(sessions_in(&there), 1, "the session is kept on the host");
@@ -196,12 +156,8 @@ fn a_projects_sessions_run_on_its_host() {
     assert_eq!(rows.len(), 1, "{rows:?}");
     assert_eq!(rows[0]["project"], pid);
     let id = rows[0]["id"].as_str().unwrap().to_string();
-    backend
-        .call("rename_session", json!({"id": id, "title": "Renamed"}))
-        .unwrap();
-    let rows = backend
-        .call("list_sessions", json!({"project": pid}))
-        .unwrap();
+    backend.call("rename_session", json!({"id": id, "title": "Renamed"})).unwrap();
+    let rows = backend.call("list_sessions", json!({"project": pid})).unwrap();
     assert_eq!(rows[0]["title"], "Renamed");
     let projects = backend.call("list_projects", json!({})).unwrap();
     assert_eq!(projects[0]["chats"], 1);
@@ -216,73 +172,37 @@ fn a_projects_sessions_run_on_its_host() {
             json!({"settings": {"session": {"titles": false, "suggestions": false}, "spend": {"enabled": true, "session_usd": 2.5}}, "keys": {}}),
         )
         .unwrap();
-    eventually("the host to keep to the new limit", || {
-        spend()["session_cap"] == json!(2.5)
-    });
-    assert!(
-        !there.join("spend").exists(),
-        "the host keeps the limits in memory"
-    );
+    eventually("the host to keep to the new limit", || spend()["session_cap"] == json!(2.5));
+    assert!(!there.join("spend").exists(), "the host keeps the limits in memory");
 
     // A project's MCP servers are kept in step on the host's copy of the project.
     let relay = backend.remote_hosts().relay("testbox").unwrap();
     let their_servers = || {
-        let rows = relay
-            .call("list_projects", json!({}), Duration::from_secs(10))
-            .unwrap();
+        let rows = relay.call("list_projects", json!({}), Duration::from_secs(10)).unwrap();
         rows[0]["mcp_servers"].clone()
     };
     let entry = json!({"url": "https://mcp.example.invalid/mcp", "enabled": false});
     backend
-        .call(
-            "project_mcp",
-            json!({"action": "add", "args": {"project": pid, "name": "docs", "entry": entry}}),
-        )
+        .call("project_mcp", json!({"action": "add", "args": {"project": pid, "name": "docs", "entry": entry}}))
         .unwrap();
-    eventually("the server to reach the host", || {
-        their_servers() == json!({ "docs": entry })
-    });
-    backend
-        .call(
-            "project_mcp",
-            json!({"action": "remove", "args": {"project": pid, "name": "docs"}}),
-        )
-        .unwrap();
-    eventually("the server to go from the host", || {
-        their_servers().is_null()
-    });
+    eventually("the server to reach the host", || their_servers() == json!({ "docs": entry }));
+    backend.call("project_mcp", json!({"action": "remove", "args": {"project": pid, "name": "docs"}})).unwrap();
+    eventually("the server to go from the host", || their_servers().is_null());
 
     // A schedule in the project: this computer keeps it and starts its runs, which happen on the host.
     std::fs::remove_file(&marker).unwrap();
-    let sched = |action: &str, args: Value| {
-        backend.call("schedules", json!({"action": action, "args": args}))
-    };
+    let sched = |action: &str, args: Value| backend.call("schedules", json!({"action": action, "args": args}));
     let draft = json!({"name": "Nightly", "instructions": "Run it there.", "project": pid,
         "when": {"every": "daily", "times": ["3:00"]}, "permissions": {"mode": "bypass"}});
     let made = sched("create", json!({ "draft": draft })).unwrap();
     let sid = made["id"].as_str().unwrap().to_string();
     let last_run = || {
         let list = sched("list", json!({})).unwrap();
-        let s = list["schedules"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .find(|x| x["id"] == sid.as_str())
-            .unwrap()
-            .clone();
-        s["runs"]
-            .as_array()
-            .unwrap()
-            .last()
-            .cloned()
-            .unwrap_or(Value::Null)
+        let s = list["schedules"].as_array().unwrap().iter().find(|x| x["id"] == sid.as_str()).unwrap().clone();
+        s["runs"].as_array().unwrap().last().cloned().unwrap_or(Value::Null)
     };
     sched("run_now", json!({ "key": sid })).unwrap();
-    eventually("the scheduled run to end", || {
-        last_run()["status"]
-            .as_str()
-            .is_some_and(|s| s != "running")
-    });
+    eventually("the scheduled run to end", || last_run()["status"].as_str().is_some_and(|s| s != "running"));
     let run = last_run();
     assert_eq!(run["status"], "done", "{run}");
     assert_eq!(run["summary"], "Scheduled run done on the host.");
@@ -303,36 +223,23 @@ fn a_projects_sessions_run_on_its_host() {
         .unwrap_or_else(|| panic!("the run's session is listed: {rows}"))
         .clone();
     assert_eq!(row["project"], pid);
-    assert!(
-        !there.join("schedules.json").exists(),
-        "the host keeps no schedule of its own"
-    );
+    assert!(!there.join("schedules.json").exists(), "the host keeps no schedule of its own");
 
     // The host goes away: its project stays, offline, and nothing of its chats shows.
     backend.remote_hosts().stop("testbox");
-    eventually("the host to go", || {
-        backend.remote_hosts().relay("testbox").is_none()
-    });
+    eventually("the host to go", || backend.remote_hosts().relay("testbox").is_none());
     let projects = backend.call("list_projects", json!({})).unwrap();
     assert_eq!(projects[0]["offline"], true);
     assert_eq!(projects[0]["chats"], 0);
     assert_eq!(backend.call("list_sessions", json!({})).unwrap(), json!([]));
-    let e = backend
-        .call("new_session", json!({"workdir": "", "project": pid}))
-        .unwrap_err();
+    let e = backend.call("new_session", json!({"workdir": "", "project": pid})).unwrap_err();
     assert!(e.contains("isn't connected"), "{e}");
-    let e = backend
-        .call("send_message", json!({"text": "Still there?"}))
-        .unwrap_err();
+    let e = backend.call("send_message", json!({"text": "Still there?"})).unwrap_err();
     assert!(e.contains("isn't connected"), "{e}");
 
     // A run while the host is away doesn't happen.
     sched("run_now", json!({ "key": sid })).unwrap();
-    eventually("the run to give up", || {
-        last_run()["status"]
-            .as_str()
-            .is_some_and(|s| s != "running")
-    });
+    eventually("the run to give up", || last_run()["status"].as_str().is_some_and(|s| s != "running"));
     let run = last_run();
     assert_eq!(run["status"], "failed", "{run}");
     assert_eq!(run["summary"], "testbox isn't connected.");

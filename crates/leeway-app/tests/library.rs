@@ -23,7 +23,12 @@ fn the_library_keeps_papers_pins_and_notes() {
     let b = Backend::new(registry, vec![PluginInfo { name: "none".into(), description: String::new() }], sink);
     let lib = |action: &str, args: Value| b.call("library", json!({"action": action, "args": args}));
     let titles = |project: &str| -> Vec<String> {
-        lib("list", json!({"project": project})).unwrap()["papers"].as_array().unwrap().iter().map(|p| p["title"].as_str().unwrap().to_string()).collect()
+        lib("list", json!({"project": project})).unwrap()["papers"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|p| p["title"].as_str().unwrap().to_string())
+            .collect()
     };
 
     assert_eq!(titles(""), Vec::<String>::new());
@@ -55,7 +60,8 @@ fn the_library_keeps_papers_pins_and_notes() {
     assert_eq!(lib("set_pdf", json!({"id": alphafold, "data": enc(pdf)})).unwrap()["pdf"], true);
 
     // Notes are counted on the list.
-    lib("add_note", json!({"id": alphafold, "page": 2, "quote": "pLDDT", "text": "Check the confidence cut-off"})).unwrap();
+    lib("add_note", json!({"id": alphafold, "page": 2, "quote": "pLDDT", "text": "Check the confidence cut-off"}))
+        .unwrap();
     let note = lib("add_note", json!({"id": alphafold, "page": 3, "quote": "a highlight"})).unwrap();
     let listed = lib("list", json!({"project": "p-2"})).unwrap();
     assert_eq!(listed["papers"][0]["notes"], 2);

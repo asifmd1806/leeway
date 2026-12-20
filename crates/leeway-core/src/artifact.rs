@@ -46,8 +46,20 @@ const SCAN_LIMIT: usize = 20_000;
 /// How deep [`capture`] goes into the working folder.
 const SCAN_DEPTH: usize = 12;
 /// Folders [`capture`] never looks in.
-const SKIP_DIRS: [&str; 12] =
-    ["node_modules", "target", "dist", "build", "out", "venv", "__pycache__", "vendor", "Pods", "DerivedData", "coverage", "artifacts"];
+const SKIP_DIRS: [&str; 12] = [
+    "node_modules",
+    "target",
+    "dist",
+    "build",
+    "out",
+    "venv",
+    "__pycache__",
+    "vendor",
+    "Pods",
+    "DerivedData",
+    "coverage",
+    "artifacts",
+];
 /// The most of a text artifact [`READ`] returns, in bytes.
 const TEXT_MAX: usize = 20_000;
 
@@ -105,7 +117,8 @@ pub fn is_document(path: &Path) -> bool {
 }
 
 /// Plain text and logs aren't here: commands write them as throwaway output all the time.
-const DOC_EXTS: [&str; 14] = ["md", "markdown", "csv", "tsv", "html", "htm", "docx", "xlsx", "pptx", "odt", "ods", "odp", "rtf", "epub"];
+const DOC_EXTS: [&str; 14] =
+    ["md", "markdown", "csv", "tsv", "html", "htm", "docx", "xlsx", "pptx", "odt", "ods", "odp", "rtf", "epub"];
 
 /// Whether an artifact's file is text the app can show as it is (Markdown is rendered).
 pub fn is_text(mime: &str) -> bool {
@@ -292,7 +305,11 @@ pub fn add(session_dir: &Path, src: &Path, opts: &Add) -> Result<(Entry, bool), 
         None
     };
     let kind = opts.kind.unwrap_or_else(|| kind_of(&src));
-    let (width, height) = if kind == Kind::Image { image_size(&src).map(|(w, h)| (Some(w), Some(h))).unwrap_or_default() } else { (None, None) };
+    let (width, height) = if kind == Kind::Image {
+        image_size(&src).map(|(w, h)| (Some(w), Some(h))).unwrap_or_default()
+    } else {
+        (None, None)
+    };
     let title = clean_title(opts.title.as_deref())
         .unwrap_or_else(|| src.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_else(|| id.clone()));
     let entry = Entry {
@@ -407,7 +424,9 @@ pub(crate) fn clean_title(t: Option<&str>) -> Option<String> {
 pub fn kind_of(path: &Path) -> Kind {
     let ext = path.extension().and_then(|e| e.to_str()).map(|e| e.to_ascii_lowercase()).unwrap_or_default();
     match ext.as_str() {
-        "png" | "jpg" | "jpeg" | "gif" | "webp" | "svg" | "bmp" | "avif" | "ico" | "tif" | "tiff" | "heic" => Kind::Image,
+        "png" | "jpg" | "jpeg" | "gif" | "webp" | "svg" | "bmp" | "avif" | "ico" | "tif" | "tiff" | "heic" => {
+            Kind::Image
+        }
         "mp4" | "m4v" | "webm" | "mov" | "mkv" | "ogv" | "avi" => Kind::Video,
         "mp3" | "wav" | "ogg" | "oga" | "m4a" | "aac" | "flac" | "opus" | "weba" => Kind::Audio,
         "pdf" => Kind::Pdf,
@@ -516,7 +535,8 @@ pub fn image_size(path: &Path) -> Option<(u32, u32)> {
         return Some((le16(h, 6)?, le16(h, 8)?));
     }
     if h.len() > 30 && &h[0..4] == b"RIFF" && &h[8..12] == b"WEBP" {
-        let le24 = |i: usize| -> Option<u32> { Some(u32::from_le_bytes([*h.get(i)?, *h.get(i + 1)?, *h.get(i + 2)?, 0])) };
+        let le24 =
+            |i: usize| -> Option<u32> { Some(u32::from_le_bytes([*h.get(i)?, *h.get(i + 1)?, *h.get(i + 2)?, 0])) };
         return match &h[12..16] {
             b"VP8 " => Some((le16(h, 26)? & 0x3fff, le16(h, 28)? & 0x3fff)),
             b"VP8L" => {
@@ -581,11 +601,15 @@ fn walk(roots: &[PathBuf], keep: impl Fn(&Path) -> bool, mut found: impl FnMut(P
 pub fn changed_media(roots: &[PathBuf], since: SystemTime) -> Vec<PathBuf> {
     let since = since.checked_sub(Duration::from_secs(2)).unwrap_or(since);
     let mut found: Vec<(SystemTime, PathBuf)> = vec![];
-    walk(roots, |p| kind_of(p).is_media(), |p, m| {
-        if let Some(m) = m.filter(|m| *m >= since) {
-            found.push((m, p));
-        }
-    });
+    walk(
+        roots,
+        |p| kind_of(p).is_media(),
+        |p, m| {
+            if let Some(m) = m.filter(|m| *m >= since) {
+                found.push((m, p));
+            }
+        },
+    );
     found.sort();
     found.into_iter().map(|(_, p)| p).collect()
 }
@@ -731,7 +755,11 @@ impl Tool for SaveTool {
             copy_max: copy_max(ctx.config),
         };
         let (e, new) = add(ctx.session_dir, &p, &opts).map_err(|e| format!("{SAVE}: {e}"))?;
-        let linked = if e.file.is_none() { " It is too big to copy, so it is linked where it is: keep the file there." } else { "" };
+        let linked = if e.file.is_none() {
+            " It is too big to copy, so it is linked where it is: keep the file there."
+        } else {
+            ""
+        };
         Ok(format!("{} artifact {}{linked}", if new { "Saved" } else { "Already an" }, e.line()))
     }
 }
@@ -766,24 +794,35 @@ impl Tool for ListTool {
     fn call(&self, args: &Value, ctx: &ToolContext<'_>) -> Result<String, String> {
         let kind = args.get("kind").and_then(Value::as_str).and_then(Kind::parse);
         let query = args.get("query").and_then(Value::as_str).unwrap_or("").to_lowercase();
-        let project = args.get("scope").and_then(Value::as_str).is_some_and(|s| s.trim().eq_ignore_ascii_case("project"));
+        let project =
+            args.get("scope").and_then(Value::as_str).is_some_and(|s| s.trim().eq_ignore_ascii_case("project"));
         let fits = |a: &Entry| {
             kind.is_none_or(|k| a.kind == k)
-                && query.split_whitespace().all(|w| a.title.to_lowercase().contains(w) || a.source.to_lowercase().contains(w))
+                && query
+                    .split_whitespace()
+                    .all(|w| a.title.to_lowercase().contains(w) || a.source.to_lowercase().contains(w))
         };
         let index = Index::load(ctx.session_dir);
         let mine: Vec<String> = index.artifacts.iter().rev().filter(|a| fits(a)).take(100).map(Entry::line).collect();
         if !project {
             if mine.is_empty() {
-                return Ok(if index.artifacts.is_empty() { "This chat has no artifacts yet.".into() } else { "No artifacts match.".into() });
+                return Ok(if index.artifacts.is_empty() {
+                    "This chat has no artifacts yet.".into()
+                } else {
+                    "No artifacts match.".into()
+                });
             }
             return Ok(mine.join("\n"));
         }
         if project_of(ctx.session_dir).is_none() {
             return Err(format!("{LIST}: this chat is in no project, so it has only its own artifacts"));
         }
-        let theirs: Vec<String> =
-            others(ctx.session_dir).iter().filter(|f| fits(&f.entry)).take(100).map(|f| format!("{} (from the chat {:?})", f.entry.line(), f.chat)).collect();
+        let theirs: Vec<String> = others(ctx.session_dir)
+            .iter()
+            .filter(|f| fits(&f.entry))
+            .take(100)
+            .map(|f| format!("{} (from the chat {:?})", f.entry.line(), f.chat))
+            .collect();
         let mut out = vec![];
         if !mine.is_empty() {
             out.push(format!("This chat:\n{}", mine.join("\n")));
@@ -861,7 +900,9 @@ impl Tool for ReadTool {
             match a.kind {
                 Kind::Canvas => text.push_str(&format!("\n  a canvas: read it with {}", crate::canvas::READ)),
                 Kind::Image if !ctx.config.artifact_images => text.push_str("\n  showing images is off in settings"),
-                Kind::Image if images.len() >= MAX_IMAGES => text.push_str(&format!("\n  not shown: at most {MAX_IMAGES} images a call")),
+                Kind::Image if images.len() >= MAX_IMAGES => {
+                    text.push_str(&format!("\n  not shown: at most {MAX_IMAGES} images a call"))
+                }
                 Kind::Image if a.size > ctx.config.image_max_bytes => text.push_str("\n  too big to show you"),
                 Kind::Image if !matches!(a.mime.as_str(), "image/png" | "image/jpeg" | "image/gif" | "image/webp") => {
                     text.push_str("\n  only png, jpeg, gif and webp images can be shown to you")
@@ -895,7 +936,14 @@ mod tests {
     use super::*;
 
     fn opts(how: How) -> Add {
-        Add { title: None, kind: None, how, made_by: MadeBy { session: "s1".into(), thread_of: None }, turn: 3, copy_max: 1 << 20 }
+        Add {
+            title: None,
+            kind: None,
+            how,
+            made_by: MadeBy { session: "s1".into(), thread_of: None },
+            turn: 3,
+            copy_max: 1 << 20,
+        }
     }
 
     fn png(w: u32, h: u32) -> Vec<u8> {
@@ -1013,7 +1061,10 @@ mod tests {
         add(&elsewhere.dir, &page, &opts(How::Saved)).unwrap();
 
         let all = in_project(root.path(), "p1");
-        assert_eq!(all.iter().map(|f| (f.chat.as_str(), f.entry.title.as_str())).collect::<Vec<_>>(), vec![("Login check", "after.png")]);
+        assert_eq!(
+            all.iter().map(|f| (f.chat.as_str(), f.entry.title.as_str())).collect::<Vec<_>>(),
+            vec![("Login check", "after.png")]
+        );
 
         let ctx = ToolContext {
             workdir: w.path(),
@@ -1027,7 +1078,10 @@ mod tests {
         };
         assert_eq!(ListTool.call(&json!({}), &ctx).unwrap(), "This chat has no artifacts yet.");
         let listed = ListTool.call(&json!({"scope": "project"}), &ctx).unwrap();
-        assert!(listed.contains("after.png") && listed.contains("Login check") && !listed.contains("other.html"), "{listed}");
+        assert!(
+            listed.contains("after.png") && listed.contains("Login check") && !listed.contains("other.html"),
+            "{listed}"
+        );
         let read = ReadTool.call(&json!({"ids": [theirs.id]}), &ctx).unwrap();
         assert!(read.contains("read-only") && read.contains("shown to you"), "{read}");
         assert_eq!(take_attachments(&me.dir), vec![theirs.path(&other.dir).display().to_string()]);

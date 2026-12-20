@@ -144,31 +144,16 @@ impl HostsFile {
     }
 
     pub fn get(&self, name: &str) -> Option<&HostEntry> {
-        self.hosts
-            .iter()
-            .find(|h| h.name.eq_ignore_ascii_case(name))
+        self.hosts.iter().find(|h| h.name.eq_ignore_ascii_case(name))
     }
 
     /// Add a host, or change the one named `original` (renaming it when the name differs). Returns it as kept.
-    pub fn upsert(
-        &mut self,
-        entry: &HostEntry,
-        original: Option<&str>,
-    ) -> Result<HostEntry, String> {
+    pub fn upsert(&mut self, entry: &HostEntry, original: Option<&str>) -> Result<HostEntry, String> {
         let e = checked(entry)?;
-        let taken = self
-            .hosts
-            .iter()
-            .position(|h| h.name.eq_ignore_ascii_case(&e.name));
-        let at = original.and_then(|o| {
-            self.hosts
-                .iter()
-                .position(|h| h.name.eq_ignore_ascii_case(o))
-        });
+        let taken = self.hosts.iter().position(|h| h.name.eq_ignore_ascii_case(&e.name));
+        let at = original.and_then(|o| self.hosts.iter().position(|h| h.name.eq_ignore_ascii_case(o)));
         match (at, taken) {
-            (Some(i), Some(j)) if i != j => {
-                return Err(format!("there is already a host named {}", e.name))
-            }
+            (Some(i), Some(j)) if i != j => return Err(format!("there is already a host named {}", e.name)),
             (None, Some(_)) if original.is_none_or(|o| !o.eq_ignore_ascii_case(&e.name)) => {
                 return Err(format!("there is already a host named {}", e.name))
             }
@@ -202,17 +187,13 @@ impl HostsFile {
 
     /// The hosts `config` names that Leeway doesn't keep yet: Settings' Import from SSH config.
     pub fn importable<'a>(&self, config: &'a [ConfigHost]) -> Vec<&'a ConfigHost> {
-        config
-            .iter()
-            .filter(|c| self.get(&c.name).is_none())
-            .collect()
+        config.iter().filter(|c| self.get(&c.name).is_none()).collect()
     }
 
     /// The OpenSSH config text for `-F` (see the module's comment).
     pub fn ssh_config(&self) -> String {
-        let mut s = String::from(
-            "# Written by Leeway from hosts.json beside this folder. Edits here are replaced.\n\n",
-        );
+        let mut s =
+            String::from("# Written by Leeway from hosts.json beside this folder. Edits here are replaced.\n\n");
         for h in &self.hosts {
             let fields = [
                 ("HostName", h.hostname.clone()),
@@ -246,37 +227,19 @@ impl HostsFile {
 
 fn row(e: Option<&HostEntry>, c: Option<&ConfigHost>, name: &str) -> HostRow {
     let pick = |a: Option<String>, b: Option<String>| a.or(b);
-    let hostname = pick(
-        e.and_then(|e| e.hostname.clone()),
-        c.and_then(|c| c.hostname.clone()),
-    )
-    .unwrap_or_else(|| name.to_string());
+    let hostname = pick(e.and_then(|e| e.hostname.clone()), c.and_then(|c| c.hostname.clone()))
+        .unwrap_or_else(|| name.to_string());
     HostRow {
-        name: e
-            .map(|e| e.name.clone())
-            .or_else(|| c.map(|c| c.name.clone()))
-            .unwrap_or_else(|| name.to_string()),
+        name: e.map(|e| e.name.clone()).or_else(|| c.map(|c| c.name.clone())).unwrap_or_else(|| name.to_string()),
         leeway: e.is_some(),
         ssh_config: c.is_some(),
         hostname,
-        user: pick(
-            e.and_then(|e| e.user.clone()),
-            c.and_then(|c| c.user.clone()),
-        ),
+        user: pick(e.and_then(|e| e.user.clone()), c.and_then(|c| c.user.clone())),
         port: e.and_then(|e| e.port).or(c.and_then(|c| c.port)),
-        identity_file: pick(
-            e.and_then(|e| e.identity_file.clone()),
-            c.and_then(|c| c.identity_file.clone()),
-        ),
-        proxy_jump: pick(
-            e.and_then(|e| e.proxy_jump.clone()),
-            c.and_then(|c| c.proxy_jump.clone()),
-        ),
+        identity_file: pick(e.and_then(|e| e.identity_file.clone()), c.and_then(|c| c.identity_file.clone())),
+        proxy_jump: pick(e.and_then(|e| e.proxy_jump.clone()), c.and_then(|c| c.proxy_jump.clone())),
         auth: e.map(|e| e.auth).unwrap_or_default(),
-        entry: e.cloned().unwrap_or_else(|| HostEntry {
-            name: name.to_string(),
-            ..Default::default()
-        }),
+        entry: e.cloned().unwrap_or_else(|| HostEntry { name: name.to_string(), ..Default::default() }),
     }
 }
 
@@ -321,9 +284,7 @@ fn clean(field: &str, v: &Option<String>) -> Result<Option<String>, String> {
         return Ok(None);
     };
     if v.chars().any(|c| c.is_control() || c == '"') {
-        return Err(format!(
-            "the {field} can't have quotes or control characters in it"
-        ));
+        return Err(format!("the {field} can't have quotes or control characters in it"));
     }
     if v.len() > 1024 {
         return Err(format!("the {field} is too long"));
@@ -337,10 +298,7 @@ fn plain(field: &str, v: &Option<String>, extra: &str) -> Result<Option<String>,
         if s.starts_with('-') {
             return Err(format!("the {field} can't start with -"));
         }
-        if let Some(c) = s
-            .chars()
-            .find(|c| !(c.is_ascii_alphanumeric() || "._-".contains(*c) || extra.contains(*c)))
-        {
+        if let Some(c) = s.chars().find(|c| !(c.is_ascii_alphanumeric() || "._-".contains(*c) || extra.contains(*c))) {
             return Err(format!("the {field} can't have {c:?} in it"));
         }
     }
@@ -405,10 +363,7 @@ mod tests {
     use super::*;
 
     fn entry(name: &str) -> HostEntry {
-        HostEntry {
-            name: name.into(),
-            ..Default::default()
-        }
+        HostEntry { name: name.into(), ..Default::default() }
     }
 
     #[test]
@@ -425,53 +380,19 @@ mod tests {
         .unwrap();
         assert_eq!(ok.name, "gpu");
         for bad in [
-            HostEntry {
-                name: "".into(),
-                ..Default::default()
-            },
-            HostEntry {
-                name: "a b".into(),
-                ..Default::default()
-            },
-            HostEntry {
-                name: "-oProxyCommand=x".into(),
-                ..Default::default()
-            },
-            HostEntry {
-                name: "*".into(),
-                ..Default::default()
-            },
-            HostEntry {
-                name: "x".into(),
-                hostname: Some("h\nProxyCommand sh".into()),
-                ..Default::default()
-            },
-            HostEntry {
-                name: "x".into(),
-                user: Some("-l".into()),
-                ..Default::default()
-            },
-            HostEntry {
-                name: "x".into(),
-                identity_file: Some("a\"b".into()),
-                ..Default::default()
-            },
-            HostEntry {
-                name: "x".into(),
-                port: Some(0),
-                ..Default::default()
-            },
+            HostEntry { name: "".into(), ..Default::default() },
+            HostEntry { name: "a b".into(), ..Default::default() },
+            HostEntry { name: "-oProxyCommand=x".into(), ..Default::default() },
+            HostEntry { name: "*".into(), ..Default::default() },
+            HostEntry { name: "x".into(), hostname: Some("h\nProxyCommand sh".into()), ..Default::default() },
+            HostEntry { name: "x".into(), user: Some("-l".into()), ..Default::default() },
+            HostEntry { name: "x".into(), identity_file: Some("a\"b".into()), ..Default::default() },
+            HostEntry { name: "x".into(), port: Some(0), ..Default::default() },
         ] {
             assert!(checked(&bad).is_err(), "{bad:?}");
         }
         assert_eq!(
-            checked(&HostEntry {
-                name: "x".into(),
-                user: Some("  ".into()),
-                ..Default::default()
-            })
-            .unwrap()
-            .user,
+            checked(&HostEntry { name: "x".into(), user: Some("  ".into()), ..Default::default() }).unwrap().user,
             None
         );
     }
@@ -483,28 +404,9 @@ mod tests {
         assert!(f.upsert(&entry("A"), None).is_err());
         f.upsert(&entry("b"), None).unwrap();
         assert!(f.upsert(&entry("b"), Some("a")).is_err());
-        f.upsert(
-            &HostEntry {
-                name: "c".into(),
-                port: Some(22),
-                ..Default::default()
-            },
-            Some("a"),
-        )
-        .unwrap();
-        assert_eq!(
-            f.hosts.iter().map(|h| h.name.as_str()).collect::<Vec<_>>(),
-            ["c", "b"]
-        );
-        f.upsert(
-            &HostEntry {
-                name: "c".into(),
-                port: Some(23),
-                ..Default::default()
-            },
-            Some("c"),
-        )
-        .unwrap();
+        f.upsert(&HostEntry { name: "c".into(), port: Some(22), ..Default::default() }, Some("a")).unwrap();
+        assert_eq!(f.hosts.iter().map(|h| h.name.as_str()).collect::<Vec<_>>(), ["c", "b"]);
+        f.upsert(&HostEntry { name: "c".into(), port: Some(23), ..Default::default() }, Some("c")).unwrap();
         assert_eq!(f.get("C").unwrap().port, Some(23));
         assert!(f.remove("b") && !f.remove("b"));
     }
@@ -519,20 +421,16 @@ mod tests {
                     identity_file: Some("~/my key".into()),
                     ..Default::default()
                 },
-                HostEntry {
-                    name: "pw".into(),
-                    auth: Auth::Password,
-                    ..Default::default()
-                },
+                HostEntry { name: "pw".into(), auth: Auth::Password, ..Default::default() },
             ],
             ..Default::default()
         };
         let s = f.ssh_config();
-        assert!(s.contains("Host gpu\n  HostName 10.0.0.5\n  IdentityFile \"~/my key\"\n  IdentitiesOnly yes\n"), "{s}");
         assert!(
-            s.contains("Host pw\n  PreferredAuthentications password,keyboard-interactive\n"),
+            s.contains("Host gpu\n  HostName 10.0.0.5\n  IdentityFile \"~/my key\"\n  IdentitiesOnly yes\n"),
             "{s}"
         );
+        assert!(s.contains("Host pw\n  PreferredAuthentications password,keyboard-interactive\n"), "{s}");
         let inc = s.find("Include ~/.ssh/config").unwrap();
         assert!(s.find("Match all").unwrap() < inc && s.find("Host pw").unwrap() < inc);
     }
@@ -547,43 +445,21 @@ mod tests {
                 port: Some(2200),
                 ..Default::default()
             },
-            ConfigHost {
-                name: "web".into(),
-                ..Default::default()
-            },
+            ConfigHost { name: "web".into(), ..Default::default() },
         ];
         let f = HostsFile {
             hosts: vec![
-                HostEntry {
-                    name: "mine".into(),
-                    hostname: Some("1.2.3.4".into()),
-                    ..Default::default()
-                },
-                HostEntry {
-                    name: "gpu".into(),
-                    user: Some("me".into()),
-                    ..Default::default()
-                },
+                HostEntry { name: "mine".into(), hostname: Some("1.2.3.4".into()), ..Default::default() },
+                HostEntry { name: "gpu".into(), user: Some("me".into()), ..Default::default() },
             ],
             ..Default::default()
         };
         let rows = f.rows(&config);
-        assert_eq!(
-            rows.iter().map(|r| r.name.as_str()).collect::<Vec<_>>(),
-            ["mine", "gpu"]
-        );
-        let names: Vec<&str> = f
-            .importable(&config)
-            .iter()
-            .map(|c| c.name.as_str())
-            .collect();
+        assert_eq!(rows.iter().map(|r| r.name.as_str()).collect::<Vec<_>>(), ["mine", "gpu"]);
+        let names: Vec<&str> = f.importable(&config).iter().map(|c| c.name.as_str()).collect();
         assert_eq!(names, ["web"]);
         assert_eq!(
-            (
-                rows[1].user.as_deref(),
-                rows[1].hostname.as_str(),
-                rows[1].port
-            ),
+            (rows[1].user.as_deref(), rows[1].hostname.as_str(), rows[1].port),
             (Some("me"), "gpu.lan", Some(2200))
         );
         assert!(rows[1].leeway && rows[1].ssh_config && !rows[0].ssh_config);
@@ -614,10 +490,7 @@ mod tests {
         #[cfg(unix)]
         {
             use std::os::unix::fs::PermissionsExt;
-            assert_eq!(
-                std::fs::metadata(&h).unwrap().permissions().mode() & 0o777,
-                0o600
-            );
+            assert_eq!(std::fs::metadata(&h).unwrap().permissions().mode() & 0o777, 0o600);
         }
     }
 }

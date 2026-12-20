@@ -8,8 +8,8 @@ use std::rc::Rc;
 use std::sync::Arc;
 
 use cutlass_agent::{
-    ApprovalAction, Approver, Catalog, Export, ExportAsk, Frame, HearAsk, McpError, McpTransport, Media, MediaInfo, Packages, Picture, Player, Sandbox,
-    SandboxError, SoundAsk, Speech, TrackAsk, Tracking,
+    ApprovalAction, Approver, Catalog, Export, ExportAsk, Frame, HearAsk, McpError, McpTransport, Media, MediaInfo,
+    Packages, Picture, Player, Sandbox, SandboxError, SoundAsk, Speech, TrackAsk, Tracking,
 };
 use cutlass_codec::{CodecId, ContainerId};
 use cutlass_encode::EncodeFactory;
@@ -47,7 +47,13 @@ pub struct State {
 pub type Shared = Rc<RefCell<State>>;
 
 impl State {
-    pub fn new(root: &Path, draft: Draft, readers: ReaderFactory, encoders: EncodeFactory, face: Arc<FaceTable>) -> State {
+    pub fn new(
+        root: &Path,
+        draft: Draft,
+        readers: ReaderFactory,
+        encoders: EncodeFactory,
+        face: Arc<FaceTable>,
+    ) -> State {
         State {
             root: root.to_path_buf(),
             draft,
@@ -98,14 +104,19 @@ impl State {
         }
         let Err(why) = crate::render::software() else { return String::new() };
         let names: Vec<&str> = clips.iter().map(SegmentId::as_str).collect();
-        let n = if clips.len() == 1 { "1 effect clip is".to_string() } else { format!("{} effect clips are", clips.len()) };
+        let n =
+            if clips.len() == 1 { "1 effect clip is".to_string() } else { format!("{} effect clips are", clips.len()) };
         format!("{n} not in the picture ({}): effects need a GPU, and {why}", names.join(", "))
     }
 
     /// Everything to say with a picture of `range`: where it was drawn when that isn't where the person chose, and
     /// what it leaves out.
     pub(crate) fn picture_note(&self, range: &TimeRange) -> String {
-        [self.render_note.clone(), self.left_out(range)].into_iter().filter(|s| !s.is_empty()).collect::<Vec<_>>().join(". ")
+        [self.render_note.clone(), self.left_out(range)]
+            .into_iter()
+            .filter(|s| !s.is_empty())
+            .collect::<Vec<_>>()
+            .join(". ")
     }
 
     /// Where the cut ends: the stored length can lag the clips.
@@ -124,7 +135,8 @@ impl State {
 #[derive(Clone)]
 pub struct Host(pub Shared);
 
-const NO_SCREEN: &str = "Studio plays an edit in its Edit panel; player_seek moves the playhead that player_look and a .png export draw";
+const NO_SCREEN: &str =
+    "Studio plays an edit in its Edit panel; player_seek moves the playhead that player_look and a .png export draw";
 
 impl Player for Host {
     fn seek(&mut self, time_us: i64) -> Result<(), String> {
@@ -149,7 +161,8 @@ impl Player for Host {
         let range = TimeRange::new(time.0, 1);
         let missing = state.picture_note(&range);
         let renderer = state.renderer_for(&range);
-        let (width, height, jpeg) = cutlass_export::look_picture(&state.sources(renderer.as_deref()), time, short_side).map_err(|e| e.to_string())?;
+        let (width, height, jpeg) = cutlass_export::look_picture(&state.sources(renderer.as_deref()), time, short_side)
+            .map_err(|e| e.to_string())?;
         let picture = Picture::jpeg(&jpeg);
         state.looked = Some(jpeg);
         Ok(Frame { time_us: time.0, width, height, picture, missing })
@@ -194,7 +207,8 @@ impl Speech for Host {
     /// Measures the clip before it answers, as Normalize loudness does.
     fn loudness(&mut self, segment_id: &SegmentId) -> Result<f64, String> {
         let state = self.0.borrow();
-        cutlass_export::clip_loudness(&state.draft, segment_id, &state.readers, Some(&state.root)).map_err(|e| e.to_string())
+        cutlass_export::clip_loudness(&state.draft, segment_id, &state.readers, Some(&state.root))
+            .map_err(|e| e.to_string())
     }
 }
 
@@ -310,7 +324,13 @@ fn wrote(state: &State, path: &Path, range: &TimeRange) -> String {
 fn write_png(state: &State, path: &Path) -> Result<String, String> {
     let range = TimeRange::new(state.playhead.0, 1);
     let renderer = state.renderer_for(&range);
-    cutlass_export::write_still(&state.sources(renderer.as_deref()), state.playhead, cutlass_export::StillFormat::Png, path).map_err(|e| e.to_string())?;
+    cutlass_export::write_still(
+        &state.sources(renderer.as_deref()),
+        state.playhead,
+        cutlass_export::StillFormat::Png,
+        path,
+    )
+    .map_err(|e| e.to_string())?;
     Ok(wrote(state, path, &TimeRange::new(state.playhead.0, 1)))
 }
 
@@ -320,7 +340,8 @@ pub const EXPORTS_RECORD: &str = "leeway-exports.json";
 /// Notes in the edit's folder that `file` was exported from it, with the loudness it was mastered to.
 fn remember_export(edit: &Path, file: &Path, loudness: Option<f32>) {
     let record = edit.join(EXPORTS_RECORD);
-    let mut list: Vec<serde_json::Value> = std::fs::read(&record).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default();
+    let mut list: Vec<serde_json::Value> =
+        std::fs::read(&record).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default();
     list.retain(|e| e.get("file").and_then(|f| f.as_str()) != Some(&*file.to_string_lossy()));
     let at = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0);
     list.push(serde_json::json!({"file": file.to_string_lossy(), "at": at, "lufs": loudness}));
@@ -416,7 +437,9 @@ impl Packages for Bundled {
         if cutlass_editor::is_bundled(package_id) {
             Ok(())
         } else {
-            Err(format!("Studio has no package `{package_id}`; every package ships with it, and catalog_search lists their ids"))
+            Err(format!(
+                "Studio has no package `{package_id}`; every package ships with it, and catalog_search lists their ids"
+            ))
         }
     }
 }

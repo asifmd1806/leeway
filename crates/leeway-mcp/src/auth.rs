@@ -776,7 +776,11 @@ impl OAuth {
                 self.remember(k, 0);
                 return Ok(k.clone());
             }
-            return Err(format!("{} refused its API key: give a new one, or sign in instead ({})", self.name, sign_in_hint(&self.name)));
+            return Err(format!(
+                "{} refused its API key: give a new one, or sign in instead ({})",
+                self.name,
+                sign_in_hint(&self.name)
+            ));
         }
         let Some(e) = store.servers.get_mut(&self.resource) else {
             return Err(format!("{} asks for sign-in: {}", self.name, sign_in_hint(&self.name)));

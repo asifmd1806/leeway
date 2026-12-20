@@ -32,12 +32,18 @@ pub fn v1_base(endpoint: &str) -> String {
 
 impl Azure {
     pub fn new(c: &Config) -> Azure {
-        let endpoint = c.api_base.clone().or_else(|| cloud::setting(c, "azure", "endpoint", &["AZURE_OPENAI_ENDPOINT"]));
+        let endpoint =
+            c.api_base.clone().or_else(|| cloud::setting(c, "azure", "endpoint", &["AZURE_OPENAI_ENDPOINT"]));
         let api = cloud::setting(c, "azure", "api", &[]).unwrap_or_default();
         let key_env = cloud::setting(c, "azure", "api_key_env", &[])
             .or_else(|| c.api_key_env.clone())
             .unwrap_or_else(|| "AZURE_OPENAI_API_KEY".into());
-        Azure { base: endpoint.map(|e| v1_base(&e)), chat: api == "chat", auth: crate::helper::Auth::new(c, key_env), tokens: TokenCache::default() }
+        Azure {
+            base: endpoint.map(|e| v1_base(&e)),
+            chat: api == "chat",
+            auth: crate::helper::Auth::new(c, key_env),
+            tokens: TokenCache::default(),
+        }
     }
 
     fn url(&self) -> Result<String, ProviderError> {
@@ -56,9 +62,13 @@ impl Azure {
         let extra = self.auth.headers()?;
         match self.auth.key()? {
             // A command that prints an Entra ID token, rather than an API key, gets it sent as one.
-            Some(k) if crate::helper::is_token(&k) => f(&http::with_extra(vec![("Authorization", format!("Bearer {k}"))], &extra)),
+            Some(k) if crate::helper::is_token(&k) => {
+                f(&http::with_extra(vec![("Authorization", format!("Bearer {k}"))], &extra))
+            }
             Some(k) => f(&http::with_extra(vec![("api-key", k)], &extra)),
-            None => self.tokens.with(cloud::azure_token, |t| f(&http::with_extra(vec![("Authorization", format!("Bearer {t}"))], &extra))),
+            None => self.tokens.with(cloud::azure_token, |t| {
+                f(&http::with_extra(vec![("Authorization", format!("Bearer {t}"))], &extra))
+            }),
         }
     }
 }
@@ -73,7 +83,9 @@ impl Provider for Azure {
         let timeout = req.config.request_timeout_s;
         if self.chat {
             let mut body = chat::request_body(req);
-            let post = |body: &serde_json::Value| self.call(|h| http::post_json(&url, h, body, timeout)).and_then(|v| chat::parse_response(&v));
+            let post = |body: &serde_json::Value| {
+                self.call(|h| http::post_json(&url, h, body, timeout)).and_then(|v| chat::parse_response(&v))
+            };
             match post(&body) {
                 // Newer OpenAI models take reasoning effort with tools only on the Responses API, which is this
                 // provider's default; on Chat Completions they ask for effort `none`.

@@ -44,7 +44,10 @@ fn make(project: &Path, file: &Path, options: &Options) -> Result<PathBuf> {
             _ => Err(anyhow!("the preview did not answer")),
         }
     };
-    let added = Ask::Change { revision: revision(&edit)?, change: crate::panel::Change::Add { path: file.to_string_lossy().into_owned() } };
+    let added = Ask::Change {
+        revision: revision(&edit)?,
+        change: crate::panel::Change::Add { path: file.to_string_lossy().into_owned() },
+    };
     engine::panel(&edit, added, options.clone()).map_err(|e| anyhow!(e))?;
     // The picture fills the frame at its own size.
     if facts.picture && facts.width > 0 && facts.height > 0 {

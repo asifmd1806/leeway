@@ -37,13 +37,18 @@ fn added_tasks_run_as_threads_and_suggestions_come_from_the_chat() {
     let registry: BaseRegistry = Arc::new(move |config, cwd, _| {
         let mut r = Registry::core(config, cwd);
         let m = m.clone();
-        r.add_provider("scripted", Arc::new(move |_: &leeway_core::Config| Ok(Box::new(m.clone()) as Box<dyn Provider>)));
+        r.add_provider(
+            "scripted",
+            Arc::new(move |_: &leeway_core::Config| Ok(Box::new(m.clone()) as Box<dyn Provider>)),
+        );
         Ok(r)
     });
     let sink: Sink = Arc::new(|_: Value| {});
     let b = Backend::new(registry, vec![PluginInfo { name: "none".into(), description: String::new() }], sink);
     let call = |cmd: &str, args: Value| b.call(cmd, args);
-    let transcript = |sid: &str| std::fs::read_to_string(home.join("sessions").join(sid).join("transcript.json")).unwrap_or_default();
+    let transcript = |sid: &str| {
+        std::fs::read_to_string(home.join("sessions").join(sid).join("transcript.json")).unwrap_or_default()
+    };
 
     let scout = call("create_bot", json!({"name": "Scout", "purpose": "Watches pricing pages."})).unwrap();
     let chat = scout["chat"].as_str().unwrap().to_string();
@@ -71,9 +76,14 @@ fn added_tasks_run_as_threads_and_suggestions_come_from_the_chat() {
         let listed = call("session_threads", json!({"id": chat})).unwrap();
         listed["threads"].as_array().unwrap().iter().find(|t| t["id"] == id).unwrap()["complete"].as_bool().unwrap()
     };
-    wait("the task to finish its turn", || call("session_threads", json!({"id": chat})).unwrap()["threads"][0]["state"] == "done");
+    wait("the task to finish its turn", || {
+        call("session_threads", json!({"id": chat})).unwrap()["threads"][0]["state"] == "done"
+    });
     assert!(!complete(&task));
-    assert!(call("complete_task", json!({"id": chat, "complete": true})).is_err(), "only a task can be marked complete");
+    assert!(
+        call("complete_task", json!({"id": chat, "complete": true})).is_err(),
+        "only a task can be marked complete"
+    );
     call("complete_task", json!({"id": task, "complete": true})).unwrap();
     assert!(complete(&task));
     call("complete_task", json!({"id": task, "complete": false})).unwrap();
@@ -84,5 +94,4 @@ fn added_tasks_run_as_threads_and_suggestions_come_from_the_chat() {
     meta["updated"] = json!(meta["updated"].as_f64().unwrap() + 60.0);
     std::fs::write(&meta_path, meta.to_string()).unwrap();
     assert!(!complete(&task), "a task that ran again is open again");
-
 }

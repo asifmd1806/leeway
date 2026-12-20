@@ -20,7 +20,10 @@ fn the_installed_browser_runs_on_leeways_own_profile() {
     std::os::unix::fs::symlink(&chrome, bin.join("google-chrome")).unwrap();
     #[cfg(not(unix))]
     std::fs::copy(&chrome, bin.join("google-chrome")).unwrap();
-    let path = std::env::join_paths(std::iter::once(bin.clone()).chain(std::env::split_paths(&std::env::var_os("PATH").unwrap_or_default()))).unwrap();
+    let path = std::env::join_paths(
+        std::iter::once(bin.clone()).chain(std::env::split_paths(&std::env::var_os("PATH").unwrap_or_default())),
+    )
+    .unwrap();
     std::env::set_var("PATH", path);
     std::env::set_var("LEEWAY_HOME", &home);
     std::env::remove_var("LEEWAY_CHROME");

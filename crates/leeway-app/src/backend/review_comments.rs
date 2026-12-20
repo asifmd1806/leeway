@@ -32,7 +32,12 @@ impl Backend {
     }
 
     /// The review threads of the repository, each with where it sits in `diff` (the diff it was made on when None).
-    pub fn review_threads(&self, workdir: Option<&str>, diff: Option<&DiffRef>, include_resolved: bool) -> Res<ReviewList> {
+    pub fn review_threads(
+        &self,
+        workdir: Option<&str>,
+        diff: Option<&DiffRef>,
+        include_resolved: bool,
+    ) -> Res<ReviewList> {
         let (r, _, _) = self.reviews(workdir)?;
         let threads = r.placed(diff, include_resolved).map_err(err)?;
         Ok(ReviewList {

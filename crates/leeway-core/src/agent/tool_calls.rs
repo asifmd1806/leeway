@@ -28,7 +28,8 @@ impl Agent {
             }
         };
         // The journal keeps what the model asked for, with secrets taken out.
-        let logged: Value = serde_json::from_str(&crate::trace::redact(&args.to_string())).unwrap_or_else(|_| args.clone());
+        let logged: Value =
+            serde_json::from_str(&crate::trace::redact(&args.to_string())).unwrap_or_else(|_| args.clone());
         self.session.journal("tool_call", json!({"tool": name, "args": logged}));
         let Some(tool) = self.registry.tools().iter().find(|t| t.spec().name == name).cloned() else {
             self.trace.fail("bad_request", "unknown tool");
@@ -48,18 +49,14 @@ impl Agent {
         let sid = self.hook_session();
         let wd = self.workdir.clone();
         let info = self.hook_info();
-        let ev = ToolEvent {
-            session: &sid,
-            cwd: &wd,
-            tool: name,
-            args: &args,
-            tool_use_id: Some(call_id),
-            info: &info,
-        };
+        let ev =
+            ToolEvent { session: &sid, cwd: &wd, tool: name, args: &args, tool_use_id: Some(call_id), info: &info };
         let said = self.run_hooks("pre_tool", |h| h.before_tool(&ev));
         self.hooks_said("PreToolUse", &said, None);
-        let mut context: Vec<String> = said.additional_context.iter().map(|c| format!("PreToolUse hook additional context:\n{c}")).collect();
-        let denied = (said.permission == Some(Permission::Deny)).then(|| said.permission_reason.clone().unwrap_or_default());
+        let mut context: Vec<String> =
+            said.additional_context.iter().map(|c| format!("PreToolUse hook additional context:\n{c}")).collect();
+        let denied =
+            (said.permission == Some(Permission::Deny)).then(|| said.permission_reason.clone().unwrap_or_default());
         if let Some(reason) = said.block.clone().or(denied) {
             let mut out = format!("{name}: blocked by hook: {reason}");
             for c in &context {
@@ -74,12 +71,14 @@ impl Agent {
         let spec = tool.spec();
         if let Some(new) = said.updated_input.clone() {
             if let Some(problem) = invalid_arguments(&tool.spec(), &new) {
-                let out = format!("{name}: blocked: a hook changed the arguments to ones the tool can't take ({problem})");
+                let out =
+                    format!("{name}: blocked: a hook changed the arguments to ones the tool can't take ({problem})");
                 self.trace.fail("tool_blocked", &out);
                 self.observe(Event::ToolEnd { name: name.into(), ok: false, output: out.clone() });
                 return out;
             }
-            let logged: Value = serde_json::from_str(&crate::trace::redact(&new.to_string())).unwrap_or_else(|_| new.clone());
+            let logged: Value =
+                serde_json::from_str(&crate::trace::redact(&new.to_string())).unwrap_or_else(|_| new.clone());
             self.session.journal("tool_input_changed", json!({"tool": name, "args": logged}));
             args = new;
         }
@@ -113,13 +112,20 @@ impl Agent {
                     said.permission_reason.as_deref().unwrap_or("A hook asks for your approval.")
                 );
                 match self.registry.gate() {
-                    Some(_) => self.ask_person(&mut Asking { name, args: &mut args, spec: &spec, call_id, flagged: false }, Some(&why)),
+                    Some(_) => self.ask_person(
+                        &mut Asking { name, args: &mut args, spec: &spec, call_id, flagged: false },
+                        Some(&why),
+                    ),
                     None => Some(format!("a hook asks for the person's approval and nobody can be asked here: {why}")),
                 }
             }
             _ => {
                 let (harmless, asks_first) = (tool.harmless(&args), tool.asks_first(&args, &self.workdir));
-                self.permission(&mut Asking { name, args: &mut args, spec: &spec, call_id, flagged: false }, harmless, asks_first)
+                self.permission(
+                    &mut Asking { name, args: &mut args, spec: &spec, call_id, flagged: false },
+                    harmless,
+                    asks_first,
+                )
             }
         };
         if let Some(reason) = decided {
@@ -189,14 +195,8 @@ impl Agent {
         }
         let wd = self.workdir.clone();
         let info = self.hook_info();
-        let ev = ToolEvent {
-            session: &sid,
-            cwd: &wd,
-            tool: name,
-            args: &args,
-            tool_use_id: Some(call_id),
-            info: &info,
-        };
+        let ev =
+            ToolEvent { session: &sid, cwd: &wd, tool: name, args: &args, tool_use_id: Some(call_id), info: &info };
         let outcome = ToolOutcome { ok, output: &output, duration_s: dur };
         let after = self.run_hooks("post_tool", |h| h.after_tool(&ev, &outcome));
         self.hooks_said(if ok { "PostToolUse" } else { "PostToolUseFailure" }, &after, None);
@@ -211,7 +211,8 @@ impl Agent {
                    "output": output_path}),
         );
         if output.contains(crate::sandbox::sb::report::BLOCKED) {
-            let lines: Vec<&str> = output.lines().filter(|l| l.starts_with(crate::sandbox::sb::report::BLOCKED)).collect();
+            let lines: Vec<&str> =
+                output.lines().filter(|l| l.starts_with(crate::sandbox::sb::report::BLOCKED)).collect();
             self.session.journal("sandbox_blocked", json!({"tool": name, "notes": lines}));
         }
         self.observe(Event::ToolEnd { name: name.into(), ok, output: output.clone() });

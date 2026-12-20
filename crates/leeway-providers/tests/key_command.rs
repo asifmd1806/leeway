@@ -34,7 +34,10 @@ fn serve(good_key: &'static str) -> (String, Log) {
                 if line == "\r\n" {
                     break;
                 }
-                let (k, v) = line.split_once(':').map(|(k, v)| (k.trim().to_lowercase(), v.trim().to_string())).unwrap_or_default();
+                let (k, v) = line
+                    .split_once(':')
+                    .map(|(k, v)| (k.trim().to_lowercase(), v.trim().to_string()))
+                    .unwrap_or_default();
                 match k.as_str() {
                     "content-length" => len = v.parse().unwrap(),
                     "authorization" => auth = v,
@@ -85,8 +88,11 @@ fn registry(c: &Config) -> Registry {
 fn a_turned_down_key_is_fetched_again_once() {
     let dir = tempfile::tempdir().unwrap();
     let (base, log) = serve("key-2");
-    let cfg = registry_config(&base, json!({"api_key_command": counting_command(dir.path()),
-                                            "headers_command": "printf 'X-Team: platform'"}));
+    let cfg = registry_config(
+        &base,
+        json!({"api_key_command": counting_command(dir.path()),
+                                            "headers_command": "printf 'X-Team: platform'"}),
+    );
     let p = registry(&cfg).provider(&cfg).unwrap();
     let items = vec![Item::user_text("hi")];
     let req = Request { system: "sys", items: &items, tools: &[], config: &cfg, session_id: "s" };
@@ -118,12 +124,16 @@ fn a_key_that_is_still_turned_down_is_reported() {
 #[test]
 fn a_failing_command_says_why() {
     let (base, log) = serve("key-1");
-    let cfg = registry_config(&base, json!({"api_key_command": "echo 'sign-in needed: approve on your phone' >&2; exit 2"}));
+    let cfg =
+        registry_config(&base, json!({"api_key_command": "echo 'sign-in needed: approve on your phone' >&2; exit 2"}));
     let p = registry(&cfg).provider(&cfg).unwrap();
     let items = vec![Item::user_text("hi")];
     let req = Request { system: "sys", items: &items, tools: &[], config: &cfg, session_id: "s" };
     let e = p.complete(&req).unwrap_err().to_string();
-    assert!(e.contains("couldn't get the API key") && e.contains("exit code 2") && e.contains("approve on your phone"), "{e}");
+    assert!(
+        e.contains("couldn't get the API key") && e.contains("exit code 2") && e.contains("approve on your phone"),
+        "{e}"
+    );
     assert!(log.lock().unwrap().is_empty(), "no request without a key");
 }
 
@@ -131,7 +141,8 @@ fn a_failing_command_says_why() {
 fn the_model_list_fetches_the_key_again_too() {
     let dir = tempfile::tempdir().unwrap();
     let (base, log) = serve("key-2");
-    let cfg = registry_config(&base, json!({"api_key_command": counting_command(dir.path()), "key_command_ttl_s": 600}));
+    let cfg =
+        registry_config(&base, json!({"api_key_command": counting_command(dir.path()), "key_command_ttl_s": 600}));
     let r = registry(&cfg);
     let list = r.provider_factory("gateway").unwrap().list_models(&cfg).unwrap();
     assert_eq!(list.iter().map(|m| m.id.as_str()).collect::<Vec<_>>(), ["m1"]);
@@ -198,7 +209,11 @@ fn azure_sends_a_printed_entra_token_as_a_bearer_token() {
 #[test]
 fn an_error_names_the_provider_and_what_the_command_printed() {
     let (base, _log) = serve("key-1");
-    let cfg = registry_config(&base, json!({"api_key_command": "echo 'token expired, run the login again' >&2; exit 3"}));
+    let cfg =
+        registry_config(&base, json!({"api_key_command": "echo 'token expired, run the login again' >&2; exit 3"}));
     let e = ask(&cfg).unwrap_err();
-    assert!(e.contains("couldn't get the API key for gateway") && e.contains("token expired, run the login again"), "{e}");
+    assert!(
+        e.contains("couldn't get the API key for gateway") && e.contains("token expired, run the login again"),
+        "{e}"
+    );
 }

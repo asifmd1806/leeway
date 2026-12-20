@@ -72,7 +72,10 @@ fn a_security_project_reaches_only_its_in_scope_targets() {
     let registry: BaseRegistry = Arc::new(move |config, cwd, purpose| {
         let mut r = base_reg(config, cwd, purpose)?;
         let m = m.clone();
-        r.add_provider("scripted", Arc::new(move |_: &leeway_core::Config| Ok(Box::new(m.clone()) as Box<dyn Provider>)));
+        r.add_provider(
+            "scripted",
+            Arc::new(move |_: &leeway_core::Config| Ok(Box::new(m.clone()) as Box<dyn Provider>)),
+        );
         Ok(r)
     });
     let (tx, rx) = mpsc::channel::<Value>();
@@ -87,8 +90,14 @@ fn a_security_project_reaches_only_its_in_scope_targets() {
     call("install_workbench", json!({"name": "security"})).unwrap();
     // A folder has one project: Plain has its own.
     std::fs::create_dir_all(work.join("plain")).unwrap();
-    let plain = call("create_project", json!({"name": "Plain", "workdir": {"kind": "local", "path": work.join("plain")}})).unwrap();
-    let p = call("create_project", json!({"name": "Northwind", "workdir": {"kind": "local", "path": work}, "workbench": "security"})).unwrap();
+    let plain =
+        call("create_project", json!({"name": "Plain", "workdir": {"kind": "local", "path": work.join("plain")}}))
+            .unwrap();
+    let p = call(
+        "create_project",
+        json!({"name": "Northwind", "workdir": {"kind": "local", "path": work}, "workbench": "security"}),
+    )
+    .unwrap();
     let project = p["id"].as_str().unwrap().to_string();
 
     // A project without a workbench that limits it: Settings' network until it has its own.
@@ -101,7 +110,11 @@ fn a_security_project_reaches_only_its_in_scope_targets() {
     call("update_project", json!({"id": plain["id"], "edit": {"network": {"mode": "allowlist", "allow": [" pypi.org ", "", "pypi.org", "crates.io"]}}})).unwrap();
     let n = call("project_network", json!({"id": plain["id"]})).unwrap();
     assert_eq!(n["effective"], json!({"mode": "allowlist", "allow": ["pypi.org", "crates.io"]}));
-    assert!(call("update_project", json!({"id": plain["id"], "edit": {"network": {"mode": "allowlist", "allow": ["a b"]}}})).is_err());
+    assert!(call(
+        "update_project",
+        json!({"id": plain["id"], "edit": {"network": {"mode": "allowlist", "allow": ["a b"]}}})
+    )
+    .is_err());
     call("update_project", json!({"id": plain["id"], "edit": {"network": null}})).unwrap();
     assert_eq!(call("project_network", json!({"id": plain["id"]})).unwrap()["project"], Value::Null);
 
@@ -126,13 +139,24 @@ fn a_security_project_reaches_only_its_in_scope_targets() {
     call("update_project", json!({"id": project, "edit": {"network": {"mode": "allowlist", "allow": ["pypi.org", "payments.northwind.example"]}}})).unwrap();
     let n = call("project_network", json!({"id": project})).unwrap();
     let allow: Vec<String> = serde_json::from_value(n["effective"]["allow"].clone()).unwrap();
-    assert_eq!(allow, ["pypi.org", "payments.northwind.example", "127.0.0.0/8", "app.northwind.example", "!127.0.0.2", "!payments.northwind.example"]);
+    assert_eq!(
+        allow,
+        [
+            "pypi.org",
+            "payments.northwind.example",
+            "127.0.0.0/8",
+            "app.northwind.example",
+            "!127.0.0.2",
+            "!payments.northwind.example"
+        ]
+    );
     assert_eq!(sb::net::allowed(&allow, "payments.northwind.example"), None);
     assert_eq!(sb::net::allowed(&allow, "pypi.org"), Some(true));
     // Off stays off.
     call("update_project", json!({"id": project, "edit": {"network": {"mode": "off", "allow": []}}})).unwrap();
     assert_eq!(call("project_network", json!({"id": project})).unwrap()["effective"]["mode"], "off");
-    call("update_project", json!({"id": project, "edit": {"network": {"mode": "allowlist", "allow": ["pypi.org"]}}})).unwrap();
+    call("update_project", json!({"id": project, "edit": {"network": {"mode": "allowlist", "allow": ["pypi.org"]}}}))
+        .unwrap();
 
     // The agent is told what its commands can reach.
     call("new_session", json!({"workdir": "", "project": project})).unwrap();
@@ -140,7 +164,10 @@ fn a_security_project_reaches_only_its_in_scope_targets() {
     until(&rx, "turn_end");
     let first = model.requests()[0].iter().map(|i| i.text()).collect::<Vec<_>>().join("\n");
     assert!(
-        first.contains("commands reach only these sites") && first.contains("pypi.org, 127.0.0.0/8, app.northwind.example (never: 127.0.0.2, payments.northwind.example)"),
+        first.contains("commands reach only these sites")
+            && first.contains(
+                "pypi.org, 127.0.0.0/8, app.northwind.example (never: 127.0.0.2, payments.northwind.example)"
+            ),
         "{first}"
     );
 
@@ -148,7 +175,9 @@ fn a_security_project_reaches_only_its_in_scope_targets() {
     // the out-of-scope one inside the in-scope range doesn't, and nor does anything unlisted.
     let ok = site("127.0.0.1:0");
     let out = site("127.0.0.2:0");
-    let proxy = sb::net::Proxy::start(allow.iter().filter(|s| *s != "payments.northwind.example").cloned().collect(), false).unwrap();
+    let proxy =
+        sb::net::Proxy::start(allow.iter().filter(|s| *s != "payments.northwind.example").cloned().collect(), false)
+            .unwrap();
     assert_eq!(get(proxy.port, &format!("http://127.0.0.1:{ok}/")), "HTTP/1.1 200 OK");
     assert_eq!(get(proxy.port, &format!("http://127.0.0.2:{out}/")), "HTTP/1.1 403 Forbidden");
     assert_eq!(get(proxy.port, "http://example.org/"), "HTTP/1.1 403 Forbidden");

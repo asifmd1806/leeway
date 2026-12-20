@@ -20,7 +20,13 @@ pub fn profile_dir(key: &str) -> PathBuf {
 
 /// The command line Firefox gets: its own profile folder, headless unless it opens a window, and BiDi on a free port.
 pub fn args(profile: &Path, window: bool) -> Vec<String> {
-    let mut a = vec!["--profile".into(), profile.display().to_string(), "--no-remote".into(), "--new-instance".into(), "--remote-debugging-port=0".into()];
+    let mut a = vec![
+        "--profile".into(),
+        profile.display().to_string(),
+        "--no-remote".into(),
+        "--new-instance".into(),
+        "--remote-debugging-port=0".into(),
+    ];
     if !window {
         a.push("--headless".into());
     }
@@ -65,7 +71,14 @@ pub fn prefs(downloads: &Path) -> String {
 }
 
 /// Start Firefox at `exe` on `profile` (in a window if `window`), with downloads going to `downloads`, and connect.
-pub fn launch(exe: &Path, profile: &Path, downloads: &Path, window: bool, on_event: Box<dyn Fn(Event) + Send>, on_close: Box<dyn FnOnce() + Send>) -> Result<Launched> {
+pub fn launch(
+    exe: &Path,
+    profile: &Path,
+    downloads: &Path,
+    window: bool,
+    on_event: Box<dyn Fn(Event) + Send>,
+    on_close: Box<dyn FnOnce() + Send>,
+) -> Result<Launched> {
     std::fs::create_dir_all(profile)?;
     std::fs::create_dir_all(downloads)?;
     std::fs::write(profile.join("user.js"), prefs(downloads))?;
@@ -91,7 +104,9 @@ pub fn launch(exe: &Path, profile: &Path, downloads: &Path, window: bool, on_eve
             Ok(p) => break p,
             Err(std::sync::mpsc::RecvTimeoutError::Timeout) => {
                 if let Ok(Some(status)) = child.try_wait() {
-                    return Err(anyhow!("Firefox stopped as it started ({status}); is this profile open in another Leeway?"));
+                    return Err(anyhow!(
+                        "Firefox stopped as it started ({status}); is this profile open in another Leeway?"
+                    ));
                 }
             }
             Err(_) => {
@@ -101,7 +116,8 @@ pub fn launch(exe: &Path, profile: &Path, downloads: &Path, window: bool, on_eve
             }
         }
     };
-    let connected = crate::bidi::connect(port).map(|(tx, rx)| Conn::start(Box::new(tx), Box::new(rx), on_event, on_close));
+    let connected =
+        crate::bidi::connect(port).map(|(tx, rx)| Conn::start(Box::new(tx), Box::new(rx), on_event, on_close));
     match connected {
         Ok(conn) => Ok(Launched { child, conn }),
         Err(e) => {
@@ -145,7 +161,10 @@ mod tests {
     #[test]
     fn reads_the_port_firefox_listens_on() {
         assert_eq!(listening_port("WebDriver BiDi listening on ws://127.0.0.1:41753"), Some(41753));
-        assert_eq!(listening_port("1700000000000\tRemoteAgent\tINFO\tWebDriver BiDi listening on ws://localhost:9222/"), Some(9222));
+        assert_eq!(
+            listening_port("1700000000000\tRemoteAgent\tINFO\tWebDriver BiDi listening on ws://localhost:9222/"),
+            Some(9222)
+        );
         assert_eq!(listening_port("console.log: hello"), None);
     }
 

@@ -28,7 +28,11 @@ fn slash_menu_files_and_permission_mode() {
     let home = tmp.path().join("home");
     std::env::set_var("LEEWAY_HOME", &home);
     std::fs::create_dir_all(home.join("skills/greet")).unwrap();
-    std::fs::write(home.join("skills/greet/SKILL.md"), "---\nname: greet\ndescription: Say hello nicely\n---\nHello.\n").unwrap();
+    std::fs::write(
+        home.join("skills/greet/SKILL.md"),
+        "---\nname: greet\ndescription: Say hello nicely\n---\nHello.\n",
+    )
+    .unwrap();
     std::fs::write(home.join("config.json"), r#"{"provider":"scripted","model":"m","undo_files":false}"#).unwrap();
     let work = tmp.path().join("work");
     std::fs::create_dir_all(work.join("src/lib")).unwrap();
@@ -48,7 +52,10 @@ fn slash_menu_files_and_permission_mode() {
     let registry: BaseRegistry = Arc::new(move |config, cwd, _| {
         let mut r = Registry::core(config, cwd);
         let p = p.clone();
-        r.add_provider("scripted", Arc::new(move |_: &leeway_core::Config| Ok(Box::new(p.clone()) as Box<dyn Provider>)));
+        r.add_provider(
+            "scripted",
+            Arc::new(move |_: &leeway_core::Config| Ok(Box::new(p.clone()) as Box<dyn Provider>)),
+        );
         Ok(r)
     });
     let (tx, rx) = mpsc::channel::<Value>();
@@ -63,7 +70,11 @@ fn slash_menu_files_and_permission_mode() {
     assert!(call("slash_commands", json!({})).is_err());
     assert!(call("set_permission", json!({"mode": "ask"})).is_err());
 
-    call("save_settings", json!({"settings": {"permissions": "bypass", "session": {"titles": false, "suggestions": false}}, "keys": {}})).unwrap();
+    call(
+        "save_settings",
+        json!({"settings": {"permissions": "bypass", "session": {"titles": false, "suggestions": false}}, "keys": {}}),
+    )
+    .unwrap();
     let opened = call("new_session", json!({"workdir": work.display().to_string()})).unwrap();
     assert_eq!(opened["permission"], "bypass", "a new session follows the setting");
 

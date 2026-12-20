@@ -8,12 +8,12 @@
 //! is killed while the daemon runs on.
 #![cfg(unix)]
 
+use base64::Engine as _;
 use leeway_app::hostd::{self, Hub};
 use leeway_app::{Backend, BaseRegistry, PluginInfo, Sink};
 use leeway_core::plugin::Registry;
 use leeway_core::provider::Provider;
 use leeway_core::testing::{call, reply, ScriptedProvider};
-use base64::Engine as _;
 use serde_json::{json, Value};
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -26,7 +26,10 @@ fn registry(script: ScriptedProvider) -> BaseRegistry {
     Arc::new(move |config, cwd, _| {
         let mut r = Registry::core(config, cwd);
         let m = script.clone();
-        r.add_provider("scripted", Arc::new(move |_: &leeway_core::Config| Ok(Box::new(m.clone()) as Box<dyn Provider>)));
+        r.add_provider(
+            "scripted",
+            Arc::new(move |_: &leeway_core::Config| Ok(Box::new(m.clone()) as Box<dyn Provider>)),
+        );
         Ok(r)
     })
 }
@@ -51,12 +54,20 @@ fn daemon_for_test() {
     let Ok(socket) = std::env::var("LEEWAY_TEST_DAEMON_SOCKET") else { return };
     let work = PathBuf::from(std::env::var("LEEWAY_TEST_WORK").unwrap());
     let script = ScriptedProvider::new(vec![
-        call("c1", "bash", json!({"command": format!("sleep 2 && echo finished > {}", work.join("long.txt").display())})),
+        call(
+            "c1",
+            "bash",
+            json!({"command": format!("sleep 2 && echo finished > {}", work.join("long.txt").display())}),
+        ),
         reply("The long job finished."),
         call("c2", "bash", json!({"command": format!("echo ran > {}", work.join("asked.txt").display())})),
         reply("Ran after the yes."),
         // A scheduled run that goes on through a dropped connection.
-        call("c3", "bash", json!({"command": format!("sleep 2 && echo done > {}", work.join("scheduled.txt").display())})),
+        call(
+            "c3",
+            "bash",
+            json!({"command": format!("sleep 2 && echo done > {}", work.join("scheduled.txt").display())}),
+        ),
         reply("The scheduled job finished."),
         // A scheduled run the host loses when it restarts.
         call("c4", "bash", json!({"command": "sleep 60"})),
@@ -105,7 +116,11 @@ fn a_hosts_work_runs_on_through_a_dropped_connection() {
     }
     let socket = tmp.path().join("hostd.sock");
     std::env::set_var("LEEWAY_HOME", &here);
-    std::fs::write(here.join("config.json"), r#"{"provider":"scripted","model":"m","undo_files":false,"sandbox":{"enabled":false}}"#).unwrap();
+    std::fs::write(
+        here.join("config.json"),
+        r#"{"provider":"scripted","model":"m","undo_files":false,"sandbox":{"enabled":false}}"#,
+    )
+    .unwrap();
 
     let start_daemon = || {
         let _ = std::fs::remove_file(&socket);
@@ -132,11 +147,16 @@ fn a_hosts_work_runs_on_through_a_dropped_connection() {
     let s = seen.clone();
     let sink: Sink = Arc::new(move |v: Value| s.lock().unwrap().push(v));
     let backend = Backend::new(registry(ScriptedProvider::new(vec![])), plugins(), sink);
-    backend.call("save_settings", json!({"settings": {"session": {"titles": false, "suggestions": false}}, "keys": {}})).unwrap();
+    backend
+        .call("save_settings", json!({"settings": {"session": {"titles": false, "suggestions": false}}, "keys": {}}))
+        .unwrap();
     let hosts = backend.remote_hosts();
     hosts.adopt("testbox", bridge()).unwrap();
     let project = backend
-        .call("create_project", json!({"name": "Remote", "workdir": {"kind": "ssh", "host": "testbox", "path": work}, "sources": []}))
+        .call(
+            "create_project",
+            json!({"name": "Remote", "workdir": {"kind": "ssh", "host": "testbox", "path": work}, "sources": []}),
+        )
         .unwrap();
     let opened = backend.call("new_session", json!({"workdir": "", "project": project["id"]})).unwrap();
     let worker = opened["worker"].as_u64().unwrap();
@@ -194,7 +214,9 @@ fn a_hosts_work_runs_on_through_a_dropped_connection() {
 
     // The connection drops while a command runs in it: the shell goes on, and what it printed comes after.
     let done = work.join("term.txt");
-    backend.terminal_write(term.id, &format!("sleep 1 && echo two-$((40+3)) && touch {}\n", done.display()), None).unwrap();
+    backend
+        .terminal_write(term.id, &format!("sleep 1 && echo two-$((40+3)) && touch {}\n", done.display()), None)
+        .unwrap();
     std::thread::sleep(Duration::from_millis(200));
     hosts.relay("testbox").unwrap().stop();
     eventually("the connection to close", || hosts.relay("testbox").is_none());
@@ -211,7 +233,11 @@ fn a_hosts_work_runs_on_through_a_dropped_connection() {
     // Another app (this computer after a restart) finds the terminal and can type in it.
     let seen2 = Arc::new(Mutex::new(Vec::<Value>::new()));
     let s2 = seen2.clone();
-    let other = Backend::new(registry(ScriptedProvider::new(vec![])), plugins(), Arc::new(move |v: Value| s2.lock().unwrap().push(v)));
+    let other = Backend::new(
+        registry(ScriptedProvider::new(vec![])),
+        plugins(),
+        Arc::new(move |v: Value| s2.lock().unwrap().push(v)),
+    );
     other.remote_hosts().adopt("testbox", bridge()).unwrap();
     let found = other.terminal_list().unwrap();
     let mine = found.iter().find(|t| t.remote).expect("the host's terminal is listed");
@@ -244,7 +270,11 @@ fn a_hosts_work_runs_on_through_a_dropped_connection() {
     hosts.adopt("testbox", bridge()).unwrap();
     eventually("the run to end", || last_run()["status"] != "running");
     let run = last_run();
-    assert_eq!((run["status"].as_str(), run["summary"].as_str()), (Some("done"), Some("The scheduled job finished.")), "{run}");
+    assert_eq!(
+        (run["status"].as_str(), run["summary"].as_str()),
+        (Some("done"), Some("The scheduled job finished.")),
+        "{run}"
+    );
 
     // A run the host loses when it restarts fails, saying so.
     sched("run_now", json!({"key": sid})).unwrap();
@@ -257,6 +287,10 @@ fn a_hosts_work_runs_on_through_a_dropped_connection() {
     hosts.adopt("testbox", bridge()).unwrap();
     eventually("the lost run to end", || last_run()["status"] != "running");
     let run = last_run();
-    assert_eq!((run["status"].as_str(), run["summary"].as_str()), (Some("failed"), Some("testbox restarted during the run.")), "{run}");
+    assert_eq!(
+        (run["status"].as_str(), run["summary"].as_str()),
+        (Some("failed"), Some("testbox restarted during the run.")),
+        "{run}"
+    );
     drop(daemon);
 }

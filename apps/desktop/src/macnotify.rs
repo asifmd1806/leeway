@@ -91,13 +91,15 @@ pub fn show(title: &str, body: &str) -> bool {
     content.setBody(&NSString::from_str(body));
     content.setSound(Some(&UNNotificationSound::defaultSound()));
     let id = format!("leeway-{}-{}", std::process::id(), NEXT.fetch_add(1, Ordering::Relaxed));
-    let request = UNNotificationRequest::requestWithIdentifier_content_trigger(&NSString::from_str(&id), &content, None);
+    let request =
+        UNNotificationRequest::requestWithIdentifier_content_trigger(&NSString::from_str(&id), &content, None);
     let done = RcBlock::new(|error: *mut NSError| {
         // SAFETY: as in `setup`.
         if let Some(e) = unsafe { error.as_ref() } {
             tracing::warn!("showing a notification: {}", e.localizedDescription());
         }
     });
-    UNUserNotificationCenter::currentNotificationCenter().addNotificationRequest_withCompletionHandler(&request, Some(&done));
+    UNUserNotificationCenter::currentNotificationCenter()
+        .addNotificationRequest_withCompletionHandler(&request, Some(&done));
     true
 }

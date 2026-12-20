@@ -22,7 +22,11 @@ use std::path::Path;
 use std::sync::Arc;
 
 /// The tool, for a bot's chat (not its threads).
-pub fn tool_for(config: &leeway_core::Config, registry: BaseRegistry, host: Arc<dyn ThreadHost>) -> Option<Arc<dyn Tool>> {
+pub fn tool_for(
+    config: &leeway_core::Config,
+    registry: BaseRegistry,
+    host: Arc<dyn ThreadHost>,
+) -> Option<Arc<dyn Tool>> {
     let bot = config.project.clone().filter(|_| config.bot.is_some() && config.threads)?;
     Some(Arc::new(MessageBot { bot, registry, host }))
 }
@@ -86,7 +90,9 @@ impl MessageBot {
         if message.is_empty() {
             return Err("`message` is empty; nothing was sent".into());
         }
-        let me = Session::open(ctx.session_dir).and_then(|s| s.load_meta()).map_err(|e| format!("could not read this chat: {e:#}"))?;
+        let me = Session::open(ctx.session_dir)
+            .and_then(|s| s.load_meta())
+            .map_err(|e| format!("could not read this chat: {e:#}"))?;
         if me.thread_of.is_some() {
             return Err("only a bot's chat sends other bots work, not its threads".into());
         }
@@ -110,17 +116,24 @@ impl MessageBot {
         if !follow.is_empty() {
             let s = Session::find_exact(&root, follow).ok_or_else(|| format!("no thread {follow:?}"))?;
             let m = s.load_meta().map_err(|e| format!("{e:#}"))?;
-            let ours = m.asked_by.as_ref().is_some_and(|a| a.session == me.session_id) && m.thread_of.as_deref() == Some(chat.session_id.as_str());
+            let ours = m.asked_by.as_ref().is_some_and(|a| a.session == me.session_id)
+                && m.thread_of.as_deref() == Some(chat.session_id.as_str());
             if !ours {
-                return Err(format!("{follow} isn't work this bot asked {} for; leave `thread` out to send a new request", to.name));
+                return Err(format!(
+                    "{follow} isn't work this bot asked {} for; leave `thread` out to send a new request",
+                    to.name
+                ));
             }
             self.host.send(&m.session_id, &text).map_err(|e| format!("couldn't send to {}: {e:#}", to.name))?;
             return Ok(format!("Sent to {} (thread {}). Its answer will arrive as a report.", to.name, m.session_id));
         }
-        let asked = Asked { session: me.session_id.clone(), from: asker.name.clone(), to: to.name.clone(), ..Asked::default() };
+        let asked =
+            Asked { session: me.session_id.clone(), from: asker.name.clone(), to: to.name.clone(), ..Asked::default() };
         let id = start(&self.registry, &root, &to, &chat_dir, &chat, asked, &work_title(title, message), None)
             .map_err(|e| format!("couldn't reach {}: {e:#}", to.name))?;
-        self.host.send(&id, &text).map_err(|e| format!("{}'s thread {id} was made but couldn't start: {e:#}", to.name))?;
+        self.host
+            .send(&id, &text)
+            .map_err(|e| format!("{}'s thread {id} was made but couldn't start: {e:#}", to.name))?;
         Ok(format!(
             "Sent to {} as thread {id}. It works on it in the background and its answer arrives here as a report; carry \
              on meanwhile. To follow up on the same work, call {MESSAGE_BOT} with thread \"{id}\".",
@@ -176,7 +189,14 @@ fn start(
 /// Send work to bot `name`, which is on another computer: through the app's post office when this program is the
 /// app (an answer at once, or why it can't go), or through this computer's outbox, which the app takes when it is
 /// connected. `follow`: the ticket of work sent before.
-fn send_away(asker: &Project, me: &Meta, name: &str, message: &str, title: &str, follow: &str) -> Result<String, String> {
+fn send_away(
+    asker: &Project,
+    me: &Meta,
+    name: &str,
+    message: &str,
+    title: &str,
+    follow: &str,
+) -> Result<String, String> {
     let ticket = if follow.is_empty() { leeway_core::util::new_session_id() } else { follow.to_string() };
     let req = Request {
         ticket: ticket.clone(),
@@ -205,13 +225,20 @@ fn send_away(asker: &Project, me: &Meta, name: &str, message: &str, title: &str,
 /// Make the thread that does `req`, a request from a bot on another computer, for the bot it names on this computer
 /// (or hand a follow-up to the thread made before), and start it. Its answers go back by `route`. Returns the
 /// thread's id; an error says why nothing was sent.
-pub fn take_request(registry: &BaseRegistry, host: &dyn ThreadHost, req: &Request, route: Route) -> Result<String, String> {
+pub fn take_request(
+    registry: &BaseRegistry,
+    host: &dyn ThreadHost,
+    req: &Request,
+    route: Route,
+) -> Result<String, String> {
     let store = Projects::load(&project::default_path()).map_err(|e| format!("{e:#}"))?;
     let wanted = req.to.trim().to_lowercase();
     let to = store
         .projects
         .iter()
-        .find(|p| p.is_bot() && p.workdir.machine().is_none() && (p.name.to_lowercase() == wanted || p.id == req.to.trim()))
+        .find(|p| {
+            p.is_bot() && p.workdir.machine().is_none() && (p.name.to_lowercase() == wanted || p.id == req.to.trim())
+        })
         .ok_or_else(|| format!("there's no bot named {:?} on that computer", req.to))?
         .clone();
     let root = Session::root();
@@ -231,14 +258,19 @@ pub fn take_request(registry: &BaseRegistry, host: &dyn ThreadHost, req: &Reques
                 && m.asked_by.as_ref().is_some_and(|a| a.session == route.session && a.route.as_ref() == Some(&route))
         });
         if !ours {
-            return Err(format!("{} isn't work {} asked {} for; leave `thread` out to send a new request", req.ticket, req.from, to.name));
+            return Err(format!(
+                "{} isn't work {} asked {} for; leave `thread` out to send a new request",
+                req.ticket, req.from, to.name
+            ));
         }
         host.send(&req.ticket, &text).map_err(|e| format!("couldn't send to {}: {e:#}", to.name))?;
         return Ok(req.ticket.clone());
     }
-    let asked = Asked { session: route.session.clone(), from: req.from.clone(), to: to.name.clone(), route: Some(route) };
-    let id = start(registry, &root, &to, &chat_dir, &chat, asked, &work_title(&req.title, &req.message), Some(&req.ticket))
-        .map_err(|e| format!("couldn't reach {}: {e:#}", to.name))?;
+    let asked =
+        Asked { session: route.session.clone(), from: req.from.clone(), to: to.name.clone(), route: Some(route) };
+    let id =
+        start(registry, &root, &to, &chat_dir, &chat, asked, &work_title(&req.title, &req.message), Some(&req.ticket))
+            .map_err(|e| format!("couldn't reach {}: {e:#}", to.name))?;
     host.send(&id, &text).map_err(|e| format!("{}'s thread {id} was made but couldn't start: {e:#}", to.name))?;
     Ok(id)
 }

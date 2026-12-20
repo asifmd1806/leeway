@@ -225,7 +225,8 @@ fn a_prompt_hook_can_drop_the_message_before_the_model_sees_it() {
 #[test]
 fn a_prompt_hook_blocks_with_json_and_adds_context_with_plain_stdout() {
     let tmp = tempfile::tempdir().unwrap();
-    let block = script(tmp.path(), "block.sh", "cat >/dev/null\necho '{\"decision\": \"block\", \"reason\": \"not today\"}'");
+    let block =
+        script(tmp.path(), "block.sh", "cat >/dev/null\necho '{\"decision\": \"block\", \"reason\": \"not today\"}'");
     let mut r = session(tmp.path(), hooks(vec![on("UserPromptSubmit", None, &[&block])]), None, vec![reply("never")]);
     let (status, why) = r.agent.run("hello").unwrap();
     assert_eq!((status, why.contains("not today")), (RunStatus::StoppedByHook, true));
@@ -256,7 +257,11 @@ fn session_start_context_and_env_file_reach_later_calls() {
 fn post_tool_feedback_goes_to_the_model_with_the_result() {
     let tmp = tempfile::tempdir().unwrap();
     let lint = script(tmp.path(), "lint.sh", "cat >/dev/null\necho 'line 3 is too long' >&2\nexit 2");
-    let fail = script(tmp.path(), "fail.sh", "cat >/dev/null\necho '{\"decision\": \"block\", \"reason\": \"try --verbose\"}'");
+    let fail = script(
+        tmp.path(),
+        "fail.sh",
+        "cat >/dev/null\necho '{\"decision\": \"block\", \"reason\": \"try --verbose\"}'",
+    );
     let mut r = session(
         tmp.path(),
         hooks(vec![on("PostToolUse", Some("Bash"), &[&lint]), on("PostToolUseFailure", Some("Bash"), &[&fail])]),
@@ -290,10 +295,17 @@ fn a_stop_hook_keeps_the_agent_going_once() {
     assert!(status.ok());
     assert_eq!(r.model.requests().len(), 2);
     assert!(r.last_request().contains("run the tests first"));
-    let got: Vec<Value> = std::fs::read_to_string(&seen).unwrap().lines().map(|l| serde_json::from_str(l).unwrap()).collect();
+    let got: Vec<Value> =
+        std::fs::read_to_string(&seen).unwrap().lines().map(|l| serde_json::from_str(l).unwrap()).collect();
     assert_eq!(got.len(), 2);
-    assert_eq!((got[0]["stop_hook_active"].clone(), got[0]["last_assistant_message"].clone()), (json!(false), json!("first")));
-    assert_eq!((got[1]["stop_hook_active"].clone(), got[1]["last_assistant_message"].clone()), (json!(true), json!("second")));
+    assert_eq!(
+        (got[0]["stop_hook_active"].clone(), got[0]["last_assistant_message"].clone()),
+        (json!(false), json!("first"))
+    );
+    assert_eq!(
+        (got[1]["stop_hook_active"].clone(), got[1]["last_assistant_message"].clone()),
+        (json!(true), json!("second"))
+    );
 }
 
 #[test]
@@ -310,12 +322,20 @@ fn stop_hooks_keep_the_agent_going_at_most_eight_times() {
 #[test]
 fn continue_false_ends_the_turn_with_the_reason() {
     let tmp = tempfile::tempdir().unwrap();
-    let h = script(tmp.path(), "enough.sh", "cat >/dev/null\necho '{\"continue\": false, \"stopReason\": \"Build budget used up\"}'");
+    let h = script(
+        tmp.path(),
+        "enough.sh",
+        "cat >/dev/null\necho '{\"continue\": false, \"stopReason\": \"Build budget used up\"}'",
+    );
     let mut r = session(
         tmp.path(),
         hooks(vec![on("PostToolUse", Some("Bash"), &[&h])]),
         None,
-        vec![call("c1", "bash", json!({"command": "echo one"})), call("c2", "bash", json!({"command": "touch two"})), reply("ok")],
+        vec![
+            call("c1", "bash", json!({"command": "echo one"})),
+            call("c2", "bash", json!({"command": "touch two"})),
+            reply("ok"),
+        ],
     );
     let (status, _) = r.agent.run("go").unwrap();
     assert_eq!(status, RunStatus::StoppedByHook);
@@ -336,10 +356,17 @@ fn a_failing_hook_is_reported_and_the_call_goes_ahead() {
     );
     r.agent.run("go").unwrap();
     assert!(r.work.join("made").exists());
-    assert!(r.messages().iter().any(|m| m.starts_with("PreToolUse:Bash hook failed") && m.contains("config missing")), "{:?}", r.messages());
+    assert!(
+        r.messages().iter().any(|m| m.starts_with("PreToolUse:Bash hook failed") && m.contains("config missing")),
+        "{:?}",
+        r.messages()
+    );
     let log = r.log();
     let row = log.iter().find(|v| v["event"] == "PreToolUse").unwrap();
-    assert_eq!((row["outcome"].as_str(), row["exit_code"].as_i64(), row["source"].as_str()), (Some("failed"), Some(1), Some("config.json")));
+    assert_eq!(
+        (row["outcome"].as_str(), row["exit_code"].as_i64(), row["source"].as_str()),
+        (Some("failed"), Some(1), Some("config.json"))
+    );
     assert_eq!(row["matcher"], "Bash");
     assert!(row["duration_ms"].is_u64());
     assert!(row["stderr"].as_str().unwrap().contains("config missing"));
@@ -372,6 +399,10 @@ fn system_messages_are_shown_and_every_run_is_logged() {
     );
     r.agent.run("go").unwrap();
     assert_eq!(r.messages().iter().filter(|m| *m == "Formatter ran").count(), 2);
-    let events: Vec<String> = r.log().iter().map(|v| format!("{}:{}", v["event"].as_str().unwrap(), v["outcome"].as_str().unwrap())).collect();
+    let events: Vec<String> = r
+        .log()
+        .iter()
+        .map(|v| format!("{}:{}", v["event"].as_str().unwrap(), v["outcome"].as_str().unwrap()))
+        .collect();
     assert_eq!(events, ["PostToolUse:ok", "Stop:ok"]);
 }

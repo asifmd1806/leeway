@@ -100,7 +100,14 @@ fn abilities(m: &ModelInfo) -> String {
     a.join(", ")
 }
 
-pub fn models(r: &Registry, cfg: &Config, provider: Option<&str>, model: Option<&str>, refresh: bool, json_out: bool) -> anyhow::Result<i32> {
+pub fn models(
+    r: &Registry,
+    cfg: &Config,
+    provider: Option<&str>,
+    model: Option<&str>,
+    refresh: bool,
+    json_out: bool,
+) -> anyhow::Result<i32> {
     let provider = provider.unwrap_or(&cfg.provider);
     let fetch = if refresh { Fetch::Always } else { Fetch::IfStale };
     let _ = leeway_providers::models::refresh_models_dev(refresh);
@@ -129,9 +136,15 @@ pub fn models(r: &Registry, cfg: &Config, provider: Option<&str>, model: Option<
     }
     let meta = r.provider_meta(provider).unwrap_or_default();
     match (list.fetched_at, meta.lists_models) {
-        (Some(at), _) => println!("{} ({provider}): {} models, list fetched {}", meta.label, list.models.len(), ago(at)),
-        (None, true) => println!("{} ({provider}): {} models known; the list hasn't been fetched", meta.label, list.models.len()),
-        (None, false) => println!("{} ({provider}): {} models known (its API doesn't list models)", meta.label, list.models.len()),
+        (Some(at), _) => {
+            println!("{} ({provider}): {} models, list fetched {}", meta.label, list.models.len(), ago(at))
+        }
+        (None, true) => {
+            println!("{} ({provider}): {} models known; the list hasn't been fetched", meta.label, list.models.len())
+        }
+        (None, false) => {
+            println!("{} ({provider}): {} models known (its API doesn't list models)", meta.label, list.models.len())
+        }
     }
     if let Some(e) = &list.error {
         println!("Couldn't fetch the list: {}", truncate(e.lines().next().unwrap_or(""), 200));
@@ -185,7 +198,12 @@ fn print_model(m: &ModelInfo) {
     println!("  reads images    {}", yn(m.vision));
     match &m.pricing {
         Some(p) => {
-            let mut line = format!("  price per 1M    in ${}  cached ${}  out ${}", price(p.input), price(p.cached_input), price(p.output));
+            let mut line = format!(
+                "  price per 1M    in ${}  cached ${}  out ${}",
+                price(p.input),
+                price(p.cached_input),
+                price(p.output)
+            );
             if let Some(w) = p.cache_write {
                 line.push_str(&format!("  cache write ${}", price(w)));
             }

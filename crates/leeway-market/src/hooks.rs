@@ -48,7 +48,10 @@
 //! filled in in its command.
 
 use crate::util::Vars;
-use leeway_core::hooks::{capped, HandlerRun, Hook, HookInfo, HookListing, HookResponse, Permission, RunResult, SessionEvent, ToolEvent, ToolOutcome, TurnEvent};
+use leeway_core::hooks::{
+    capped, HandlerRun, Hook, HookInfo, HookListing, HookResponse, Permission, RunResult, SessionEvent, ToolEvent,
+    ToolOutcome, TurnEvent,
+};
 use leeway_core::permission::Mode;
 use regex::Regex;
 use serde_json::{json, Value};
@@ -202,12 +205,14 @@ fn session_end_env() -> Option<f64> {
 /// budget is 1.5 s, raised to the highest `timeout` of a hook in config.json (`settings_max`; up to 60 s), or set by
 /// `LEEWAY_SESSIONEND_HOOKS_TIMEOUT_MS` (`env`, in seconds), which also becomes the default.
 pub fn session_end_limit(own: Option<f64>, settings_max: Option<f64>, env: Option<f64>) -> f64 {
-    let budget = env.unwrap_or_else(|| settings_max.map_or(SESSION_END_S, |m| m.clamp(SESSION_END_S, SESSION_END_MAX_S)));
+    let budget =
+        env.unwrap_or_else(|| settings_max.map_or(SESSION_END_S, |m| m.clamp(SESSION_END_S, SESSION_END_MAX_S)));
     own.unwrap_or(env.unwrap_or(SESSION_END_S)).min(budget)
 }
 
 /// The events a hook's `if` is tried on; on any other a hook with `if` doesn't run.
-pub const IF_EVENTS: &[&str] = &["PreToolUse", "PostToolUse", "PostToolUseFailure", "PermissionRequest", "PermissionDenied"];
+pub const IF_EVENTS: &[&str] =
+    &["PreToolUse", "PostToolUse", "PostToolUseFailure", "PermissionRequest", "PermissionDenied"];
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct HookRule {
@@ -268,7 +273,9 @@ pub fn matches_on(event: &str, matcher: Option<&str>, name: &str) -> bool {
         return true;
     }
     let narrow = matches!(event, "FileChanged" | "StopFailure");
-    let plain = |c: char| c.is_alphanumeric() || c == '_' || c == '|' || (!narrow && (c == '-' || c == ',' || c.is_whitespace()));
+    let plain = |c: char| {
+        c.is_alphanumeric() || c == '_' || c == '|' || (!narrow && (c == '-' || c == ',' || c.is_whitespace()))
+    };
     if m.chars().all(plain) {
         let seps: &[char] = if narrow { &['|'] } else { &['|', ','] };
         return m.split(seps).map(str::trim).any(|n| n == name);
@@ -395,7 +402,11 @@ fn head_never() -> Regex {
 
 fn is_assignment(word: &str) -> bool {
     match word.split_once('=') {
-        Some((name, _)) => !name.is_empty() && name.chars().all(|c| c.is_ascii_alphanumeric() || c == '_') && !name.starts_with(|c: char| c.is_ascii_digit()),
+        Some((name, _)) => {
+            !name.is_empty()
+                && name.chars().all(|c| c.is_ascii_alphanumeric() || c == '_')
+                && !name.starts_with(|c: char| c.is_ascii_digit())
+        }
         None => false,
     }
 }
@@ -471,19 +482,12 @@ pub fn read_rules(v: &Value) -> Rules {
         }
         let supported = SUPPORTED_EVENTS.contains(&event.as_str());
         for group in groups.as_array().into_iter().flatten() {
-            let matcher = group
-                .get("matcher")
-                .and_then(Value::as_str)
-                .map(str::to_string);
-            for h in group
-                .get("hooks")
-                .and_then(Value::as_array)
-                .into_iter()
-                .flatten()
-            {
+            let matcher = group.get("matcher").and_then(Value::as_str).map(str::to_string);
+            for h in group.get("hooks").and_then(Value::as_array).into_iter().flatten() {
                 let ty = h.get("type").and_then(Value::as_str).unwrap_or("command");
                 let shown = h.get("command").and_then(Value::as_str).unwrap_or(ty);
-                let if_rule = h.get("if").and_then(Value::as_str).map(str::trim).filter(|r| !r.is_empty()).map(str::to_string);
+                let if_rule =
+                    h.get("if").and_then(Value::as_str).map(str::trim).filter(|r| !r.is_empty()).map(str::to_string);
                 let shell = match h.get("shell").and_then(Value::as_str) {
                     None => Ok(None),
                     Some("bash") => Ok(Some(Shell::Bash)),
@@ -514,21 +518,14 @@ pub fn read_rules(v: &Value) -> Rules {
                     });
                     continue;
                 }
-                let command = h
-                    .get("command")
-                    .and_then(Value::as_str)
-                    .unwrap_or("")
-                    .trim()
-                    .to_string();
+                let command = h.get("command").and_then(Value::as_str).unwrap_or("").trim().to_string();
                 if command.is_empty() {
                     continue;
                 }
-                let args = h.get("args").and_then(Value::as_array).map(|a| {
-                    a.iter()
-                        .filter_map(Value::as_str)
-                        .map(str::to_string)
-                        .collect()
-                });
+                let args = h
+                    .get("args")
+                    .and_then(Value::as_array)
+                    .map(|a| a.iter().filter_map(Value::as_str).map(str::to_string).collect());
                 let on = |k: &str| h.get(k).and_then(Value::as_bool) == Some(true);
                 let background = match (on("asyncRewake"), on("async")) {
                     (true, _) => Background::Rewake,
@@ -541,14 +538,15 @@ pub fn read_rules(v: &Value) -> Rules {
                     handler: Handler {
                         command,
                         args,
-                        command_windows: h
-                            .get("commandWindows")
-                            .and_then(Value::as_str)
-                            .map(str::to_string),
+                        command_windows: h.get("commandWindows").and_then(Value::as_str).map(str::to_string),
                         timeout_s,
                         on_failure_block: h.get("onFailure").and_then(Value::as_str) == Some("block"),
                         if_rule,
-                        status_message: h.get("statusMessage").and_then(Value::as_str).map(str::to_string).filter(|m| !m.trim().is_empty()),
+                        status_message: h
+                            .get("statusMessage")
+                            .and_then(Value::as_str)
+                            .map(str::to_string)
+                            .filter(|m| !m.trim().is_empty()),
                         shell: shell.unwrap_or(None),
                         background,
                     },
@@ -703,9 +701,12 @@ fn read_stdout(stdout: &str) -> Stdout {
         Ok(Value::Object(o)) => Stdout::Json(o),
         Ok(_) => Stdout::Text,
         Err(e) => {
-            let lines: Vec<Value> = t.lines().filter(|l| !l.trim().is_empty()).filter_map(|l| serde_json::from_str(l).ok()).collect();
+            let lines: Vec<Value> =
+                t.lines().filter(|l| !l.trim().is_empty()).filter_map(|l| serde_json::from_str(l).ok()).collect();
             if lines.len() >= 2 && lines.len() == t.lines().filter(|l| !l.trim().is_empty()).count() {
-                let sets_a_field = lines.iter().any(|v| v.as_object().is_some_and(|o| o.keys().any(|k| OUTPUT_FIELDS.contains(&k.as_str()))));
+                let sets_a_field = lines
+                    .iter()
+                    .any(|v| v.as_object().is_some_and(|o| o.keys().any(|k| OUTPUT_FIELDS.contains(&k.as_str()))));
                 return match sets_a_field {
                     true => Stdout::Unreadable("print one JSON object with nothing else on stdout".into()),
                     false => Stdout::Text,
@@ -809,7 +810,9 @@ pub fn respond(m: &Moment<'_>, h: &Handler, ran: &Ran) -> HookResponse {
                 if let Stdout::Json(o) = parsed {
                     apply(m, &o, &mut r, &mut run);
                 }
-                let reason = r.block.take().or_else(|| (r.permission == Some(Permission::Deny)).then(|| r.permission_reason.clone()).flatten());
+                let reason = r.block.take().or_else(|| {
+                    (r.permission == Some(Permission::Deny)).then(|| r.permission_reason.clone()).flatten()
+                });
                 let reason = reason.unwrap_or_else(|| {
                     let why = if stderr.is_empty() { "blocked by a hook".to_string() } else { first(stderr, 2000) };
                     if m.event == "PreToolUse" {
@@ -866,7 +869,10 @@ fn check(event: &str, o: &serde_json::Map<String, Value>) -> Result<(), String> 
 /// Apply a hook's JSON output fields for its event. Fields at the wrong level are ignored.
 fn apply(m: &Moment<'_>, o: &serde_json::Map<String, Value>, r: &mut HookResponse, run: &mut HandlerRun) {
     let s = |v: Option<&Value>| v.and_then(Value::as_str).map(str::to_string);
-    let hso = o.get("hookSpecificOutput").and_then(Value::as_object).filter(|h| h.get("hookEventName").and_then(Value::as_str) == Some(m.event));
+    let hso = o
+        .get("hookSpecificOutput")
+        .and_then(Value::as_object)
+        .filter(|h| h.get("hookEventName").and_then(Value::as_str) == Some(m.event));
     let mut decision = serde_json::Map::new();
     for k in ["continue", "stopReason", "decision", "reason"] {
         if let Some(v) = o.get(k) {
@@ -902,7 +908,11 @@ fn apply(m: &Moment<'_>, o: &serde_json::Map<String, Value>, r: &mut HookRespons
     }
     let messages = !discards_messages(m.event);
     if messages && o.get("continue").and_then(Value::as_bool) == Some(false) {
-        r.stop_turn = Some(s(o.get("stopReason")).filter(|x| !x.trim().is_empty()).unwrap_or_else(|| format!("{} hook stopped the turn", m.event)));
+        r.stop_turn = Some(
+            s(o.get("stopReason"))
+                .filter(|x| !x.trim().is_empty())
+                .unwrap_or_else(|| format!("{} hook stopped the turn", m.event)),
+        );
     }
     if let Some(msg) = s(o.get("systemMessage")).filter(|x| messages && !x.trim().is_empty()) {
         r.system_message.push(capped(&msg, m.dir));
@@ -956,7 +966,9 @@ fn apply(m: &Moment<'_>, o: &serde_json::Map<String, Value>, r: &mut HookRespons
                         }
                     }
                     Some("deny") => {
-                        let why = s(d.get("message")).filter(|x| !x.trim().is_empty()).unwrap_or_else(|| "denied by a hook".into());
+                        let why = s(d.get("message"))
+                            .filter(|x| !x.trim().is_empty())
+                            .unwrap_or_else(|| "denied by a hook".into());
                         if d.get("interrupt").and_then(Value::as_bool) == Some(true) {
                             r.stop_turn = Some(why.clone());
                         }
@@ -975,7 +987,13 @@ fn apply(m: &Moment<'_>, o: &serde_json::Map<String, Value>, r: &mut HookRespons
                 r.retry = true;
             }
         }
-        "UserPromptSubmit" | "UserPromptExpansion" | "PostToolUse" | "PostToolUseFailure" | "Stop" | "SubagentStop" | "PreCompact"
+        "UserPromptSubmit"
+        | "UserPromptExpansion"
+        | "PostToolUse"
+        | "PostToolUseFailure"
+        | "Stop"
+        | "SubagentStop"
+        | "PreCompact"
             if decision.as_deref() == Some("block") =>
         {
             r.block = Some(reason.unwrap_or_else(|| "blocked by a hook".into()));
@@ -1039,13 +1057,15 @@ impl PluginHooks {
         info: &HookInfo,
         tool: Option<ToolPart<'_>>,
     ) -> Value {
-        let (mut tool_name, mut tool_input, mut tool_use_id) =
-            (Value::Null, Value::Null, Value::Null);
-        let (mut tool_response, mut error, mut duration_ms) =
-            (Value::Null, Value::Null, Value::Null);
+        let (mut tool_name, mut tool_input, mut tool_use_id) = (Value::Null, Value::Null, Value::Null);
+        let (mut tool_response, mut error, mut duration_ms) = (Value::Null, Value::Null, Value::Null);
         // The effort level, on the events of a turn's work.
         let effort = match (&info.effort, event) {
-            (Some(level), "PreToolUse" | "PostToolUse" | "PostToolUseFailure" | "PermissionRequest" | "PermissionDenied" | "Stop" | "SubagentStop") => {
+            (
+                Some(level),
+                "PreToolUse" | "PostToolUse" | "PostToolUseFailure" | "PermissionRequest" | "PermissionDenied" | "Stop"
+                | "SubagentStop",
+            ) => {
                 json!({"level": level})
             }
             _ => Value::Null,
@@ -1097,7 +1117,9 @@ impl PluginHooks {
     pub fn fire(&self, event: &str, subject: &str, payload: &Value, cwd: &Path, info: &HookInfo) -> HookResponse {
         let (source, ask) = (self.source(), self.ask_label());
         let dir = info.session_dir.as_deref();
-        let shown_subject = (!subject.is_empty() && !matches!(event, "UserPromptSubmit" | "Stop" | "SessionStart" | "PreCompact" | "PostCompact")).then_some(subject);
+        let shown_subject = (!subject.is_empty()
+            && !matches!(event, "UserPromptSubmit" | "Stop" | "SessionStart" | "PreCompact" | "PostCompact"))
+        .then_some(subject);
         let m = Moment { event, subject: shown_subject, source: &source, ask_label: &ask, dir };
         let mut env: Vec<(String, String)> = vec![];
         if event == "SessionStart" {
@@ -1163,25 +1185,50 @@ impl PluginHooks {
             return h.timeout_for(event);
         }
         let settings_max = (self.label == CONFIG_LABEL)
-            .then(|| self.rules.iter().filter(|r| r.event == "SessionEnd").filter_map(|r| r.handler.timeout_s).reduce(f64::max))
+            .then(|| {
+                self.rules
+                    .iter()
+                    .filter(|r| r.event == "SessionEnd")
+                    .filter_map(|r| r.handler.timeout_s)
+                    .reduce(f64::max)
+            })
             .flatten();
         session_end_limit(h.timeout_s, settings_max, session_end_env())
     }
 
     /// Start `r` in the background: what it says is kept for its session's next model call.
-    fn start_background(&self, r: &HookRule, m: &Moment<'_>, payload: &Value, cwd: &Path, env: &[(String, String)], limit: f64) {
+    fn start_background(
+        &self,
+        r: &HookRule,
+        m: &Moment<'_>,
+        payload: &Value,
+        cwd: &Path,
+        env: &[(String, String)],
+        limit: f64,
+    ) {
         let session = payload.get("session_id").and_then(Value::as_str).unwrap_or("").to_string();
         let stop = Arc::new(AtomicBool::new(false));
         self.running.lock().unwrap_or_else(|e| e.into_inner()).now.push((session.clone(), stop.clone()));
         let (r, payload, cwd, env, vars, running) =
             (r.clone(), payload.clone(), cwd.to_path_buf(), env.to_vec(), self.vars.clone(), self.running.clone());
-        let (event, subject, source, ask, dir) =
-            (m.event.to_string(), m.subject.map(str::to_string), m.source.to_string(), m.ask_label.to_string(), m.dir.map(Path::to_path_buf));
+        let (event, subject, source, ask, dir) = (
+            m.event.to_string(),
+            m.subject.map(str::to_string),
+            m.source.to_string(),
+            m.ask_label.to_string(),
+            m.dir.map(Path::to_path_buf),
+        );
         // `async` runs to the end; `asyncRewake` keeps its `timeout`.
         let limit = (r.handler.background == Background::Rewake).then_some(limit);
         std::thread::spawn(move || {
             let ran = run_command(&r.handler, &payload, &cwd, &vars, &env, limit, Some(&stop));
-            let m = Moment { event: &event, subject: subject.as_deref(), source: &source, ask_label: &ask, dir: dir.as_deref() };
+            let m = Moment {
+                event: &event,
+                subject: subject.as_deref(),
+                source: &source,
+                ask_label: &ask,
+                dir: dir.as_deref(),
+            };
             let mut said = respond_background(&m, &r.handler, &ran);
             for run in &mut said.runs {
                 run.matcher = r.matcher.clone();
@@ -1220,7 +1267,13 @@ impl PluginHooks {
         }
         let until = Instant::now() + Duration::from_secs(2);
         while Instant::now() < until {
-            let left = self.running.lock().unwrap_or_else(|e| e.into_inner()).now.iter().any(|(_, f)| stopping.iter().any(|s| Arc::ptr_eq(s, f)));
+            let left = self
+                .running
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .now
+                .iter()
+                .any(|(_, f)| stopping.iter().any(|s| Arc::ptr_eq(s, f)));
             if !left {
                 break;
             }
@@ -1260,7 +1313,12 @@ pub fn respond_background(m: &Moment<'_>, h: &Handler, ran: &Ran) -> HookRespons
     }
     if h.background == Background::Rewake && ran.code == Some(2) {
         let text = if ran.stderr.trim().is_empty() { ran.stdout.trim() } else { ran.stderr.trim() };
-        out.additional_context.push(format!("{} hook [{}] running in the background exited with code 2:\n{}", m.event, short_command(&h.shown()), capped(text, m.dir)));
+        out.additional_context.push(format!(
+            "{} hook [{}] running in the background exited with code 2:\n{}",
+            m.event,
+            short_command(&h.shown()),
+            capped(text, m.dir)
+        ));
     }
     out
 }
@@ -1413,13 +1471,28 @@ impl Hook for PluginHooks {
 
 /// Run one hook command with `payload` on stdin, and `env` added to its environment, for at most `limit` seconds
 /// (the handler's `timeout`, or 600, when `None`).
-pub fn exec(h: &Handler, payload: &Value, cwd: &Path, vars: &Vars, env: &[(String, String)], limit: Option<f64>) -> Ran {
+pub fn exec(
+    h: &Handler,
+    payload: &Value,
+    cwd: &Path,
+    vars: &Vars,
+    env: &[(String, String)],
+    limit: Option<f64>,
+) -> Ran {
     let limit = limit.or(h.timeout_s).unwrap_or(600.0);
     run_command(h, payload, cwd, vars, env, Some(limit), None)
 }
 
 /// [`exec`] with no limit when `limit` is `None`, stopped when `stop` is set.
-fn run_command(h: &Handler, payload: &Value, cwd: &Path, vars: &Vars, env: &[(String, String)], limit: Option<f64>, stop: Option<&AtomicBool>) -> Ran {
+fn run_command(
+    h: &Handler,
+    payload: &Value,
+    cwd: &Path,
+    vars: &Vars,
+    env: &[(String, String)],
+    limit: Option<f64>,
+    stop: Option<&AtomicBool>,
+) -> Ran {
     let t0 = Instant::now();
     let limit_s = limit.unwrap_or(0.0);
     let failed = |e: String| Ran { start_error: Some(e), took: t0.elapsed(), limit_s, ..Ran::default() };
@@ -1440,7 +1513,9 @@ fn run_command(h: &Handler, payload: &Value, cwd: &Path, vars: &Vars, env: &[(St
     };
     let _ = stdin.write_all(format!("{payload}\n").as_bytes());
     let _ = stdin.rewind();
-    let (Ok(o2), Ok(e2)) = (out.try_clone(), err.try_clone()) else { return failed("could not make temporary files".into()) };
+    let (Ok(o2), Ok(e2)) = (out.try_clone(), err.try_clone()) else {
+        return failed("could not make temporary files".into());
+    };
     cmd.stdin(Stdio::from(stdin)).stdout(Stdio::from(o2)).stderr(Stdio::from(e2));
     let mut child = match cmd.spawn() {
         Ok(c) => c,
@@ -1464,13 +1539,27 @@ fn run_command(h: &Handler, payload: &Value, cwd: &Path, vars: &Vars, env: &[(St
             Ok(None) if stop.is_some_and(|s| s.load(Ordering::SeqCst)) => {
                 let _ = child.kill();
                 let _ = child.wait();
-                return Ran { cancelled: true, stdout: read(&mut out), stderr: read(&mut err), took: t0.elapsed(), limit_s, ..Ran::default() };
+                return Ran {
+                    cancelled: true,
+                    stdout: read(&mut out),
+                    stderr: read(&mut err),
+                    took: t0.elapsed(),
+                    limit_s,
+                    ..Ran::default()
+                };
             }
             Ok(None) => std::thread::sleep(Duration::from_millis(10)),
             Err(e) => return failed(e.to_string()),
         }
     };
-    Ran { code: Some(status.code().unwrap_or(-1)), stdout: read(&mut out), stderr: read(&mut err), took: t0.elapsed(), limit_s, ..Ran::default() }
+    Ran {
+        code: Some(status.code().unwrap_or(-1)),
+        stdout: read(&mut out),
+        stderr: read(&mut err),
+        took: t0.elapsed(),
+        limit_s,
+        ..Ran::default()
+    }
 }
 
 /// The process a hook runs as: its program with `args` and no shell; otherwise its command in the shell it names, or
@@ -1523,11 +1612,17 @@ fn git_bash() -> Option<PathBuf> {
     let from_git = std::env::var_os("PATH").and_then(|path| {
         std::env::split_paths(&path).find_map(|d| {
             let git = d.join("git.exe");
-            git.is_file().then(|| d.parent().map(|root| root.join("bin").join("bash.exe"))).flatten().filter(|b| b.is_file())
+            git.is_file()
+                .then(|| d.parent().map(|root| root.join("bin").join("bash.exe")))
+                .flatten()
+                .filter(|b| b.is_file())
         })
     });
     from_git.or_else(|| {
-        let p = PathBuf::from(std::env::var_os("ProgramFiles").unwrap_or_else(|| "C:\\Program Files".into())).join("Git").join("bin").join("bash.exe");
+        let p = PathBuf::from(std::env::var_os("ProgramFiles").unwrap_or_else(|| "C:\\Program Files".into()))
+            .join("Git")
+            .join("bin")
+            .join("bash.exe");
         p.is_file().then_some(p)
     })
 }
@@ -1543,7 +1638,8 @@ pub fn verdict(event: &str, code: i32, stdout: &str, stderr: &str) -> HookRespon
 fn temp() -> std::io::Result<std::fs::File> {
     let dir = std::env::temp_dir();
     for attempt in 0..100u32 {
-        let p: PathBuf = dir.join(format!("leeway-phook-{}-{}-{attempt}", std::process::id(), leeway_core::util::now()));
+        let p: PathBuf =
+            dir.join(format!("leeway-phook-{}-{}-{attempt}", std::process::id(), leeway_core::util::now()));
         match std::fs::OpenOptions::new().read(true).write(true).create_new(true).open(&p) {
             Ok(f) => {
                 let _ = std::fs::remove_file(&p);
@@ -1583,7 +1679,10 @@ mod tests {
         assert_eq!(r.block.as_deref(), Some("PreToolUse hook error: [hook]: no rm -rf"));
         assert_eq!(r.runs[0].outcome, RunResult::Blocked);
         let r = verdict("PreToolUse", 1, "", "oops");
-        assert_eq!((r.block.clone(), r.notices.clone()), (None, vec!["PreToolUse hook failed: [hook]: oops".to_string()]));
+        assert_eq!(
+            (r.block.clone(), r.notices.clone()),
+            (None, vec!["PreToolUse hook failed: [hook]: oops".to_string()])
+        );
         assert_eq!(r.runs[0].outcome, RunResult::Failed);
         let deny = r#"{"hookSpecificOutput": {"hookEventName": "PreToolUse", "permissionDecision": "deny", "permissionDecisionReason": "nope"}}"#;
         let r = verdict("PreToolUse", 0, deny, "");
@@ -1595,12 +1694,18 @@ mod tests {
         assert_eq!((r.permission, r.notices.len()), (None, 1));
         // Fields at the wrong level are ignored.
         assert_eq!(verdict("PreToolUse", 0, r#"{"permissionDecision": "deny"}"#, "").permission, None);
-        assert_eq!(verdict("PreToolUse", 0, r#"{"decision": "block", "reason": "old"}"#, "").permission, Some(Permission::Deny));
+        assert_eq!(
+            verdict("PreToolUse", 0, r#"{"decision": "block", "reason": "old"}"#, "").permission,
+            Some(Permission::Deny)
+        );
         let ask = r#"{"hookSpecificOutput": {"hookEventName": "PreToolUse", "permissionDecision": "ask", "updatedInput": {"command": "ls -la"}}}"#;
         let r = verdict("PreToolUse", 0, ask, "");
         assert_eq!((r.permission, r.permission_source.as_deref()), (Some(Permission::Ask), Some("[settings]")));
         assert_eq!(r.updated_input, Some(json!({"command": "ls -la"})));
-        assert_eq!(verdict("UserPromptSubmit", 0, r#"{"decision": "block", "reason": "why"}"#, "").block.as_deref(), Some("why"));
+        assert_eq!(
+            verdict("UserPromptSubmit", 0, r#"{"decision": "block", "reason": "why"}"#, "").block.as_deref(),
+            Some("why")
+        );
         assert_eq!(verdict("UserPromptSubmit", 0, "plain text", "").additional_context, vec!["plain text".to_string()]);
         assert!(verdict("PreToolUse", 0, "plain text", "").additional_context.is_empty());
         // Two JSON lines where one sets a field can't be read.
@@ -1619,8 +1724,21 @@ mod tests {
 
     #[test]
     fn on_failure_block_blocks() {
-        let h = Handler { command: "missing".into(), args: None, command_windows: None, timeout_s: Some(60.0), on_failure_block: true, ..Handler::default() };
-        let m = Moment { event: "PreToolUse", subject: Some("Bash"), source: "config.json", ask_label: "[settings]", dir: None };
+        let h = Handler {
+            command: "missing".into(),
+            args: None,
+            command_windows: None,
+            timeout_s: Some(60.0),
+            on_failure_block: true,
+            ..Handler::default()
+        };
+        let m = Moment {
+            event: "PreToolUse",
+            subject: Some("Bash"),
+            source: "config.json",
+            ask_label: "[settings]",
+            dir: None,
+        };
         let r = respond(&m, &h, &Ran { code: Some(127), stderr: "not found".into(), ..Ran::default() });
         assert!(r.block.unwrap().contains("blocking because onFailure is \"block\""));
         let r = respond(&m, &h, &Ran { timed_out: true, ..Ran::default() });
@@ -1632,7 +1750,8 @@ mod tests {
         let stop = Moment { event: "Stop", ..m };
         assert!(respond(&stop, &h, &Ran { code: Some(1), ..Ran::default() }).block.is_none());
         assert_eq!(
-            respond(&m, &h, &Ran { code: Some(0), took: Duration::from_millis(31), ..Ran::default() }).runs[0].debug_line(),
+            respond(&m, &h, &Ran { code: Some(0), took: Duration::from_millis(31), ..Ran::default() }).runs[0]
+                .debug_line(),
             "Hooks: PreToolUse:Bash [missing] finished with status 0 (31ms)"
         );
     }
@@ -1657,7 +1776,14 @@ mod tests {
             rules: vec![HookRule {
                 event: "PreToolUse".into(),
                 matcher: Some("Bash".into()),
-                handler: Handler { command: "${PLUGIN_ROOT}/check.sh".into(), args: None, command_windows: None, timeout_s: Some(10.0), on_failure_block: false, ..Handler::default() },
+                handler: Handler {
+                    command: "${PLUGIN_ROOT}/check.sh".into(),
+                    args: None,
+                    command_windows: None,
+                    timeout_s: Some(10.0),
+                    on_failure_block: false,
+                    ..Handler::default()
+                },
             }],
             skipped: vec![],
             vars: Vars { root: tmp.path().into(), data: data.clone(), project: None },
@@ -1672,7 +1798,10 @@ mod tests {
             tool_use_id: None,
             info: &HookInfo::NONE,
         };
-        assert_eq!(hooks.pre_tool(&ev), Some("PreToolUse:Bash hook error: [${PLUGIN_ROOT}/check.sh]: no rm -rf".into()));
+        assert_eq!(
+            hooks.pre_tool(&ev),
+            Some("PreToolUse:Bash hook error: [${PLUGIN_ROOT}/check.sh]: no rm -rf".into())
+        );
         let seen: Value = serde_json::from_str(&std::fs::read_to_string(data.join("seen.json")).unwrap()).unwrap();
         assert_eq!(seen["tool_name"], "Bash");
         assert_eq!(seen["tool_input"]["command"], "rm -rf /");
@@ -1750,11 +1879,7 @@ mod tests {
             version: version.map(str::to_string),
             rules: vec![],
             skipped: vec![],
-            vars: Vars {
-                root: std::env::temp_dir(),
-                data: std::env::temp_dir(),
-                project: None,
-            },
+            vars: Vars { root: std::env::temp_dir(), data: std::env::temp_dir(), project: None },
             ..PluginHooks::default()
         }
     }
@@ -1772,57 +1897,16 @@ mod tests {
         let h = quiet(Some("1.2.3"));
         let cwd = Path::new("/w");
         let args = json!({"command": "ls"});
-        let ev = ToolEvent {
-            session: "s1",
-            cwd,
-            tool: "bash",
-            args: &args,
-            tool_use_id: Some("toolu_1"),
-            info: &info(),
-        };
-        let ok = ToolOutcome {
-            ok: true,
-            output: "a\n",
-            duration_s: 0.25,
-        };
-        let bad = ToolOutcome {
-            ok: false,
-            output: "boom",
-            duration_s: 1.5,
-        };
+        let ev =
+            ToolEvent { session: "s1", cwd, tool: "bash", args: &args, tool_use_id: Some("toolu_1"), info: &info() };
+        let ok = ToolOutcome { ok: true, output: "a\n", duration_s: 0.25 };
+        let bad = ToolOutcome { ok: false, output: "boom", duration_s: 1.5 };
         let payloads = [
             h.payload("SessionStart", "s1", cwd, &info(), None),
             h.payload("UserPromptSubmit", "s1", cwd, &info(), None),
-            h.payload(
-                "PreToolUse",
-                "s1",
-                cwd,
-                &info(),
-                Some(ToolPart {
-                    event: &ev,
-                    outcome: None,
-                }),
-            ),
-            h.payload(
-                "PostToolUse",
-                "s1",
-                cwd,
-                &info(),
-                Some(ToolPart {
-                    event: &ev,
-                    outcome: Some(&ok),
-                }),
-            ),
-            h.payload(
-                "PostToolUseFailure",
-                "s1",
-                cwd,
-                &info(),
-                Some(ToolPart {
-                    event: &ev,
-                    outcome: Some(&bad),
-                }),
-            ),
+            h.payload("PreToolUse", "s1", cwd, &info(), Some(ToolPart { event: &ev, outcome: None })),
+            h.payload("PostToolUse", "s1", cwd, &info(), Some(ToolPart { event: &ev, outcome: Some(&ok) })),
+            h.payload("PostToolUseFailure", "s1", cwd, &info(), Some(ToolPart { event: &ev, outcome: Some(&bad) })),
             h.payload("Stop", "s1", cwd, &info(), None),
             h.payload("SessionEnd", "s1", cwd, &info(), None),
         ];
@@ -1844,34 +1928,16 @@ mod tests {
         }
         let [start, prompt, pre, post, fail, stop, end] = payloads;
         for p in [&start, &prompt, &stop, &end] {
-            for k in [
-                "tool_name",
-                "tool_input",
-                "tool_use_id",
-                "tool_response",
-                "error",
-                "duration_ms",
-            ] {
+            for k in ["tool_name", "tool_input", "tool_use_id", "tool_response", "error", "duration_ms"] {
                 assert!(p[k].is_null(), "{} {k}", p["hook_event_name"]);
             }
         }
         assert_eq!(
-            (
-                pre["tool_name"].as_str(),
-                pre["tool_input"]["command"].as_str(),
-                pre["tool_use_id"].as_str()
-            ),
+            (pre["tool_name"].as_str(), pre["tool_input"]["command"].as_str(), pre["tool_use_id"].as_str()),
             (Some("Bash"), Some("ls"), Some("toolu_1"))
         );
-        assert!(
-            pre["tool_response"].is_null()
-                && pre["error"].is_null()
-                && pre["duration_ms"].is_null()
-        );
-        assert_eq!(
-            post["tool_response"],
-            json!({"output": "a\n", "success": true})
-        );
+        assert!(pre["tool_response"].is_null() && pre["error"].is_null() && pre["duration_ms"].is_null());
+        assert_eq!(post["tool_response"], json!({"output": "a\n", "success": true}));
         assert!(post["error"].is_null());
         assert_eq!(post["duration_ms"], 250);
         assert_eq!(post["tool_use_id"], "toolu_1");
@@ -1905,20 +1971,13 @@ mod tests {
             tool_use_id: None,
             info: &HookInfo::NONE,
         };
-        let odd = ToolOutcome {
-            ok: true,
-            output: "",
-            duration_s: f64::NAN,
-        };
+        let odd = ToolOutcome { ok: true, output: "", duration_s: f64::NAN };
         let p = quiet(None).payload(
             "PostToolUse",
             "s1",
             Path::new("/w"),
             &HookInfo::NONE,
-            Some(ToolPart {
-                event: &ev,
-                outcome: Some(&odd),
-            }),
+            Some(ToolPart { event: &ev, outcome: Some(&odd) }),
         );
         assert!(p["tool_use_id"].is_null() && p["duration_ms"].is_null());
     }
@@ -1928,11 +1987,8 @@ mod tests {
     fn lines(file: &Path, n: usize) -> Vec<String> {
         let deadline = Instant::now() + Duration::from_secs(20);
         loop {
-            let got: Vec<String> = std::fs::read_to_string(file)
-                .unwrap_or_default()
-                .lines()
-                .map(str::to_string)
-                .collect();
+            let got: Vec<String> =
+                std::fs::read_to_string(file).unwrap_or_default().lines().map(str::to_string).collect();
             if got.len() >= n || Instant::now() > deadline {
                 return got;
             }
@@ -1949,14 +2005,7 @@ mod tests {
         // A matcher on UserPromptSubmit is ignored; SessionEnd's matches the reason.
         let rule = |event: &str, cmd: &str| HookRule {
             event: event.into(),
-            matcher: Some(
-                if event == "SessionEnd" {
-                    "prompt_input_exit|other"
-                } else {
-                    "not used"
-                }
-                .into(),
-            ),
+            matcher: Some(if event == "SessionEnd" { "prompt_input_exit|other" } else { "not used" }.into()),
             handler: Handler {
                 command: cmd.into(),
                 args: None,
@@ -1976,42 +2025,21 @@ mod tests {
                 rule("SessionEnd", &rec),
             ],
             skipped: vec![],
-            vars: Vars {
-                root: tmp.path().into(),
-                data: tmp.path().into(),
-                project: None,
-            },
+            vars: Vars { root: tmp.path().into(), data: tmp.path().into(), project: None },
             ..PluginHooks::default()
         };
         assert!(h.handles("on_user_prompt") && h.handles("on_session_end"));
-        let ev = SessionEvent {
-            session: "s9",
-            cwd: tmp.path(),
-            info: &info(),
-        };
+        let ev = SessionEvent { session: "s9", cwd: tmp.path(), info: &info() };
         h.on_user_prompt(&ev, "fix the build");
         h.on_session_end(&ev, "prompt_input_exit");
-        let got: Vec<Value> = lines(&seen, 2)
-            .iter()
-            .map(|l| serde_json::from_str(l).unwrap())
-            .collect();
+        let got: Vec<Value> = lines(&seen, 2).iter().map(|l| serde_json::from_str(l).unwrap()).collect();
+        assert_eq!(got.len(), 2, "a hook that tries to block doesn't stop the next one");
         assert_eq!(
-            got.len(),
-            2,
-            "a hook that tries to block doesn't stop the next one"
-        );
-        assert_eq!(
-            (
-                got[0]["hook_event_name"].as_str(),
-                got[0]["prompt"].as_str()
-            ),
+            (got[0]["hook_event_name"].as_str(), got[0]["prompt"].as_str()),
             (Some("UserPromptSubmit"), Some("fix the build"))
         );
         assert_eq!(
-            (
-                got[1]["hook_event_name"].as_str(),
-                got[1]["reason"].as_str()
-            ),
+            (got[1]["hook_event_name"].as_str(), got[1]["reason"].as_str()),
             (Some("SessionEnd"), Some("prompt_input_exit"))
         );
         for g in &got {

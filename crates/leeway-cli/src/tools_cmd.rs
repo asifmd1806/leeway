@@ -35,8 +35,14 @@ pub enum ToolsCmd {
 }
 
 /// Every tool, and the servers that couldn't be reached (their saved tools are included, marked `saved`).
-fn gather(r: &Registry, servers: &Map<String, Value>, cwd: &Path, config: &Config) -> (Vec<Entry>, Vec<Unreachable>, Vec<std::sync::Arc<leeway_mcp::Link>>) {
-    let mut entries: Vec<Entry> = r.tools().iter().map(|t| Entry::of_tool(t.as_ref(), r.tool_origin(&t.spec().name))).collect();
+fn gather(
+    r: &Registry,
+    servers: &Map<String, Value>,
+    cwd: &Path,
+    config: &Config,
+) -> (Vec<Entry>, Vec<Unreachable>, Vec<std::sync::Arc<leeway_mcp::Link>>) {
+    let mut entries: Vec<Entry> =
+        r.tools().iter().map(|t| Entry::of_tool(t.as_ref(), r.tool_origin(&t.spec().name))).collect();
     let mut unreachable = vec![];
     if servers.is_empty() {
         return (entries, unreachable, vec![]);
@@ -98,21 +104,25 @@ fn wait_for_model(setting: &str, quiet: bool) -> ModelState {
     search::model_waiting(setting, Duration::from_secs(180))
 }
 
-pub fn run(action: Option<&ToolsCmd>, r: &Registry, config: &Config, cwd: &Path, plugin_servers: Map<String, Value>) -> anyhow::Result<i32> {
+pub fn run(
+    action: Option<&ToolsCmd>,
+    r: &Registry,
+    config: &Config,
+    cwd: &Path,
+    plugin_servers: Map<String, Value>,
+) -> anyhow::Result<i32> {
     match action {
-        Some(ToolsCmd::Model) => {
-            match search::embed::download(&config.tool_search_model) {
-                Ok(dir) => {
-                    let e = search::embed::Embedder::load(&dir)?;
-                    println!("{} is ready in {} ({} numbers a vector).", e.name, dir.display(), e.dim());
-                    Ok(0)
-                }
-                Err(e) => {
-                    eprintln!("leeway: {e:#}");
-                    Ok(1)
-                }
+        Some(ToolsCmd::Model) => match search::embed::download(&config.tool_search_model) {
+            Ok(dir) => {
+                let e = search::embed::Embedder::load(&dir)?;
+                println!("{} is ready in {} ({} numbers a vector).", e.name, dir.display(), e.dim());
+                Ok(0)
             }
-        }
+            Err(e) => {
+                eprintln!("leeway: {e:#}");
+                Ok(1)
+            }
+        },
         Some(ToolsCmd::Search { words, threshold, limit, all, json }) => {
             let servers = all_servers(config, cwd, plugin_servers);
             let (entries, unreachable, _links) = gather(r, &servers, cwd, config);
@@ -123,7 +133,11 @@ pub fn run(action: Option<&ToolsCmd>, r: &Registry, config: &Config, cwd: &Path,
             s.limit = (*limit).max(1);
             let model = wait_for_model(&s.model, *json);
             let query = words.join(" ");
-            let mut res = if *all { search::rank_all(&entries, &query, &model) } else { search::search(&entries, &query, &s, &model) };
+            let mut res = if *all {
+                search::rank_all(&entries, &query, &model)
+            } else {
+                search::search(&entries, &query, &s, &model)
+            };
             res.unreachable = unreachable;
             if *json {
                 println!("{}", serde_json::to_string_pretty(&res)?);
@@ -166,7 +180,12 @@ pub fn run(action: Option<&ToolsCmd>, r: &Registry, config: &Config, cwd: &Path,
             }
             for (source, list) in &by_source {
                 let saved = list.iter().any(|e| e.call == "saved");
-                println!("{source}{} ({} tool{})", if saved { ", last saved list" } else { "" }, list.len(), if list.len() == 1 { "" } else { "s" });
+                println!(
+                    "{source}{} ({} tool{})",
+                    if saved { ", last saved list" } else { "" },
+                    list.len(),
+                    if list.len() == 1 { "" } else { "s" }
+                );
                 for e in list {
                     println!("  {}  {}", e.name, first_line(&e.description));
                 }

@@ -53,7 +53,11 @@ fn the_plan_is_saved_shown_with_the_next_message_and_undone() {
     assert!(agent.tool_specs().iter().any(|t| t.name == plan::TOOL));
 
     provider.push(vec![
-        call("c1", plan::TOOL, steps(&[("Read the code", "done"), ("Change it", "in_progress"), ("Test it", "pending")])),
+        call(
+            "c1",
+            plan::TOOL,
+            steps(&[("Read the code", "done"), ("Change it", "in_progress"), ("Test it", "pending")]),
+        ),
         reply("Working on it."),
     ]);
     let (status, _) = agent.submit("Fix the bug.", vec![]).unwrap();

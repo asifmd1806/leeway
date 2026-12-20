@@ -12,9 +12,12 @@ impl Backend {
         }
         let session = Session::find(&Session::root(), session_id.trim()).map_err(err)?;
         Ok(match session.hook_stats(reply_key.trim()) {
-            Some((stats, at)) => {
-                HookStatsReply { found: true, recorded: Some(at), rows: stats.rows, runs: session.hook_runs_of(reply_key.trim()) }
-            }
+            Some((stats, at)) => HookStatsReply {
+                found: true,
+                recorded: Some(at),
+                rows: stats.rows,
+                runs: session.hook_runs_of(reply_key.trim()),
+            },
             None => HookStatsReply { found: false, recorded: None, rows: vec![], runs: vec![] },
         })
     }
@@ -86,7 +89,12 @@ impl Backend {
             .map(|b| Session::find_exact(&root, &b.session_id).and_then(|s| s.load_meta().ok()))
             .collect();
         let on_hosts = if here.iter().any(Option::is_none) {
-            let q = SessionQuery { include_archived: true, include_threads: true, limit: Some(100_000), ..SessionQuery::default() };
+            let q = SessionQuery {
+                include_archived: true,
+                include_threads: true,
+                limit: Some(100_000),
+                ..SessionQuery::default()
+            };
             self.host_sessions(&q)
         } else {
             Vec::new()

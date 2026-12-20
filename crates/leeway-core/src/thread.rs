@@ -24,8 +24,8 @@
 //! per thread can replace that later: see [`ThreadHost`].)
 
 use crate::catalog::{self, HelperModel};
-use crate::models_file::Helpers;
 use crate::meter::Meter;
+use crate::models_file::Helpers;
 use crate::plugin::Registry;
 use crate::session::{Meta, Session};
 use crate::tool::{Tool, ToolContext, ToolSpec};
@@ -183,7 +183,8 @@ fn links_path(parent: &Path) -> PathBuf {
 fn links_lock(parent: &Path) -> Option<std::fs::File> {
     let state = parent.join(".state");
     std::fs::create_dir_all(&state).ok()?;
-    let f = std::fs::OpenOptions::new().create(true).truncate(false).write(true).open(state.join("threads.lock")).ok()?;
+    let f =
+        std::fs::OpenOptions::new().create(true).truncate(false).write(true).open(state.join("threads.lock")).ok()?;
     f.lock().ok()?;
     Some(f)
 }
@@ -337,10 +338,11 @@ pub fn parse_reports(text: &str) -> Vec<(String, String, String, String)> {
             let id = parts.next().unwrap_or("").to_string();
             let rest = parts.next().unwrap_or("");
             // The state can be two words ("waiting on you").
-            let (state, title) = [State::Waiting, State::Starting, State::Working, State::Done, State::Stopped, State::Failed]
-                .iter()
-                .find_map(|s| rest.strip_prefix(s.as_str()).map(|t| (s.as_str().to_string(), t.trim().to_string())))
-                .unwrap_or_else(|| (String::new(), rest.trim().to_string()));
+            let (state, title) =
+                [State::Waiting, State::Starting, State::Working, State::Done, State::Stopped, State::Failed]
+                    .iter()
+                    .find_map(|s| rest.strip_prefix(s.as_str()).map(|t| (s.as_str().to_string(), t.trim().to_string())))
+                    .unwrap_or_else(|| (String::new(), rest.trim().to_string()));
             out.push((id, state, title, String::new()));
         } else if let Some(last) = out.last_mut() {
             if !last.3.is_empty() {
@@ -547,7 +549,11 @@ pub fn report(thread: &Session, meta: &mut Meta, state: State, reply: &str) -> O
     if !parent_dir.is_dir() {
         return None;
     }
-    let text = if reply.trim().is_empty() { "(the thread's turn ended without a reply)".to_string() } else { reply.to_string() };
+    let text = if reply.trim().is_empty() {
+        "(the thread's turn ended without a reply)".to_string()
+    } else {
+        reply.to_string()
+    };
     meta.last_reply = Some(text.chars().take(500).collect());
     let title = meta.title.clone().unwrap_or_default();
     let d = Delivery {
@@ -641,7 +647,9 @@ struct ListTool;
 struct ReadTool;
 
 fn parent_meta(ctx: &ToolContext<'_>) -> Result<Meta, String> {
-    Session::open(ctx.session_dir).and_then(|s| s.load_meta()).map_err(|e| format!("could not read this session: {e:#}"))
+    Session::open(ctx.session_dir)
+        .and_then(|s| s.load_meta())
+        .map_err(|e| format!("could not read this session: {e:#}"))
 }
 
 /// Make a thread of the session in `ctx` (its session folder, link and prompt), without starting it. Returns its id.
@@ -651,7 +659,11 @@ pub fn create(ctx: &ToolContext<'_>, title: &str, model: Option<&HelperModel>) -
         return Err("a thread can't start threads; only the session that started it can".into());
     }
     let mut config = match model {
-        Some(choice) if choice.provider != ctx.config.provider || choice.model != ctx.config.model || choice.reasoning_effort != ctx.config.reasoning_effort => {
+        Some(choice)
+            if choice.provider != ctx.config.provider
+                || choice.model != ctx.config.model
+                || choice.reasoning_effort != ctx.config.reasoning_effort =>
+        {
             let mut c = catalog::subagent_config(ctx.config, choice);
             c.subagents = ctx.config.subagents;
             c
@@ -661,7 +673,8 @@ pub fn create(ctx: &ToolContext<'_>, title: &str, model: Option<&HelperModel>) -
     config.threads = false;
     config.workdir = Some(ctx.workdir.to_path_buf());
     let root = root_of(ctx.session_dir);
-    let s = Session::create_with(&root, ctx.workdir, &config, true).map_err(|e| format!("could not make the thread's session: {e:#}"))?;
+    let s = Session::create_with(&root, ctx.workdir, &config, true)
+        .map_err(|e| format!("could not make the thread's session: {e:#}"))?;
     let title = crate::title::tidy(title).unwrap_or_else(|| "Thread".into());
     adopt(ctx.session_dir, &parent, &s, &title, crate::title::TitleSource::Model).map_err(|e| format!("{e:#}"))?;
     Ok(s.load_meta().map_err(|e| e.to_string())?.session_id)
@@ -670,7 +683,13 @@ pub fn create(ctx: &ToolContext<'_>, title: &str, model: Option<&HelperModel>) -
 /// Make the new session `s` a thread of the session in `parent_dir` (whose meta is `parent`): the thread note in its
 /// prompt, its parent link, project and title in its meta, and a link in the parent's list. Its first turn must not
 /// have started. The scheduler uses this for a bot's routine runs, which are threads of the bot's chat.
-pub fn adopt(parent_dir: &Path, parent: &Meta, s: &Session, title: &str, title_by: crate::title::TitleSource) -> anyhow::Result<()> {
+pub fn adopt(
+    parent_dir: &Path,
+    parent: &Meta,
+    s: &Session,
+    title: &str,
+    title_by: crate::title::TitleSource,
+) -> anyhow::Result<()> {
     if parent.thread_of.is_some() {
         anyhow::bail!("a thread can't have threads");
     }
@@ -760,8 +779,20 @@ impl StartTool {
             (None, None)
         };
         let id = create(ctx, arg(args, "title"), model.as_ref()).map_err(|e| format!("{START}: {e}"))?;
-        self.0.host.send(&id, &format!("{FROM_PARENT}\n{task}")).map_err(|e| format!("{START}: the thread {id} was made but couldn't start: {e:#}"))?;
-        let on = model.map(|m| format!(" on {}/{}{}", m.provider, m.model, m.reasoning_effort.map(|e| format!(", effort {e}")).unwrap_or_default())).unwrap_or_default();
+        self.0
+            .host
+            .send(&id, &format!("{FROM_PARENT}\n{task}"))
+            .map_err(|e| format!("{START}: the thread {id} was made but couldn't start: {e:#}"))?;
+        let on = model
+            .map(|m| {
+                format!(
+                    " on {}/{}{}",
+                    m.provider,
+                    m.model,
+                    m.reasoning_effort.map(|e| format!(", effort {e}")).unwrap_or_default()
+                )
+            })
+            .unwrap_or_default();
         let note = note.map(|n| format!(" ({n})")).unwrap_or_default();
         Ok(format!(
             "Started thread {id}{on}{note}. It works in the background and its report arrives as a message when its \
@@ -834,8 +865,10 @@ impl Tool for ListTool {
         let lines: Vec<String> = all
             .iter()
             .map(|i| {
-                let last = i.last.as_deref().map(|l| format!("\n  last report: {}", one_line(l, 300))).unwrap_or_default();
-                let waiting = i.waiting.as_ref().map(|w| format!(" (asks to run {}: {})", w.tool, w.what)).unwrap_or_default();
+                let last =
+                    i.last.as_deref().map(|l| format!("\n  last report: {}", one_line(l, 300))).unwrap_or_default();
+                let waiting =
+                    i.waiting.as_ref().map(|w| format!(" (asks to run {}: {})", w.tool, w.what)).unwrap_or_default();
                 let plan = i
                     .plan
                     .as_ref()
@@ -860,10 +893,11 @@ impl Tool for ReadTool {
     fn spec(&self) -> ToolSpec {
         ToolSpec {
             name: READ.into(),
-            description: "Read one of your threads: the messages since you last read it (its replies, and what you and the \
+            description:
+                "Read one of your threads: the messages since you last read it (its replies, and what you and the \
                  person wrote to it), not its tool calls. Set `all` to read it from the start. Reports already \
                  reach you as messages, so read a thread only when you need more than its report."
-                .into(),
+                    .into(),
             parameters: json!({
                 "type": "object",
                 "properties": {
@@ -878,7 +912,8 @@ impl Tool for ReadTool {
     fn call(&self, args: &Value, ctx: &ToolContext<'_>) -> Result<String, String> {
         let link = own_link(ctx, arg(args, "id")).map_err(|e| format!("{READ}: {e}"))?;
         let all = args.get("all").and_then(Value::as_bool).unwrap_or(false);
-        let (s, m) = thread_session(ctx.session_dir, &link.id).ok_or_else(|| format!("{READ}: thread {} is gone", link.id))?;
+        let (s, m) =
+            thread_session(ctx.session_dir, &link.id).ok_or_else(|| format!("{READ}: thread {} is gone", link.id))?;
         let msgs = messages(&s, if all { 0.0 } else { link.read });
         let state = State::of(&s, &m);
         let mut out = format!(
@@ -922,7 +957,8 @@ mod tests {
                 let parent = &parent;
                 scope.spawn(move || {
                     for i in 0..25 {
-                        Links::update(parent, |l| l.threads.push(Link { id: format!("{w}-{i}"), ..Link::default() })).unwrap();
+                        Links::update(parent, |l| l.threads.push(Link { id: format!("{w}-{i}"), ..Link::default() }))
+                            .unwrap();
                         // The status note's write, at the same time: it keeps what others added.
                         Links::update(parent, |l| l.noted = Some(format!("{w}-{i}"))).unwrap();
                     }
@@ -966,7 +1002,14 @@ mod tests {
     fn inbox_is_taken_once() {
         let dir = tempfile::tempdir().unwrap();
         std::fs::create_dir_all(dir.path().join(".state")).unwrap();
-        let d = |kind: &str| Delivery { t: 1.0, thread: "t".into(), title: "x".into(), kind: kind.into(), state: String::new(), text: "hi".into() };
+        let d = |kind: &str| Delivery {
+            t: 1.0,
+            thread: "t".into(),
+            title: "x".into(),
+            kind: kind.into(),
+            state: String::new(),
+            text: "hi".into(),
+        };
         deliver(dir.path(), &d("person")).unwrap();
         assert!(!has_reports(dir.path()) && !has_media(dir.path()));
         deliver(dir.path(), &d("report")).unwrap();

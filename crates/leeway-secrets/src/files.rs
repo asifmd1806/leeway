@@ -56,7 +56,8 @@ impl FileLock {
                 Err(e) => {
                     if let Some(dir) = path.parent() {
                         if !dir.exists() {
-                            std::fs::create_dir_all(dir).map_err(|e| format!("could not create {}: {e}", dir.display()))?;
+                            std::fs::create_dir_all(dir)
+                                .map_err(|e| format!("could not create {}: {e}", dir.display()))?;
                             continue;
                         }
                     }

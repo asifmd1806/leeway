@@ -239,12 +239,8 @@ impl Vars {
 
     fn value(&self, name: &str) -> Option<String> {
         match name {
-            "PLUGIN_ROOT" if !self.root.as_os_str().is_empty() => {
-                Some(self.root.display().to_string())
-            }
-            "PLUGIN_DATA" if !self.data.as_os_str().is_empty() => {
-                Some(self.data.display().to_string())
-            }
+            "PLUGIN_ROOT" if !self.root.as_os_str().is_empty() => Some(self.root.display().to_string()),
+            "PLUGIN_DATA" if !self.data.as_os_str().is_empty() => Some(self.data.display().to_string()),
             "LEEWAY_PROJECT_DIR" => self.project.as_ref().map(|p| p.display().to_string()),
             n if !n.is_empty() && n.chars().all(|c| c.is_ascii_alphanumeric() || c == '_') => std::env::var(n).ok(),
             _ => None,
@@ -264,7 +260,9 @@ impl Vars {
 
 /// Letters, digits, `_` and `-`, which every name Leeway keeps uses.
 pub fn valid_name(s: &str) -> bool {
-    !s.is_empty() && s.len() <= 64 && s.chars().all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-' || c == '.')
+    !s.is_empty()
+        && s.len() <= 64
+        && s.chars().all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-' || c == '.')
         && !s.starts_with('.')
 }
 
@@ -293,7 +291,10 @@ mod tests {
         let v = Vars { root: "/p".into(), data: "/d".into(), project: Some("/w".into()) };
         std::env::set_var("LEEWAY_MARKET_TEST_VAR", "yes");
         assert_eq!(v.expand("${PLUGIN_ROOT}/s --data ${PLUGIN_DATA}"), "/p/s --data /d");
-        assert_eq!(v.expand("${LEEWAY_MARKET_TEST_VAR} {env:LEEWAY_MARKET_TEST_VAR}"), "yes {env:LEEWAY_MARKET_TEST_VAR}");
+        assert_eq!(
+            v.expand("${LEEWAY_MARKET_TEST_VAR} {env:LEEWAY_MARKET_TEST_VAR}"),
+            "yes {env:LEEWAY_MARKET_TEST_VAR}"
+        );
         assert_eq!(v.expand("${LEEWAY_MARKET_UNSET:-dflt} ${LEEWAY_MARKET_UNSET}"), "dflt ${LEEWAY_MARKET_UNSET}");
         assert_eq!(v.expand("${user_config.key}"), "${user_config.key}");
         assert_eq!(v.expand("${LEEWAY_PROJECT_DIR}"), "/w");

@@ -37,12 +37,20 @@ fn replies_have_stats_forks_and_bookmarks() {
     let work = tmp.path().join("work");
     std::fs::create_dir_all(&work).unwrap();
 
-    let model = ScriptedProvider::new(vec![reply("First."), reply("Second."), reply("Third, in the fork."), reply("Two, again.")]);
+    let model = ScriptedProvider::new(vec![
+        reply("First."),
+        reply("Second."),
+        reply("Third, in the fork."),
+        reply("Two, again."),
+    ]);
     let m = model.clone();
     let registry: BaseRegistry = Arc::new(move |config, cwd, _| {
         let mut r = Registry::core(config, cwd);
         let m = m.clone();
-        r.add_provider("scripted", Arc::new(move |_: &leeway_core::Config| Ok(Box::new(m.clone()) as Box<dyn Provider>)));
+        r.add_provider(
+            "scripted",
+            Arc::new(move |_: &leeway_core::Config| Ok(Box::new(m.clone()) as Box<dyn Provider>)),
+        );
         Ok(r)
     });
     let (tx, rx) = mpsc::channel::<Value>();
@@ -76,7 +84,8 @@ fn replies_have_stats_forks_and_bookmarks() {
 
     // Bookmarks: added once per reply, listed with the session's title, removed by id.
     let bm = call("add_bookmark", json!({"session_id": sid, "turn": 0, "text": "First.", "message": "one"})).unwrap();
-    let again = call("add_bookmark", json!({"session_id": sid, "turn": 0, "text": "First.", "message": "one"})).unwrap();
+    let again =
+        call("add_bookmark", json!({"session_id": sid, "turn": 0, "text": "First.", "message": "one"})).unwrap();
     assert_eq!(bm["id"], again["id"]);
     assert!(call("add_bookmark", json!({"session_id": sid, "text": "  "})).is_err());
     let list = call("list_bookmarks", json!({})).unwrap();
@@ -93,7 +102,10 @@ fn replies_have_stats_forks_and_bookmarks() {
     assert!(said.contains(&"First.") && !said.contains(&"Second.") && !said.contains(&"two"), "{said:?}");
     assert!(opened["title"].as_str().unwrap_or("").ends_with("(fork)"), "{}", opened["title"]);
     // The fork carries the hook stats of the turns it kept.
-    assert_eq!(call("hook_stats", json!({"session_id": fork_id, "reply_key": reply_key("First.")})).unwrap()["found"], true);
+    assert_eq!(
+        call("hook_stats", json!({"session_id": fork_id, "reply_key": reply_key("First.")})).unwrap()["found"],
+        true
+    );
     // A reply that isn't in the session can't be forked at.
     assert!(call("fork_session", json!({"session_id": sid, "turn": 0, "reply_key": reply_key("nope")})).is_err());
 
@@ -102,7 +114,10 @@ fn replies_have_stats_forks_and_bookmarks() {
     call("send_message", json!({"text": "three"})).unwrap();
     wait_turn(&rx, &mut fid);
     let last = model.requests().last().unwrap().iter().map(|m| m.text()).collect::<Vec<_>>().join("\n");
-    assert!(last.contains("one") && last.contains("First.") && last.contains("three") && !last.contains("Second."), "{last}");
+    assert!(
+        last.contains("one") && last.contains("First.") && last.contains("three") && !last.contains("Second."),
+        "{last}"
+    );
 
     // The original session is as it was.
     let back = call("resume_session", json!({"id": sid})).unwrap();
@@ -136,7 +151,10 @@ fn replies_have_stats_forks_and_bookmarks() {
     assert!(call("fork_before_message", json!({"session_id": sid, "message": 7, "text": "never sent"})).is_err());
 
     // A bookmark whose session is gone still lists, marked as missing.
-    std::fs::remove_dir_all(leeway_core::session::Session::find_exact(&leeway_core::session::Session::root(), &sid).unwrap().dir.clone()).ok();
+    std::fs::remove_dir_all(
+        leeway_core::session::Session::find_exact(&leeway_core::session::Session::root(), &sid).unwrap().dir.clone(),
+    )
+    .ok();
     let list = call("list_bookmarks", json!({})).unwrap();
     assert_eq!(list[0]["exists"], false);
     assert_eq!(call("remove_bookmark", json!({"id": bm["id"]})).unwrap(), true);

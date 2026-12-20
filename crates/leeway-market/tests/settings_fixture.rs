@@ -51,7 +51,11 @@ fn a_real_world_hooks_block_runs_unchanged() {
     let session = Session::create(&tmp.path().join("sessions"), &work, &cfg).unwrap();
     let mut reg = Registry::core(&cfg, &work);
     reg.add_hook(Arc::new(hooks));
-    let script = vec![call("c1", "bash", json!({"command": "echo hi"})), call("c2", "bash", json!({"command": "exit 4"})), reply("Done.")];
+    let script = vec![
+        call("c1", "bash", json!({"command": "echo hi"})),
+        call("c2", "bash", json!({"command": "exit 4"})),
+        reply("Done."),
+    ];
     let mut a = Agent::with_provider(cfg, session, reg, Box::new(ScriptedProvider::new(script))).unwrap();
     let (status, _) = a.submit("look around", vec![]).unwrap();
     assert!(status.ok());

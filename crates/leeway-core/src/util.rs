@@ -125,7 +125,11 @@ pub fn on_path(name: &str) -> Option<PathBuf> {
         return p.is_file().then(|| p.to_path_buf());
     }
     let exts: Vec<String> = if cfg!(windows) {
-        std::env::var("PATHEXT").unwrap_or_else(|_| ".EXE;.CMD;.BAT;.COM".into()).split(';').map(str::to_string).collect()
+        std::env::var("PATHEXT")
+            .unwrap_or_else(|_| ".EXE;.CMD;.BAT;.COM".into())
+            .split(';')
+            .map(str::to_string)
+            .collect()
     } else {
         vec![String::new()]
     };
@@ -190,7 +194,11 @@ mod tests {
 
     #[test]
     fn header_survives_shortening() {
-        let text = format!("[full output: /s/log/outputs/t003_c1.txt, 120000 bytes]\n{}{}", "a".repeat(5000), "b".repeat(5000));
+        let text = format!(
+            "[full output: /s/log/outputs/t003_c1.txt, 120000 bytes]\n{}{}",
+            "a".repeat(5000),
+            "b".repeat(5000)
+        );
         let short = truncate_tool_output(&text, 100);
         let (header, body) = split_output_header(&short);
         assert_eq!(header, Some("[full output: /s/log/outputs/t003_c1.txt, 120000 bytes]"));

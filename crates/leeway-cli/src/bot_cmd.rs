@@ -54,7 +54,9 @@ pub fn run(action: &BotCmd) -> anyhow::Result<i32> {
             let b = Bot::load(p)?;
             let chats = Session::list(&Session::root())
                 .iter()
-                .filter(|(_, m)| m.project.as_ref() == Some(&p.id) && m.thread_of.is_none() && !store.is_archived(&m.session_id))
+                .filter(|(_, m)| {
+                    m.project.as_ref() == Some(&p.id) && m.thread_of.is_none() && !store.is_archived(&m.session_id)
+                })
                 .count();
             println!("{}  ({})", p.name, p.id);
             println!("  purpose: {}", b.purpose);
@@ -85,7 +87,14 @@ pub fn run(action: &BotCmd) -> anyhow::Result<i32> {
             store.save(&path)?;
             let sched = leeway_app::schedules::default_path();
             let routines = leeway_app::schedules::Schedules::update(&sched, |all| Ok(all.remove_bot(&p.id)))?;
-            let gone = if routines > 0 { format!(" Its {} went with it.", if routines == 1 { "routine".to_string() } else { format!("{routines} routines") }) } else { String::new() };
+            let gone = if routines > 0 {
+                format!(
+                    " Its {} went with it.",
+                    if routines == 1 { "routine".to_string() } else { format!("{routines} routines") }
+                )
+            } else {
+                String::new()
+            };
             println!("Removed {}.{gone} Its home folder, memory and chats stay.", p.name);
         }
     }

@@ -19,7 +19,8 @@ pub fn voice_note() -> &'static str {
     VOICE_NOTE
 }
 
-const VOICE_NOTE: &str = "[harness] you are talking with the person out loud: they hear your answer spoken. Answer the \
+const VOICE_NOTE: &str =
+    "[harness] you are talking with the person out loud: they hear your answer spoken. Answer the \
 way a person talks: one or two short sentences, 30 words at most. Plain spoken words only: no lists, headings, code, \
 links or emoji. Give the answer itself and leave out background, caveats and explanations unless they ask.";
 

@@ -31,7 +31,10 @@ fn backend(replies: Vec<Result<Response, ProviderError>>) -> Backend {
     let registry: BaseRegistry = Arc::new(move |config, cwd, _| {
         let mut r = Registry::core(config, cwd);
         let m = model.clone();
-        r.add_provider("scripted", Arc::new(move |_: &leeway_core::Config| Ok(Box::new(m.clone()) as Box<dyn Provider>)));
+        r.add_provider(
+            "scripted",
+            Arc::new(move |_: &leeway_core::Config| Ok(Box::new(m.clone()) as Box<dyn Provider>)),
+        );
         Ok(r)
     });
     let sink: Sink = Arc::new(|_: Value| {});
@@ -50,7 +53,9 @@ fn a_deleted_bot_chat_leaves_nothing_pointing_at_it() {
 
     let b = backend(vec![reply("Hello, I'm Scout."), reply("Hello again, I'm Scout.")]);
     let call = |cmd: &str, args: Value| b.call(cmd, args);
-    let transcript = |sid: &str| std::fs::read_to_string(home.join("sessions").join(sid).join("transcript.json")).unwrap_or_default();
+    let transcript = |sid: &str| {
+        std::fs::read_to_string(home.join("sessions").join(sid).join("transcript.json")).unwrap_or_default()
+    };
     let idle = |sid: &str| call("read_session", json!({"id": sid})).is_ok_and(|v| v["busy"] == false);
 
     let scout = call("create_bot", json!({"name": "Scout", "purpose": "Watches pricing pages."})).unwrap();
@@ -112,7 +117,10 @@ fn a_chat_whose_folder_is_gone_is_no_chat() {
     let call = |cmd: &str, args: Value| b.call(cmd, args);
     let made = call("create_bot", json!({"name": "Ledger", "purpose": "Keeps the books."})).unwrap();
     let (bot, chat) = (made["id"].as_str().unwrap().to_string(), made["chat"].as_str().unwrap().to_string());
-    wait("the greeting", || call("read_session", json!({"id": chat})).is_ok_and(|v| v["busy"] == false && v["history"].as_array().is_some_and(|h| !h.is_empty())));
+    wait("the greeting", || {
+        call("read_session", json!({"id": chat}))
+            .is_ok_and(|v| v["busy"] == false && v["history"].as_array().is_some_and(|h| !h.is_empty()))
+    });
     // Removed outside the app (by hand, or by another program).
     std::fs::remove_dir_all(home.join("sessions").join(&chat)).unwrap();
     assert_eq!(call("get_bot", json!({"id": bot})).unwrap()["chat"], Value::Null);
@@ -139,7 +147,13 @@ fn deleting_waits_for_workers_still_starting() {
         call("send_message", json!({"text": "hello"})).unwrap();
         let id = loop {
             let rows = call("list_sessions", json!({"include_archived": true})).unwrap();
-            if let Some(id) = rows.as_array().unwrap().iter().filter_map(|r| r["id"].as_str()).find(|id| !ids.contains(&id.to_string())) {
+            if let Some(id) = rows
+                .as_array()
+                .unwrap()
+                .iter()
+                .filter_map(|r| r["id"].as_str())
+                .find(|id| !ids.contains(&id.to_string()))
+            {
                 break id.to_string();
             }
             std::thread::sleep(Duration::from_millis(20));

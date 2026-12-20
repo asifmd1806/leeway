@@ -154,7 +154,12 @@ pub fn archive(url: &str, sha256: Option<&str>, dest: &Path) -> anyhow::Result<(
 
 /// Fetch an npm package with `npm pack --ignore-scripts` and unpack it into `dest`. Returns the package folder and
 /// its version.
-pub fn npm(package: &str, version: Option<&str>, registry: Option<&str>, dest: &Path) -> anyhow::Result<(PathBuf, Option<String>)> {
+pub fn npm(
+    package: &str,
+    version: Option<&str>,
+    registry: Option<&str>,
+    dest: &Path,
+) -> anyhow::Result<(PathBuf, Option<String>)> {
     std::fs::create_dir_all(dest)?;
     let spec = match version {
         Some(v) => format!("{package}@{v}"),
@@ -165,7 +170,8 @@ pub fn npm(package: &str, version: Option<&str>, registry: Option<&str>, dest: &
     if let Some(r) = registry {
         c.arg("--registry").arg(r);
     }
-    let (code, out, err) = run(c, Duration::from_secs(300)).map_err(|e| anyhow::anyhow!("npm pack {spec}: {e} (is npm installed?)"))?;
+    let (code, out, err) =
+        run(c, Duration::from_secs(300)).map_err(|e| anyhow::anyhow!("npm pack {spec}: {e} (is npm installed?)"))?;
     if code != 0 {
         anyhow::bail!("npm pack {spec} failed: {}", err.trim().lines().last().unwrap_or(""));
     }
@@ -182,7 +188,9 @@ pub fn npm(package: &str, version: Option<&str>, registry: Option<&str>, dest: &
         anyhow::bail!("unpacking {file} failed: {}", err.trim());
     }
     let dir = dest.join("package");
-    let v = crate::util::read_json(&dir.join("package.json")).ok().and_then(|p| p.get("version").and_then(|v| v.as_str()).map(str::to_string));
+    let v = crate::util::read_json(&dir.join("package.json"))
+        .ok()
+        .and_then(|p| p.get("version").and_then(|v| v.as_str()).map(str::to_string));
     Ok((dir, v))
 }
 

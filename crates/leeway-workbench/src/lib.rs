@@ -40,7 +40,9 @@ pub mod folder;
 pub mod view;
 
 pub use catalog::{Catalog, List as CatalogList, Row};
-pub use view::{Action, Item, ItemReview, Markdown, ReviewTarget, Status, Structure, StructureSummary, Structures, View, ViewKind};
+pub use view::{
+    Action, Item, ItemReview, Markdown, ReviewTarget, Status, Structure, StructureSummary, Structures, View, ViewKind,
+};
 
 use leeway_core::plugin::{Plugin, Registry};
 use leeway_core::skills::DirSkillSource;
@@ -121,7 +123,12 @@ pub struct Choice {
 
 impl Choice {
     pub fn new(key: &str, label: &str, options: &[&str]) -> Choice {
-        Choice { key: key.into(), label: label.into(), options: options.iter().map(|o| o.to_string()).collect(), default: options.first().map(|o| o.to_string()).unwrap_or_default() }
+        Choice {
+            key: key.into(),
+            label: label.into(),
+            options: options.iter().map(|o| o.to_string()).collect(),
+            default: options.first().map(|o| o.to_string()).unwrap_or_default(),
+        }
     }
 }
 
@@ -149,8 +156,14 @@ pub fn all_settings() -> Map<String, Value> {
     let dir = leeway_core::config::home().join("workbench-settings");
     for entry in std::fs::read_dir(dir).into_iter().flatten().flatten() {
         let path = entry.path();
-        let (Some(name), Some("json")) = (path.file_stem().and_then(|n| n.to_str()), path.extension().and_then(|e| e.to_str())) else { continue };
-        if let Some(v) = std::fs::read(&path).ok().and_then(|b| serde_json::from_slice::<Value>(&b).ok()).filter(Value::is_object) {
+        let (Some(name), Some("json")) =
+            (path.file_stem().and_then(|n| n.to_str()), path.extension().and_then(|e| e.to_str()))
+        else {
+            continue;
+        };
+        if let Some(v) =
+            std::fs::read(&path).ok().and_then(|b| serde_json::from_slice::<Value>(&b).ok()).filter(Value::is_object)
+        {
             all.insert(name.to_string(), v);
         }
     }
@@ -162,25 +175,36 @@ pub fn kept_settings(name: &str) -> Map<String, Value> {
     if let Some(held) = HELD.read().ok().and_then(|h| h.clone()) {
         return held.get(name).and_then(Value::as_object).cloned().unwrap_or_default();
     }
-    std::fs::read(settings_path(name)).ok().and_then(|b| serde_json::from_slice::<Map<String, Value>>(&b).ok()).unwrap_or_default()
+    std::fs::read(settings_path(name))
+        .ok()
+        .and_then(|b| serde_json::from_slice::<Map<String, Value>>(&b).ok())
+        .unwrap_or_default()
 }
 
 /// The person's pick for `choice` of workbench `name`, or its default when none (or no longer one of its words) is
 /// kept.
 pub fn chosen(name: &str, choice: &Choice) -> String {
     let kept = kept_settings(name);
-    kept.get(&choice.key).and_then(Value::as_str).filter(|v| choice.options.iter().any(|o| o == v)).map(str::to_string).unwrap_or_else(|| choice.default.clone())
+    kept.get(&choice.key)
+        .and_then(Value::as_str)
+        .filter(|v| choice.options.iter().any(|o| o == v))
+        .map(str::to_string)
+        .unwrap_or_else(|| choice.default.clone())
 }
 
 /// Keep `value` as the pick for setting `key` of workbench `w`.
 pub fn choose(w: &dyn Workbench, key: &str, value: &str) -> anyhow::Result<()> {
     let name = w.about().name;
-    let choice = w.choices().into_iter().find(|c| c.key == key).ok_or_else(|| anyhow::anyhow!("{name} has no setting {key}"))?;
+    let choice =
+        w.choices().into_iter().find(|c| c.key == key).ok_or_else(|| anyhow::anyhow!("{name} has no setting {key}"))?;
     if !choice.options.iter().any(|o| o == value) {
         anyhow::bail!("{} is one of {}", choice.label, choice.options.join(", "));
     }
     let path = settings_path(&name);
-    let mut kept = std::fs::read(&path).ok().and_then(|b| serde_json::from_slice::<Map<String, Value>>(&b).ok()).unwrap_or_default();
+    let mut kept = std::fs::read(&path)
+        .ok()
+        .and_then(|b| serde_json::from_slice::<Map<String, Value>>(&b).ok())
+        .unwrap_or_default();
     kept.insert(key.into(), Value::String(value.into()));
     if let Some(dir) = path.parent() {
         std::fs::create_dir_all(dir)?;
@@ -354,7 +378,14 @@ pub fn info_of(w: &dyn Workbench) -> Info {
     info(w, String::new(), tools, skills, mcp, None)
 }
 
-fn info(w: &dyn Workbench, dir: String, tools: Vec<String>, skills: Vec<String>, mcp: Vec<String>, instructions: Option<String>) -> Info {
+fn info(
+    w: &dyn Workbench,
+    dir: String,
+    tools: Vec<String>,
+    skills: Vec<String>,
+    mcp: Vec<String>,
+    instructions: Option<String>,
+) -> Info {
     let a = w.about();
     Info {
         summary: if a.summary.is_empty() { a.description.clone() } else { a.summary },
@@ -363,7 +394,11 @@ fn info(w: &dyn Workbench, dir: String, tools: Vec<String>, skills: Vec<String>,
         description: a.description,
         version: a.version,
         dir,
-        requires: a.requires.into_iter().map(|p| Requirement { found: leeway_core::util::on_path(&p).is_some(), program: p }).collect(),
+        requires: a
+            .requires
+            .into_iter()
+            .map(|p| Requirement { found: leeway_core::util::on_path(&p).is_some(), program: p })
+            .collect(),
         network: a.network,
         tools,
         skills,
@@ -390,7 +425,11 @@ pub struct Installed {
 
 impl std::fmt::Debug for Installed {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.debug_struct("Installed").field("name", &self.name).field("dir", &self.dir).field("builtin", &self.builtin).finish()
+        f.debug_struct("Installed")
+            .field("name", &self.name)
+            .field("dir", &self.dir)
+            .field("builtin", &self.builtin)
+            .finish()
     }
 }
 
@@ -428,9 +467,18 @@ impl Installed {
     /// Panel `id`'s data, as the JSON its view reads.
     pub fn run_panel(&self, id: &str, workdir: &Path, session_dir: Option<&Path>) -> Result<Value, String> {
         let title = self.about().title;
-        let panel = self.workbench.panels().into_iter().find(|p| p.id == id).ok_or_else(|| format!("{title} has no panel {id:?}"))?;
+        let panel = self
+            .workbench
+            .panels()
+            .into_iter()
+            .find(|p| p.id == id)
+            .ok_or_else(|| format!("{title} has no panel {id:?}"))?;
         if panel.view.app_drawn() {
-            return Err(format!("{title} {}: the app fills the {} view itself; there is no command to run", panel.title, panel.view.as_str()));
+            return Err(format!(
+                "{title} {}: the app fills the {} view itself; there is no command to run",
+                panel.title,
+                panel.view.as_str()
+            ));
         }
         let ctx = PanelContext { workdir, session_dir, dir: &self.dir };
         let view = self.workbench.panel(id, &ctx)?;

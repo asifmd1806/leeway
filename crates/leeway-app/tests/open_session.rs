@@ -44,7 +44,10 @@ fn a_saved_session_opens_before_its_tools_start() {
         }
         let mut r = Registry::core(config, cwd);
         let m = m.clone();
-        r.add_provider("scripted", Arc::new(move |_: &leeway_core::Config| Ok(Box::new(m.clone()) as Box<dyn Provider>)));
+        r.add_provider(
+            "scripted",
+            Arc::new(move |_: &leeway_core::Config| Ok(Box::new(m.clone()) as Box<dyn Provider>)),
+        );
         Ok(r)
     });
     let (tx, rx) = mpsc::channel::<Value>();
@@ -81,5 +84,8 @@ fn a_saved_session_opens_before_its_tools_start() {
     assert!(!seen.iter().any(|e| e["kind"] == "error"), "{seen:?}");
     assert!(t.elapsed() >= Duration::from_secs(2));
     let sent = model.requests().last().unwrap().iter().map(|i| i.text()).collect::<Vec<_>>().join("\n");
-    assert!(sent.contains("first question") && sent.contains("First answer.") && sent.contains("second question"), "{sent}");
+    assert!(
+        sent.contains("first question") && sent.contains("First answer.") && sent.contains("second question"),
+        "{sent}"
+    );
 }

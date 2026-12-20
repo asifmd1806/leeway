@@ -116,7 +116,10 @@ impl Backend {
         let tools = activity::tools_of(&registry);
         let names: Vec<String> = tools.iter().map(|t| t.spec.name.clone()).collect();
         let prompt = format!("{}{}", leeway_core::DEFAULT_PROMPT, leeway_core::INTERACTIVE_NOTE)
-            .replace("{transcript_path}", &Session::root().join("<new session>").join("transcript.json").display().to_string())
+            .replace(
+                "{transcript_path}",
+                &Session::root().join("<new session>").join("transcript.json").display().to_string(),
+            )
             .replace("{image_part}", leeway_core::IMAGE_PART)
             .replace("{tool_names}", &names.join(", "));
         let meter = leeway_core::meter::Meter::default();
@@ -186,7 +189,10 @@ impl Backend {
             return on_host::typed(r);
         }
         let activity = self.session_activity()?;
-        let dir = activity["memory"]["dir"].as_str().filter(|d| !d.is_empty()).ok_or_else(|| "memory is off for this session".to_string())?;
+        let dir = activity["memory"]["dir"]
+            .as_str()
+            .filter(|d| !d.is_empty())
+            .ok_or_else(|| "memory is off for this session".to_string())?;
         leeway_core::activity::read_memory_file(Path::new(dir), path)
     }
 
@@ -196,12 +202,17 @@ impl Backend {
     /// into the report straight away; an instruction file's entry stays as the session was sent it, since the new
     /// text only reaches sessions that start after the edit.
     pub fn save_activity_file(&self, memory: Option<&str>, path: Option<&str>, text: &str) -> Res<()> {
-        if let Some(r) = self.open_host_call("save_activity_file", json!({"memory": memory, "path": path, "text": text})) {
+        if let Some(r) =
+            self.open_host_call("save_activity_file", json!({"memory": memory, "path": path, "text": text}))
+        {
             return r.map(|_| ());
         }
         let activity = self.session_activity()?;
         if let Some(rel) = memory.filter(|m| !m.is_empty()) {
-            let dir = activity["memory"]["dir"].as_str().filter(|d| !d.is_empty()).ok_or_else(|| "memory is off for this session".to_string())?;
+            let dir = activity["memory"]["dir"]
+                .as_str()
+                .filter(|d| !d.is_empty())
+                .ok_or_else(|| "memory is off for this session".to_string())?;
             leeway_core::activity::write_memory_file(Path::new(dir), rel, text)?;
             let files = serde_json::to_value(leeway_core::activity::memory_files(Path::new(dir))).map_err(err)?;
             if let Some(open) = self.pool.open.lock().map_err(err)?.as_ref() {
@@ -235,9 +246,13 @@ impl Backend {
         if let Some(schedule) = session.load_meta().ok().and_then(|m| m.schedule) {
             let file = Schedules::load(&sched::default_path()).unwrap_or_default();
             let sid = session.load_meta().map(|m| m.session_id).unwrap_or_default();
-            let running = file.get(&schedule).is_some_and(|s| s.runs.iter().any(|r| r.status == "running" && r.session.as_deref() == Some(sid.as_str())));
+            let running = file.get(&schedule).is_some_and(|s| {
+                s.runs.iter().any(|r| r.status == "running" && r.session.as_deref() == Some(sid.as_str()))
+            });
             if running {
-                return Err("This scheduled run is still going. Open it once it finishes, or stop it from Scheduled.".into());
+                return Err(
+                    "This scheduled run is still going. Open it once it finishes, or stop it from Scheduled.".into()
+                );
             }
         }
         let store = Projects::load(&project::default_path()).unwrap_or_default();
@@ -272,7 +287,9 @@ impl Backend {
                 shown += sent.len();
                 history.extend(sent.into_iter().map(|text| Entry::User { text }));
             }
-            let window = config.context_window.or_else(|| catalog::lookup(&config, &config.provider, &config.model).context_window);
+            let window = config
+                .context_window
+                .or_else(|| catalog::lookup(&config, &config.provider, &config.model).context_window);
             let sid = &meta.session_id;
             let opened = Opened {
                 worker: 0,
@@ -322,7 +339,13 @@ impl Backend {
             provider: config.provider.clone(),
             model: config.model.clone(),
             history,
-            meter: last.unwrap_or_else(|| meta.meter.status_line(leeway_core::compaction::cap(config, SpendBook::default_book().limits().context_tokens).or(config.context_window), meta.meter.elapsed_s)),
+            meter: last.unwrap_or_else(|| {
+                meta.meter.status_line(
+                    leeway_core::compaction::cap(config, SpendBook::default_book().limits().context_tokens)
+                        .or(config.context_window),
+                    meta.meter.elapsed_s,
+                )
+            }),
             transcript: Some(session.transcript_path().display().to_string()),
             project: meta.project.clone(),
             title_by: meta.title_by,
@@ -458,7 +481,9 @@ impl Backend {
     /// open session, in place: it and everything after it are dropped first, files included where the undo history
     /// has them. Refused while a turn runs.
     pub fn edit_message(&self, message: usize, text: &str, new_text: &str) -> Res<()> {
-        if let Some(r) = self.open_host_call("edit_message", json!({"message": message, "text": text, "new_text": new_text})) {
+        if let Some(r) =
+            self.open_host_call("edit_message", json!({"message": message, "text": text, "new_text": new_text}))
+        {
             return on_host::typed(r);
         }
         let new_text = new_text.trim();

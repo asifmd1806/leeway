@@ -18,7 +18,11 @@ impl Backend {
     /// `{saved}`, where it went.
     pub fn studio(&self, action: &str, args: Value) -> Res<Value> {
         let project = args.get("project").and_then(Value::as_str).unwrap_or("").trim().to_string();
-        let p = Projects::load(&project::default_path()).map_err(err)?.get(&project).cloned().ok_or("there's no such project")?;
+        let p = Projects::load(&project::default_path())
+            .map_err(err)?
+            .get(&project)
+            .cloned()
+            .ok_or("there's no such project")?;
         if let Some(key) = p.workdir.machine() {
             if action == "download" {
                 return self.studio_download(&key, &p, &args);
@@ -43,8 +47,13 @@ impl Backend {
 
     /// Copy `path`, a file of project `p` on host `key`, into this computer's Downloads folder, a stretch at a time.
     fn studio_download(&self, key: &str, p: &Project, args: &Value) -> Res<Value> {
-        let path = args.get("path").and_then(Value::as_str).filter(|s| !s.trim().is_empty()).ok_or("download needs path")?;
-        let name = Path::new(path).file_name().and_then(|n| n.to_str()).filter(|n| !n.starts_with('.')).ok_or("that is not a file's name")?;
+        let path =
+            args.get("path").and_then(Value::as_str).filter(|s| !s.trim().is_empty()).ok_or("download needs path")?;
+        let name = Path::new(path)
+            .file_name()
+            .and_then(|n| n.to_str())
+            .filter(|n| !n.starts_with('.'))
+            .ok_or("that is not a file's name")?;
         save_to_downloads(name, |from| {
             let got = self.studio_on_host(key, p, "read", json!({"path": path, "from": from, "length": READ_MOST}))?;
             unpack(&got)
@@ -54,10 +63,16 @@ impl Backend {
     /// A picture, recording or video of project `project`'s folder for the Studio panels (`path` absolute or under
     /// the folder, percent-encoded): from the file here, or a range at a time from the host the project is on.
     pub(super) fn serve_project_file(&self, project: &str, enc: &str, range: Option<&str>) -> Reply {
-        let fail = |status: u16, text: &str| Reply { status, headers: vec![("Content-Type", "text/plain; charset=utf-8".into())], body: text.as_bytes().to_vec() };
+        let fail = |status: u16, text: &str| Reply {
+            status,
+            headers: vec![("Content-Type", "text/plain; charset=utf-8".into())],
+            body: text.as_bytes().to_vec(),
+        };
         let Some(path) = media::decode(enc) else { return fail(400, "bad path") };
         let Some(mime) = crate::files::media_type(&path) else { return fail(415, "not a picture, recording or video") };
-        let Some(p) = Projects::load(&project::default_path()).ok().and_then(|ps| ps.get(project).cloned()) else { return fail(404, "no such project") };
+        let Some(p) = Projects::load(&project::default_path()).ok().and_then(|ps| ps.get(project).cloned()) else {
+            return fail(404, "no such project");
+        };
         match p.workdir.machine() {
             None => {
                 let Some(dir) = p.workdir.local_path() else { return fail(404, "no such folder") };
@@ -67,7 +82,8 @@ impl Backend {
                 }
             }
             Some(key) => media::serve_read(mime, range, |from, length| {
-                let got = self.studio_on_host(&key, &p, "read", json!({"path": path, "from": from, "length": length}))?;
+                let got =
+                    self.studio_on_host(&key, &p, "read", json!({"path": path, "from": from, "length": length}))?;
                 unpack(&got)
             }),
         }
@@ -91,7 +107,9 @@ fn studio_here(dir: &Path, action: &str, args: &Value) -> Res<Value> {
 pub(super) fn unpack(v: &Value) -> Res<(u64, Vec<u8>)> {
     use base64::Engine as _;
     let size = v["size"].as_u64().ok_or("the other computer gave no size")?;
-    let data = base64::engine::general_purpose::STANDARD.decode(v["data"].as_str().unwrap_or("")).map_err(|e| format!("not base64: {e}"))?;
+    let data = base64::engine::general_purpose::STANDARD
+        .decode(v["data"].as_str().unwrap_or(""))
+        .map_err(|e| format!("not base64: {e}"))?;
     Ok((size, data))
 }
 
@@ -99,7 +117,9 @@ pub(super) fn unpack(v: &Value) -> Res<(u64, Vec<u8>)> {
 fn inside(dir: &Path, path: &str) -> Res<PathBuf> {
     let want = Path::new(path);
     let full = if want.is_absolute() { want.to_path_buf() } else { dir.join(want) };
-    let (Ok(full), Ok(root)) = (full.canonicalize(), dir.canonicalize()) else { return Err("the file isn't there".into()) };
+    let (Ok(full), Ok(root)) = (full.canonicalize(), dir.canonicalize()) else {
+        return Err("the file isn't there".into());
+    };
     if !full.starts_with(&root) {
         return Err("that file isn't in the project's folder".into());
     }
@@ -139,7 +159,8 @@ pub(super) fn save_to_downloads(name: &str, read: impl Fn(u64) -> Res<(u64, Vec<
         let mut from = 0u64;
         loop {
             let (size, bytes) = read(from)?;
-            std::io::Write::write_all(&mut out, &bytes).map_err(|e| format!("could not write {}: {e}", part.display()))?;
+            std::io::Write::write_all(&mut out, &bytes)
+                .map_err(|e| format!("could not write {}: {e}", part.display()))?;
             from += bytes.len() as u64;
             if from >= size || bytes.is_empty() {
                 return Ok(());

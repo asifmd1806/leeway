@@ -266,7 +266,12 @@ impl App {
             Event::HookStatus { text: Some(text) } => self.push(Kind::Info, text.clone()),
             Event::HookStatus { text: None } => {}
             // Kept files aren't shown in the chat.
-            Event::Artifacts { .. } | Event::Note { .. } | Event::ModelCall { .. } | Event::Spend { .. } | Event::Report { .. } | Event::Plan { .. } => {}
+            Event::Artifacts { .. }
+            | Event::Note { .. }
+            | Event::ModelCall { .. }
+            | Event::Spend { .. }
+            | Event::Report { .. }
+            | Event::Plan { .. } => {}
         }
     }
 
@@ -365,7 +370,8 @@ impl App {
         for (i, e) in self.entries.iter().enumerate() {
             let (st, lead) = style(e.kind);
             let lead_w = lead.chars().count();
-            if i > 0 && matches!(e.kind, Kind::User | Kind::Assistant | Kind::Tool | Kind::Error | Kind::Info)
+            if i > 0
+                && matches!(e.kind, Kind::User | Kind::Assistant | Kind::Tool | Kind::Error | Kind::Info)
                 && !(e.kind == Kind::Assistant && self.entries[i - 1].kind == Kind::Thinking)
             {
                 out.push(Line::default());
@@ -383,7 +389,8 @@ impl App {
         let area = f.area();
         let input_lines = wrap(&self.input, area.width.saturating_sub(4) as usize).len().clamp(1, 6) as u16;
         let [top, bar, bottom] =
-            Layout::vertical([Constraint::Min(1), Constraint::Length(1), Constraint::Length(input_lines + 2)]).areas(area);
+            Layout::vertical([Constraint::Min(1), Constraint::Length(1), Constraint::Length(input_lines + 2)])
+                .areas(area);
 
         let lines = self.lines(top.width as usize);
         let h = top.height as usize;
@@ -415,7 +422,10 @@ impl App {
         let text: Vec<Line> = match suggested {
             // Greyed out on the first line only, cut to fit, so the box keeps its size.
             Some(s) => {
-                let first = wrap(s.lines().next().unwrap_or(""), inner_w.saturating_sub(2)).into_iter().next().unwrap_or_default();
+                let first = wrap(s.lines().next().unwrap_or(""), inner_w.saturating_sub(2))
+                    .into_iter()
+                    .next()
+                    .unwrap_or_default();
                 vec![Line::from(Span::styled(first, Style::default().fg(Color::DarkGray)))]
             }
             None => wrapped.iter().skip(skip).map(|l| Line::from(l.clone())).collect(),
@@ -427,7 +437,10 @@ impl App {
         let w = wrap(&before, inner_w.saturating_sub(2));
         let row = (w.len() - 1).saturating_sub(skip) as u16;
         let col = w.last().map(|l| l.chars().map(|c| c.width().unwrap_or(0)).sum::<usize>()).unwrap_or(0) as u16;
-        f.set_cursor_position(Position::new(bottom.x + 1 + col.min(bottom.width.saturating_sub(3)), bottom.y + 1 + row));
+        f.set_cursor_position(Position::new(
+            bottom.x + 1 + col.min(bottom.width.saturating_sub(3)),
+            bottom.y + 1 + row,
+        ));
     }
 }
 
@@ -519,7 +532,10 @@ pub fn run(agent: Agent, draft: Option<String>) -> anyhow::Result<crate::Next> {
             _ => {}
         }
     }
-    app.push(Kind::Info, format!("leeway {} | session {session} | {workdir}\n/help for commands", leeway_core::VERSION));
+    app.push(
+        Kind::Info,
+        format!("leeway {} | session {session} | {workdir}\n/help for commands", leeway_core::VERSION),
+    );
     if let Some(note) = forked {
         app.push(Kind::Info, note);
     }
@@ -559,7 +575,11 @@ pub fn run(agent: Agent, draft: Option<String>) -> anyhow::Result<crate::Next> {
                         app.push(Kind::Info, "interrupting: the current step stops");
                     }
                     Action::Run(text) if crate::fork_command(&text).is_some() => {
-                        match crate::fork_command(&text).unwrap_or(Ok(None)).map_err(anyhow::Error::msg).and_then(|k| crate::fork(&this, k)) {
+                        match crate::fork_command(&text)
+                            .unwrap_or(Ok(None))
+                            .map_err(anyhow::Error::msg)
+                            .and_then(|k| crate::fork(&this, k))
+                        {
                             Ok((f, next)) => return Ok(crate::Next::Open(f, next)),
                             Err(e) => app.push(Kind::Failed, format!("fork failed: {e:#}")),
                         }
@@ -584,8 +604,10 @@ pub fn run(agent: Agent, draft: Option<String>) -> anyhow::Result<crate::Next> {
                 },
                 TermEvent::Paste(s) => {
                     for ch in s.chars() {
-                        app.on_key(KeyEvent::new(if ch == '\n' { KeyCode::Char('j') } else { KeyCode::Char(ch) },
-                            if ch == '\n' { KeyModifiers::CONTROL } else { KeyModifiers::NONE }));
+                        app.on_key(KeyEvent::new(
+                            if ch == '\n' { KeyCode::Char('j') } else { KeyCode::Char(ch) },
+                            if ch == '\n' { KeyModifiers::CONTROL } else { KeyModifiers::NONE },
+                        ));
                     }
                 }
                 _ => {}
@@ -626,12 +648,19 @@ mod tests {
         app.on_event(&Event::Delta { text: "lo".into(), reasoning: false });
         app.on_event(&Event::Assistant { text: "Hello".into() });
         assert_eq!(app.entries.len(), 2);
-        assert_eq!((app.entries[1].kind, app.entries[1].text.as_str(), app.entries[1].open), (Kind::Assistant, "Hello", false));
+        assert_eq!(
+            (app.entries[1].kind, app.entries[1].text.as_str(), app.entries[1].open),
+            (Kind::Assistant, "Hello", false)
+        );
         app.on_event(&Event::Delta { text: "void".into(), reasoning: false });
         app.on_event(&Event::Retry { reason: "overloaded".into(), wait_s: 1.0, attempt: 1 });
         assert_eq!(app.entries.last().unwrap().kind, Kind::Info);
         assert!(!app.entries.iter().any(|e| e.text == "void"));
-        app.on_event(&Event::ToolStart { name: "bash".into(), args: serde_json::json!({"command": "ls"}), output_path: "x".into() });
+        app.on_event(&Event::ToolStart {
+            name: "bash".into(),
+            args: serde_json::json!({"command": "ls"}),
+            output_path: "x".into(),
+        });
         app.on_event(&Event::ToolEnd { name: "bash".into(), ok: false, output: "boom".into() });
         assert_eq!(app.entries[app.entries.len() - 2].text, "ls");
         assert_eq!(app.entries.last().unwrap().kind, Kind::Failed);
@@ -662,7 +691,15 @@ mod tests {
     fn screen(app: &mut App) -> String {
         let mut t = ratatui::Terminal::new(TestBackend::new(60, 12)).unwrap();
         t.draw(|f| app.draw(f)).unwrap();
-        t.backend().buffer().content().iter().map(|c| c.symbol()).collect::<Vec<_>>().chunks(60).map(|r| r.concat() + "\n").collect()
+        t.backend()
+            .buffer()
+            .content()
+            .iter()
+            .map(|c| c.symbol())
+            .collect::<Vec<_>>()
+            .chunks(60)
+            .map(|r| r.concat() + "\n")
+            .collect()
     }
 
     #[test]
@@ -692,13 +729,26 @@ mod tests {
     fn draws_the_conversation_bar_and_box() {
         let mut app = App::new("gpt on openai".into(), "[harness] turn 1".into());
         app.push(Kind::User, "list the files");
-        app.on_event(&Event::ToolStart { name: "bash".into(), args: serde_json::json!({"command": "ls"}), output_path: "x".into() });
+        app.on_event(&Event::ToolStart {
+            name: "bash".into(),
+            args: serde_json::json!({"command": "ls"}),
+            output_path: "x".into(),
+        });
         app.on_event(&Event::Assistant { text: "Two files.".into() });
         app.input = "next".into();
         app.cursor = 4;
         let mut t = ratatui::Terminal::new(TestBackend::new(40, 12)).unwrap();
         t.draw(|f| app.draw(f)).unwrap();
-        let screen: String = t.backend().buffer().content().iter().map(|c| c.symbol()).collect::<Vec<_>>().chunks(40).map(|r| r.concat() + "\n").collect();
+        let screen: String = t
+            .backend()
+            .buffer()
+            .content()
+            .iter()
+            .map(|c| c.symbol())
+            .collect::<Vec<_>>()
+            .chunks(40)
+            .map(|r| r.concat() + "\n")
+            .collect();
         assert!(screen.contains("› list the files"), "{screen}");
         assert!(screen.contains("• ls"), "{screen}");
         assert!(screen.contains("Two files."), "{screen}");

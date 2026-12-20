@@ -134,7 +134,12 @@ pub fn merge(sources: &[std::sync::Arc<dyn SkillSource>], cwd: &Path) -> Vec<Ski
 /// (`NAME@MARKETPLACE` for one from a marketplace), `("project", "")` (under `cwd` or its repository), or
 /// `("other", "")`. `home` is Leeway's home folder (`~/.leeway`).
 pub fn origin(path: &Path, home: &Path, cwd: &Path) -> (&'static str, String) {
-    let first = |base: PathBuf| path.strip_prefix(&base).ok().and_then(|r| r.components().next()).map(|c| c.as_os_str().to_string_lossy().to_string());
+    let first = |base: PathBuf| {
+        path.strip_prefix(&base)
+            .ok()
+            .and_then(|r| r.components().next())
+            .map(|c| c.as_os_str().to_string_lossy().to_string())
+    };
     if path.starts_with(home.join("skills")) {
         return ("yours", String::new());
     }
@@ -223,8 +228,16 @@ mod tests {
 
     #[test]
     fn slash_names_a_skill() {
-        let skills = vec![Skill { name: "review:pr".into(), description: String::new(), path: PathBuf::from("/p/pr.md"), model_invocation: true }];
-        assert_eq!(slash_prompt("/review:pr 42", &skills).unwrap(), "Use the skill \"review:pr\": read /p/pr.md and follow it.\n\n42");
+        let skills = vec![Skill {
+            name: "review:pr".into(),
+            description: String::new(),
+            path: PathBuf::from("/p/pr.md"),
+            model_invocation: true,
+        }];
+        assert_eq!(
+            slash_prompt("/review:pr 42", &skills).unwrap(),
+            "Use the skill \"review:pr\": read /p/pr.md and follow it.\n\n42"
+        );
         assert!(slash_prompt("/review:pr", &skills).unwrap().ends_with("follow it."));
         assert!(slash_prompt("/home/me please", &skills).is_none());
         assert!(slash_prompt("review:pr", &skills).is_none());
@@ -232,7 +245,9 @@ mod tests {
 
     #[test]
     fn reads_front_matter() {
-        let m = front_matter("---\nname: pdf\ndescription: >\n  Fill PDF forms\n  and read them\n# c: x\nx: 'q'\n---\nbody: no");
+        let m = front_matter(
+            "---\nname: pdf\ndescription: >\n  Fill PDF forms\n  and read them\n# c: x\nx: 'q'\n---\nbody: no",
+        );
         assert_eq!(m["name"], "pdf");
         assert_eq!(m["description"], "Fill PDF forms and read them");
         assert_eq!(m["x"], "q");

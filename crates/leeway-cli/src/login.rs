@@ -47,7 +47,11 @@ pub fn status() -> i32 {
             Some(a) if a.signed_in() => {
                 println!("ChatGPT: signed in as {}", a.label());
                 for other in s.accounts.iter().filter(|x| x.sub != a.sub) {
-                    println!("  also registered: {}{}", other.label(), if other.signed_in() { "" } else { " (signed out)" });
+                    println!(
+                        "  also registered: {}{}",
+                        other.label(),
+                        if other.signed_in() { "" } else { " (signed out)" }
+                    );
                 }
                 0
             }
@@ -73,7 +77,12 @@ pub fn login(service: &str, new: bool, account: Option<&str>, no_browser: bool) 
         match other_service(&service) {
             Some(msg) => {
                 println!("{msg}");
-                return if matches!(service.as_str(), "aws" | "bedrock" | "gcloud" | "vertex" | "azure" | "azure-openai") { 0 } else { 2 };
+                return if matches!(service.as_str(), "aws" | "bedrock" | "gcloud" | "vertex" | "azure" | "azure-openai")
+                {
+                    0
+                } else {
+                    2
+                };
             }
             None => {
                 eprintln!("Unknown service {service:?}. `leeway login chatgpt` signs in with a ChatGPT account.");

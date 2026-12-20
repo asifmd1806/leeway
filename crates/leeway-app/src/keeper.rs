@@ -435,7 +435,11 @@ impl Conn {
         let (tx, rx) = mpsc::channel();
         self.pending.lock().map_err(err)?.insert(id, tx);
         let line = json!({"id": id, "cmd": cmd, "args": args}).to_string();
-        let written = self.writer.lock().map_err(err).and_then(|mut w| writeln!(w, "{line}").and_then(|_| w.flush()).map_err(err));
+        let written = self
+            .writer
+            .lock()
+            .map_err(err)
+            .and_then(|mut w| writeln!(w, "{line}").and_then(|_| w.flush()).map_err(err));
         if let Err(e) = written {
             self.pending.lock().ok().map(|mut p| p.remove(&id));
             return Err(e);
@@ -492,7 +496,8 @@ impl Keeper {
             let mut parts = text.split_whitespace();
             let port: u16 = parts.next()?.parse().ok()?;
             let token = parts.next()?;
-            let s = Stream::connect_timeout(&(std::net::Ipv4Addr::LOCALHOST, port).into(), Duration::from_secs(2)).ok()?;
+            let s =
+                Stream::connect_timeout(&(std::net::Ipv4Addr::LOCALHOST, port).into(), Duration::from_secs(2)).ok()?;
             let mut w = &s;
             writeln!(w, "{token}").ok()?;
             s
@@ -509,7 +514,8 @@ impl Keeper {
         let _ = stream.set_read_timeout(None);
         let pending: Pending = Arc::default();
         let alive = Arc::new(AtomicBool::new(true));
-        let (p, a, ids, sink, key) = (pending.clone(), alive.clone(), self.ids.clone(), self.sink.clone(), keeper.clone());
+        let (p, a, ids, sink, key) =
+            (pending.clone(), alive.clone(), self.ids.clone(), self.sink.clone(), keeper.clone());
         std::thread::Builder::new()
             .name("leeway-keeper-client".into())
             .spawn(move || {
@@ -556,7 +562,8 @@ impl Keeper {
                 let mut found = None;
                 while found.is_none() && Instant::now() < until {
                     if Instant::now() >= next_start {
-                        (self.launch)(&self.paths).map_err(|e| format!("couldn't start the terminals' process: {e}"))?;
+                        (self.launch)(&self.paths)
+                            .map_err(|e| format!("couldn't start the terminals' process: {e}"))?;
                         next_start = Instant::now() + Duration::from_secs(1);
                     }
                     std::thread::sleep(Duration::from_millis(50));
@@ -580,7 +587,16 @@ impl Keeper {
     /// Open a terminal in the keeper, known to the window as `id`. The outer error: the keeper couldn't be reached
     /// (the app then opens the terminal itself); the inner one: the keeper couldn't open it.
     #[allow(clippy::too_many_arguments)]
-    pub fn open(&self, id: u64, place: &Place, title: &str, project: Option<String>, size: Size, shell: &Shell, keep: usize) -> Result<Res<TerminalInfo>, String> {
+    pub fn open(
+        &self,
+        id: u64,
+        place: &Place,
+        title: &str,
+        project: Option<String>,
+        size: Size,
+        shell: &Shell,
+        keep: usize,
+    ) -> Result<Res<TerminalInfo>, String> {
         let c = self.conn(true)?.ok_or("no terminals' process")?;
         let args = json!({
             "folder": place.path, "title": title, "project": project, "cols": size.cols, "rows": size.rows,
@@ -602,7 +618,11 @@ impl Keeper {
             return Some(Err("the terminal has ended".into()));
         }
         args["id"] = theirs.into();
-        Some(self.conn(false).and_then(|c| c.ok_or_else(|| "the terminal has ended".to_string())).and_then(|c| c.call(cmd, args)))
+        Some(
+            self.conn(false)
+                .and_then(|c| c.ok_or_else(|| "the terminal has ended".to_string()))
+                .and_then(|c| c.call(cmd, args)),
+        )
     }
 
     pub fn write(&self, id: u64, data: &str, charset: Option<&str>) -> Option<Res<()>> {
@@ -627,7 +647,9 @@ impl Keeper {
     /// before the app last started) gets an id from `new_id`.
     pub fn list(&self, new_id: &dyn Fn() -> u64) -> Vec<TerminalInfo> {
         let Ok(Some(c)) = self.conn(false) else { return Vec::new() };
-        let Ok(list) = c.call("list", json!({})).and_then(|v| serde_json::from_value::<Vec<TerminalInfo>>(v).map_err(err)) else {
+        let Ok(list) =
+            c.call("list", json!({})).and_then(|v| serde_json::from_value::<Vec<TerminalInfo>>(v).map_err(err))
+        else {
             return Vec::new();
         };
         self.ids.keep_only(&c.keeper, &list.iter().map(|t| t.id).collect::<Vec<_>>());
@@ -648,11 +670,15 @@ impl Keeper {
 /// Windows, so the app's quitting doesn't end it. Its output goes to `~/.leeway/logs/terminals.log`.
 pub fn start_this_program(paths: &Paths) -> io::Result<()> {
     // In an AppImage the program runs from a folder that goes away when the app quits; the AppImage file stays.
-    let program = std::env::var_os("APPIMAGE").map(PathBuf::from).filter(|p| p.is_file()).map_or_else(std::env::current_exe, Ok)?;
+    let program = std::env::var_os("APPIMAGE")
+        .map(PathBuf::from)
+        .filter(|p| p.is_file())
+        .map_or_else(std::env::current_exe, Ok)?;
     let mut cmd = Command::new(program);
     cmd.arg(ARG).arg(&paths.dir).current_dir(&paths.dir).stdin(Stdio::null());
     let logs = leeway_core::config::home().join("logs");
-    let log = std::fs::create_dir_all(&logs).and_then(|_| std::fs::OpenOptions::new().create(true).append(true).open(logs.join("terminals.log")));
+    let log = std::fs::create_dir_all(&logs)
+        .and_then(|_| std::fs::OpenOptions::new().create(true).append(true).open(logs.join("terminals.log")));
     match log {
         Ok(log) => cmd.stdout(log.try_clone()?).stderr(log),
         Err(_) => cmd.stdout(Stdio::null()).stderr(Stdio::null()),
@@ -723,7 +749,9 @@ mod tests {
 
     fn open(k: &Keeper, id: u64, dir: &Path) -> TerminalInfo {
         let shell = Shell { program: None, locale: None };
-        k.open(id, &Place::local(dir), "t", Some("p1".into()), Size { cols: 80, rows: 24 }, &shell, 1 << 20).unwrap().unwrap()
+        k.open(id, &Place::local(dir), "t", Some("p1".into()), Size { cols: 80, rows: 24 }, &shell, 1 << 20)
+            .unwrap()
+            .unwrap()
     }
 
     #[test]
@@ -759,7 +787,9 @@ mod tests {
         assert!(back.contains("firstrun") && back.contains("whileaway"), "{back}");
         assert_eq!(app.list(&|| 99)[0].id, 3, "the same terminal keeps its id");
         app.write(3, "exit 4\n", None).unwrap().unwrap();
-        until("the exit", || seen.lock().unwrap().iter().any(|v| v["kind"] == "terminal_exit" && v["terminal"] == 3 && v["code"] == 4));
+        until("the exit", || {
+            seen.lock().unwrap().iter().any(|v| v["kind"] == "terminal_exit" && v["terminal"] == 3 && v["code"] == 4)
+        });
         app.close(3).unwrap().unwrap();
         assert!(app.list(&|| 5).is_empty());
         assert_eq!(started.load(Ordering::SeqCst), 1, "one keeper served both");

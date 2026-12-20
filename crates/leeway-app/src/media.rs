@@ -33,7 +33,11 @@ pub struct Reply {
 
 impl Reply {
     pub fn text(status: u16, body: &str) -> Reply {
-        Reply { status, headers: vec![("Content-Type", "text/plain; charset=utf-8".into())], body: body.as_bytes().to_vec() }
+        Reply {
+            status,
+            headers: vec![("Content-Type", "text/plain; charset=utf-8".into())],
+            body: body.as_bytes().to_vec(),
+        }
     }
 
     pub fn header(&self, name: &str) -> Option<&str> {
@@ -99,7 +103,13 @@ pub fn file_type(path: &str) -> Option<&'static str> {
 /// Up to `length` bytes (at most [`CHUNK`]) from `from` of the file a [`serve_file`] path names, with the file's
 /// size: how the computer a session runs on answers the window's previews when the window is on another computer,
 /// which plays them with [`serve_read`].
-pub fn file_part(roots: &[files::Root], path: &str, from: u64, length: u64, cache: &Cache) -> Result<(u64, Vec<u8>), String> {
+pub fn file_part(
+    roots: &[files::Root],
+    path: &str,
+    from: u64,
+    length: u64,
+    cache: &Cache,
+) -> Result<(u64, Vec<u8>), String> {
     let why = |r: Reply| String::from_utf8_lossy(&r.body).to_string();
     let (r, parts, _) = place(roots, path).map_err(why)?;
     let length = length.min(CHUNK);
@@ -127,7 +137,9 @@ pub fn file_part(roots: &[files::Root], path: &str, from: u64, length: u64, cach
 /// The root, path and type of the file a [`serve_file`] path names, or the answer that says why there is none.
 fn place<'a>(roots: &'a [files::Root], path: &str) -> Result<(&'a files::Root, Vec<String>, &'static str), Reply> {
     let path = path.split(['?', '#']).next().unwrap_or("");
-    let Some((root, enc)) = path.trim_start_matches('/').split_once('/') else { return Err(Reply::text(404, "not found")) };
+    let Some((root, enc)) = path.trim_start_matches('/').split_once('/') else {
+        return Err(Reply::text(404, "not found"));
+    };
     let Some(want) = decode(enc) else { return Err(Reply::text(400, "bad path")) };
     let (id, rel) = if root == "abs" {
         match files::locate(roots, &want) {
@@ -180,7 +192,12 @@ pub fn serve_read(mime: &str, range: Option<&str>, read: impl Fn(u64, u64) -> Re
 
 /// [`serve_read`] for any file the window shows, `sandbox` when it could run scripts as the window (a page or a
 /// drawing): an artifact of a chat on another computer.
-pub fn serve_read_as(mime: &str, sandbox: bool, range: Option<&str>, read: impl Fn(u64, u64) -> Result<(u64, Vec<u8>), String>) -> Reply {
+pub fn serve_read_as(
+    mime: &str,
+    sandbox: bool,
+    range: Option<&str>,
+    read: impl Fn(u64, u64) -> Result<(u64, Vec<u8>), String>,
+) -> Reply {
     let (size, first) = match read(0, if range.is_some() { 0 } else { CHUNK }) {
         Ok(r) => r,
         Err(e) => return Reply::text(404, &e),
@@ -279,7 +296,10 @@ fn media_headers(mime: &str, sandbox: bool) -> Vec<(&'static str, String)> {
         ("X-Content-Type-Options", "nosniff".into()),
     ];
     if sandbox {
-        headers.push(("Content-Security-Policy", "sandbox; default-src 'none'; img-src data: 'self'; style-src 'unsafe-inline'; media-src 'self'".into()));
+        headers.push((
+            "Content-Security-Policy",
+            "sandbox; default-src 'none'; img-src data: 'self'; style-src 'unsafe-inline'; media-src 'self'".into(),
+        ));
     }
     headers
 }
@@ -342,7 +362,8 @@ mod tests {
         let id = s.load_meta().unwrap().session_id;
         let f = tmp.path().join("clip.webm");
         std::fs::write(&f, (0..100u8).collect::<Vec<_>>()).unwrap();
-        let opts = Add { title: None, kind: None, how: How::Saved, made_by: MadeBy::default(), turn: 0, copy_max: 1 << 20 };
+        let opts =
+            Add { title: None, kind: None, how: How::Saved, made_by: MadeBy::default(), turn: 0, copy_max: 1 << 20 };
         let (a, _) = add(&s.dir, &f, &opts).unwrap();
         (tmp, id, a.id)
     }
@@ -358,7 +379,10 @@ mod tests {
             Ok((file.len() as u64, file[from..to].to_vec()))
         };
         let r = serve_read("video/mp4", Some("bytes=10-19"), read);
-        assert_eq!((r.status, r.body.clone(), r.header("content-range")), (206, (10..20u8).collect::<Vec<_>>(), Some("bytes 10-19/100")));
+        assert_eq!(
+            (r.status, r.body.clone(), r.header("content-range")),
+            (206, (10..20u8).collect::<Vec<_>>(), Some("bytes 10-19/100"))
+        );
         assert_eq!(asked.lock().unwrap().last(), Some(&(10, 10)), "only the range is read");
         let r = serve_read("image/png", None, read);
         assert_eq!((r.status, r.body.len()), (200, 100));
@@ -415,7 +439,10 @@ mod tests {
         assert_eq!(serve_file(&roots, &format!("/abs/{out}"), None, &cache).status, 404);
         assert_eq!(serve_file(&roots, "/3/a.png", None, &cache).status, 404);
         assert_eq!(serve_file(&roots, "/0/%ZZ.png", None, &cache).status, 400);
-        let svg = { std::fs::write(dir.join("d.svg"), "<svg/>").unwrap(); serve_file(&roots, "/0/d.svg", None, &cache) };
+        let svg = {
+            std::fs::write(dir.join("d.svg"), "<svg/>").unwrap();
+            serve_file(&roots, "/0/d.svg", None, &cache)
+        };
         assert!(svg.header("content-security-policy").is_some_and(|c| c.starts_with("sandbox")));
     }
 
@@ -426,7 +453,13 @@ mod tests {
             "ssh here".into()
         }
         fn run(&self, script: &str, args: &[&str], _stdin: &[u8]) -> Result<Vec<u8>, String> {
-            let out = std::process::Command::new("sh").arg("-c").arg(script).arg("sh").args(args).output().map_err(|e| e.to_string())?;
+            let out = std::process::Command::new("sh")
+                .arg("-c")
+                .arg(script)
+                .arg("sh")
+                .args(args)
+                .output()
+                .map_err(|e| e.to_string())?;
             if !out.status.success() {
                 return Err(String::from_utf8_lossy(&out.stderr).trim().to_string());
             }
@@ -440,11 +473,20 @@ mod tests {
         let tmp = tempfile::tempdir().unwrap();
         std::fs::write(tmp.path().join("clip.webm"), (0..100u8).collect::<Vec<_>>()).unwrap();
         let path = tmp.path().display().to_string();
-        let info = files::RootInfo { id: 0, name: "w".into(), label: format!("box:{path}"), role: "working".into(), host: "ssh box".into() };
+        let info = files::RootInfo {
+            id: 0,
+            name: "w".into(),
+            label: format!("box:{path}"),
+            role: "working".into(),
+            host: "ssh box".into(),
+        };
         let roots = vec![files::Root { info, path, host: Box::new(files::Remote { exec: HereSh }) }];
         let cache = Cache::default();
         let r = serve_file(&roots, "/0/clip.webm", Some("bytes=90-"), &cache);
-        assert_eq!((r.status, r.body.clone(), r.header("content-type")), (206, (90..100u8).collect::<Vec<_>>(), Some("video/webm")));
+        assert_eq!(
+            (r.status, r.body.clone(), r.header("content-type")),
+            (206, (90..100u8).collect::<Vec<_>>(), Some("video/webm"))
+        );
         // The next range comes from memory: the file is gone from the other computer, and it still answers.
         std::fs::remove_file(tmp.path().join("clip.webm")).unwrap();
         assert_eq!(serve_file(&roots, "/0/clip.webm", Some("bytes=0-9"), &cache).body, (0..10u8).collect::<Vec<_>>());

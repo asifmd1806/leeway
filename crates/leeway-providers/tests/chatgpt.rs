@@ -27,7 +27,10 @@ fn b64url(b: &[u8]) -> String {
 
 /// A throwaway RSA key (PEM) and its public modulus, made with openssl.
 fn key() -> Option<(String, Vec<u8>)> {
-    let out = std::process::Command::new("openssl").args(["genpkey", "-algorithm", "RSA", "-pkeyopt", "rsa_keygen_bits:2048"]).output().ok()?;
+    let out = std::process::Command::new("openssl")
+        .args(["genpkey", "-algorithm", "RSA", "-pkeyopt", "rsa_keygen_bits:2048"])
+        .output()
+        .ok()?;
     let pem = String::from_utf8(out.stdout).ok()?;
     let mut child = std::process::Command::new("openssl")
         .args(["rsa", "-noout", "-modulus"])
@@ -75,29 +78,50 @@ fn stand_in(pem: String, n: Vec<u8>) -> (String, Arc<Mutex<Shared>>) {
             g.requests.push((line.clone(), auth.clone(), body.clone()));
             let now = cloud::now_secs();
             let (status, ctype, out) = match path.as_str() {
-                "/.well-known/openid-configuration" => {
-                    (200, "application/json", json!({"jwks_uri": format!("{b}/jwks"), "revocation_endpoint": format!("{b}/revoke")}).to_string())
-                }
-                "/jwks" => (200, "application/json", json!({"keys": [{"kty": "RSA", "kid": "k1", "n": b64url(&n), "e": "AQAB"}]}).to_string()),
+                "/.well-known/openid-configuration" => (
+                    200,
+                    "application/json",
+                    json!({"jwks_uri": format!("{b}/jwks"), "revocation_endpoint": format!("{b}/revoke")}).to_string(),
+                ),
+                "/jwks" => (
+                    200,
+                    "application/json",
+                    json!({"keys": [{"kty": "RSA", "kid": "k1", "n": b64url(&n), "e": "AQAB"}]}).to_string(),
+                ),
                 "/api/accounts/oauth/token" if body.contains("grant_type=authorization_code") => {
-                    assert!(body.contains("client_id=oaiapp_test") && body.contains("code=the-code") && body.contains("code_verifier="));
+                    assert!(
+                        body.contains("client_id=oaiapp_test")
+                            && body.contains("code=the-code")
+                            && body.contains("code_verifier=")
+                    );
                     let claims = json!({"iss": b, "aud": "oaiapp_test", "sub": "user-1", "email": "a@example.com",
                         "exp": now + 3600, "iat": now, "nonce": g.nonce});
                     let id = cloud::rs256_jwt(&claims, &pem, Some("k1")).unwrap();
-                    (200, "application/json", json!({"access_token": "at-1", "refresh_token": "rt-1", "id_token": id,
-                        "token_type": "Bearer", "expires_in": 3600, "scope": chatgpt::SCOPE}).to_string())
+                    (
+                        200,
+                        "application/json",
+                        json!({"access_token": "at-1", "refresh_token": "rt-1", "id_token": id,
+                        "token_type": "Bearer", "expires_in": 3600, "scope": chatgpt::SCOPE})
+                        .to_string(),
+                    )
                 }
                 "/api/accounts/oauth/token" => {
                     assert!(body.contains("grant_type=refresh_token") && body.contains("client_id=oaiapp_test"));
                     g.refreshes += 1;
                     let n = g.refreshes + 1;
-                    (200, "application/json", json!({"access_token": format!("at-{n}"), "refresh_token": format!("rt-{n}"),
-                        "token_type": "Bearer", "expires_in": 3600}).to_string())
+                    (
+                        200,
+                        "application/json",
+                        json!({"access_token": format!("at-{n}"), "refresh_token": format!("rt-{n}"),
+                        "token_type": "Bearer", "expires_in": 3600})
+                        .to_string(),
+                    )
                 }
                 "/v1/responses" if g.limit_next => (
                     429,
                     "application/json",
-                    json!({"error": {"code": "subscription_sharing_usage_limit_exceeded", "message": "limit"}}).to_string(),
+                    json!({"error": {"code": "subscription_sharing_usage_limit_exceeded", "message": "limit"}})
+                        .to_string(),
                 ),
                 "/v1/responses" => (
                     200,
@@ -114,7 +138,10 @@ fn stand_in(pem: String, n: Vec<u8>) -> (String, Arc<Mutex<Shared>>) {
                 _ => (404, "text/plain", String::new()),
             };
             drop(g);
-            let head = format!("HTTP/1.1 {status} X\r\nContent-Type: {ctype}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n", out.len());
+            let head = format!(
+                "HTTP/1.1 {status} X\r\nContent-Type: {ctype}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+                out.len()
+            );
             let _ = s.write_all(head.as_bytes());
             let _ = s.write_all(out.as_bytes());
         }
@@ -147,7 +174,10 @@ fn sign_in_renew_use_and_sign_out() {
         std::thread::spawn(move || ureq::get(&back).call().unwrap().into_string().unwrap());
     };
     let a = chatgpt::login(&ep, &path, None, false, &browser, Duration::from_secs(20)).unwrap();
-    assert_eq!((a.client_id.as_str(), a.sub.as_str(), a.email.as_deref()), ("oaiapp_test", "user-1", Some("a@example.com")));
+    assert_eq!(
+        (a.client_id.as_str(), a.sub.as_str(), a.email.as_deref()),
+        ("oaiapp_test", "user-1", Some("a@example.com"))
+    );
     let store = Store::load(&path).unwrap();
     assert!(store.host_id.starts_with("urn:uuid:"));
     assert_eq!(store.active().unwrap().refresh_token, "rt-1");

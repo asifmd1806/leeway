@@ -7,7 +7,12 @@ impl Backend {
     pub fn start_scheduler(&self, kind: &str) {
         self.scheduler_as(kind).start();
         // This program is the app: it carries work between bots on different computers.
-        crate::bot_post::start(self.hosts.clone(), self.on_host.clone(), self.registry.clone(), self.pool.thread_host());
+        crate::bot_post::start(
+            self.hosts.clone(),
+            self.on_host.clone(),
+            self.registry.clone(),
+            self.pool.thread_host(),
+        );
     }
 
     /// This program's scheduler, made as `kind` the first time; it reaches SSH hosts through the app's connections.
@@ -33,7 +38,12 @@ impl Backend {
         let projects = Projects::load(&project::default_path()).map_err(err)?;
         let chats = crate::recommend::recent_chats(&Session::root(), &projects, project);
         if chats.is_empty() {
-            return Err(if project.is_some() { "This project has no chats to recommend from yet." } else { "There are no chats to recommend from yet." }.into());
+            return Err(if project.is_some() {
+                "This project has no chats to recommend from yet."
+            } else {
+                "There are no chats to recommend from yet."
+            }
+            .into());
         }
         let existing = Schedules::load(&sched::default_path()).map_err(|e| format!("{e:#}"))?.schedules;
         let s = DesktopSettings::load(&home());
@@ -42,7 +52,9 @@ impl Backend {
         let probe = (self.registry)(&cfg, &cwd, Use::Probe).map_err(err)?;
         let ask = |cfg: &Config| -> Res<Option<crate::recommend::Suggestion>> {
             let provider = probe.provider(cfg).map_err(|e| format!("{e:#}"))?;
-            crate::recommend::recommend(provider.as_ref(), cfg, &chats, &projects, &existing).map(|(s, _)| s).map_err(|e| e.to_string())
+            crate::recommend::recommend(provider.as_ref(), cfg, &chats, &projects, &existing)
+                .map(|(s, _)| s)
+                .map_err(|e| e.to_string())
         };
         // The cheapest selected model first; the usual one if there is none or it fails.
         let fast = leeway_core::suggest::choose(&cfg, &probe).map(|c| leeway_core::catalog::subagent_config(&cfg, &c));
@@ -60,9 +72,17 @@ impl Backend {
         let path = sched::default_path();
         let e = |e: anyhow::Error| format!("{e:#}");
         let key = || -> Res<String> {
-            args.get("key").and_then(Value::as_str).map(str::trim).filter(|v| !v.is_empty()).map(str::to_string).ok_or_else(|| format!("{action} needs key"))
+            args.get("key")
+                .and_then(Value::as_str)
+                .map(str::trim)
+                .filter(|v| !v.is_empty())
+                .map(str::to_string)
+                .ok_or_else(|| format!("{action} needs key"))
         };
-        let draft = || -> Res<sched::Draft> { serde_json::from_value(args.get("draft").cloned().unwrap_or(json!({}))).map_err(|e| format!("bad schedule: {e}")) };
+        let draft = || -> Res<sched::Draft> {
+            serde_json::from_value(args.get("draft").cloned().unwrap_or(json!({})))
+                .map_err(|e| format!("bad schedule: {e}"))
+        };
         let row = |s: &sched::Schedule| serde_json::to_value(ScheduleRow::of(s)).map_err(err);
         let changed = |v: Res<Value>| {
             if v.is_ok() {
@@ -75,15 +95,26 @@ impl Backend {
                 let all = Schedules::load(&path).map_err(e)?;
                 let rows: Vec<ScheduleRow> = all.schedules.iter().map(ScheduleRow::of).collect();
                 let runners: Vec<&sched::Runner> = all.live_runners();
-                Ok(json!({"schedules": rows, "runners": runners, "timezone": sched::system_timezone(), "now": leeway_core::util::now()}))
+                Ok(
+                    json!({"schedules": rows, "runners": runners, "timezone": sched::system_timezone(), "now": leeway_core::util::now()}),
+                )
             }
-            "create" => changed(row(&Schedules::update(&path, |all| all.create(draft().map_err(anyhow::Error::msg)?)).map_err(e)?)),
-            "edit" => changed(row(&Schedules::update(&path, |all| all.edit(&key().map_err(anyhow::Error::msg)?, draft().map_err(anyhow::Error::msg)?)).map_err(e)?)),
+            "create" => changed(row(
+                &Schedules::update(&path, |all| all.create(draft().map_err(anyhow::Error::msg)?)).map_err(e)?
+            )),
+            "edit" => changed(row(&Schedules::update(&path, |all| {
+                all.edit(&key().map_err(anyhow::Error::msg)?, draft().map_err(anyhow::Error::msg)?)
+            })
+            .map_err(e)?)),
             "pause" | "resume" => {
                 let d = sched::Draft { paused: Some(action == "pause"), ..sched::Draft::default() };
-                changed(row(&Schedules::update(&path, |all| all.edit(&key().map_err(anyhow::Error::msg)?, d)).map_err(e)?))
+                changed(row(
+                    &Schedules::update(&path, |all| all.edit(&key().map_err(anyhow::Error::msg)?, d)).map_err(e)?
+                ))
             }
-            "remove" => changed(row(&Schedules::update(&path, |all| all.remove(&key().map_err(anyhow::Error::msg)?)).map_err(e)?)),
+            "remove" => changed(row(
+                &Schedules::update(&path, |all| all.remove(&key().map_err(anyhow::Error::msg)?)).map_err(e)?
+            )),
             "run_now" => changed(Ok(json!({"run": self.scheduler().run_now(&key()?).map_err(e)?}))),
             "stop" => {
                 let run = args.get("run").and_then(Value::as_str).ok_or("stop needs run")?;
@@ -97,7 +128,8 @@ impl Backend {
                 changed(Ok(json!({})))
             }
             "preview" => {
-                let when: sched::Recurrence = serde_json::from_value(args.get("when").cloned().unwrap_or(Value::Null)).map_err(|e| format!("bad recurrence: {e}"))?;
+                let when: sched::Recurrence = serde_json::from_value(args.get("when").cloned().unwrap_or(Value::Null))
+                    .map_err(|e| format!("bad recurrence: {e}"))?;
                 let when = when.normalized().map_err(e)?;
                 let tz = jiff::tz::TimeZone::system();
                 let ends = match args.get("ends").and_then(Value::as_str).map(str::trim).filter(|t| !t.is_empty()) {

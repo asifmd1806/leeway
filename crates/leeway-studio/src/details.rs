@@ -31,7 +31,11 @@ pub fn details(path: &Path) -> Details {
     static KEPT: Mutex<Option<Kept>> = Mutex::new(None);
     let stamp = std::fs::metadata(path).ok().map(|m| (m.len(), m.modified().ok()));
     if let Some((len, modified)) = stamp {
-        if let Some((_, _, d)) = KEPT.lock().ok().and_then(|k| k.as_ref()?.get(path).filter(|(l, m, _)| *l == len && *m == modified).cloned()) {
+        if let Some((_, _, d)) = KEPT
+            .lock()
+            .ok()
+            .and_then(|k| k.as_ref()?.get(path).filter(|(l, m, _)| *l == len && *m == modified).cloned())
+        {
             return d;
         }
     }
@@ -51,9 +55,15 @@ fn read(path: &Path) -> Result<Details, String> {
     let streams = demux.streams().to_vec();
     let picture = streams.iter().find(|s| s.params().size().is_some());
     let sound = streams.iter().find(|s| s.params().sample_rate().is_some_and(|r| r > 0));
-    let mut out = Details { video: picture.map(|s| name(s.params().codec())), audio: sound.map(|s| name(s.params().codec())), fps: None };
+    let mut out = Details {
+        video: picture.map(|s| name(s.params().codec())),
+        audio: sound.map(|s| name(s.params().codec())),
+        fps: None,
+    };
     // A still has one picture and no rate.
-    let still = picture.is_some_and(|s| matches!(s.params().codec(), StreamCodec::Known(CodecId::Jpeg | CodecId::Png | CodecId::Webp | CodecId::Gif)));
+    let still = picture.is_some_and(|s| {
+        matches!(s.params().codec(), StreamCodec::Known(CodecId::Jpeg | CodecId::Png | CodecId::Webp | CodecId::Gif))
+    });
     if let (Some(stream), false) = (picture, still) {
         let track = stream.id().get();
         let ticks = stream.timescale().ticks_per_second();
@@ -90,7 +100,20 @@ pub(crate) fn rate(times: &mut [i64], ticks: u32) -> Option<f64> {
     if !fps.is_finite() || fps <= 0.0 || fps > 1_000.0 {
         return None;
     }
-    const USUAL: [f64; 12] = [24_000.0 / 1_001.0, 24.0, 25.0, 30_000.0 / 1_001.0, 30.0, 48.0, 50.0, 60_000.0 / 1_001.0, 60.0, 100.0, 120_000.0 / 1_001.0, 120.0];
+    const USUAL: [f64; 12] = [
+        24_000.0 / 1_001.0,
+        24.0,
+        25.0,
+        30_000.0 / 1_001.0,
+        30.0,
+        48.0,
+        50.0,
+        60_000.0 / 1_001.0,
+        60.0,
+        100.0,
+        120_000.0 / 1_001.0,
+        120.0,
+    ];
     let nearest = USUAL.iter().copied().min_by(|a, b| (fps - a).abs().total_cmp(&(fps - b).abs())).unwrap_or(fps);
     Some(if (fps - nearest).abs() / nearest < 0.0004 { nearest } else { fps })
 }
@@ -101,7 +124,11 @@ fn name(codec: &StreamCodec) -> String {
         StreamCodec::Known(id) => *id,
         StreamCodec::Unknown(u) => {
             let tag = String::from_utf8_lossy(u.tag()).trim().trim_matches('\0').to_owned();
-            return if !tag.is_empty() && tag.chars().all(|c| c.is_ascii_graphic() || c == ' ') { tag } else { "Unknown".into() };
+            return if !tag.is_empty() && tag.chars().all(|c| c.is_ascii_graphic() || c == ' ') {
+                tag
+            } else {
+                "Unknown".into()
+            };
         }
     };
     match id {

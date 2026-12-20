@@ -27,7 +27,11 @@ fn serve(seen: Arc<Mutex<Vec<String>>>) -> String {
                 if let Some(end) = text.find("\r\n\r\n") {
                     let len = text[..end]
                         .lines()
-                        .find_map(|l| l.to_ascii_lowercase().strip_prefix("content-length:").map(|v| v.trim().parse::<usize>().unwrap_or(0)))
+                        .find_map(|l| {
+                            l.to_ascii_lowercase()
+                                .strip_prefix("content-length:")
+                                .map(|v| v.trim().parse::<usize>().unwrap_or(0))
+                        })
                         .unwrap_or(0);
                     if req.len() >= end + 4 + len {
                         break;
@@ -37,7 +41,10 @@ fn serve(seen: Arc<Mutex<Vec<String>>>) -> String {
             let text = String::from_utf8_lossy(&req).to_string();
             let body = text.split_once("\r\n\r\n").map(|(_, b)| b.to_string()).unwrap_or_default();
             seen.lock().unwrap().push(body.clone());
-            let model = serde_json::from_str::<Value>(&body).ok().and_then(|v| v["model"].as_str().map(str::to_string)).unwrap_or_default();
+            let model = serde_json::from_str::<Value>(&body)
+                .ok()
+                .and_then(|v| v["model"].as_str().map(str::to_string))
+                .unwrap_or_default();
             let (status, answer) = if model == "good-1" {
                 (
                     "200 OK",
@@ -68,7 +75,11 @@ fn a_model_answers_before_it_joins_the_picker() {
     let base = serve(seen.clone());
 
     let sink: Sink = Arc::new(|_| {});
-    let backend = Backend::new(leeway_app::standard_registry(Vec::new), vec![PluginInfo { name: "none".into(), description: String::new() }], sink);
+    let backend = Backend::new(
+        leeway_app::standard_registry(Vec::new),
+        vec![PluginInfo { name: "none".into(), description: String::new() }],
+        sink,
+    );
     let call = |cmd: &str, args: Value| backend.call(cmd, args);
     let entry = json!({"type": "openai-chat", "label": "Acme", "api_base": base, "list_models": false, "models": {"good-1": {}, "gone-2": {}}});
     call("save_provider", json!({"name": "acme", "entry": entry, "key": "k-1"})).unwrap();
@@ -88,6 +99,8 @@ fn a_model_answers_before_it_joins_the_picker() {
     // One request each: a failed check isn't retried.
     assert_eq!(seen.lock().unwrap().len(), 2);
 
-    assert!(call("check_model", json!({"provider": "nowhere", "model": "x"})).unwrap_err().contains("unknown provider"));
+    assert!(call("check_model", json!({"provider": "nowhere", "model": "x"}))
+        .unwrap_err()
+        .contains("unknown provider"));
     assert_eq!(call("check_model", json!({"provider": "acme", "model": " "})).unwrap()["ok"], false);
 }

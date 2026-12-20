@@ -73,7 +73,8 @@ fn hook(dir: &Path, name: &str, out: &str) -> String {
     use std::os::unix::fs::PermissionsExt;
     let p = dir.join(format!("{name}.sh"));
     let keep = dir.join(format!("{name}.in"));
-    let body = format!("#!/bin/sh\ntr -d '\\n' >> '{}'\necho >> '{}'\nprintf '%s' '{out}'\n", keep.display(), keep.display());
+    let body =
+        format!("#!/bin/sh\ntr -d '\\n' >> '{}'\necho >> '{}'\nprintf '%s' '{out}'\n", keep.display(), keep.display());
     std::fs::write(&p, body).unwrap();
     std::fs::set_permissions(&p, std::fs::Permissions::from_mode(0o755)).unwrap();
     p.display().to_string()
@@ -95,7 +96,14 @@ fn config(extra: Value, hooks: &Value) -> Config {
     Config::layered(&[base]).unwrap()
 }
 
-fn session_with(dir: &Path, extra: Value, hooks: Value, gate: Option<Arc<TestGate>>, script: Script, reg_extra: impl FnOnce(&mut Registry)) -> Run {
+fn session_with(
+    dir: &Path,
+    extra: Value,
+    hooks: Value,
+    gate: Option<Arc<TestGate>>,
+    script: Script,
+    reg_extra: impl FnOnce(&mut Registry),
+) -> Run {
     std::env::set_var("LEEWAY_HOME", dir.join("home"));
     let work = dir.join("work");
     std::fs::create_dir_all(&work).unwrap();
@@ -188,7 +196,10 @@ fn subagent_start_and_stop_run_for_a_subagent_and_its_tool_hooks_name_it() {
         None,
         vec![call("c1", "subagent", json!({"task": "Find it."})), reply("Done.")],
         move |reg| {
-            reg.add_provider("main", Arc::new(move |_: &Config| -> anyhow::Result<Box<dyn Provider>> { Ok(Box::new(c.clone())) }));
+            reg.add_provider(
+                "main",
+                Arc::new(move |_: &Config| -> anyhow::Result<Box<dyn Provider>> { Ok(Box::new(c.clone())) }),
+            );
         },
     );
     let parent_session = r.agent.session.dir.clone();
@@ -229,7 +240,10 @@ fn subagent_stop_can_keep_the_subagent_going() {
     let p = tmp.path().join("once.sh");
     std::fs::write(
         &p,
-        format!("#!/bin/sh\ncat >/dev/null\n[ -e '{m}' ] && exit 0\ntouch '{m}'\nprintf '%s' '{body}'\n", m = marker.display()),
+        format!(
+            "#!/bin/sh\ncat >/dev/null\n[ -e '{m}' ] && exit 0\ntouch '{m}'\nprintf '%s' '{body}'\n",
+            m = marker.display()
+        ),
     )
     .unwrap();
     use std::os::unix::fs::PermissionsExt;
@@ -243,7 +257,10 @@ fn subagent_stop_can_keep_the_subagent_going() {
         None,
         vec![call("c1", "subagent", json!({"task": "Find it."})), reply("Done.")],
         move |reg| {
-            reg.add_provider("main", Arc::new(move |_: &Config| -> anyhow::Result<Box<dyn Provider>> { Ok(Box::new(c.clone())) }));
+            reg.add_provider(
+                "main",
+                Arc::new(move |_: &Config| -> anyhow::Result<Box<dyn Provider>> { Ok(Box::new(c.clone())) }),
+            );
         },
     );
     r.agent.run("Find it").unwrap();
@@ -325,12 +342,17 @@ fn a_plain_deny_tells_the_model_why() {
 #[test]
 fn permission_denied_runs_for_a_flagged_call_and_can_offer_a_retry() {
     let tmp = tempfile::tempdir().unwrap();
-    let retry = hook(tmp.path(), "denied", r#"{"hookSpecificOutput":{"hookEventName":"PermissionDenied","retry":true}}"#);
+    let retry =
+        hook(tmp.path(), "denied", r#"{"hookSpecificOutput":{"hookEventName":"PermissionDenied","retry":true}}"#);
     let mut r = session(
         tmp.path(),
         hooks(vec![on("PermissionDenied", Some("Bash"), &retry)]),
         Some(gate(Mode::Auto, false)),
-        vec![call("c1", "bash", json!({"command": "python3 -c 'print(2)'"})), reply("ASK: wipes the database"), reply("ok")],
+        vec![
+            call("c1", "bash", json!({"command": "python3 -c 'print(2)'"})),
+            reply("ASK: wipes the database"),
+            reply("ok"),
+        ],
     );
     r.agent.run("go").unwrap();
     let input = &r.sent("denied")[0];
@@ -386,7 +408,10 @@ fn interrupt_runs_when_a_hook_or_the_person_stops_the_turn() {
     );
     assert_eq!(r.agent.run("go").unwrap().0, RunStatus::StoppedByHook);
     let input = &r.sent("interrupt")[0];
-    assert_eq!((input["source"].as_str(), input["reason"].as_str(), input["via"].as_str()), (Some("system"), Some("other"), Some("client")));
+    assert_eq!(
+        (input["source"].as_str(), input["reason"].as_str(), input["via"].as_str()),
+        (Some("system"), Some("other"), Some("client"))
+    );
 
     let tmp = tempfile::tempdir().unwrap();
     let interrupt = hook(tmp.path(), "interrupt", "");
@@ -481,7 +506,8 @@ fn post_model_switch_context_reaches_the_new_model() {
     let pre = hook(tmp.path(), "pre", "");
     let post = hook(tmp.path(), "post", "The new model should keep answers short.");
     let h = hooks(vec![on("PreModelSwitch", None, &pre), on("PostModelSwitch", None, &post)]);
-    let mut r = session_with(tmp.path(), json!({"model": "a"}), h.clone(), None, vec![reply("hi"), reply("ok")], |_| {});
+    let mut r =
+        session_with(tmp.path(), json!({"model": "a"}), h.clone(), None, vec![reply("hi"), reply("ok")], |_| {});
     r.agent.submit("hello", vec![]).unwrap();
     switch_to(&mut r, "b", &h).unwrap();
     assert_eq!(r.agent.config.model, "b");

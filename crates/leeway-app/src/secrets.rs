@@ -47,9 +47,7 @@ pub fn set_password(host: &str, password: Option<&str>) -> Result<(), String> {
     {
         let e = entry(host)?;
         match password {
-            Some(p) => e
-                .set_password(p)
-                .map_err(|e| format!("the system keyring: {e}")),
+            Some(p) => e.set_password(p).map_err(|e| format!("the system keyring: {e}")),
             None => match e.delete_credential() {
                 Ok(()) | Err(keyring::Error::NoEntry) => Ok(()),
                 Err(e) => Err(format!("the system keyring: {e}")),
@@ -78,9 +76,7 @@ pub fn asks_for_password(prompt: &str) -> bool {
 /// The host a prompt names (`me@box's password:`, `(me@box) Password:`), if it names one.
 fn prompt_host(prompt: &str) -> Option<&str> {
     let (_, rest) = prompt.rsplit_once('@')?;
-    let end = rest
-        .find(|c: char| c == '\'' || c == ')' || c == ':' || c.is_whitespace())
-        .unwrap_or(rest.len());
+    let end = rest.find(|c: char| c == '\'' || c == ')' || c == ':' || c.is_whitespace()).unwrap_or(rest.len());
     Some(&rest[..end]).filter(|h| !h.is_empty())
 }
 
@@ -103,10 +99,7 @@ pub fn askpass_if_asked() {
     let host = host.to_string_lossy().to_string();
     let address = leeway_host::hosts::HostsFile::load()
         .ok()
-        .and_then(|f| {
-            f.get(&host)
-                .map(|e| e.hostname.clone().unwrap_or_else(|| e.name.clone()))
-        })
+        .and_then(|f| f.get(&host).map(|e| e.hostname.clone().unwrap_or_else(|| e.name.clone())))
         .unwrap_or_else(|| host.clone());
     if may_answer(&prompt, &address) {
         if let Ok(Some(p)) = password(&host) {
@@ -125,12 +118,8 @@ mod tests {
     fn only_password_prompts_are_answered() {
         assert!(asks_for_password("me@box's password: "));
         assert!(asks_for_password("Password:"));
-        assert!(!asks_for_password(
-            "Enter passphrase for key '/home/me/.ssh/id_ed25519': "
-        ));
-        assert!(!asks_for_password(
-            "Are you sure you want to continue connecting (yes/no/[fingerprint])?"
-        ));
+        assert!(!asks_for_password("Enter passphrase for key '/home/me/.ssh/id_ed25519': "));
+        assert!(!asks_for_password("Are you sure you want to continue connecting (yes/no/[fingerprint])?"));
         assert!(!asks_for_password("Verification code: "));
     }
 

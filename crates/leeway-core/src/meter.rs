@@ -330,7 +330,12 @@ mod tests {
         let mut m = Meter { cost_known: true, ..Default::default() };
         // 1M input of which 800k read from the cache and 100k written to it: 100k fresh × $4 + 800k × $0.20 +
         // 100k × $5 = $0.40 + $0.16 + $0.50.
-        let u = Usage { input_tokens: 1_000_000, cached_tokens: 800_000, cache_write_tokens: 100_000, ..Default::default() };
+        let u = Usage {
+            input_tokens: 1_000_000,
+            cached_tokens: 800_000,
+            cache_write_tokens: 100_000,
+            ..Default::default()
+        };
         assert!((m.account(&u, Some(&p)).unwrap() - 1.06).abs() < 1e-9);
         // The API's own figure is used over the price.
         let u = Usage { input_tokens: 1_000_000, cost_usd: Some(0.25), ..Default::default() };
@@ -351,17 +356,36 @@ mod tests {
     fn spending_is_kept_by_model() {
         let p = builtin_pricing("claude-opus-5-5").unwrap();
         let mut m = Meter { cost_known: true, ..Default::default() };
-        let u = Usage { input_tokens: 100, cached_tokens: 40, cache_write_tokens: 10, output_tokens: 7, cost_usd: Some(0.5) };
+        let u = Usage {
+            input_tokens: 100,
+            cached_tokens: 40,
+            cache_write_tokens: 10,
+            output_tokens: 7,
+            cost_usd: Some(0.5),
+        };
         m.charge_on(kind::TURNS, "big", &u, Some(&p));
         m.charge_on(kind::TITLES, "big", &Usage { output_tokens: 3, cost_usd: Some(0.1), ..Default::default() }, None);
-        m.charge_on(kind::SUGGESTIONS, "fast", &Usage { input_tokens: 5, cost_usd: Some(0.2), ..Default::default() }, None);
+        m.charge_on(
+            kind::SUGGESTIONS,
+            "fast",
+            &Usage { input_tokens: 5, cost_usd: Some(0.2), ..Default::default() },
+            None,
+        );
         let big = &m.models["big"];
-        assert_eq!((big.calls, big.input_tokens, big.cached_tokens, big.cache_write_tokens, big.output_tokens), (2, 100, 40, 10, 10));
+        assert_eq!(
+            (big.calls, big.input_tokens, big.cached_tokens, big.cache_write_tokens, big.output_tokens),
+            (2, 100, 40, 10, 10)
+        );
         assert!((big.cost_usd - 0.6).abs() < 1e-9 && (big.parts[kind::TITLES] - 0.1).abs() < 1e-9);
         assert_eq!(m.models["fast"].input_tokens, 5);
         // A subagent's models come in under "subagents".
         let mut child = Meter { cost_known: true, ..Default::default() };
-        child.charge_on(kind::TURNS, "fast", &Usage { output_tokens: 2, cost_usd: Some(0.3), ..Default::default() }, None);
+        child.charge_on(
+            kind::TURNS,
+            "fast",
+            &Usage { output_tokens: 2, cost_usd: Some(0.3), ..Default::default() },
+            None,
+        );
         m.add_subagent(&child);
         let fast = &m.models["fast"];
         assert_eq!((fast.calls, fast.output_tokens), (2, 2));

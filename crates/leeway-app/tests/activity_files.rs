@@ -27,7 +27,10 @@ fn saves_memory_and_instruction_files_and_nothing_else() {
     let registry: BaseRegistry = Arc::new(move |config, cwd, _| {
         let mut r = Registry::core(config, cwd);
         let m = model.clone();
-        r.add_provider("scripted", Arc::new(move |_: &leeway_core::Config| Ok(Box::new(m.clone()) as Box<dyn Provider>)));
+        r.add_provider(
+            "scripted",
+            Arc::new(move |_: &leeway_core::Config| Ok(Box::new(m.clone()) as Box<dyn Provider>)),
+        );
         Ok(r)
     });
     let (tx, rx) = mpsc::channel::<Value>();
@@ -63,11 +66,19 @@ fn saves_memory_and_instruction_files_and_nothing_else() {
     assert!(!home.join("memory/new.md").exists());
 
     // An instruction file the session was sent, by the path the report names.
-    let agents = a["instructions"].as_array().unwrap().iter().find_map(|f| f["path"].as_str().filter(|p| p.ends_with("AGENTS.md"))).expect("AGENTS.md was sent").to_string();
+    let agents = a["instructions"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find_map(|f| f["path"].as_str().filter(|p| p.ends_with("AGENTS.md")))
+        .expect("AGENTS.md was sent")
+        .to_string();
     b.call("save_activity_file", json!({"path": agents, "text": "Be very brief.\n"})).unwrap();
     assert_eq!(std::fs::read_to_string(work.join("AGENTS.md")).unwrap(), "Be very brief.\n");
     // Any other file is refused.
-    let refused = b.call("save_activity_file", json!({"path": work.join("other.md").display().to_string(), "text": "x"})).unwrap_err();
+    let refused = b
+        .call("save_activity_file", json!({"path": work.join("other.md").display().to_string(), "text": "x"}))
+        .unwrap_err();
     assert!(refused.contains("not one of this session's instruction files"), "{refused}");
     assert_eq!(std::fs::read_to_string(work.join("other.md")).unwrap(), "untouched");
 }

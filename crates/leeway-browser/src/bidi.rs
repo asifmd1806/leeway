@@ -122,18 +122,21 @@ pub fn connect(port: u16) -> anyhow::Result<(BridgeSender, BridgeReceiver)> {
     let bridge = Arc::new(Bridge::new(out_tx));
     let b1 = bridge.clone();
     let b2 = bridge.clone();
-    let conn = Conn::start(Box::new(tx), Box::new(rx), Box::new(move |ev| b1.on_event(ev)), Box::new(move || b2.closed()));
+    let conn =
+        Conn::start(Box::new(tx), Box::new(rx), Box::new(move |ev| b1.on_event(ev)), Box::new(move || b2.closed()));
     let _ = bridge.bidi.set(conn.clone());
     let session = conn
         .call(None, "session.new", json!({"capabilities": {"alwaysMatch": {"acceptInsecureCerts": false, "unhandledPromptBehavior": {"default": "ignore"}}}}))
         .map_err(|e| anyhow::anyhow!("Firefox didn't start a session: {e}"))?;
     let _ = bridge.version.set(session["capabilities"]["browserVersion"].as_str().unwrap_or("").to_string());
-    conn.call(None, "session.subscribe", json!({"events": EVENTS})).map_err(|e| anyhow::anyhow!("Firefox didn't take the events: {e}"))?;
+    conn.call(None, "session.subscribe", json!({"events": EVENTS}))
+        .map_err(|e| anyhow::anyhow!("Firefox didn't take the events: {e}"))?;
     for ev in OPTIONAL_EVENTS {
         let _ = conn.call(None, "session.subscribe", json!({"events": [ev]}));
     }
     // The site list: no request goes without Leeway's answer.
-    conn.call(None, "network.addIntercept", json!({"phases": ["beforeRequestSent"]})).map_err(|e| anyhow::anyhow!("Firefox can't hold requests to the site list: {e}"))?;
+    conn.call(None, "network.addIntercept", json!({"phases": ["beforeRequestSent"]}))
+        .map_err(|e| anyhow::anyhow!("Firefox can't hold requests to the site list: {e}"))?;
     Ok((BridgeSender(bridge), BridgeReceiver(out_rx)))
 }
 
@@ -219,7 +222,11 @@ impl Bridge {
 
     fn shared_of(&self, node: &Value) -> Result<String, String> {
         let n = node.as_i64().ok_or("no element given")?;
-        self.st().nodes.get(&n).cloned().ok_or_else(|| "That element is gone from the page; read it again with browser_snapshot.".to_string())
+        self.st()
+            .nodes
+            .get(&n)
+            .cloned()
+            .ok_or_else(|| "That element is gone from the page; read it again with browser_snapshot.".to_string())
     }
 
     // ---- scripts -------------------------------------------------------------------------------------------------
@@ -242,7 +249,14 @@ impl Bridge {
     }
 
     /// Call `function` in the page with `this` set to the element `shared` (or nothing) and plain `args`.
-    fn call_function(&self, context: &str, function: &str, this: Option<&str>, args: &[Value], dom_depth: Option<u32>) -> Result<Value, String> {
+    fn call_function(
+        &self,
+        context: &str,
+        function: &str,
+        this: Option<&str>,
+        args: &[Value],
+        dom_depth: Option<u32>,
+    ) -> Result<Value, String> {
         let mut p = json!({
             "functionDeclaration": function,
             "target": {"context": context},
@@ -277,11 +291,24 @@ impl Bridge {
         let ctx = || session.map(str::to_string).ok_or_else(|| format!("{method} needs a tab"));
         match method {
             // Set up as Chrome needs it; Firefox's session has it all from the start.
-            "Target.setDiscoverTargets" | "Target.setAutoAttach" | "Target.detachFromTarget" | "Runtime.runIfWaitingForDebugger" | "Fetch.enable" | "Page.enable" | "Runtime.enable" | "Log.enable"
-            | "Network.enable" | "Page.setInterceptFileChooserDialog" | "Emulation.setScrollbarsHidden" | "Emulation.setFocusEmulationEnabled" | "Emulation.setTouchEmulationEnabled"
+            "Target.setDiscoverTargets"
+            | "Target.setAutoAttach"
+            | "Target.detachFromTarget"
+            | "Runtime.runIfWaitingForDebugger"
+            | "Fetch.enable"
+            | "Page.enable"
+            | "Runtime.enable"
+            | "Log.enable"
+            | "Network.enable"
+            | "Page.setInterceptFileChooserDialog"
+            | "Emulation.setScrollbarsHidden"
+            | "Emulation.setFocusEmulationEnabled"
+            | "Emulation.setTouchEmulationEnabled"
             | "Page.screencastFrameAck" => Ok(json!({})),
 
-            "Browser.getVersion" => Ok(json!({"product": format!("Firefox/{}", self.version.get().map(String::as_str).unwrap_or(""))})),
+            "Browser.getVersion" => {
+                Ok(json!({"product": format!("Firefox/{}", self.version.get().map(String::as_str).unwrap_or(""))}))
+            }
             "Browser.close" => {
                 let _ = self.call_timeout("browser.close", json!({}), Duration::from_secs(3));
                 Ok(json!({}))
@@ -290,7 +317,10 @@ impl Bridge {
                 let dir = p["downloadPath"].as_str().map(PathBuf::from);
                 if let Some(d) = &dir {
                     // Newer Firefox takes the folder here; older ones have it from the profile (see `firefox`).
-                    let _ = self.call("browser.setDownloadBehavior", json!({"downloadBehavior": {"type": "allowed", "destinationFolder": d.display().to_string()}}));
+                    let _ = self.call(
+                        "browser.setDownloadBehavior",
+                        json!({"downloadBehavior": {"type": "allowed", "destinationFolder": d.display().to_string()}}),
+                    );
                 }
                 self.st().downloads_dir = dir;
                 Ok(json!({}))
@@ -299,7 +329,12 @@ impl Bridge {
 
             "Target.getTargets" => {
                 let tree = self.call("browsingContext.getTree", json!({"maxDepth": 0}))?;
-                let infos: Vec<Value> = tree["contexts"].as_array().into_iter().flatten().map(|c| json!({"type": "page", "targetId": c["context"], "url": c["url"], "title": ""})).collect();
+                let infos: Vec<Value> = tree["contexts"]
+                    .as_array()
+                    .into_iter()
+                    .flatten()
+                    .map(|c| json!({"type": "page", "targetId": c["context"], "url": c["url"], "title": ""}))
+                    .collect();
                 Ok(json!({"targetInfos": infos}))
             }
             "Target.createTarget" => {
@@ -320,7 +355,9 @@ impl Bridge {
             "Target.getTargetInfo" => {
                 let context = p["targetId"].as_str().ok_or("which tab?")?;
                 let url = self.url_of(context)?;
-                Ok(json!({"targetInfo": {"type": "page", "targetId": context, "url": url, "title": self.title_of(context)}}))
+                Ok(
+                    json!({"targetInfo": {"type": "page", "targetId": context, "url": url, "title": self.title_of(context)}}),
+                )
             }
 
             "Page.navigate" => {
@@ -337,7 +374,9 @@ impl Bridge {
             }
             // Firefox says nothing of the history list, only steps through it: the entries are steps back (-1) and
             // forward (1) from the page shown (0).
-            "Page.getNavigationHistory" => Ok(json!({"currentIndex": 1, "entries": [{"id": -1}, {"id": 0}, {"id": 1}]})),
+            "Page.getNavigationHistory" => {
+                Ok(json!({"currentIndex": 1, "entries": [{"id": -1}, {"id": 0}, {"id": 1}]}))
+            }
             "Page.navigateToHistoryEntry" => {
                 let delta = p["entryId"].as_i64().unwrap_or(0);
                 self.call("browsingContext.traverseHistory", json!({"context": ctx()?, "delta": delta}))
@@ -379,13 +418,26 @@ impl Bridge {
             }
 
             "Runtime.evaluate" => {
-                let r = self.evaluate(&ctx()?, p["expression"].as_str().unwrap_or(""), p["awaitPromise"].as_bool().unwrap_or(false))?;
+                let r = self.evaluate(
+                    &ctx()?,
+                    p["expression"].as_str().unwrap_or(""),
+                    p["awaitPromise"].as_bool().unwrap_or(false),
+                )?;
                 Ok(self.script_answer(r))
             }
             "DOM.resolveNode" => Ok(json!({"object": {"objectId": self.shared_of(&p["backendNodeId"])?}})),
             "Runtime.callFunctionOn" => {
-                let args: Vec<Value> = p["arguments"].as_array().into_iter().flatten().map(|a| a["value"].clone()).collect();
-                let r = self.call_function(&ctx()?, p["functionDeclaration"].as_str().unwrap_or(""), p["objectId"].as_str(), &args, None).map_err(|e| gone(&e))?;
+                let args: Vec<Value> =
+                    p["arguments"].as_array().into_iter().flatten().map(|a| a["value"].clone()).collect();
+                let r = self
+                    .call_function(
+                        &ctx()?,
+                        p["functionDeclaration"].as_str().unwrap_or(""),
+                        p["objectId"].as_str(),
+                        &args,
+                        None,
+                    )
+                    .map_err(|e| gone(&e))?;
                 Ok(self.script_answer(r))
             }
             "DOM.scrollIntoViewIfNeeded" => {
@@ -404,7 +456,10 @@ impl Bridge {
             "DOM.describeNode" => Ok(json!({"node": self.on_element(&ctx()?, &p["backendNodeId"], DESCRIBE, &[])?})),
             "DOM.setFileInputFiles" => {
                 let shared = self.shared_of(&p["backendNodeId"])?;
-                self.call("input.setFiles", json!({"context": ctx()?, "element": {"sharedId": shared}, "files": p["files"]}))?;
+                self.call(
+                    "input.setFiles",
+                    json!({"context": ctx()?, "element": {"sharedId": shared}, "files": p["files"]}),
+                )?;
                 Ok(json!({}))
             }
             "Accessibility.getFullAXTree" => self.outline(&ctx()?),
@@ -419,7 +474,10 @@ impl Bridge {
                 Ok(json!({}))
             }
             "Emulation.clearDeviceMetricsOverride" => {
-                self.call("browsingContext.setViewport", json!({"context": ctx()?, "viewport": null, "devicePixelRatio": null}))?;
+                self.call(
+                    "browsingContext.setViewport",
+                    json!({"context": ctx()?, "viewport": null, "devicePixelRatio": null}),
+                )?;
                 Ok(json!({}))
             }
             "Emulation.setEmulatedMedia" => Err("Firefox can't switch a page between light and dark".into()),
@@ -432,7 +490,10 @@ impl Bridge {
                 self.call("network.failRequest", json!({"request": p["requestId"]}))?;
                 Ok(json!({}))
             }
-            "Network.getResponseBody" => Err("Firefox doesn't hand over response bodies; read the page, or fetch the address with browser_eval".into()),
+            "Network.getResponseBody" => {
+                Err("Firefox doesn't hand over response bodies; read the page, or fetch the address with browser_eval"
+                    .into())
+            }
             other => Err(format!("Firefox can't do {other}")),
         }
     }
@@ -444,13 +505,20 @@ impl Bridge {
 
     fn title_of(&self, context: &str) -> String {
         let p = json!({"expression": "document.title", "target": {"context": context}, "awaitPromise": false, "resultOwnership": "none"});
-        self.call_timeout("script.evaluate", p, Duration::from_secs(3)).ok().and_then(|r| r["result"]["value"].as_str().map(str::to_string)).unwrap_or_default()
+        self.call_timeout("script.evaluate", p, Duration::from_secs(3))
+            .ok()
+            .and_then(|r| r["result"]["value"].as_str().map(str::to_string))
+            .unwrap_or_default()
     }
 
     fn screenshot(&self, context: &str, p: &Value) -> Result<String, String> {
         let mut q = json!({"context": context, "origin": "viewport"});
         let format = p["format"].as_str().unwrap_or("png");
-        q["format"] = if format == "jpeg" { json!({"type": "image/jpeg", "quality": p["quality"].as_f64().unwrap_or(80.0) / 100.0}) } else { json!({"type": "image/png"}) };
+        q["format"] = if format == "jpeg" {
+            json!({"type": "image/jpeg", "quality": p["quality"].as_f64().unwrap_or(80.0) / 100.0})
+        } else {
+            json!({"type": "image/png"})
+        };
         // CDP's clip is on the page, from its top left: so is BiDi's from the document's origin.
         if let Some(c) = p["clip"].as_object() {
             q["origin"] = json!("document");
@@ -508,7 +576,13 @@ impl Bridge {
         }
         let parts = r["result"]["value"].as_array().cloned().unwrap_or_default();
         let rows = parts.first().map(plain).unwrap_or(Value::Null);
-        let elements: Vec<Option<String>> = parts.get(1).and_then(|e| e["value"].as_array()).into_iter().flatten().map(|n| n["sharedId"].as_str().map(str::to_string)).collect();
+        let elements: Vec<Option<String>> = parts
+            .get(1)
+            .and_then(|e| e["value"].as_array())
+            .into_iter()
+            .flatten()
+            .map(|n| n["sharedId"].as_str().map(str::to_string))
+            .collect();
         let rows = rows.as_array().cloned().unwrap_or_default();
         let mut parent: HashMap<usize, usize> = HashMap::new();
         for (i, row) in rows.iter().enumerate() {
@@ -518,7 +592,13 @@ impl Bridge {
         }
         let mut nodes = Vec::with_capacity(rows.len());
         for (i, row) in rows.iter().enumerate() {
-            let props: Vec<Value> = row[2].as_object().into_iter().flatten().filter(|(k, _)| *k != "value").map(|(k, v)| json!({"name": k, "value": {"value": v}})).collect();
+            let props: Vec<Value> = row[2]
+                .as_object()
+                .into_iter()
+                .flatten()
+                .filter(|(k, _)| *k != "value")
+                .map(|(k, v)| json!({"name": k, "value": {"value": v}}))
+                .collect();
             let mut n = json!({
                 "nodeId": i.to_string(),
                 "role": {"type": "role", "value": row[0]},
@@ -562,7 +642,10 @@ impl Bridge {
     }
 
     fn mouse(&self, context: &str, p: &Value) -> Result<Value, String> {
-        let (x, y) = (p["x"].as_f64().unwrap_or(0.0).max(0.0).round() as i64, p["y"].as_f64().unwrap_or(0.0).max(0.0).round() as i64);
+        let (x, y) = (
+            p["x"].as_f64().unwrap_or(0.0).max(0.0).round() as i64,
+            p["y"].as_f64().unwrap_or(0.0).max(0.0).round() as i64,
+        );
         let button = match p["button"].as_str() {
             Some("middle") => 1,
             Some("right") => 2,
@@ -575,7 +658,10 @@ impl Bridge {
             "mousePressed" => vec![mv, json!({"type": "pointerDown", "button": button})],
             "mouseReleased" => vec![mv, json!({"type": "pointerUp", "button": button})],
             "mouseWheel" => {
-                let (dx, dy) = (p["deltaX"].as_f64().unwrap_or(0.0).round() as i64, p["deltaY"].as_f64().unwrap_or(0.0).round() as i64);
+                let (dx, dy) = (
+                    p["deltaX"].as_f64().unwrap_or(0.0).round() as i64,
+                    p["deltaY"].as_f64().unwrap_or(0.0).round() as i64,
+                );
                 let wheel = json!([{"type": "wheel", "id": "leeway-wheel", "actions": [{"type": "scroll", "x": x, "y": y, "deltaX": dx, "deltaY": dy, "origin": "viewport"}]}]);
                 self.modifiers(context, mods, true)?;
                 let r = self.perform(context, wheel);
@@ -599,8 +685,13 @@ impl Bridge {
             other => return Err(format!("Firefox can't do a {other} key event")),
         };
         let name = p["key"].as_str().unwrap_or("");
-        let value = key_value(name).or_else(|| p["text"].as_str().filter(|t| t.chars().count() == 1).map(str::to_string)).ok_or_else(|| format!("Firefox can't press {name:?}"))?;
-        self.perform(context, json!([{"type": "key", "id": "leeway-keys", "actions": [{"type": kind, "value": value}]}]))
+        let value = key_value(name)
+            .or_else(|| p["text"].as_str().filter(|t| t.chars().count() == 1).map(str::to_string))
+            .ok_or_else(|| format!("Firefox can't press {name:?}"))?;
+        self.perform(
+            context,
+            json!([{"type": "key", "id": "leeway-keys", "actions": [{"type": kind, "value": value}]}]),
+        )
     }
 
     fn insert_text(&self, context: &str, text: &str) -> Result<Value, String> {
@@ -609,10 +700,13 @@ impl Bridge {
             return Ok(json!({}));
         }
         // Nothing focused takes text that way: type it key by key.
-        let keys: Vec<Value> = text.chars().flat_map(|c| {
-            let v = c.to_string();
-            [json!({"type": "keyDown", "value": v}), json!({"type": "keyUp", "value": v})]
-        }).collect();
+        let keys: Vec<Value> = text
+            .chars()
+            .flat_map(|c| {
+                let v = c.to_string();
+                [json!({"type": "keyDown", "value": v}), json!({"type": "keyUp", "value": v})]
+            })
+            .collect();
         self.perform(context, json!([{"type": "key", "id": "leeway-keys", "actions": keys}]))
     }
 
@@ -632,7 +726,11 @@ impl Bridge {
                 if let Some(o) = p["originalOpener"].as_str() {
                     info["openerId"] = json!(self.top(o));
                 }
-                self.event("Target.attachedToTarget", None, json!({"sessionId": context, "targetInfo": info, "waitingForDebugger": false}));
+                self.event(
+                    "Target.attachedToTarget",
+                    None,
+                    json!({"sessionId": context, "targetInfo": info, "waitingForDebugger": false}),
+                );
             }
             "browsingContext.contextDestroyed" => {
                 let top = {
@@ -658,7 +756,9 @@ impl Bridge {
                 self.event("Page.frameStoppedLoading", Some(&context), json!({"frameId": context}));
                 self.changed(&context, p["url"].as_str());
             }
-            "browsingContext.fragmentNavigated" | "browsingContext.historyUpdated" if self.is_top(&context) => self.changed(&context, p["url"].as_str()),
+            "browsingContext.fragmentNavigated" | "browsingContext.historyUpdated" if self.is_top(&context) => {
+                self.changed(&context, p["url"].as_str())
+            }
             "browsingContext.userPromptOpened" => {
                 let top = self.top(&context);
                 let message: String = p["message"].as_str().unwrap_or("").to_string();
@@ -676,7 +776,11 @@ impl Bridge {
                     self.event("Runtime.exceptionThrown", Some(&top), json!({"exceptionDetails": {"text": text}}));
                 } else {
                     let kind = p["method"].as_str().unwrap_or("log");
-                    self.event("Runtime.consoleAPICalled", Some(&top), json!({"type": kind, "args": [{"type": "string", "value": text}]}));
+                    self.event(
+                        "Runtime.consoleAPICalled",
+                        Some(&top),
+                        json!({"type": kind, "args": [{"type": "string", "value": text}]}),
+                    );
                 }
             }
             "network.beforeRequestSent" => self.on_request(p),
@@ -691,13 +795,21 @@ impl Bridge {
             }
             "network.fetchError" => {
                 let Some(c) = p["context"].as_str() else { return };
-                self.event("Network.loadingFailed", Some(&self.top(c)), json!({"requestId": p["request"]["request"], "errorText": p["errorText"]}));
+                self.event(
+                    "Network.loadingFailed",
+                    Some(&self.top(c)),
+                    json!({"requestId": p["request"]["request"], "errorText": p["errorText"]}),
+                );
             }
             "input.fileDialogOpened" => {
                 let Some(shared) = p["element"]["sharedId"].as_str() else { return };
                 let node = self.node_id(shared);
                 let mode = if p["multiple"] == true { "selectMultiple" } else { "selectSingle" };
-                self.event("Page.fileChooserOpened", Some(&self.top(&context)), json!({"backendNodeId": node, "mode": mode}));
+                self.event(
+                    "Page.fileChooserOpened",
+                    Some(&self.top(&context)),
+                    json!({"backendNodeId": node, "mode": mode}),
+                );
             }
             "browsingContext.downloadWillBegin" => {
                 let guid = p["navigation"].as_str().unwrap_or("").to_string();
@@ -718,7 +830,11 @@ impl Bridge {
         let _ = std::thread::Builder::new().name("leeway-bidi-title".into()).spawn(move || {
             let url = url.or_else(|| me.url_of(&context).ok()).unwrap_or_default();
             let title = me.title_of(&context);
-            me.event("Target.targetInfoChanged", None, json!({"targetInfo": {"type": "page", "targetId": context, "url": url, "title": title}}));
+            me.event(
+                "Target.targetInfoChanged",
+                None,
+                json!({"targetInfo": {"type": "page", "targetId": context, "url": url, "title": title}}),
+            );
         });
     }
 
@@ -742,7 +858,11 @@ impl Bridge {
             Some(c) => {
                 let frame = p["context"].clone();
                 let kind = if p["navigation"].is_string() { "Document" } else { "Other" };
-                self.event("Fetch.requestPaused", Some(&c), json!({"requestId": id, "request": {"url": url}, "resourceType": kind, "frameId": frame}));
+                self.event(
+                    "Fetch.requestPaused",
+                    Some(&c),
+                    json!({"requestId": id, "request": {"url": url}, "resourceType": kind, "frameId": frame}),
+                );
             }
             // A request no tab made (a worker's): judged here, with no chat's folders.
             None => {
@@ -752,7 +872,8 @@ impl Bridge {
                         crate::sites::Verdict::Allow => true,
                         crate::sites::Verdict::Block(_) => false,
                         crate::sites::Verdict::Resolve(host) => {
-                            let port = url::Url::parse(&url).ok().and_then(|u| u.port_or_known_default()).unwrap_or(443);
+                            let port =
+                                url::Url::parse(&url).ok().and_then(|u| u.port_or_known_default()).unwrap_or(443);
                             crate::sites::resolves_outside(&host, port)
                         }
                     };
@@ -768,7 +889,11 @@ impl Bridge {
     fn on_download_end(&self, p: &Value) {
         let guid = p["navigation"].as_str().unwrap_or("").to_string();
         if p["status"] != "complete" {
-            self.event("Browser.downloadProgress", None, json!({"guid": guid, "state": "canceled", "receivedBytes": 0, "totalBytes": 0}));
+            self.event(
+                "Browser.downloadProgress",
+                None,
+                json!({"guid": guid, "state": "canceled", "receivedBytes": 0, "totalBytes": 0}),
+            );
             return;
         }
         let Some(dir) = self.st().downloads_dir.clone() else { return };
@@ -780,7 +905,11 @@ impl Bridge {
         let size = std::fs::metadata(&to).map(|m| m.len()).unwrap_or(0);
         // Too big: the browser stops it and deletes the file.
         let state = if size > crate::browser::MAX_DOWNLOAD { "inProgress" } else { "completed" };
-        self.event("Browser.downloadProgress", None, json!({"guid": guid, "state": state, "receivedBytes": size, "totalBytes": size}));
+        self.event(
+            "Browser.downloadProgress",
+            None,
+            json!({"guid": guid, "state": state, "receivedBytes": size, "totalBytes": size}),
+        );
     }
 }
 
@@ -795,7 +924,12 @@ fn gone(e: &str) -> String {
 
 /// A box (x, y, width, height) as CDP's quad: its four corners.
 fn quad(r: &Value) -> Value {
-    let (x, y, w, h) = (r[0].as_f64().unwrap_or(0.0), r[1].as_f64().unwrap_or(0.0), r[2].as_f64().unwrap_or(0.0), r[3].as_f64().unwrap_or(0.0));
+    let (x, y, w, h) = (
+        r[0].as_f64().unwrap_or(0.0),
+        r[1].as_f64().unwrap_or(0.0),
+        r[2].as_f64().unwrap_or(0.0),
+        r[3].as_f64().unwrap_or(0.0),
+    );
     json!([x, y, x + w, y, x + w, y + h, x, y + h])
 }
 
@@ -824,8 +958,14 @@ pub fn plain(v: &Value) -> Value {
         },
         "bigint" => v["value"].clone(),
         "date" => v["value"].clone(),
-        "regexp" => json!(format!("/{}/{}", v["value"]["pattern"].as_str().unwrap_or(""), v["value"]["flags"].as_str().unwrap_or(""))),
-        "array" | "set" | "nodelist" | "htmlcollection" => Value::Array(v["value"].as_array().into_iter().flatten().map(plain).collect()),
+        "regexp" => json!(format!(
+            "/{}/{}",
+            v["value"]["pattern"].as_str().unwrap_or(""),
+            v["value"]["flags"].as_str().unwrap_or("")
+        )),
+        "array" | "set" | "nodelist" | "htmlcollection" => {
+            Value::Array(v["value"].as_array().into_iter().flatten().map(plain).collect())
+        }
         "object" | "map" => {
             let mut out = Map::new();
             for pair in v["value"].as_array().into_iter().flatten() {
@@ -849,7 +989,9 @@ pub fn local(v: &Value) -> Value {
         Value::Number(n) => json!({"type": "number", "value": n}),
         Value::String(s) => json!({"type": "string", "value": s}),
         Value::Array(a) => json!({"type": "array", "value": a.iter().map(local).collect::<Vec<_>>()}),
-        Value::Object(o) => json!({"type": "object", "value": o.iter().map(|(k, v)| json!([k, local(v)])).collect::<Vec<_>>()}),
+        Value::Object(o) => {
+            json!({"type": "object", "value": o.iter().map(|(k, v)| json!([k, local(v)])).collect::<Vec<_>>()})
+        }
     }
 }
 
@@ -1044,10 +1186,13 @@ mod tests {
         ]});
         assert_eq!(plain(&v), json!({"a": 1, "b": ["x", null, null], "c": {}, "d": true}));
         assert_eq!(plain(&json!({"type": "undefined"})), Value::Null);
-        assert_eq!(local(&json!(["a", {"k": 2}])), json!({"type": "array", "value": [
-            {"type": "string", "value": "a"},
-            {"type": "object", "value": [["k", {"type": "number", "value": 2}]]},
-        ]}));
+        assert_eq!(
+            local(&json!(["a", {"k": 2}])),
+            json!({"type": "array", "value": [
+                {"type": "string", "value": "a"},
+                {"type": "object", "value": [["k", {"type": "number", "value": 2}]]},
+            ]})
+        );
     }
 
     #[test]
@@ -1104,7 +1249,9 @@ mod tests {
                 let result = match v["method"].as_str().unwrap() {
                     "session.new" => json!({"sessionId": "s", "capabilities": {"browserVersion": "133.0"}}),
                     "browsingContext.create" => {
-                        send(json!({"type": "event", "method": "browsingContext.contextCreated", "params": {"context": "C1", "url": "about:blank", "parent": null, "children": []}}));
+                        send(
+                            json!({"type": "event", "method": "browsingContext.contextCreated", "params": {"context": "C1", "url": "about:blank", "parent": null, "children": []}}),
+                        );
                         json!({"context": "C1"})
                     }
                     "browsingContext.navigate" => {
@@ -1136,7 +1283,8 @@ mod tests {
         let (tx, rx) = connect(port).unwrap();
         let events = Arc::new(Mutex::new(Vec::<Event>::new()));
         let seen = events.clone();
-        let conn = Conn::start(Box::new(tx), Box::new(rx), Box::new(move |e| seen.lock().unwrap().push(e)), Box::new(|| {}));
+        let conn =
+            Conn::start(Box::new(tx), Box::new(rx), Box::new(move |e| seen.lock().unwrap().push(e)), Box::new(|| {}));
         let sent = |m: &str| got.lock().unwrap().iter().filter(|v| v["method"] == m).cloned().collect::<Vec<_>>();
         // Every request waits for the site list.
         assert_eq!(sent("network.addIntercept")[0]["params"]["phases"], json!(["beforeRequestSent"]));
@@ -1145,26 +1293,46 @@ mod tests {
         assert_eq!(conn.call(None, "Target.createTarget", json!({"url": "about:blank"})).unwrap()["targetId"], "C1");
         let nav = conn.call(Some("C1"), "Page.navigate", json!({"url": "https://shop.test/"})).unwrap();
         assert_eq!(nav["loaderId"], "N1");
-        assert_eq!(sent("browsingContext.navigate")[0]["params"], json!({"context": "C1", "url": "https://shop.test/", "wait": "none"}));
-        assert_eq!(conn.call(Some("C1"), "Runtime.evaluate", json!({"expression": "6*7"})).unwrap()["result"]["value"], 42);
+        assert_eq!(
+            sent("browsingContext.navigate")[0]["params"],
+            json!({"context": "C1", "url": "https://shop.test/", "wait": "none"})
+        );
+        assert_eq!(
+            conn.call(Some("C1"), "Runtime.evaluate", json!({"expression": "6*7"})).unwrap()["result"]["value"],
+            42
+        );
 
         // The outline reads as Chrome's would, with refs the acting tools reach.
         let tree = conn.call(Some("C1"), "Accessibility.getFullAXTree", json!({})).unwrap();
         let (out, refs) = crate::snapshot::render(tree["nodes"].as_array().unwrap());
         assert_eq!(out, "- button \"Buy\" [ref=e1]\n");
-        assert_eq!(conn.call(Some("C1"), "DOM.resolveNode", json!({"backendNodeId": refs[0].backend_node})).unwrap()["object"]["objectId"], "S-buy");
+        assert_eq!(
+            conn.call(Some("C1"), "DOM.resolveNode", json!({"backendNodeId": refs[0].backend_node})).unwrap()["object"]
+                ["objectId"],
+            "S-buy"
+        );
 
-        conn.call(Some("C1"), "Input.dispatchMouseEvent", json!({"type": "mousePressed", "x": 10.4, "y": 20.6, "button": "left", "clickCount": 1})).unwrap();
+        conn.call(
+            Some("C1"),
+            "Input.dispatchMouseEvent",
+            json!({"type": "mousePressed", "x": 10.4, "y": 20.6, "button": "left", "clickCount": 1}),
+        )
+        .unwrap();
         let acts = &sent("input.performActions")[0]["params"];
         assert_eq!(acts["context"], "C1");
-        assert_eq!(acts["actions"][0]["actions"], json!([{"type": "pointerMove", "x": 10, "y": 21, "origin": "viewport", "duration": 0}, {"type": "pointerDown", "button": 0}]));
+        assert_eq!(
+            acts["actions"][0]["actions"],
+            json!([{"type": "pointerMove", "x": 10, "y": 21, "origin": "viewport", "duration": 0}, {"type": "pointerDown", "button": 0}])
+        );
 
-        conn.call(Some("C1"), "Fetch.failRequest", json!({"requestId": "R1", "errorReason": "BlockedByClient"})).unwrap();
+        conn.call(Some("C1"), "Fetch.failRequest", json!({"requestId": "R1", "errorReason": "BlockedByClient"}))
+            .unwrap();
         assert_eq!(sent("network.failRequest")[0]["params"], json!({"request": "R1"}));
         let evs = events.lock().unwrap();
         let attached = evs.iter().find(|e| e.method == "Target.attachedToTarget").expect("the tab attached");
         assert_eq!(attached.params["sessionId"], "C1");
-        let paused = evs.iter().find(|e| e.method == "Fetch.requestPaused").expect("the request waits for the site list");
+        let paused =
+            evs.iter().find(|e| e.method == "Fetch.requestPaused").expect("the request waits for the site list");
         assert_eq!(paused.session.as_deref(), Some("C1"));
         assert_eq!(paused.params["resourceType"], "Document");
         assert_eq!(paused.params["request"]["url"], "https://shop.test/");
@@ -1173,6 +1341,9 @@ mod tests {
     #[test]
     fn boxes_become_quads_and_headers_an_object() {
         assert_eq!(quad(&json!([10.0, 20.0, 100.0, 40.0])), json!([10.0, 20.0, 110.0, 20.0, 110.0, 60.0, 10.0, 60.0]));
-        assert_eq!(headers(&json!([{"name": "Content-Type", "value": {"type": "string", "value": "text/html"}}])), json!({"Content-Type": "text/html"}));
+        assert_eq!(
+            headers(&json!([{"name": "Content-Type", "value": {"type": "string", "value": "text/html"}}])),
+            json!({"Content-Type": "text/html"})
+        );
     }
 }

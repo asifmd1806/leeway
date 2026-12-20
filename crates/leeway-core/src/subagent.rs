@@ -63,7 +63,11 @@ impl Tool for SubagentTool {
                 " Agents you can hand a task to with `agent` (pick one when the task fits it): {}.",
                 self.agents
                     .iter()
-                    .map(|a| if a.description.is_empty() { a.name.clone() } else { format!("{} ({})", a.name, a.description) })
+                    .map(|a| if a.description.is_empty() {
+                        a.name.clone()
+                    } else {
+                        format!("{} ({})", a.name, a.description)
+                    })
                     .collect::<Vec<_>>()
                     .join("; ")
             );
@@ -90,7 +94,10 @@ impl Tool for SubagentTool {
         let def = match named {
             Some(name) => Some(self.agents.iter().find(|a| a.name == name).ok_or_else(|| {
                 let names: Vec<&str> = self.agents.iter().map(|a| a.name.as_str()).collect();
-                format!("subagent: no agent {name:?}; the agents are: {}", if names.is_empty() { "none".into() } else { names.join(", ") })
+                format!(
+                    "subagent: no agent {name:?}; the agents are: {}",
+                    if names.is_empty() { "none".into() } else { names.join(", ") }
+                )
             })?),
             None => None,
         };
@@ -117,7 +124,8 @@ impl Tool for SubagentTool {
         let session = Session::create(&ctx.session_dir.join("subagents"), ctx.workdir, &config)
             .map_err(|e| format!("subagent: could not make its session: {e:#}"))?;
         if let Some(d) = def {
-            let prompt = std::fs::read_to_string(session.prompt_path()).unwrap_or_else(|_| crate::DEFAULT_PROMPT.to_string());
+            let prompt =
+                std::fs::read_to_string(session.prompt_path()).unwrap_or_else(|_| crate::DEFAULT_PROMPT.to_string());
             std::fs::write(session.prompt_path(), format!("{prompt}{}", crate::agents::prompt_addition(d)))
                 .map_err(|e| format!("subagent: could not write its prompt: {e}"))?;
             let mut meta = session.load_meta().map_err(|e| format!("subagent: {e:#}"))?;
@@ -138,7 +146,12 @@ impl Tool for SubagentTool {
         if let Some(log) = &log {
             if let Ok(mut f) = log.lock() {
                 let who = def.map(|d| format!(" as {}", d.name)).unwrap_or_default();
-                let _ = writeln!(f, "subagent{who} on {label}{}\nsession: {}\n\n# task\n{task}\n", effort_text(&choice), dir.display());
+                let _ = writeln!(
+                    f,
+                    "subagent{who} on {label}{}\nsession: {}\n\n# task\n{task}\n",
+                    effort_text(&choice),
+                    dir.display()
+                );
             }
             let log = log.clone();
             agent.set_observer(move |ev| {
@@ -150,7 +163,9 @@ impl Tool for SubagentTool {
                     crate::Event::ToolEnd { name, ok, .. } => format!("  {name} {}", if *ok { "ok" } else { "failed" }),
                     crate::Event::Assistant { text } => format!("\n{text}\n"),
                     crate::Event::Retry { reason, .. } => format!("retry: {reason}"),
-                    crate::Event::Hook { event, messages, .. } if !messages.is_empty() => format!("{event} hook: {}", messages.join("; ")),
+                    crate::Event::Hook { event, messages, .. } if !messages.is_empty() => {
+                        format!("{event} hook: {}", messages.join("; "))
+                    }
                     _ => return,
                 };
                 if let Ok(mut f) = log.lock() {

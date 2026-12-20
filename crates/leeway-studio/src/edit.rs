@@ -44,7 +44,9 @@ pub fn create(project: &Path, name: &str) -> Result<PathBuf> {
     if list(project).iter().any(|e| e.name.eq_ignore_ascii_case(name)) {
         return Err(anyhow!("an edit called \"{name}\" already exists"));
     }
-    let made = cutlass_store::create_project(&root).map_err(|e| anyhow!("{e}")).with_context(|| format!("making an edit under {}", root.display()))?;
+    let made = cutlass_store::create_project(&root)
+        .map_err(|e| anyhow!("{e}"))
+        .with_context(|| format!("making an edit under {}", root.display()))?;
     let slug = slug(name);
     let mut path = root.join(&slug);
     let mut n = 2;
@@ -91,12 +93,17 @@ pub fn find(project: &Path, asked: Option<&str>) -> Result<PathBuf> {
     if let Some(e) = edits.iter().find(|e| folder(e) == asked) {
         return Ok(e.path.clone());
     }
-    let named: Vec<&Listed> = edits.iter().filter(|e| e.name.eq_ignore_ascii_case(asked) || folder(e).eq_ignore_ascii_case(asked)).collect();
+    let named: Vec<&Listed> =
+        edits.iter().filter(|e| e.name.eq_ignore_ascii_case(asked) || folder(e).eq_ignore_ascii_case(asked)).collect();
     match named.as_slice() {
         [one] => Ok(one.path.clone()),
         [] if edits.is_empty() => Err(anyhow!("this project has no edit yet; studio_edit_new makes one")),
         [] => Err(anyhow!("no edit is called \"{asked}\"; the edits are {}", names(&edits))),
-        several => Err(anyhow!("{} edits are called \"{asked}\"; name one by its folder: {}", several.len(), several.iter().map(|e| folder(e)).collect::<Vec<_>>().join(", "))),
+        several => Err(anyhow!(
+            "{} edits are called \"{asked}\"; name one by its folder: {}",
+            several.len(),
+            several.iter().map(|e| folder(e)).collect::<Vec<_>>().join(", ")
+        )),
     }
 }
 
@@ -116,8 +123,12 @@ impl Open {
     /// Read the edit in `path`, with its undo history, and hold its folder. `face` is the font set captions with no
     /// font of their own are given.
     pub fn read(path: &Path, face: &str) -> Result<(Open, Session)> {
-        let opened = cutlass_store::open(path).map_err(|e| anyhow!("{e}")).with_context(|| format!("opening the edit in {}", path.display()))?;
-        let hold = cutlass_store::hold(path).map_err(|e| anyhow!("{e}")).with_context(|| format!("opening the edit in {}", path.display()))?;
+        let opened = cutlass_store::open(path)
+            .map_err(|e| anyhow!("{e}"))
+            .with_context(|| format!("opening the edit in {}", path.display()))?;
+        let hold = cutlass_store::hold(path)
+            .map_err(|e| anyhow!("{e}"))
+            .with_context(|| format!("opening the edit in {}", path.display()))?;
         let folder = opened.folder;
         let has_pairs = folder.draft.relationships.iter().any(|r| r.kind == "linkage" && !r.id_to_id.is_empty());
         let linkage = linkage_from_biz(folder.biz_config.as_ref(), folder.draft.id.as_str(), has_pairs);
@@ -153,7 +164,9 @@ impl Open {
             }
         }
         self.folder.set_linkage(session.linkage());
-        cutlass_editor::write_with_history(&self.folder, &self.path, &session.history_to_save()).map_err(|e| anyhow!("{e}")).with_context(|| format!("saving the edit in {}", self.path.display()))?;
+        cutlass_editor::write_with_history(&self.folder, &self.path, &session.history_to_save())
+            .map_err(|e| anyhow!("{e}"))
+            .with_context(|| format!("saving the edit in {}", self.path.display()))?;
         self.saved = session.revision();
         Ok(())
     }

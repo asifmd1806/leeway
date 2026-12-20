@@ -34,7 +34,12 @@ fn serve() -> u16 {
                 }
                 let body = if first.contains(" /two ") { TWO } else { PAGE };
                 let mut w = s;
-                let _ = write!(w, "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}", body.len(), body);
+                let _ = write!(
+                    w,
+                    "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
+                    body.len(),
+                    body
+                );
             });
         }
     });
@@ -60,7 +65,11 @@ fn a_real_chrome() {
     }
     let home = tempfile::tempdir().unwrap();
     std::env::set_var("LEEWAY_HOME", home.path());
-    std::fs::write(home.path().join("config.json"), json!({"browser": {"sites": {"mode": "allow_all", "blocked": ["blocked.test", "example.org"]}}}).to_string()).unwrap();
+    std::fs::write(
+        home.path().join("config.json"),
+        json!({"browser": {"sites": {"mode": "allow_all", "blocked": ["blocked.test", "example.org"]}}}).to_string(),
+    )
+    .unwrap();
 
     let events = Arc::new(Mutex::new(Vec::<Value>::new()));
     let ev = events.clone();
@@ -111,12 +120,16 @@ fn a_real_chrome() {
 
     // A page opened by another becomes a tab of the same chat.
     global().eval(&tab.id, &format!("window.open('http://localhost:{port}/two'); true")).unwrap();
-    assert!(wait_for(&events, |e| e["kind"] == "browser_tab" && e["opened"] == true && e["tab"]["id"] != tab.id.as_str()));
+    assert!(wait_for(&events, |e| e["kind"] == "browser_tab"
+        && e["opened"] == true
+        && e["tab"]["id"] != tab.id.as_str()));
     assert_eq!(global().tabs("s1").len(), 2);
 
     // The side panel's view: frames come once the tab is shown, and stop when it's hidden.
     global().show(&tab.id, 800, 600, 1.0).unwrap();
-    assert!(wait_for(&events, |e| e["kind"] == "browser_frame" && e["tab"] == tab.id.as_str() && e["data"].as_str().is_some_and(|d| d.len() > 100)));
+    assert!(wait_for(&events, |e| e["kind"] == "browser_frame"
+        && e["tab"] == tab.id.as_str()
+        && e["data"].as_str().is_some_and(|d| d.len() > 100)));
     let width = global().eval(&tab.id, "window.innerWidth").unwrap();
     assert_eq!(width, json!(800));
     global().input(&tab.id, "mouse", json!({"type": "mouseMoved", "x": 10, "y": 10})).unwrap();

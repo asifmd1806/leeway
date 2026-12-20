@@ -2,13 +2,13 @@
 
 mod acp;
 mod bot_cmd;
+mod hooks_cmd;
 mod login;
 mod models_cmd;
 mod plugin_cmd;
 mod schedule_cmd;
 mod secrets_cmd;
 mod skills_cmd;
-mod hooks_cmd;
 mod tools_cmd;
 mod trace_cmd;
 mod tui;
@@ -456,7 +456,13 @@ fn mcp_servers(config: &Config, cwd: &Path, extra: &[String]) -> Map<String, Val
 }
 
 /// Start the MCP servers in `mcp_servers` and add their tools. A server that fails is reported, not fatal.
-fn add_mcp(reg: &mut Registry, servers: &Map<String, Value>, workdir: &Path, config: &Config, quiet: bool) -> Vec<Arc<leeway_mcp::Link>> {
+fn add_mcp(
+    reg: &mut Registry,
+    servers: &Map<String, Value>,
+    workdir: &Path,
+    config: &Config,
+    quiet: bool,
+) -> Vec<Arc<leeway_mcp::Link>> {
     if servers.is_empty() {
         return vec![];
     }
@@ -591,8 +597,12 @@ fn section_cmd(action: &SectionCmd) -> anyhow::Result<i32> {
                 println!("No sections. Add one with `leeway sections add NAME`, or in the app's sidebar.");
             }
             for (i, s) in store.sections.iter().enumerate() {
-                let names: Vec<&str> =
-                    store.projects.iter().filter(|p| p.section.as_deref() == Some(s.id.as_str())).map(|p| p.name.as_str()).collect();
+                let names: Vec<&str> = store
+                    .projects
+                    .iter()
+                    .filter(|p| p.section.as_deref() == Some(s.id.as_str()))
+                    .map(|p| p.name.as_str())
+                    .collect();
                 println!("{}. {}  ({})", i + 1, s.name, s.id);
                 for n in names {
                     println!("   {n}");
@@ -644,7 +654,8 @@ fn workbench_cmd(action: &WorkbenchCmd) -> anyhow::Result<i32> {
                     (false, _) => "not installed",
                 };
                 println!("  {:<12} {}  ({state})", r.info.name, r.info.summary);
-                let missing: Vec<&str> = r.info.requires.iter().filter(|q| !q.found).map(|q| q.program.as_str()).collect();
+                let missing: Vec<&str> =
+                    r.info.requires.iter().filter(|q| !q.found).map(|q| q.program.as_str()).collect();
                 if !missing.is_empty() {
                     println!("  {:<12} needs {}, which is not on PATH", "", missing.join(", "));
                 }
@@ -662,11 +673,18 @@ fn workbench_cmd(action: &WorkbenchCmd) -> anyhow::Result<i32> {
             } else {
                 if catalog.builtin(what).is_none() {
                     let names: Vec<String> = catalog.builtins().iter().map(|b| b.about().name).collect();
-                    anyhow::bail!("{what} is neither a folder with a plugin.json nor a workbench that ships with Leeway ({})", names.join(", "));
+                    anyhow::bail!(
+                        "{what} is neither a folder with a plugin.json nor a workbench that ships with Leeway ({})",
+                        names.join(", ")
+                    );
                 }
                 catalog.install(what, *replace)?
             };
-            println!("Installed {} in {}. Pick it for a new project in the app, and the project's sessions use it.", w.name(), w.dir.display());
+            println!(
+                "Installed {} in {}. Pick it for a new project in the app, and the project's sessions use it.",
+                w.name(),
+                w.dir.display()
+            );
             Ok(0)
         }
         WorkbenchCmd::Uninstall { name } => {
@@ -708,8 +726,9 @@ fn remote(
         return Ok(status.code().unwrap_or(1));
     }
     let program = if copy {
-        let kind = install::copyable()
-            .ok_or_else(|| anyhow::anyhow!("--copy needs a static Linux or a macOS build of Leeway on this computer"))?;
+        let kind = install::copyable().ok_or_else(|| {
+            anyhow::anyhow!("--copy needs a static Linux or a macOS build of Leeway on this computer")
+        })?;
         Some((std::fs::read(std::env::current_exe()?)?, kind))
     } else {
         None
@@ -741,10 +760,13 @@ const SERVE_PORT: u16 = 4870;
 
 fn serve(port: Option<u16>, no_browser: bool, extra: Vec<String>) -> anyhow::Result<i32> {
     let registry = base_registry(extra);
-    let plugins: Vec<leeway_app::PluginInfo> =
-        catalog().iter().map(|p| leeway_app::PluginInfo { name: p.name().into(), description: p.description().into() }).collect();
+    let plugins: Vec<leeway_app::PluginInfo> = catalog()
+        .iter()
+        .map(|p| leeway_app::PluginInfo { name: p.name().into(), description: p.description().into() })
+        .collect();
     let bind = |port: u16| {
-        leeway_app::web::Server::bind(port, registry.clone(), plugins.clone()).map_err(|e| anyhow::anyhow!("could not listen on 127.0.0.1:{port}: {e}"))
+        leeway_app::web::Server::bind(port, registry.clone(), plugins.clone())
+            .map_err(|e| anyhow::anyhow!("could not listen on 127.0.0.1:{port}: {e}"))
     };
     let server = match port {
         Some(p) => bind(p)?,
@@ -779,8 +801,10 @@ fn relay(extra: Vec<String>) -> anyhow::Result<i32> {
 #[cfg(unix)]
 fn hostd(extra: Vec<String>) -> anyhow::Result<i32> {
     let registry = base_registry(extra);
-    let plugins =
-        catalog().iter().map(|p| leeway_app::PluginInfo { name: p.name().into(), description: p.description().into() }).collect();
+    let plugins = catalog()
+        .iter()
+        .map(|p| leeway_app::PluginInfo { name: p.name().into(), description: p.description().into() })
+        .collect();
     leeway_app::hostd::run(registry, plugins)?;
     Ok(0)
 }
@@ -794,8 +818,10 @@ fn hostd(_extra: Vec<String>) -> anyhow::Result<i32> {
 #[cfg(not(unix))]
 fn relay_here(extra: Vec<String>) -> anyhow::Result<i32> {
     let registry = base_registry(extra);
-    let plugins =
-        catalog().iter().map(|p| leeway_app::PluginInfo { name: p.name().into(), description: p.description().into() }).collect();
+    let plugins = catalog()
+        .iter()
+        .map(|p| leeway_app::PluginInfo { name: p.name().into(), description: p.description().into() })
+        .collect();
     let input = Box::new(std::io::BufReader::new(std::io::stdin()));
     leeway_app::relay::serve(registry, plugins, input, Box::new(std::io::stdout()));
     Ok(0)
@@ -815,7 +841,15 @@ fn logs(q: &leeway_log::Query, follow: bool, json: bool) -> anyhow::Result<i32> 
     };
     let entries = leeway_log::read(q);
     if entries.is_empty() && !follow {
-        println!("Nothing in the log{}. The files are in {}.", if q.level.as_deref() == Some("info") && q.target.is_none() && q.session.is_none() { "" } else { " that fits" }, leeway_log::dir().display());
+        println!(
+            "Nothing in the log{}. The files are in {}.",
+            if q.level.as_deref() == Some("info") && q.target.is_none() && q.session.is_none() {
+                ""
+            } else {
+                " that fits"
+            },
+            leeway_log::dir().display()
+        );
     }
     entries.iter().for_each(show);
     if !follow {
@@ -906,11 +940,18 @@ fn run(cli: Cli) -> anyhow::Result<i32> {
     }
     match &cli.command {
         Some(Cmd::Logs { follow, level, from, session, lines, json }) => {
-            let q = leeway_log::Query { level: Some(level.clone()), target: from.clone(), session: session.clone(), limit: *lines };
+            let q = leeway_log::Query {
+                level: Some(level.clone()),
+                target: from.clone(),
+                session: session.clone(),
+                limit: *lines,
+            };
             return logs(&q, *follow, *json);
         }
         Some(Cmd::Trace { action }) => return trace_cmd::run(action),
-        Some(Cmd::Secrets { action }) => return secrets_cmd::run(action.as_ref().unwrap_or(&secrets_cmd::SecretsCmd::Status)),
+        Some(Cmd::Secrets { action }) => {
+            return secrets_cmd::run(action.as_ref().unwrap_or(&secrets_cmd::SecretsCmd::Status))
+        }
         Some(Cmd::Sessions { all, limit }) => {
             let rows = Session::list(&root);
             let rows: Vec<_> = rows.into_iter().filter(|(_, m)| *all || m.cwd == cwd).take(*limit).collect();
@@ -936,7 +977,10 @@ fn run(cli: Cli) -> anyhow::Result<i32> {
             // Bots are listed by `leeway bot`.
             let shown: Vec<_> = store.projects.iter().filter(|p| !p.is_bot() && (*all || !p.archived)).collect();
             if shown.is_empty() {
-                println!("No projects{}. Make one in the desktop app or `leeway serve`.", if *all { "" } else { " (try --all)" });
+                println!(
+                    "No projects{}. Make one in the desktop app or `leeway serve`.",
+                    if *all { "" } else { " (try --all)" }
+                );
             }
             let sessions = Session::list(&root);
             // Grouped as in the sidebar: each section in order, then the projects in none.
@@ -980,7 +1024,9 @@ fn run(cli: Cli) -> anyhow::Result<i32> {
                 return skills_cmd::run(a, &skills, &cfg, &cwd);
             }
             if skills.is_empty() {
-                println!("No skills. A skill is a directory with a SKILL.md that opens with `name:` and `description:`, in:");
+                println!(
+                    "No skills. A skill is a directory with a SKILL.md that opens with `name:` and `description:`, in:"
+                );
                 for d in leeway_core::skills::DirSkillSource::standard(&cwd, cfg.load_project_files).dirs {
                     println!("  {}", d.display());
                 }
@@ -1003,7 +1049,14 @@ fn run(cli: Cli) -> anyhow::Result<i32> {
             for p in cat {
                 println!("  {}{:<16} {}", mark(p.name()), p.name(), p.description());
             }
-            println!("Folders ({}):", leeway_core::manifest::plugin_roots(&cwd, cfg.load_project_files).iter().map(|d| d.display().to_string()).collect::<Vec<_>>().join(", "));
+            println!(
+                "Folders ({}):",
+                leeway_core::manifest::plugin_roots(&cwd, cfg.load_project_files)
+                    .iter()
+                    .map(|d| d.display().to_string())
+                    .collect::<Vec<_>>()
+                    .join(", ")
+            );
             let found = DirPlugin::list(&cwd, cfg.load_project_files);
             if found.is_empty() {
                 println!("  none; a plugin is a folder with a plugin.json");
@@ -1026,11 +1079,15 @@ fn run(cli: Cli) -> anyhow::Result<i32> {
         Some(Cmd::Workbench { action }) => return workbench_cmd(action.as_ref().unwrap_or(&WorkbenchCmd::List)),
         Some(Cmd::Schedule { action }) => {
             let extra = cli.plugins.clone();
-            return schedule_cmd::run(action.as_ref().unwrap_or(&schedule_cmd::ScheduleCmd::List), || base_registry(extra));
+            return schedule_cmd::run(action.as_ref().unwrap_or(&schedule_cmd::ScheduleCmd::List), || {
+                base_registry(extra)
+            });
         }
         Some(Cmd::Scheduler { action }) => {
             let extra = cli.plugins.clone();
-            return schedule_cmd::scheduler_cmd(action.as_ref().unwrap_or(&schedule_cmd::SchedulerCmd::Status), || base_registry(extra));
+            return schedule_cmd::scheduler_cmd(action.as_ref().unwrap_or(&schedule_cmd::SchedulerCmd::Status), || {
+                base_registry(extra)
+            });
         }
         Some(Cmd::Providers) => {
             let cfg = new_config(&cli)?;
@@ -1073,7 +1130,10 @@ fn run(cli: Cli) -> anyhow::Result<i32> {
             let cfg = new_config(&cli)?;
             let servers = mcp_servers(&cfg, &cwd, &cli.plugins);
             if servers.is_empty() {
-                println!("No MCP servers. Add them under \"mcp_servers\" in {}.", leeway_core::config::home().join("config.json").display());
+                println!(
+                    "No MCP servers. Add them under \"mcp_servers\" in {}.",
+                    leeway_core::config::home().join("config.json").display()
+                );
                 return Ok(if action.is_some() { 2 } else { 0 });
             }
             if let Some(action) = action {
@@ -1108,7 +1168,11 @@ fn run(cli: Cli) -> anyhow::Result<i32> {
             return Ok(if c.failures.is_empty() { 0 } else { 1 });
         }
         Some(Cmd::Login { service, new, account, no_browser, status }) => {
-            return Ok(if *status { login::status() } else { login::login(service, *new, account.as_deref(), *no_browser) });
+            return Ok(if *status {
+                login::status()
+            } else {
+                login::login(service, *new, account.as_deref(), *no_browser)
+            });
         }
         Some(Cmd::Logout { service }) => return Ok(login::logout(service)),
         Some(Cmd::Serve { port, no_browser }) => return serve(*port, *no_browser, cli.plugins.clone()),
@@ -1133,7 +1197,10 @@ fn run(cli: Cli) -> anyhow::Result<i32> {
         draft = next;
         Some(fork)
     } else if cli.cont {
-        Some(Session::latest_for(&root, &cwd).ok_or_else(|| anyhow::anyhow!("no session to continue in this directory"))?)
+        Some(
+            Session::latest_for(&root, &cwd)
+                .ok_or_else(|| anyhow::anyhow!("no session to continue in this directory"))?,
+        )
     } else {
         None
     };
@@ -1147,7 +1214,10 @@ fn run(cli: Cli) -> anyhow::Result<i32> {
                 let store = leeway_core::project::Projects::load(&leeway_core::project::default_path())?;
                 let p = store.find(name)?;
                 let dir = p.workdir.local_path().ok_or_else(|| {
-                    anyhow::anyhow!("{}'s working folder is on another computer; sessions over SSH are not supported yet", p.name)
+                    anyhow::anyhow!(
+                        "{}'s working folder is on another computer; sessions over SSH are not supported yet",
+                        p.name
+                    )
                 })?;
                 if !dir.is_dir() {
                     anyhow::bail!("{}'s working folder {} is not there", p.name, dir.display());
@@ -1184,7 +1254,8 @@ fn run(cli: Cli) -> anyhow::Result<i32> {
     });
 
     loop {
-        let workdir = config.workdir.clone().unwrap_or_else(|| session.load_meta().map(|m| m.cwd).unwrap_or(cwd.clone()));
+        let workdir =
+            config.workdir.clone().unwrap_or_else(|| session.load_meta().map(|m| m.cwd).unwrap_or(cwd.clone()));
         let mut reg = registry(&config, &workdir, &cli.plugins)?;
         leeway_mcp::search::skills::add_find_skills(&mut reg, &workdir, &config);
         let _mcp = add_mcp(&mut reg, &mcp_servers(&config, &workdir, &cli.plugins), &workdir, &config, cli.json);
@@ -1201,18 +1272,32 @@ fn run(cli: Cli) -> anyhow::Result<i32> {
             agent.set_observer(move |ev| show(ev, json_mode, false, &mut st));
             let (status, summary) = agent.run(task)?;
             if json_mode {
-                println!("{}", json!({"event": "finish", "status": status.as_str(), "summary": summary,
-                                      "session": agent.meta.session_id}));
+                println!(
+                    "{}",
+                    json!({"event": "finish", "status": status.as_str(), "summary": summary,
+                                      "session": agent.meta.session_id})
+                );
             } else {
                 println!("{summary}");
-                eprintln!("[{}] session {} | {}", status.as_str(), agent.meta.session_id,
-                    agent.meta.meter.status_line(agent.context_limit(), agent.meta.meter.elapsed_s).trim_start_matches("[harness] "));
+                eprintln!(
+                    "[{}] session {} | {}",
+                    status.as_str(),
+                    agent.meta.session_id,
+                    agent
+                        .meta
+                        .meter
+                        .status_line(agent.context_limit(), agent.meta.meter.elapsed_s)
+                        .trim_start_matches("[harness] ")
+                );
             }
             return Ok(if status.ok() { 0 } else { 1 });
         }
 
         use std::io::IsTerminal;
-        let full = !cli.plain && std::io::stdin().is_terminal() && std::io::stdout().is_terminal() && std::env::var_os("LEEWAY_PLAIN").is_none();
+        let full = !cli.plain
+            && std::io::stdin().is_terminal()
+            && std::io::stdout().is_terminal()
+            && std::env::var_os("LEEWAY_PLAIN").is_none();
         let next = if full { tui::run(agent, draft.take())? } else { interactive(agent, draft.take())? };
         match next {
             Next::Quit(code) => return Ok(code),
@@ -1339,7 +1424,14 @@ fn interactive(mut agent: Agent, draft: Option<String>) -> anyhow::Result<Next> 
                 continue;
             }
             "/help" => {
-                eprintln!("{}", tui::HELP.split("\nKeys:").next().unwrap_or("").replace("/clear    clear the screen (the conversation is kept)\n", ""));
+                eprintln!(
+                    "{}",
+                    tui::HELP
+                        .split("\nKeys:")
+                        .next()
+                        .unwrap_or("")
+                        .replace("/clear    clear the screen (the conversation is kept)\n", "")
+                );
                 continue;
             }
             "/status" => {
@@ -1398,10 +1490,16 @@ fn show(ev: &Event, json_mode: bool, interactive: bool, st: &mut Shown) {
             Event::Delta { text, reasoning } => json!({"event": "delta", "text": text, "reasoning": reasoning}),
             Event::Assistant { text } => json!({"event": "assistant", "text": text}),
             Event::ToolStart { name, args, .. } => json!({"event": "tool_start", "tool": name, "args": args}),
-            Event::ToolEnd { name, ok, output } => json!({"event": "tool_end", "tool": name, "ok": ok, "output": output}),
+            Event::ToolEnd { name, ok, output } => {
+                json!({"event": "tool_end", "tool": name, "ok": ok, "output": output})
+            }
             Event::Note { text } => json!({"event": "note", "text": text}),
-            Event::Retry { reason, wait_s, attempt } => json!({"event": "retry", "reason": reason, "wait_s": wait_s, "attempt": attempt}),
-            Event::TranscriptEdit { when, before, after } => json!({"event": "transcript_edit", "when": when, "before": before, "after": after}),
+            Event::Retry { reason, wait_s, attempt } => {
+                json!({"event": "retry", "reason": reason, "wait_s": wait_s, "attempt": attempt})
+            }
+            Event::TranscriptEdit { when, before, after } => {
+                json!({"event": "transcript_edit", "when": when, "before": before, "after": after})
+            }
             Event::Spend { report } => json!({"event": "spend", "report": report}),
             Event::Report { text } => json!({"event": "report", "text": text}),
             Event::Plan { plan } => json!({"event": "plan", "plan": plan}),
@@ -1485,7 +1583,9 @@ fn show(ev: &Event, json_mode: bool, interactive: bool, st: &mut Shown) {
             eprintln!("[retry {attempt} in {wait_s:.1}s: {reason}]")
         }
         Event::Delta { .. } => {}
-        Event::TranscriptEdit { before, after, .. } => eprintln!("[the model edited its context: {before} -> {after} items]"),
+        Event::TranscriptEdit { before, after, .. } => {
+            eprintln!("[the model edited its context: {before} -> {after} items]")
+        }
         Event::HookStatus { text: Some(text) } => eprintln!("[{text}]"),
         Event::HookStatus { text: None }
         | Event::Artifacts { .. }
@@ -1515,14 +1615,17 @@ fn sandbox_cmd(cfg: &Config) -> anyhow::Result<i32> {
     if policy.enabled {
         println!("Policy: on, {}. {}", policy.preset.label(), policy.summary());
     } else {
-        println!("Policy: off (turn it on in Settings > Sandbox, or \"sandbox\": {{\"enabled\": true}} in config.json).");
+        println!(
+            "Policy: off (turn it on in Settings > Sandbox, or \"sandbox\": {{\"enabled\": true}} in config.json)."
+        );
     }
     let Ok(backend) = sb::backend() else { return Ok(1) };
     let tmp = std::env::temp_dir().join(format!("leeway-sandbox-check-{}", std::process::id()));
     let work = tmp.join("work");
     std::fs::create_dir_all(&work)?;
     let check = sb::Policy { enabled: true, ..policy.clone() }.effective();
-    let check = if check.preset == sb::Preset::ReadOnly { sb::Policy { enabled: true, ..Default::default() } } else { check };
+    let check =
+        if check.preset == sb::Preset::ReadOnly { sb::Policy { enabled: true, ..Default::default() } } else { check };
     let vars = leeway_core::sandbox::vars(cfg, &work, &tmp.join("session"), &Default::default());
     let resolved = vars.resolve(&check);
     let home = vars.home.clone();
@@ -1542,9 +1645,11 @@ fn sandbox_cmd(cfg: &Config) -> anyhow::Result<i32> {
     let leaked = probe.exists();
     let _ = std::fs::remove_file(&probe);
     let _ = std::fs::remove_dir_all(&tmp);
-    println!("Check: {} the working folder; {} a file in the home folder.",
+    println!(
+        "Check: {} the working folder; {} a file in the home folder.",
         if inside { "can change" } else { "CAN'T change" },
-        if outside || leaked { "CAN change" } else { "can't change" });
+        if outside || leaked { "CAN change" } else { "can't change" }
+    );
     Ok(if inside && !outside && !leaked { 0 } else { 1 })
 }
 
@@ -1554,7 +1659,17 @@ mod tests {
 
     #[test]
     fn flags_become_settings() {
-        let cli = Cli::parse_from(["leeway", "--provider", "anthropic", "--max-turns", "5", "--plugin", "example", "-p", "x"]);
+        let cli = Cli::parse_from([
+            "leeway",
+            "--provider",
+            "anthropic",
+            "--max-turns",
+            "5",
+            "--plugin",
+            "example",
+            "-p",
+            "x",
+        ]);
         let layer = flag_layer(&cli);
         assert_eq!(layer["provider"], "anthropic");
         assert_eq!(layer["max_turns"], 5);
@@ -1565,16 +1680,31 @@ mod tests {
     fn schedule_commands_parse() {
         use schedule_cmd::{ScheduleCmd, SchedulerCmd};
         let cli = Cli::try_parse_from([
-            "leeway", "schedule", "add", "--name", "Triage", "--instructions", "Sort the issues.", "--every", "weekdays",
-            "--at", "09:00,17:30", "--permissions", "bypass",
+            "leeway",
+            "schedule",
+            "add",
+            "--name",
+            "Triage",
+            "--instructions",
+            "Sort the issues.",
+            "--every",
+            "weekdays",
+            "--at",
+            "09:00,17:30",
+            "--permissions",
+            "bypass",
         ])
         .unwrap();
         let Some(Cmd::Schedule { action: Some(ScheduleCmd::Add { fields }) }) = cli.command else { panic!("not add") };
         assert_eq!(fields.at, vec!["09:00", "17:30"]);
         assert_eq!(fields.permissions.as_deref(), Some("bypass"));
-        let cli = Cli::try_parse_from(["leeway", "schedule", "edit", "triage", "--rename", "Issues", "--every", "2h"]).unwrap();
+        let cli = Cli::try_parse_from(["leeway", "schedule", "edit", "triage", "--rename", "Issues", "--every", "2h"])
+            .unwrap();
         assert!(matches!(cli.command, Some(Cmd::Schedule { action: Some(ScheduleCmd::Edit { .. }) })));
-        assert!(Cli::try_parse_from(["leeway", "schedule", "add", "--folder", "/tmp"]).is_err(), "no folders: a project or home");
+        assert!(
+            Cli::try_parse_from(["leeway", "schedule", "add", "--folder", "/tmp"]).is_err(),
+            "no folders: a project or home"
+        );
         assert!(matches!(
             Cli::parse_from(["leeway", "scheduler", "install"]).command,
             Some(Cmd::Scheduler { action: Some(SchedulerCmd::Install) })
@@ -1585,7 +1715,9 @@ mod tests {
     #[test]
     fn login_commands_parse_and_explain() {
         let cli = Cli::parse_from(["leeway", "login", "--new", "--no-browser"]);
-        assert!(matches!(cli.command, Some(Cmd::Login { ref service, new: true, no_browser: true, .. }) if service == "chatgpt"));
+        assert!(
+            matches!(cli.command, Some(Cmd::Login { ref service, new: true, no_browser: true, .. }) if service == "chatgpt")
+        );
         let cli = Cli::try_parse_from(["leeway", "serve", "--port", "4870", "--no-browser"]).unwrap();
         assert!(matches!(cli.command, Some(Cmd::Serve { port: Some(4870), no_browser: true })));
         let cli = Cli::try_parse_from(["leeway", "serve"]).unwrap();
@@ -1666,11 +1798,34 @@ mod tests {
     fn registry_has_providers() {
         let cfg = Config::default();
         let r = registry(&cfg, Path::new("."), &[]).unwrap();
-        assert_eq!(r.provider_names(), vec![
-            "anthropic", "azure-openai", "bedrock", "chatgpt", "cohere", "deepgram", "deepseek", "elevenlabs", "fal",
-            "fireworks", "gemini", "groq", "lmstudio", "mistral", "ollama", "openai-chat", "openai-responses", "openrouter",
-            "replicate", "runway", "together", "vertex", "xai",
-        ]);
+        assert_eq!(
+            r.provider_names(),
+            vec![
+                "anthropic",
+                "azure-openai",
+                "bedrock",
+                "chatgpt",
+                "cohere",
+                "deepgram",
+                "deepseek",
+                "elevenlabs",
+                "fal",
+                "fireworks",
+                "gemini",
+                "groq",
+                "lmstudio",
+                "mistral",
+                "ollama",
+                "openai-chat",
+                "openai-responses",
+                "openrouter",
+                "replicate",
+                "runway",
+                "together",
+                "vertex",
+                "xai",
+            ]
+        );
         assert!(registry(&cfg, Path::new("."), &["nope".into()]).is_err());
     }
 

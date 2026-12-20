@@ -37,13 +37,17 @@ fn the_person_and_the_agent_share_an_edit() {
     std::fs::create_dir_all(&work).unwrap();
     let work = work.canonicalize().unwrap();
 
-    let model = ScriptedProvider::new(vec![tool_call("c1", "studio_edit_new", json!({"name": "Recap"})), reply("Made it.")]);
+    let model =
+        ScriptedProvider::new(vec![tool_call("c1", "studio_edit_new", json!({"name": "Recap"})), reply("Made it.")]);
     let m = model.clone();
     let base_reg = leeway_app::standard_registry(no_plugins);
     let registry: BaseRegistry = Arc::new(move |config, cwd, purpose| {
         let mut r = base_reg(config, cwd, purpose)?;
         let m = m.clone();
-        r.add_provider("scripted", Arc::new(move |_: &leeway_core::Config| Ok(Box::new(m.clone()) as Box<dyn Provider>)));
+        r.add_provider(
+            "scripted",
+            Arc::new(move |_: &leeway_core::Config| Ok(Box::new(m.clone()) as Box<dyn Provider>)),
+        );
         Ok(r)
     });
     let (tx, rx) = mpsc::channel::<Value>();
@@ -54,7 +58,11 @@ fn the_person_and_the_agent_share_an_edit() {
     let b = Backend::new(registry, vec![PluginInfo { name: "none".into(), description: String::new() }], sink);
     let call = |cmd: &str, args: Value| b.call(cmd, args);
     call("install_workbench", json!({"name": "studio"})).unwrap();
-    let p = call("create_project", json!({"name": "Launch", "workdir": {"kind": "local", "path": work}, "workbench": "studio"})).unwrap();
+    let p = call(
+        "create_project",
+        json!({"name": "Launch", "workdir": {"kind": "local", "path": work}, "workbench": "studio"}),
+    )
+    .unwrap();
     let project = p["id"].as_str().unwrap().to_string();
     let studio = |action: &str, args: Value| {
         let mut args = args;
@@ -77,14 +85,19 @@ fn the_person_and_the_agent_share_an_edit() {
         {"op": "add_color", "track_id": "tint", "segment_id": "red", "material_id": "red-colour", "start": 0, "duration": 1_000_000, "color": "#FF0000"},
         {"op": "add_color", "track_id": "tint", "segment_id": "blue", "material_id": "blue-colour", "start": 1_000_000, "duration": 1_000_000, "color": "#0000FF"}
     ]);
-    model.push(vec![tool_call("c2", "studio_draft_apply", json!({"expected_revision": s["revision"], "requests": clips})), reply("Added.")]);
+    model.push(vec![
+        tool_call("c2", "studio_draft_apply", json!({"expected_revision": s["revision"], "requests": clips})),
+        reply("Added."),
+    ]);
     call("send_message", json!({"text": "Put a red and a blue clip on it."})).unwrap();
     until(&rx, "turn_end");
     let s = studio("state", json!({"edit": folder})).unwrap();
     assert_eq!(s["duration"], 2_000_000, "{s}");
 
     // The person moves the blue clip on, trims the red one and splits the blue one at the playhead.
-    let change = |s: &Value, c: Value| studio("change", json!({"edit": folder, "revision": s["revision"], "change": c})).unwrap();
+    let change = |s: &Value, c: Value| {
+        studio("change", json!({"edit": folder, "revision": s["revision"], "change": c})).unwrap()
+    };
     let s = change(&s, json!({"kind": "move", "moves": [{"clip": "blue", "lane": "tint", "start": 3_000_000}]}));
     assert_eq!(s["duration"], 4_000_000);
     let s = change(&s, json!({"kind": "trim", "clip": "red", "edge": "end", "time": 600_000}));
@@ -119,9 +132,16 @@ fn the_person_and_the_agent_share_an_edit() {
     let m = studio("media", json!({"edit": folder})).unwrap();
     let rows = m["media"].as_array().unwrap();
     assert_eq!(rows.len(), 1, "{m}");
-    assert_eq!((rows[0]["name"].as_str(), rows[0]["kind"].as_str(), rows[0]["folder"].as_str()), (Some("tone.wav"), Some("sound"), Some("media")));
+    assert_eq!(
+        (rows[0]["name"].as_str(), rows[0]["kind"].as_str(), rows[0]["folder"].as_str()),
+        (Some("tone.wav"), Some("sound"), Some("media"))
+    );
     assert_eq!(rows[0]["duration"], 500_000);
-    assert_eq!((rows[0]["audio_codec"].as_str(), &rows[0]["video_codec"], &rows[0]["fps"]), (Some("PCM"), &Value::Null, &Value::Null), "{m}");
+    assert_eq!(
+        (rows[0]["audio_codec"].as_str(), &rows[0]["video_codec"], &rows[0]["fps"]),
+        (Some("PCM"), &Value::Null, &Value::Null),
+        "{m}"
+    );
     assert_eq!(rows[0]["used"], false);
     let s = studio("state", json!({"edit": folder})).unwrap();
     let s = change(&s, json!({"kind": "add", "path": rows[0]["path"]}));
@@ -152,7 +172,11 @@ fn the_person_and_the_agent_share_an_edit() {
     until(&rx, "turn_end");
     let e = studio("exports", json!({})).unwrap();
     let row = &e["exports"][0];
-    assert_eq!((row["name"].as_str(), row["kind"].as_str(), row["edit"].as_str()), (Some("recap.mp4"), Some("video"), Some("Recap")), "{e}");
+    assert_eq!(
+        (row["name"].as_str(), row["kind"].as_str(), row["edit"].as_str()),
+        (Some("recap.mp4"), Some("video"), Some("Recap")),
+        "{e}"
+    );
     assert!(row["running"].is_null(), "{e}");
     assert_eq!((row["video_codec"].as_str(), row["fps"].as_f64()), (Some("H.264"), Some(30.0)), "{e}");
 }

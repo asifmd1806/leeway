@@ -106,7 +106,10 @@ pub fn components(path: &str) -> Res<Vec<String>> {
 
 fn sort(entries: &mut [Entry]) {
     entries.sort_by(|a, b| {
-        (a.kind != "dir").cmp(&(b.kind != "dir")).then_with(|| a.name.to_lowercase().cmp(&b.name.to_lowercase())).then_with(|| a.name.cmp(&b.name))
+        (a.kind != "dir")
+            .cmp(&(b.kind != "dir"))
+            .then_with(|| a.name.to_lowercase().cmp(&b.name.to_lowercase()))
+            .then_with(|| a.name.cmp(&b.name))
     });
 }
 
@@ -465,7 +468,10 @@ impl<E: Exec> Host for Remote<E> {
         let limit = limit.to_string();
         let out = self.run(READ, root, rel, &[&limit], &[])?;
         let nl = out.iter().position(|b| *b == b'\n').ok_or("the other computer gave no size")?;
-        let size = String::from_utf8_lossy(&out[..nl]).trim().parse().map_err(|_| "the other computer gave no size".to_string())?;
+        let size = String::from_utf8_lossy(&out[..nl])
+            .trim()
+            .parse()
+            .map_err(|_| "the other computer gave no size".to_string())?;
         Ok(Blob { bytes: out[nl + 1..].to_vec(), size })
     }
 
@@ -485,11 +491,8 @@ impl<E: Exec> Host for Remote<E> {
     fn walk(&self, root: &str, cap: usize) -> Res<(Vec<String>, bool)> {
         let n = (cap + 1).to_string();
         let out = self.exec.run(&walk_script(), &[root, &n], &[])?;
-        let mut files: Vec<String> = String::from_utf8_lossy(&out)
-            .lines()
-            .filter_map(|l| l.strip_prefix("./"))
-            .map(str::to_string)
-            .collect();
+        let mut files: Vec<String> =
+            String::from_utf8_lossy(&out).lines().filter_map(|l| l.strip_prefix("./")).map(str::to_string).collect();
         let more = files.len() > cap;
         files.truncate(cap);
         Ok((files, more))
@@ -532,7 +535,10 @@ pub fn roots(folders: &[(Folder, &str)]) -> Vec<Root> {
             Folder::Local { path } => (path.display().to_string(), Box::new(Local)),
             Folder::Ssh { host, path } => (path.clone(), Box::new(Remote { exec: Ssh { host: host.clone() } })),
         };
-        let name = Path::new(path.trim_end_matches(['/', '\\'])).file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_else(|| path.clone());
+        let name = Path::new(path.trim_end_matches(['/', '\\']))
+            .file_name()
+            .map(|n| n.to_string_lossy().to_string())
+            .unwrap_or_else(|| path.clone());
         let info = RootInfo { id: out.len(), name, label, role: role.to_string(), host: host.label() };
         out.push(Root { info, path, host });
     }
@@ -597,7 +603,14 @@ pub fn read(roots: &[Root], id: usize, path: &str) -> Res<Opened> {
         return Err("give a file".into());
     }
     let blob = r.host.read(&r.path, &rel, READ_LIMIT + 1)?;
-    let mut o = Opened { path: rel.join("/"), size: blob.size, version: version(&blob.bytes), text: None, crlf: false, reason: None };
+    let mut o = Opened {
+        path: rel.join("/"),
+        size: blob.size,
+        version: version(&blob.bytes),
+        text: None,
+        crlf: false,
+        reason: None,
+    };
     if blob.size as usize > READ_LIMIT || blob.bytes.len() > READ_LIMIT {
         o.reason = Some("too_large".into());
     } else if blob.bytes[..blob.bytes.len().min(8000)].contains(&0) {
@@ -807,7 +820,11 @@ fn mention_score(path: &str, query: &str) -> Option<i64> {
     let p = path.to_lowercase();
     let name = p.rsplit('/').next().unwrap_or(&p);
     let tier = if name.contains(&q) {
-        if name.starts_with(&q) { 5 } else { 4 }
+        if name.starts_with(&q) {
+            5
+        } else {
+            4
+        }
     } else if score(name, &q).is_some() {
         3
     } else if p.contains(&q) {
@@ -822,7 +839,13 @@ fn mention_score(path: &str, query: &str) -> Option<i64> {
 
 /// The @ menu's suggestions for `query` among the roots' walked `files` (one list per root, in root order), best
 /// first. With no query, the files and folders nearest the top of each folder come first.
-pub fn mentions(roots: &[RootInfo], paths: &[String], files: &[Vec<String>], query: &str, limit: usize) -> Vec<Mention> {
+pub fn mentions(
+    roots: &[RootInfo],
+    paths: &[String],
+    files: &[Vec<String>],
+    query: &str,
+    limit: usize,
+) -> Vec<Mention> {
     let q = query.trim();
     let mut scored: Vec<(i64, usize, usize, String, bool)> = vec![];
     for (i, list) in files.iter().enumerate() {
@@ -865,7 +888,8 @@ pub fn mentions(roots: &[RootInfo], paths: &[String], files: &[Vec<String>], que
                 let base = if info.host == "local" { paths[root].as_str() } else { info.label.as_str() };
                 format!("{}/{path}", base.trim_end_matches('/'))
             };
-            let insert = if full.chars().any(char::is_whitespace) { format!("\"{}\"", full.replace('"', "\\\"")) } else { full };
+            let insert =
+                if full.chars().any(char::is_whitespace) { format!("\"{}\"", full.replace('"', "\\\"")) } else { full };
             Mention { root, path, kind: if dir { "dir" } else { "file" }.into(), insert }
         })
         .collect()
@@ -893,7 +917,10 @@ mod tests {
     }
 
     fn local_roots(tmp: &tempfile::TempDir) -> Vec<Root> {
-        roots(&[(Folder::local(tmp.path().join("work")), "working"), (Folder::local(tmp.path().join("work")), "source")])
+        roots(&[
+            (Folder::local(tmp.path().join("work")), "working"),
+            (Folder::local(tmp.path().join("work")), "source"),
+        ])
     }
 
     #[test]
@@ -924,11 +951,17 @@ mod tests {
         let tmp = tree();
         let rs = local_roots(&tmp);
         assert_eq!(rs.len(), 1, "a folder given twice is one root");
-        assert_eq!((rs[0].info.name.as_str(), rs[0].info.role.as_str(), rs[0].info.host.as_str()), ("work", "working", "local"));
+        assert_eq!(
+            (rs[0].info.name.as_str(), rs[0].info.role.as_str(), rs[0].info.host.as_str()),
+            ("work", "working", "local")
+        );
 
         let l = list(&rs, 0, "").unwrap();
         let names: Vec<_> = l.entries.iter().map(|e| (e.name.as_str(), e.kind.as_str())).collect();
-        assert_eq!(names, [("node_modules", "dir"), ("src", "dir"), (".hidden", "file"), ("Bin.dat", "file"), ("README.md", "file")]);
+        assert_eq!(
+            names,
+            [("node_modules", "dir"), ("src", "dir"), (".hidden", "file"), ("Bin.dat", "file"), ("README.md", "file")]
+        );
         assert_eq!(l.entries[4].size, Some(5));
         assert_eq!(list(&rs, 0, "src").unwrap().entries[0].name, "lib");
         assert!(list(&rs, 0, "README.md").unwrap_err().contains("not a folder"));
@@ -986,7 +1019,10 @@ mod tests {
         let (all, _) = find(&rs, "").unwrap();
         assert!(!all.iter().any(|f| f.path.starts_with("node_modules")), "big folders are skipped");
         assert!(score("src/main.rs", "zz").is_none());
-        assert!(score("src/main.rs", "main").unwrap() > score("main/src.rs", "main").unwrap(), "the file's own name counts most");
+        assert!(
+            score("src/main.rs", "main").unwrap() > score("main/src.rs", "main").unwrap(),
+            "the file's own name counts most"
+        );
     }
 
     /// Runs the remote scripts with this computer's `sh`, as `ssh` would run them on another.
@@ -1019,7 +1055,8 @@ mod tests {
 
         let l = remote.list(&root, &[]).unwrap();
         let local = Local.list(&root, &[]).unwrap();
-        let strip = |l: &Listing| l.entries.iter().map(|e| (e.name.clone(), e.kind.clone(), e.link)).collect::<Vec<_>>();
+        let strip =
+            |l: &Listing| l.entries.iter().map(|e| (e.name.clone(), e.kind.clone(), e.link)).collect::<Vec<_>>();
         assert_eq!(strip(&l), strip(&local));
         assert!(remote.list(&root, &r("up")).unwrap_err().contains("outside"));
         assert!(remote.list(&root, &r("README.md")).unwrap_err().contains("not a folder"));
@@ -1041,7 +1078,9 @@ mod tests {
         let (mut files, more) = remote.walk(&root, 100).unwrap();
         files.sort();
         assert!(!more);
-        assert!(files.contains(&"src/lib/parse.rs".to_string()) && !files.iter().any(|f| f.starts_with("node_modules")));
+        assert!(
+            files.contains(&"src/lib/parse.rs".to_string()) && !files.iter().any(|f| f.starts_with("node_modules"))
+        );
         let (cut, more) = remote.walk(&root, 2).unwrap();
         assert!(more && cut.len() == 2);
     }
@@ -1063,7 +1102,10 @@ mod tests {
         assert_eq!(copy(&rs, 0, "src/main.rs", 0, "src", false).unwrap(), "src/main copy 2.rs");
         assert_eq!(copy(&rs, 0, "README.md", 0, "src/lib", false).unwrap(), "src/lib/README.md");
         assert_eq!(copy(&rs, 0, "src/lib", 0, "", true).unwrap(), "lib");
-        assert_eq!(std::fs::read(work.join("lib/parse.rs")).unwrap(), std::fs::read(work.join("src/lib/parse.rs")).unwrap());
+        assert_eq!(
+            std::fs::read(work.join("lib/parse.rs")).unwrap(),
+            std::fs::read(work.join("src/lib/parse.rs")).unwrap()
+        );
         assert!(copy(&rs, 0, "src", 0, "src/lib", true).unwrap_err().contains("inside itself"));
         assert!(copy(&rs, 0, "src/main.rs", 0, "README.md", false).unwrap_err().contains("not a folder"));
         assert!(copy(&rs, 0, "src/main.rs", 0, "../", false).is_err());
@@ -1078,13 +1120,25 @@ mod tests {
         let root = work.display().to_string();
         let remote = Remote { exec: LocalSh };
         let r = |p: &str| components(p).unwrap();
-        assert_eq!(remote.copy(&root, &r("src/main.rs"), &root, &r("src"), &copy_names("main.rs", false)).unwrap(), "main copy.rs");
-        assert!(remote.copy(&root, &r("it's.md"), &root, &[], &copy_names("x", false)).unwrap_err().contains("doesn't exist"));
+        assert_eq!(
+            remote.copy(&root, &r("src/main.rs"), &root, &r("src"), &copy_names("main.rs", false)).unwrap(),
+            "main copy.rs"
+        );
+        assert!(remote
+            .copy(&root, &r("it's.md"), &root, &[], &copy_names("x", false))
+            .unwrap_err()
+            .contains("doesn't exist"));
         assert_eq!(remote.copy(&root, &r("src"), &root, &[], &copy_names("src", true)).unwrap(), "src copy");
-        assert_eq!(std::fs::read_to_string(work.join("src copy/lib/parse.rs")).unwrap(), "pub fn parse() {}\r\nfn x() {}\r\n");
+        assert_eq!(
+            std::fs::read_to_string(work.join("src copy/lib/parse.rs")).unwrap(),
+            "pub fn parse() {}\r\nfn x() {}\r\n"
+        );
         // A link inside a copied folder stays a link; it isn't followed out of the folder.
         assert!(std::fs::symlink_metadata(work.join("src copy/out.txt")).unwrap().file_type().is_symlink());
-        assert!(remote.copy(&root, &r("src"), &root, &r("src/lib"), &copy_names("src", true)).unwrap_err().contains("inside itself"));
+        assert!(remote
+            .copy(&root, &r("src"), &root, &r("src/lib"), &copy_names("src", true))
+            .unwrap_err()
+            .contains("inside itself"));
         let local = Local.copy(&root, &r("src"), &root, &[], &copy_names("src", true)).unwrap();
         assert_eq!(local, "src copy 2");
         assert!(std::fs::symlink_metadata(work.join("src copy 2/out.txt")).unwrap().file_type().is_symlink());
@@ -1100,13 +1154,26 @@ mod tests {
         assert_eq!(args[n - 3..n - 1], ["--", "me@box"]);
         assert_eq!(args[n - 1], r#"sh -c 'echo "$1"' sh 'a b' 'c'\''d'"#);
         let rs = roots(&[(Folder::Ssh { host: "me@box".into(), path: "/srv/app/".into() }, "working")]);
-        assert_eq!((rs[0].info.name.as_str(), rs[0].info.host.as_str(), rs[0].info.label.as_str()), ("app", "ssh me@box", "me@box:/srv/app/"));
+        assert_eq!(
+            (rs[0].info.name.as_str(), rs[0].info.host.as_str(), rs[0].info.label.as_str()),
+            ("app", "ssh me@box", "me@box:/srv/app/")
+        );
     }
 
     #[test]
     fn mentions_files_and_folders() {
-        let info = |id: usize, role: &str, host: &str, label: &str| RootInfo { id, name: "n".into(), label: label.into(), role: role.into(), host: host.into() };
-        let roots = [info(0, "working", "local", "/w"), info(1, "source", "local", "/src dir"), info(2, "source", "ssh box", "box:/srv")];
+        let info = |id: usize, role: &str, host: &str, label: &str| RootInfo {
+            id,
+            name: "n".into(),
+            label: label.into(),
+            role: role.into(),
+            host: host.into(),
+        };
+        let roots = [
+            info(0, "working", "local", "/w"),
+            info(1, "source", "local", "/src dir"),
+            info(2, "source", "ssh box", "box:/srv"),
+        ];
         let paths = ["/w".to_string(), "/src dir/".to_string(), "/srv".to_string()];
         let files = vec![
             vec!["README.md".to_string(), "src/main.rs".to_string(), "src/lib/parse.rs".to_string()],
@@ -1116,18 +1183,40 @@ mod tests {
         let got = |q: &str| mentions(&roots, &paths, &files, q, 50);
         // No query: the top of each folder first, folders before files.
         let top: Vec<_> = got("").iter().map(|m| (m.root, m.path.clone())).take(5).collect();
-        assert_eq!(top, [(0, "src/".into()), (0, "README.md".into()), (1, "notes.md".into()), (2, "app/".into()), (0, "src/lib/".into())]);
+        assert_eq!(
+            top,
+            [
+                (0, "src/".into()),
+                (0, "README.md".into()),
+                (1, "notes.md".into()),
+                (2, "app/".into()),
+                (0, "src/lib/".into())
+            ]
+        );
         let m = got("parse");
-        assert_eq!((m[0].path.as_str(), m[0].kind.as_str(), m[0].insert.as_str()), ("src/lib/parse.rs", "file", "src/lib/parse.rs"));
-        assert_eq!(got("main").iter().map(|m| m.insert.as_str()).collect::<Vec<_>>(), ["src/main.rs", "box:/srv/app/main.go"]);
+        assert_eq!(
+            (m[0].path.as_str(), m[0].kind.as_str(), m[0].insert.as_str()),
+            ("src/lib/parse.rs", "file", "src/lib/parse.rs")
+        );
+        assert_eq!(
+            got("main").iter().map(|m| m.insert.as_str()).collect::<Vec<_>>(),
+            ["src/main.rs", "box:/srv/app/main.go"]
+        );
         assert_eq!(got("notes")[0].insert, r#""/src dir/notes.md""#);
-        assert_eq!(got("lib")[0], Mention { root: 0, path: "src/lib/".into(), kind: "dir".into(), insert: "src/lib/".into() });
+        assert_eq!(
+            got("lib")[0],
+            Mention { root: 0, path: "src/lib/".into(), kind: "dir".into(), insert: "src/lib/".into() }
+        );
         assert!(got("zzz").is_empty());
         // Letters in a file's own name beat the same letters spread over its folders.
-        let files = vec![vec!["ui/components/terminal/View.tsx".to_string(), "ui/components/chat/Composer.tsx".to_string()]];
+        let files =
+            vec![vec!["ui/components/terminal/View.tsx".to_string(), "ui/components/chat/Composer.tsx".to_string()]];
         let first = mentions(&roots[..1], &paths[..1], &files, "composer", 50);
         assert_eq!(first[0].path, "ui/components/chat/Composer.tsx");
-        assert_eq!(mentions(&roots[..1], &paths[..1], &files, "chat/comp", 50)[0].path, "ui/components/chat/Composer.tsx");
+        assert_eq!(
+            mentions(&roots[..1], &paths[..1], &files, "chat/comp", 50)[0].path,
+            "ui/components/chat/Composer.tsx"
+        );
         assert_eq!(mentions(&roots, &paths, &files, "", 2).len(), 2);
     }
 }

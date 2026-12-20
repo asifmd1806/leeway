@@ -68,7 +68,8 @@ pub fn prepare_profile(profile: &Path) -> Result<()> {
     let dir = profile.join("Default");
     std::fs::create_dir_all(&dir)?;
     let path = dir.join("Preferences");
-    let mut prefs: Value = std::fs::read_to_string(&path).ok().and_then(|t| serde_json::from_str(&t).ok()).unwrap_or_else(|| json!({}));
+    let mut prefs: Value =
+        std::fs::read_to_string(&path).ok().and_then(|t| serde_json::from_str(&t).ok()).unwrap_or_else(|| json!({}));
     if !prefs.is_object() {
         prefs = json!({});
     }
@@ -80,7 +81,10 @@ pub fn prepare_profile(profile: &Path) -> Result<()> {
     prefs["profile"]["exited_cleanly"] = json!(true);
     prefs["credentials_enable_service"] = json!(false);
     prefs["credentials_enable_autosignin"] = json!(false);
-    for (k, v) in [("profile", json!({"password_manager_enabled": false})), ("autofill", json!({"profile_enabled": false, "credit_card_enabled": false}))] {
+    for (k, v) in [
+        ("profile", json!({"password_manager_enabled": false})),
+        ("autofill", json!({"profile_enabled": false, "credit_card_enabled": false})),
+    ] {
         if !prefs[k].is_object() {
             prefs[k] = json!({});
         }
@@ -98,7 +102,13 @@ pub struct Launched {
 }
 
 /// Start Chrome at `exe` on `profile` (in a window if `window`) and connect to it.
-pub fn launch(exe: &Path, profile: &Path, window: bool, on_event: Box<dyn Fn(Event) + Send>, on_close: Box<dyn FnOnce() + Send>) -> Result<Launched> {
+pub fn launch(
+    exe: &Path,
+    profile: &Path,
+    window: bool,
+    on_event: Box<dyn Fn(Event) + Send>,
+    on_close: Box<dyn FnOnce() + Send>,
+) -> Result<Launched> {
     std::fs::create_dir_all(profile)?;
     prepare_profile(profile)?;
     let mut cmd = Command::new(exe);
@@ -106,8 +116,14 @@ pub fn launch(exe: &Path, profile: &Path, window: bool, on_event: Box<dyn Fn(Eve
     #[cfg(unix)]
     {
         cmd.args(args(profile, true, window));
-        let (child, writer, reader) = crate::pipe::spawn(&mut cmd).with_context(|| format!("starting Chrome ({})", exe.display()))?;
-        let conn = Conn::start(Box::new(crate::pipe::PipeSender::new(writer)), Box::new(crate::pipe::PipeReceiver::new(reader)), on_event, on_close);
+        let (child, writer, reader) =
+            crate::pipe::spawn(&mut cmd).with_context(|| format!("starting Chrome ({})", exe.display()))?;
+        let conn = Conn::start(
+            Box::new(crate::pipe::PipeSender::new(writer)),
+            Box::new(crate::pipe::PipeReceiver::new(reader)),
+            on_event,
+            on_close,
+        );
         Ok(Launched { child, conn })
     }
     #[cfg(not(unix))]
@@ -176,7 +192,9 @@ mod tests {
 
     #[test]
     fn chrome_opens_a_window_where_there_is_a_screen() {
-        let env = |vars: &'static [(&'static str, &'static str)]| move |k: &str| vars.iter().find(|(n, _)| *n == k).map(|(_, v)| v.to_string());
+        let env = |vars: &'static [(&'static str, &'static str)]| {
+            move |k: &str| vars.iter().find(|(n, _)| *n == k).map(|(_, v)| v.to_string())
+        };
         assert!(wants_window(env(&[]), true));
         assert!(!wants_window(env(&[]), false));
         assert!(wants_window(env(&[("DISPLAY", ":0")]), false));
@@ -200,9 +218,14 @@ mod tests {
     fn the_profile_keeps_no_passwords_and_keeps_other_settings() {
         let dir = tempfile::tempdir().unwrap();
         std::fs::create_dir_all(dir.path().join("Default")).unwrap();
-        std::fs::write(dir.path().join("Default/Preferences"), r#"{"profile":{"name":"x","password_manager_enabled":true},"homepage":"h"}"#).unwrap();
+        std::fs::write(
+            dir.path().join("Default/Preferences"),
+            r#"{"profile":{"name":"x","password_manager_enabled":true},"homepage":"h"}"#,
+        )
+        .unwrap();
         prepare_profile(dir.path()).unwrap();
-        let v: Value = serde_json::from_str(&std::fs::read_to_string(dir.path().join("Default/Preferences")).unwrap()).unwrap();
+        let v: Value =
+            serde_json::from_str(&std::fs::read_to_string(dir.path().join("Default/Preferences")).unwrap()).unwrap();
         assert_eq!(v["profile"]["password_manager_enabled"], false);
         assert_eq!(v["profile"]["name"], "x");
         assert_eq!(v["profile"]["exit_type"], "Normal");

@@ -21,9 +21,9 @@ pub mod tools;
 use leeway_core::tool::Tool;
 use leeway_workbench::view::{Action, Item, List};
 use leeway_workbench::{About, Panel, PanelContext, View, ViewKind, Workbench};
-use std::sync::Arc;
 use serde_json::{json, Map, Value};
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 
 pub const NAME: &str = "research";
 
@@ -35,7 +35,11 @@ pub const ALPHAXIV_KEY_DOCS: &str = "https://alphaxiv.org/docs/mcp";
 
 /// The alphaXiv address sessions use: [`ALPHAXIV_URL`], or `LEEWAY_ALPHAXIV_URL` when set.
 pub fn alphaxiv_url() -> String {
-    std::env::var("LEEWAY_ALPHAXIV_URL").ok().map(|u| u.trim().to_string()).filter(|u| !u.is_empty()).unwrap_or_else(|| ALPHAXIV_URL.into())
+    std::env::var("LEEWAY_ALPHAXIV_URL")
+        .ok()
+        .map(|u| u.trim().to_string())
+        .filter(|u| !u.is_empty())
+        .unwrap_or_else(|| ALPHAXIV_URL.into())
 }
 
 /// The alphaXiv tools sessions get: all of them but `publish_paper`, which posts a paper in public.
@@ -206,7 +210,11 @@ pub fn papers_panel(workdir: &Path) -> List {
         .map(|p| {
             let rel = p.strip_prefix(workdir).unwrap_or(&p).display().to_string();
             let when = |f: &Path| {
-                std::fs::metadata(f).and_then(|m| m.modified()).ok().and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok()).map(|d| leeway_workbench::ago(d.as_secs_f64()))
+                std::fs::metadata(f)
+                    .and_then(|m| m.modified())
+                    .ok()
+                    .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
+                    .map(|d| leeway_workbench::ago(d.as_secs_f64()))
             };
             let changed = when(&p).map(|t| format!("changed {t}"));
             let built = when(&p.with_extension("pdf")).map(|t| format!("PDF built {t}"));
@@ -248,7 +256,11 @@ mod tests {
         let w = d.path();
         std::fs::create_dir_all(w.join("paper/sections")).unwrap();
         std::fs::create_dir_all(w.join("node_modules/x")).unwrap();
-        std::fs::write(w.join("paper/main.tex"), "% a comment\n\\documentclass{article}\n\\title{Open models \\\\ on one GPU}\n").unwrap();
+        std::fs::write(
+            w.join("paper/main.tex"),
+            "% a comment\n\\documentclass{article}\n\\title{Open models \\\\ on one GPU}\n",
+        )
+        .unwrap();
         std::fs::write(w.join("paper/sections/setup.tex"), "\\section{Setup}\n").unwrap();
         std::fs::write(w.join("paper/old.tex"), "% \\documentclass{article}\n").unwrap();
         std::fs::write(w.join("node_modules/x/doc.tex"), "\\documentclass{article}\n").unwrap();

@@ -116,7 +116,11 @@ fn run_with_timeout(command: &str, timeout: Duration) -> Result<String, String> 
     if !status.success() {
         let said = if stderr.trim().is_empty() { tail(&stdout, 400) } else { tail(&stderr, 400) };
         let code = status.code().map(|c| format!("exit code {c}")).unwrap_or_else(|| "stopped by a signal".into());
-        return Err(if said.is_empty() { format!("`{command}` failed ({code})") } else { format!("`{command}` failed ({code}): {said}") });
+        return Err(if said.is_empty() {
+            format!("`{command}` failed ({code})")
+        } else {
+            format!("`{command}` failed ({code}): {said}")
+        });
     }
     let printed = stdout.trim();
     if printed.is_empty() {
@@ -129,7 +133,8 @@ fn run_with_timeout(command: &str, timeout: Duration) -> Result<String, String> 
 pub fn parse_headers(text: &str) -> Result<Vec<(String, String)>, String> {
     let text = text.trim();
     if text.starts_with('{') {
-        let v: Value = serde_json::from_str(text).map_err(|e| format!("its output isn't a JSON object of headers: {e}"))?;
+        let v: Value =
+            serde_json::from_str(text).map_err(|e| format!("its output isn't a JSON object of headers: {e}"))?;
         let o = v.as_object().ok_or("its output isn't a JSON object of headers")?;
         return o
             .iter()
@@ -201,7 +206,9 @@ impl Auth {
     /// The API key: the key command's output, else the key saved or in the environment under `key_env`.
     pub fn key(&self) -> Result<Option<String>, ProviderError> {
         match &self.key_command {
-            Some(cmd) => output(cmd, self.ttl).map(Some).map_err(|e| ProviderError::Other(format!("couldn't get the API key{}: {e}", self.for_provider()))),
+            Some(cmd) => output(cmd, self.ttl)
+                .map(Some)
+                .map_err(|e| ProviderError::Other(format!("couldn't get the API key{}: {e}", self.for_provider()))),
             None => Ok(http::api_key(&self.key_env)),
         }
     }
@@ -211,7 +218,8 @@ impl Auth {
     pub fn headers(&self) -> Result<Vec<(String, String)>, ProviderError> {
         let mut out = http::extra_headers(&self.headers);
         if let Some(cmd) = &self.headers_command {
-            let fail = |e: String| ProviderError::Other(format!("couldn't get the headers{}: {e}", self.for_provider()));
+            let fail =
+                |e: String| ProviderError::Other(format!("couldn't get the headers{}: {e}", self.for_provider()));
             let text = output(cmd, self.ttl).map_err(fail)?;
             for (k, v) in parse_headers(&text).map_err(|e| fail(format!("`{cmd}`: {e}")))? {
                 out.retain(|(h, _)| !h.eq_ignore_ascii_case(&k));
@@ -235,7 +243,9 @@ pub fn is_token(key: &str) -> bool {
     let parts: Vec<&str> = key.split('.').collect();
     parts.len() == 3
         && key.starts_with("eyJ")
-        && parts.iter().all(|p| !p.is_empty() && p.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_' || b == b'='))
+        && parts.iter().all(|p| {
+            !p.is_empty() && p.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_' || b == b'=')
+        })
 }
 
 /// Whether an error is the API turning the key or headers down.
@@ -270,7 +280,8 @@ mod tests {
 
     #[test]
     fn headers_come_as_json_or_lines() {
-        let want = vec![("Authorization".to_string(), "Bearer t".to_string()), ("X-Team".to_string(), "a: b".to_string())];
+        let want =
+            vec![("Authorization".to_string(), "Bearer t".to_string()), ("X-Team".to_string(), "a: b".to_string())];
         assert_eq!(parse_headers(r#"{"Authorization": "Bearer t", "X-Team": "a: b"}"#).unwrap(), want);
         assert_eq!(parse_headers("Authorization: Bearer t\n\nX-Team: a: b\n").unwrap(), want);
         assert!(parse_headers("no colon here").is_err());

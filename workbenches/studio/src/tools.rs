@@ -45,7 +45,11 @@ fn str_arg<'a>(args: &'a Value, key: &str) -> Option<&'a str> {
 }
 
 fn int_arg(args: &Value, key: &str) -> Option<i64> {
-    args.get(key).and_then(|v| v.as_i64().or_else(|| v.as_f64().map(|f| f.round() as i64)).or_else(|| v.as_str().and_then(|s| s.trim().parse().ok())))
+    args.get(key).and_then(|v| {
+        v.as_i64()
+            .or_else(|| v.as_f64().map(|f| f.round() as i64))
+            .or_else(|| v.as_str().and_then(|s| s.trim().parse().ok()))
+    })
 }
 
 fn num_arg(args: &Value, key: &str) -> Option<f64> {
@@ -62,7 +66,14 @@ fn options() -> Options {
 }
 
 /// Run Cutlass's `tool` on the edit `args` names, with `input` as its argument text.
-fn run(name: &str, tool: &str, input: &str, args: &Value, ctx: &ToolContext<'_>, options: Options) -> Result<Answer, String> {
+fn run(
+    name: &str,
+    tool: &str,
+    input: &str,
+    args: &Value,
+    ctx: &ToolContext<'_>,
+    options: Options,
+) -> Result<Answer, String> {
     let edit = edit_of(name, args, ctx)?;
     let answer = leeway_studio::call(&edit, tool, input, options);
     if answer.is_error {
@@ -109,7 +120,8 @@ impl Tool for EditList {
     fn spec(&self) -> ToolSpec {
         ToolSpec {
             name: "studio_edit_list".into(),
-            description: "List the project's edits, the most recently saved first: each one's name, folder and length.".into(),
+            description: "List the project's edits, the most recently saved first: each one's name, folder and length."
+                .into(),
             parameters: json!({"type": "object", "properties": {}}),
         }
     }
@@ -220,7 +232,8 @@ impl Tool for History {
     fn call(&self, args: &Value, ctx: &ToolContext<'_>) -> Result<String, String> {
         let name = if self.redo { "studio_draft_redo" } else { "studio_draft_undo" };
         let revision = int_arg(args, "revision").ok_or_else(|| format!("{name}: give the revision"))?;
-        run(name, if self.redo { "draft.redo" } else { "draft.undo" }, &revision.to_string(), args, ctx, options()).map(|a| a.text)
+        run(name, if self.redo { "draft.redo" } else { "draft.undo" }, &revision.to_string(), args, ctx, options())
+            .map(|a| a.text)
     }
 }
 
@@ -252,10 +265,12 @@ impl Tool for Look {
         let jpeg = answer.picture.ok_or("studio_look: no picture was drawn")?;
         let dir = ctx.session_dir.join(".state").join("studio");
         std::fs::create_dir_all(&dir).map_err(|e| format!("studio_look: couldn't keep the picture: {e}"))?;
-        let stamp = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_millis()).unwrap_or(0);
+        let stamp =
+            std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_millis()).unwrap_or(0);
         let path = dir.join(format!("look-{stamp}.jpg"));
         std::fs::write(&path, &jpeg).map_err(|e| format!("studio_look: couldn't keep the picture: {e}"))?;
-        leeway_core::artifact::attach(ctx.session_dir, &[path.display().to_string()]).map_err(|e| format!("studio_look: couldn't show the picture: {e}"))?;
+        leeway_core::artifact::attach(ctx.session_dir, &[path.display().to_string()])
+            .map_err(|e| format!("studio_look: couldn't show the picture: {e}"))?;
         let said = answer.text.trim().replacen(": the picture is with this result", "", 1);
         Ok(format!("{said}; the picture comes with the next message."))
     }
@@ -339,7 +354,11 @@ impl Tool for AudioNormalize {
     }
 
     fn call(&self, args: &Value, ctx: &ToolContext<'_>) -> Result<String, String> {
-        let clips: Vec<&str> = args.get("clips").and_then(Value::as_array).map(|a| a.iter().filter_map(Value::as_str).collect()).unwrap_or_default();
+        let clips: Vec<&str> = args
+            .get("clips")
+            .and_then(Value::as_array)
+            .map(|a| a.iter().filter_map(Value::as_str).collect())
+            .unwrap_or_default();
         if clips.is_empty() {
             return Err("studio_audio_normalize: name the clips".into());
         }
@@ -497,12 +516,19 @@ impl Tool for Transcribe {
         if length == 0 {
             return Ok("There's nothing to hear: the edit is empty there.".into());
         }
-        let words = leeway_studio::speech::hear_edit(&edit, from, length, options(), &hearing, str_arg(args, "language")).map_err(|e| format!("studio_transcribe: {e}"))?;
+        let words =
+            leeway_studio::speech::hear_edit(&edit, from, length, options(), &hearing, str_arg(args, "language"))
+                .map_err(|e| format!("studio_transcribe: {e}"))?;
         let span = format!("{:.1} s to {:.1} s", from as f64 / 1e6, (from + length) as f64 / 1e6);
         if words.is_empty() {
             return Ok(format!("{} heard no words from {span}.", voices.hearing_name()));
         }
-        Ok(format!("{} heard {} words from {span}:\n{}", voices.hearing_name(), words.len(), leeway_studio::speech::words_text(&words)))
+        Ok(format!(
+            "{} heard {} words from {span}:\n{}",
+            voices.hearing_name(),
+            words.len(),
+            leeway_studio::speech::words_text(&words)
+        ))
     }
 
     fn reads_only(&self, _args: &Value) -> bool {
@@ -548,8 +574,13 @@ impl Tool for Speak {
             path = dir.join(format!("{stem}-{n}.wav"));
             n += 1;
         }
-        let length = leeway_studio::speech::say(text, speed, &speaking, &path).map_err(|e| format!("studio_speak: {e}"))?;
-        Ok(format!("Wrote {} ({:.1} s). Import it with its full path and place it on an audio track.", path.display(), length as f64 / 1e6))
+        let length =
+            leeway_studio::speech::say(text, speed, &speaking, &path).map_err(|e| format!("studio_speak: {e}"))?;
+        Ok(format!(
+            "Wrote {} ({:.1} s). Import it with its full path and place it on an audio track.",
+            path.display(),
+            length as f64 / 1e6
+        ))
     }
 }
 
@@ -610,9 +641,11 @@ impl Tool for Generate {
 
     fn call(&self, args: &Value, ctx: &ToolContext<'_>) -> Result<String, String> {
         use leeway_studio::media::Ask;
-        let kind = made_kind(str_arg(args, "kind").unwrap_or(""), str_arg(args, "image").is_some()).ok_or("media_generate: kind is one of image, video or sound")?;
+        let kind = made_kind(str_arg(args, "kind").unwrap_or(""), str_arg(args, "image").is_some())
+            .ok_or("media_generate: kind is one of image, video or sound")?;
         let prompt = str_arg(args, "prompt").unwrap_or("").to_string();
-        let (provider, mut u) = crate::media::use_named(ctx.config, kind).map_err(|e| format!("media_generate: {e}"))?;
+        let (provider, mut u) =
+            crate::media::use_named(ctx.config, kind).map_err(|e| format!("media_generate: {e}"))?;
         if let Some(m) = str_arg(args, "model") {
             u.model = m.to_string();
         }
@@ -633,10 +666,16 @@ impl Tool for Generate {
         let stem = slug(str_arg(args, "name").unwrap_or(&prompt));
         let stem = if stem == "voice" { kind.folder().trim_end_matches('s').to_string() } else { stem };
         let place = crate::jobs::Place::new(ctx.session_dir, ctx.workdir, ctx.config);
-        let mut job = crate::jobs::start(&place, ctx.config, kind, &provider, &u, &ask, &stem).map_err(|e| format!("media_generate: {e}"))?;
+        let mut job = crate::jobs::start(&place, ctx.config, kind, &provider, &u, &ask, &stem)
+            .map_err(|e| format!("media_generate: {e}"))?;
         // A picture or a sound that the provider still works on is waited for a little.
-        if job.running() && !matches!(kind, leeway_studio::media::Kind::TextToVideo | leeway_studio::media::Kind::ImageToVideo) {
-            job = crate::jobs::wait(ctx.session_dir, std::slice::from_ref(&job.id), QUICK_S, &ctx.cancel).into_iter().next().unwrap_or(job);
+        if job.running()
+            && !matches!(kind, leeway_studio::media::Kind::TextToVideo | leeway_studio::media::Kind::ImageToVideo)
+        {
+            job = crate::jobs::wait(ctx.session_dir, std::slice::from_ref(&job.id), QUICK_S, &ctx.cancel)
+                .into_iter()
+                .next()
+                .unwrap_or(job);
         }
         Ok(match job.status.as_str() {
             crate::jobs::DONE => format!(
@@ -665,9 +704,10 @@ impl Tool for Jobs {
     fn spec(&self) -> ToolSpec {
         ToolSpec {
             name: "media_jobs".into(),
-            description: "List this chat's media jobs, newest last: each one's id, what it makes, its prompt and model, and \
+            description:
+                "List this chat's media jobs, newest last: each one's id, what it makes, its prompt and model, and \
                           whether it is running, done (with its files), failed (with why) or stopped."
-                .into(),
+                    .into(),
             parameters: json!({"type": "object", "properties": {}}),
         }
     }
@@ -706,11 +746,19 @@ impl Tool for Wait {
 
     fn call(&self, args: &Value, ctx: &ToolContext<'_>) -> Result<String, String> {
         crate::jobs::resume(&crate::jobs::Place::new(ctx.session_dir, ctx.workdir, ctx.config), ctx.config);
-        let ids: Vec<String> = args.get("ids").and_then(Value::as_array).map(|a| a.iter().filter_map(Value::as_str).map(str::to_owned).collect()).unwrap_or_default();
+        let ids: Vec<String> = args
+            .get("ids")
+            .and_then(Value::as_array)
+            .map(|a| a.iter().filter_map(Value::as_str).map(str::to_owned).collect())
+            .unwrap_or_default();
         let seconds = num_arg(args, "seconds").unwrap_or(300.0).clamp(0.0, 1800.0);
         let jobs = crate::jobs::wait(ctx.session_dir, &ids, seconds, &ctx.cancel);
         if jobs.is_empty() {
-            return Ok(if ids.is_empty() { "No media jobs are running.".into() } else { format!("There is no media job {}.", ids.join(", ")) });
+            return Ok(if ids.is_empty() {
+                "No media jobs are running.".into()
+            } else {
+                format!("There is no media job {}.", ids.join(", "))
+            });
         }
         let still = jobs.iter().filter(|j| j.running()).count();
         let lines = job_lines(&jobs);
@@ -724,9 +772,10 @@ impl Tool for Cancel {
     fn spec(&self) -> ToolSpec {
         ToolSpec {
             name: "media_cancel".into(),
-            description: "Stop a running media job, where its provider can stop one (fal, Replicate and Runway can; OpenAI \
+            description:
+                "Stop a running media job, where its provider can stop one (fal, Replicate and Runway can; OpenAI \
                           and Gemini can't, and their jobs finish and are charged)."
-                .into(),
+                    .into(),
             parameters: json!({"type": "object", "properties": {"id": {"type": "string", "description": "The job's id."}}, "required": ["id"]}),
         }
     }
@@ -763,11 +812,13 @@ impl Tool for Describe {
         if !path.is_file() {
             return Err(format!("studio_describe: there is no file {}", path.display()));
         }
-        let mut u = crate::media::use_for(ctx.config, Kind::VideoToText).map_err(|e| format!("studio_describe: {e}"))?;
+        let mut u =
+            crate::media::use_for(ctx.config, Kind::VideoToText).map_err(|e| format!("studio_describe: {e}"))?;
         if let Some(m) = str_arg(args, "model") {
             u.model = m.to_string();
         }
-        let said = describe(&u, &path, str_arg(args, "question").unwrap_or(""), &ctx.cancel).map_err(|e| format!("studio_describe: {e}"))?;
+        let said = describe(&u, &path, str_arg(args, "question").unwrap_or(""), &ctx.cancel)
+            .map_err(|e| format!("studio_describe: {e}"))?;
         Ok(format!("{} ({}) on {}:\n{said}", u.endpoint.name, u.model, path.display()))
     }
 
@@ -778,14 +829,14 @@ impl Tool for Describe {
 
 /// A file name from `text`: its first few words, lower case, joined by dashes.
 fn slug(text: &str) -> String {
-    let words: Vec<String> = text
-        .split(|c: char| !c.is_alphanumeric())
-        .filter(|w| !w.is_empty())
-        .take(6)
-        .map(str::to_lowercase)
-        .collect();
+    let words: Vec<String> =
+        text.split(|c: char| !c.is_alphanumeric()).filter(|w| !w.is_empty()).take(6).map(str::to_lowercase).collect();
     let s = words.join("-");
-    if s.is_empty() { "voice".into() } else { s.chars().take(48).collect() }
+    if s.is_empty() {
+        "voice".into()
+    } else {
+        s.chars().take(48).collect()
+    }
 }
 
 #[cfg(test)]
@@ -820,11 +871,22 @@ mod tests {
         assert!(call("studio_edit_list", json!({}), &ctx).unwrap().starts_with("Promo (edits/promo"));
 
         let read = call("studio_draft_query", json!({"query": "project"}), &ctx).unwrap();
-        let revision: i64 = read.strip_prefix("revision=").and_then(|r| r.split_whitespace().next()).unwrap().parse().unwrap();
+        let revision: i64 =
+            read.strip_prefix("revision=").and_then(|r| r.split_whitespace().next()).unwrap().parse().unwrap();
         let red = json!({"op": "add_color", "track_id": "tint", "segment_id": "red", "material_id": "red-colour", "start": 0, "duration": 1_000_000, "color": "#FF0000"});
-        let tried = call("studio_draft_apply", json!({"expected_revision": revision, "requests": [red], "dry_run": true}), &ctx).unwrap();
+        let tried = call(
+            "studio_draft_apply",
+            json!({"expected_revision": revision, "requests": [red], "dry_run": true}),
+            &ctx,
+        )
+        .unwrap();
         assert!(!tried.contains("committed=true"), "{tried}");
-        let applied = call("studio_draft_apply", json!({"edit": "promo", "expected_revision": revision, "requests": [red]}), &ctx).unwrap();
+        let applied = call(
+            "studio_draft_apply",
+            json!({"edit": "promo", "expected_revision": revision, "requests": [red]}),
+            &ctx,
+        )
+        .unwrap();
         assert!(applied.contains("committed=true"), "{applied}");
 
         let looked = call("studio_look", json!({"time_us": 500_000, "size": 64}), &ctx).unwrap();
@@ -834,10 +896,15 @@ mod tests {
 
         let wrote = call("studio_export", json!({"path": "promo.mp4", "size": 480}), &ctx).unwrap();
         assert!(wrote.starts_with("Wrote ") && w.path().join("exports/promo.mp4").is_file(), "{wrote}");
-        assert!(call("studio_export", json!({"path": "promo.mp4", "size": 480}), &ctx).unwrap_err().contains("already exists"));
+        assert!(call("studio_export", json!({"path": "promo.mp4", "size": 480}), &ctx)
+            .unwrap_err()
+            .contains("already exists"));
         // Writing over it asks first, whatever the Auto mode's check says; a new file doesn't.
         let export = all().into_iter().find(|t| t.spec().name == "studio_export").unwrap();
-        assert!(export.asks_first(&json!({"path": "promo.mp4", "replace": true}), w.path()).unwrap().contains("promo.mp4"));
+        assert!(export
+            .asks_first(&json!({"path": "promo.mp4", "replace": true}), w.path())
+            .unwrap()
+            .contains("promo.mp4"));
         assert!(export.asks_first(&json!({"path": "promo.mp4"}), w.path()).is_none());
         assert!(export.asks_first(&json!({"path": "new.mp4", "replace": true}), w.path()).is_none());
         call("studio_export", json!({"path": "exports/frame.png", "time_us": 100_000}), &ctx).unwrap();
@@ -855,14 +922,20 @@ mod tests {
 
         // Hearing and speaking go through the provider picked in Settings > Studio, from those in Settings > Providers.
         if std::env::var("OPENAI_API_KEY").is_err() && std::env::var("ELEVENLABS_API_KEY").is_err() {
-            assert!(call("studio_transcribe", json!({"length_us": 1_000_000}), &ctx).unwrap_err().contains("No provider makes speech to text yet"));
+            assert!(call("studio_transcribe", json!({"length_us": 1_000_000}), &ctx)
+                .unwrap_err()
+                .contains("No provider makes speech to text yet"));
         }
         crate::media::pick(&config, "speech_to_text", "deepgram", "", "").unwrap();
         leeway_providers::http::set_api_key("DEEPGRAM_API_KEY", None);
         let heard = call("studio_transcribe", json!({"length_us": 1_000_000}), &ctx).unwrap_err();
         assert!(heard.contains("There's no Deepgram API key yet. Add one in Settings > Providers"), "{heard}");
-        assert!(call("media_generate", json!({"kind": "speech_to_text", "prompt": "x"}), &ctx).unwrap_err().contains("kind is one of"));
-        assert!(call("studio_describe", json!({"path": "exports/promo.mp4"}), &ctx).unwrap_err().contains("video to text"));
+        assert!(call("media_generate", json!({"kind": "speech_to_text", "prompt": "x"}), &ctx)
+            .unwrap_err()
+            .contains("kind is one of"));
+        assert!(call("studio_describe", json!({"path": "exports/promo.mp4"}), &ctx)
+            .unwrap_err()
+            .contains("video to text"));
         assert_eq!(made_kind("image", true), Some(leeway_studio::media::Kind::ImageToImage));
         assert_eq!(made_kind("text_to_video", false), Some(leeway_studio::media::Kind::TextToVideo));
         // A picture made through an endpoint that speaks OpenAI's API lands in media/images.
@@ -890,7 +963,10 @@ mod tests {
         assert_eq!(std::fs::read(w.path().join("media/images/a-red-kite-over-hills.png")).unwrap(), b"PNG");
         // It is kept as one of the chat's media jobs, done.
         let listed = call("media_jobs", json!({}), &ctx).unwrap();
-        assert!(listed.contains("text to image \"A red kite over hills\" with mine (my-image-model): done"), "{listed}");
+        assert!(
+            listed.contains("text to image \"A red kite over hills\" with mine (my-image-model): done"),
+            "{listed}"
+        );
         assert!(call("media_wait", json!({}), &ctx).unwrap().contains("No media jobs are running"));
         assert!(call("media_cancel", json!({"id": "nope"}), &ctx).unwrap_err().contains("there is no media job nope"));
         assert_eq!(slug("Welcome back, everyone! Today's plan"), "welcome-back-everyone-today-s-plan");

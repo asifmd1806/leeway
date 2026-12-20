@@ -153,11 +153,7 @@ impl Installed {
     /// This program's version folder, when it runs from one.
     pub fn here() -> Option<Installed> {
         let exe = std::env::current_exe().ok()?.canonicalize().ok()?;
-        let bin = leeway_host::home_dir()
-            .join(".leeway")
-            .join("bin")
-            .canonicalize()
-            .ok()?;
+        let bin = leeway_host::home_dir().join(".leeway").join("bin").canonicalize().ok()?;
         Installed::at(&bin, &exe, std::process::id())
     }
 
@@ -168,11 +164,7 @@ impl Installed {
             return None;
         }
         let version = dir.file_name()?.to_str()?.to_string();
-        Some(Installed {
-            bin: bin.to_path_buf(),
-            mark: dir.join(format!(".relay-{pid}")),
-            version,
-        })
+        Some(Installed { bin: bin.to_path_buf(), mark: dir.join(format!(".relay-{pid}")), version })
     }
 
     fn dir(&self) -> PathBuf {
@@ -238,10 +230,7 @@ fn in_use(dir: &Path) -> bool {
     let mut used = false;
     for e in std::fs::read_dir(dir).into_iter().flatten().flatten() {
         let name = e.file_name();
-        let Some(pid) = name
-            .to_str()
-            .and_then(|n| n.strip_prefix(".relay-"))
-            .and_then(|p| p.parse::<u32>().ok())
+        let Some(pid) = name.to_str().and_then(|n| n.strip_prefix(".relay-")).and_then(|p| p.parse::<u32>().ok())
         else {
             continue;
         };
@@ -260,10 +249,7 @@ fn alive(pid: u32) -> bool {
         return false;
     };
     // SAFETY: signal 0 only checks that the process exists.
-    unsafe {
-        libc::kill(pid, 0) == 0
-            || std::io::Error::last_os_error().raw_os_error() == Some(libc::EPERM)
-    }
+    unsafe { libc::kill(pid, 0) == 0 || std::io::Error::last_os_error().raw_os_error() == Some(libc::EPERM) }
 }
 
 #[cfg(not(unix))]
@@ -297,10 +283,7 @@ pub fn serve_lines(backend: Arc<Backend>, input: Box<dyn BufRead + Send>, out: O
         let req: Value = match serde_json::from_str(&line) {
             Ok(v) => v,
             Err(e) => {
-                send(
-                    &out,
-                    &json!({"id": null, "error": format!("not JSON: {e}")}),
-                );
+                send(&out, &json!({"id": null, "error": format!("not JSON: {e}")}));
                 continue;
             }
         };
@@ -318,23 +301,21 @@ pub fn serve_lines(backend: Arc<Backend>, input: Box<dyn BufRead + Send>, out: O
             continue;
         }
         let (b, o) = (backend.clone(), out.clone());
-        let spawned = std::thread::Builder::new()
-            .name("leeway-relay".into())
-            .spawn(move || {
-                let answer = match cmd.as_str() {
-                    "ping" => Ok(json!("pong")),
-                    "use_settings" => crate::backend::on_host::use_settings(&b, &args),
-                    crate::skill_copy::CMD => crate::skill_copy::serve(&args),
-                    "scheduled_start" | "scheduled_status" | "scheduled_answer" | "scheduled_stop" => {
-                        crate::host_runs::serve(&b, &cmd, &args)
-                    }
-                    _ => b.call(&cmd, args),
-                };
-                match answer {
-                    Ok(v) => send(&o, &json!({"id": id, "ok": v})),
-                    Err(e) => send(&o, &json!({"id": id, "error": e})),
+        let spawned = std::thread::Builder::new().name("leeway-relay".into()).spawn(move || {
+            let answer = match cmd.as_str() {
+                "ping" => Ok(json!("pong")),
+                "use_settings" => crate::backend::on_host::use_settings(&b, &args),
+                crate::skill_copy::CMD => crate::skill_copy::serve(&args),
+                "scheduled_start" | "scheduled_status" | "scheduled_answer" | "scheduled_stop" => {
+                    crate::host_runs::serve(&b, &cmd, &args)
                 }
-            });
+                _ => b.call(&cmd, args),
+            };
+            match answer {
+                Ok(v) => send(&o, &json!({"id": id, "ok": v})),
+                Err(e) => send(&o, &json!({"id": id, "error": e})),
+            }
+        });
         if let Ok(h) = spawned {
             running.push(h);
         }
@@ -362,10 +343,7 @@ mod tests {
             std::fs::create_dir_all(bin.join(v)).unwrap();
             std::fs::write(bin.join(v).join("leeway"), "").unwrap();
         }
-        assert!(
-            Installed::at(&bin, &tmp.path().join("leeway"), 1).is_none(),
-            "a program outside bin has no folder"
-        );
+        assert!(Installed::at(&bin, &tmp.path().join("leeway"), 1).is_none(), "a program outside bin has no folder");
         let old = Installed::at(&bin, &bin.join("0.1.1/leeway"), std::process::id()).unwrap();
         old.claim();
         // Nothing is current yet: nothing goes.

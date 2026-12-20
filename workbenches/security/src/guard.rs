@@ -20,7 +20,8 @@ pub struct Guard {
 }
 
 /// What the model is told after the reason, so it doesn't look for another way.
-const AFTER: &str = "Leeway stopped this call before it ran, as it does for every call that names a target outside the \
+const AFTER: &str =
+    "Leeway stopped this call before it ran, as it does for every call that names a target outside the \
                      engagement's scope, whatever the approval mode. Don't try to reach it another way. If the client \
                      wants it covered, the person adds it as an in-scope target on the Engagement panel.";
 
@@ -73,7 +74,11 @@ impl Guard {
         }
         let e = match engagement::load(&home, project) {
             Ok(e) => e,
-            Err(err) => return Some(format!("Leeway can't read this engagement's scope ({err}), so it can't tell whether this call stays in scope")),
+            Err(err) => {
+                return Some(format!(
+                "Leeway can't read this engagement's scope ({err}), so it can't tell whether this call stays in scope"
+            ))
+            }
         };
         Scope::new(&e).stop(&texts).map(|why| format!("Stopped: {why}. {AFTER}"))
     }
@@ -124,8 +129,18 @@ mod tests {
         let home = tempfile::tempdir().unwrap();
         let e = Engagement {
             targets: vec![
-                Target { value: "app.northwind.example".into(), kind: "web".into(), in_scope: true, notes: String::new() },
-                Target { value: "payments.northwind.example".into(), kind: "web".into(), in_scope: false, notes: String::new() },
+                Target {
+                    value: "app.northwind.example".into(),
+                    kind: "web".into(),
+                    in_scope: true,
+                    notes: String::new(),
+                },
+                Target {
+                    value: "payments.northwind.example".into(),
+                    kind: "web".into(),
+                    in_scope: false,
+                    notes: String::new(),
+                },
             ],
             ..Default::default()
         };
@@ -137,7 +152,8 @@ mod tests {
     #[test]
     fn stops_out_of_scope_calls_whatever_the_tool() {
         let (_h, g) = setup();
-        let why = g.check("p1", "browser_navigate", &json!({"url": "https://payments.northwind.example/login"})).unwrap();
+        let why =
+            g.check("p1", "browser_navigate", &json!({"url": "https://payments.northwind.example/login"})).unwrap();
         assert!(why.starts_with("Stopped: payments.northwind.example is out of scope"), "{why}");
         assert!(g.check("p1", "bash", &json!({"command": "curl -I https://www.northwind.example"})).is_some());
         assert!(g.check("p1", "web__fetch", &json!({"input": {"urls": ["http://10.9.9.9"]}})).is_some());
@@ -159,7 +175,9 @@ mod tests {
         let path = engagement::dir(h.path(), "p1").unwrap().join("engagement.json");
         let why = g.check("p1", "bash", &json!({"command": format!("echo '{{}}' > {}", path.display())})).unwrap();
         assert!(why.contains("the person's to change"), "{why}");
-        assert!(g.check("p1", "bash", &json!({"command": "cat ~/.leeway/projects/p1/security/engagement.json"})).is_some());
+        assert!(g
+            .check("p1", "bash", &json!({"command": "cat ~/.leeway/projects/p1/security/engagement.json"}))
+            .is_some());
     }
 
     #[test]
@@ -167,7 +185,12 @@ mod tests {
         let (h, g) = setup();
         let s = leeway_core::session::Session { dir: h.path().join("sessions").join("s1") };
         std::fs::create_dir_all(s.dir.join(".state")).unwrap();
-        s.save_meta(&leeway_core::session::Meta { session_id: "s1".into(), project: Some("p1".into()), ..Default::default() }).unwrap();
+        s.save_meta(&leeway_core::session::Meta {
+            session_id: "s1".into(),
+            project: Some("p1".into()),
+            ..Default::default()
+        })
+        .unwrap();
         let args = json!({"command": "curl https://payments.northwind.example"});
         let ev = ToolEvent {
             session: "s1",

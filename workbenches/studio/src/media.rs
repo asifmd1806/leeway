@@ -35,7 +35,8 @@ pub enum Slot {
 }
 
 impl Slot {
-    pub const ALL: [Slot; 6] = [Slot::SpeechToText, Slot::TextToSpeech, Slot::VideoToText, Slot::Image, Slot::Video, Slot::Sound];
+    pub const ALL: [Slot; 6] =
+        [Slot::SpeechToText, Slot::TextToSpeech, Slot::VideoToText, Slot::Image, Slot::Video, Slot::Sound];
 
     /// Its id in settings and in the pane.
     pub fn id(self) -> &'static str {
@@ -110,7 +111,8 @@ fn provider_name(old: &str) -> &str {
 /// Studio's speech settings from before media providers: each of hearing and speaking ran through one named service's
 /// API or on this computer. A service becomes a pick; the rest is dropped. Answers whether anything changed.
 fn migrate(k: &mut Map<String, Value>) -> bool {
-    const OLD: [&str; 7] = ["hear_service", "say_service", "say_api_voice", "hear_on", "hear_model", "say_on", "say_voice"];
+    const OLD: [&str; 7] =
+        ["hear_service", "say_service", "say_api_voice", "hear_on", "hear_model", "say_on", "say_voice"];
     if !OLD.iter().any(|key| k.contains_key(*key)) {
         return false;
     }
@@ -127,7 +129,10 @@ fn migrate(k: &mut Map<String, Value>) -> bool {
                 providers.push(json!({"id": s.id}));
             }
             let voice = if kind == Kind::TextToSpeech { voice.clone().unwrap_or_default() } else { String::new() };
-            picks.insert(kind.id().into(), json!({"provider": s.id, "model": s.suggested(kind).first().copied().unwrap_or(""), "voice": voice}));
+            picks.insert(
+                kind.id().into(),
+                json!({"provider": s.id, "model": s.suggested(kind).first().copied().unwrap_or(""), "voice": voice}),
+            );
         }
         k.insert("media_providers".into(), Value::Array(providers));
         k.insert("media".into(), Value::Object(picks));
@@ -156,7 +161,11 @@ pub fn move_providers(config: &mut Map<String, Value>) -> bool {
         let name = if m::known(provider_name(id)).is_some() || id == "openai" {
             provider_name(id).to_string()
         } else {
-            let (Some(label), Some(protocol), Some(base), Some(key_env)) = (p["name"].as_str(), p["protocol"].as_str(), p["base"].as_str(), p["key_env"].as_str()) else { continue };
+            let (Some(label), Some(protocol), Some(base), Some(key_env)) =
+                (p["name"].as_str(), p["protocol"].as_str(), p["base"].as_str(), p["key_env"].as_str())
+            else {
+                continue;
+            };
             let mut name = id.to_string();
             let mut n = 2;
             let taken = leeway_providers::names(&Config::default());
@@ -168,7 +177,10 @@ pub fn move_providers(config: &mut Map<String, Value>) -> bool {
                 Some(Protocol::OpenAi | Protocol::Gemini) | None => "openai-chat",
                 Some(other) => other.id(),
             };
-            providers.insert(name.clone(), json!({"type": kind, "label": label, "api_base": base, "api_key_env": key_env, "media_api": protocol}));
+            providers.insert(
+                name.clone(),
+                json!({"type": kind, "label": label, "api_base": base, "api_key_env": key_env, "media_api": protocol}),
+            );
             name
         };
         if !providers.contains_key(&name) {
@@ -309,7 +321,9 @@ fn fitted(config: &Config, pick: Pick, kind: Kind) -> Option<Pick> {
 /// The picks of the session's project (its `media` in projects.json), which win over Studio's.
 fn project_picks(config: &Config) -> HashMap<Slot, Pick> {
     let Some(id) = config.project.as_deref() else { return HashMap::new() };
-    let Ok(all) = leeway_core::project::Projects::load(&leeway_core::project::default_path()) else { return HashMap::new() };
+    let Ok(all) = leeway_core::project::Projects::load(&leeway_core::project::default_path()) else {
+        return HashMap::new();
+    };
     let Some(p) = all.get(id) else { return HashMap::new() };
     let mut k = Map::new();
     k.insert("media".into(), Value::Object(p.media.clone()));
@@ -336,12 +350,19 @@ pub fn project_view(config: &Config, media: &Map<String, Value>, listed: &[Strin
             if options.is_empty() {
                 return None;
             }
-            let default = studio.get(&slot).cloned().or_else(|| first_for(config, slot.kinds()[0])).map(|p| format!("{} · {}", label_of(config, &p.provider), p.model)).unwrap_or_default();
+            let default = studio
+                .get(&slot)
+                .cloned()
+                .or_else(|| first_for(config, slot.kinds()[0]))
+                .map(|p| format!("{} · {}", label_of(config, &p.provider), p.model))
+                .unwrap_or_default();
             let value = own.get(&slot).map(|p| format!("{}/{}", p.provider, p.model)).unwrap_or_default();
             if !value.is_empty() && !options.iter().any(|o| o["value"] == value) {
                 options.insert(0, json!({"value": value, "label": value}));
             }
-            Some(json!({"id": slot.id(), "label": slot.label(), "value": value, "default": default, "options": options}))
+            Some(
+                json!({"id": slot.id(), "label": slot.label(), "value": value, "default": default, "options": options}),
+            )
         })
         .collect();
     json!({"slots": rows})
@@ -391,7 +412,12 @@ pub fn use_named(config: &Config, kind: Kind) -> Result<(String, Use), String> {
     }
     let pick = match picked.and_then(|p| fitted(config, p, kind)).or_else(|| first_for(config, kind)) {
         Some(p) => p,
-        None => return Err(format!("No provider makes {} yet. Add one in Settings > Providers.", kind.label().to_lowercase())),
+        None => {
+            return Err(format!(
+                "No provider makes {} yet. Add one in Settings > Providers.",
+                kind.label().to_lowercase()
+            ))
+        }
     };
     let model = pick.model;
     let endpoint = m::endpoint(config, &pick.provider)?;
@@ -404,7 +430,10 @@ pub fn use_named(config: &Config, kind: Kind) -> Result<(String, Use), String> {
 
 /// What makes `kind`, in a few words: `Deepgram (nova-3)`.
 pub fn name_for(config: &Config, kind: Kind) -> String {
-    use_for(config, kind).map_or_else(|_| kind.label().into(), |u| if u.model.is_empty() { u.endpoint.name } else { format!("{} ({})", u.endpoint.name, u.model) })
+    use_for(config, kind).map_or_else(
+        |_| kind.label().into(),
+        |u| if u.model.is_empty() { u.endpoint.name } else { format!("{} ({})", u.endpoint.name, u.model) },
+    )
 }
 
 /// The voices a provider speaks in, read once for each address and key.
@@ -436,8 +465,14 @@ pub fn view(config: &Config, listed: &[String]) -> Value {
         .iter()
         .map(|&slot| {
             let offered: Vec<&(String, String)> = makers.iter().filter(|(n, _)| makes(config, n, slot)).collect();
-            let pick = picks.get(&slot).cloned().filter(|p| offered.iter().any(|(n, _)| *n == p.provider)).or_else(|| first_for(config, slot.kinds()[0])).unwrap_or_default();
-            let provider = offered.iter().find(|(n, _)| *n == pick.provider).map(|(n, _)| n.clone()).unwrap_or_default();
+            let pick = picks
+                .get(&slot)
+                .cloned()
+                .filter(|p| offered.iter().any(|(n, _)| *n == p.provider))
+                .or_else(|| first_for(config, slot.kinds()[0]))
+                .unwrap_or_default();
+            let provider =
+                offered.iter().find(|(n, _)| *n == pick.provider).map(|(n, _)| n.clone()).unwrap_or_default();
             let models = if provider.is_empty() { vec![] } else { slot_models(config, &provider, slot, true) };
             let mut row = json!({
                 "id": slot.id(), "label": slot.label(),
@@ -452,9 +487,14 @@ pub fn view(config: &Config, listed: &[String]) -> Value {
                     Some(Err(e)) => (vec![], json!(e)),
                     None => (vec![], Value::Null),
                 };
-                let voice = if list.iter().any(|(id, _)| *id == pick.voice) { pick.voice.clone() } else { list.first().map(|(id, _)| id.clone()).unwrap_or_default() };
+                let voice = if list.iter().any(|(id, _)| *id == pick.voice) {
+                    pick.voice.clone()
+                } else {
+                    list.first().map(|(id, _)| id.clone()).unwrap_or_default()
+                };
                 row["voice"] = json!(voice);
-                row["voices"] = json!(list.into_iter().map(|(id, name)| json!({"id": id, "name": name})).collect::<Vec<_>>());
+                row["voices"] =
+                    json!(list.into_iter().map(|(id, name)| json!({"id": id, "name": name})).collect::<Vec<_>>());
                 row["voices_error"] = error;
             }
             row
@@ -477,7 +517,10 @@ pub(crate) mod tests {
     }
 
     fn config(providers: Value) -> Config {
-        Config { providers: providers.as_object().cloned().unwrap_or_default().into_iter().collect(), ..Default::default() }
+        Config {
+            providers: providers.as_object().cloned().unwrap_or_default().into_iter().collect(),
+            ..Default::default()
+        }
     }
 
     #[test]
@@ -492,10 +535,15 @@ pub(crate) mod tests {
         }));
         leeway_providers::http::set_api_key("STUDIO_PROXY_KEY", Some("k".into()));
         leeway_providers::http::set_api_key("ELEVENLABS_API_KEY", Some("e".into()));
-        assert!(pick(&c, "speech_to_text", "studio-proxy", "", "").unwrap_err().contains("Studio Proxy doesn't make speech to text"));
+        assert!(pick(&c, "speech_to_text", "studio-proxy", "", "")
+            .unwrap_err()
+            .contains("Studio Proxy doesn't make speech to text"));
         pick(&c, "image", "studio-proxy", "fal-ai/some-new-model", "").unwrap();
         let u = use_for(&c, Kind::TextToImage).unwrap();
-        assert_eq!((u.endpoint.base.as_str(), u.model.as_str(), u.endpoint.protocol), ("https://fal.example.com", "fal-ai/some-new-model", Protocol::Fal));
+        assert_eq!(
+            (u.endpoint.base.as_str(), u.model.as_str(), u.endpoint.protocol),
+            ("https://fal.example.com", "fal-ai/some-new-model", Protocol::Fal)
+        );
         // From a picture, the provider's model that starts from one is used.
         assert_eq!(use_for(&c, Kind::ImageToImage).unwrap().model, "fal-ai/edit-model");
         // A model typed in that Leeway doesn't know is used as it is.
@@ -536,7 +584,12 @@ pub(crate) mod tests {
         pick(&c, "image", "studio-proxy", "fal-ai/one", "").unwrap();
         let path = leeway_core::project::default_path();
         let mut all = leeway_core::project::Projects::default();
-        let draft = leeway_core::project::Draft { name: "Film".into(), workdir: Some(leeway_core::project::Folder::local(std::env::temp_dir())), workbench: Some("studio".into()), ..Default::default() };
+        let draft = leeway_core::project::Draft {
+            name: "Film".into(),
+            workdir: Some(leeway_core::project::Folder::local(std::env::temp_dir())),
+            workbench: Some("studio".into()),
+            ..Default::default()
+        };
         let id = all.create(draft).unwrap().id;
         all.save(&path).unwrap();
         c.project = Some(id.clone());
@@ -549,7 +602,10 @@ pub(crate) mod tests {
         let v = project_view(&c, &p.media, &["studio-proxy".into()]);
         let rows = v["slots"].as_array().unwrap();
         assert_eq!(rows.len(), 1, "{v}");
-        assert_eq!((rows[0]["id"].as_str(), rows[0]["value"].as_str(), rows[0]["default"].as_str()), (Some("image"), Some("studio-proxy/fal-ai/two"), Some("Studio Proxy · fal-ai/one")));
+        assert_eq!(
+            (rows[0]["id"].as_str(), rows[0]["value"].as_str(), rows[0]["default"].as_str()),
+            (Some("image"), Some("studio-proxy/fal-ai/two"), Some("Studio Proxy · fal-ai/one"))
+        );
         assert_eq!(rows[0]["options"].as_array().unwrap().len(), 2);
         // Back to Studio's pick.
         all.set_media(&id, "image", "", "").unwrap();
@@ -572,7 +628,10 @@ pub(crate) mod tests {
         }});
         std::fs::write(&path, old.to_string()).unwrap();
         let p = picks();
-        assert_eq!((p[&Slot::Image].provider.as_str(), p[&Slot::Image].model.as_str()), ("openai-responses", "gpt-image-1"));
+        assert_eq!(
+            (p[&Slot::Image].provider.as_str(), p[&Slot::Image].model.as_str()),
+            ("openai-responses", "gpt-image-1")
+        );
         assert_eq!(p[&Slot::Video].provider, "runway");
         assert_eq!(p[&Slot::TextToSpeech].voice, "v-9");
         pick(&Config::default(), "sound", "", "", "").unwrap();
@@ -597,13 +656,19 @@ pub(crate) mod tests {
             "media": {"text_to_image": {"provider": "openai", "model": "gpt-image-1"}, "text_to_sound": {"provider": "studio-proxy", "model": "x"}}
         });
         std::fs::write(&path, old.to_string()).unwrap();
-        let mut config = serde_json::from_value::<Map<String, Value>>(json!({"providers": {"deepgram": {"hidden": true}, "anthropic": {}}})).unwrap();
+        let mut config = serde_json::from_value::<Map<String, Value>>(
+            json!({"providers": {"deepgram": {"hidden": true}, "anthropic": {}}}),
+        )
+        .unwrap();
         assert!(move_providers(&mut config));
         let p = &config["providers"];
         assert_eq!(p["openai-responses"], json!({}));
         assert_eq!(p["deepgram"], json!({}));
         assert_eq!(p["anthropic"], json!({}));
-        assert_eq!(p["studio-proxy"], json!({"type": "fal", "label": "Studio Proxy", "api_base": "https://fal.example.com", "api_key_env": "LEEWAY_MEDIA_STUDIO_PROXY_KEY", "media_api": "fal"}));
+        assert_eq!(
+            p["studio-proxy"],
+            json!({"type": "fal", "label": "Studio Proxy", "api_base": "https://fal.example.com", "api_key_env": "LEEWAY_MEDIA_STUDIO_PROXY_KEY", "media_api": "fal"})
+        );
         assert_eq!(p["gateway"]["type"], "openai-chat");
         assert_eq!(p["gateway"]["media_api"], "openai");
         let kept: Value = serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
@@ -623,7 +688,10 @@ pub(crate) mod tests {
         std::fs::write(&path, old.to_string()).unwrap();
         let p = picks();
         assert_eq!(p[&Slot::SpeechToText].model, "nova-3");
-        assert_eq!((p[&Slot::TextToSpeech].provider.as_str(), p[&Slot::TextToSpeech].voice.as_str()), ("elevenlabs", "v-9"));
+        assert_eq!(
+            (p[&Slot::TextToSpeech].provider.as_str(), p[&Slot::TextToSpeech].voice.as_str()),
+            ("elevenlabs", "v-9")
+        );
         let mut config = Map::new();
         assert!(move_providers(&mut config));
         assert_eq!(config["providers"], json!({"deepgram": {}, "elevenlabs": {}}));

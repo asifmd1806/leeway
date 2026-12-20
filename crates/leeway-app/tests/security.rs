@@ -43,7 +43,11 @@ fn scope_is_a_hard_stop_and_the_engagement_is_the_persons() {
     // The model reads the engagement, then tries an out-of-scope host, then answers.
     let model = ScriptedProvider::new(vec![
         tool_call("c1", "engagement_get", json!({})),
-        tool_call("c2", "bash", json!({"command": format!("touch {} && curl -sI https://payments.northwind.example/login", marker.display()), "description": "look"})),
+        tool_call(
+            "c2",
+            "bash",
+            json!({"command": format!("touch {} && curl -sI https://payments.northwind.example/login", marker.display()), "description": "look"}),
+        ),
         reply("It's out of scope, so I left it."),
         reply("\"Scope\""),
     ]);
@@ -52,7 +56,10 @@ fn scope_is_a_hard_stop_and_the_engagement_is_the_persons() {
     let registry: BaseRegistry = Arc::new(move |config, cwd, purpose| {
         let mut r = base(config, cwd, purpose)?;
         let m = m.clone();
-        r.add_provider("scripted", Arc::new(move |_: &leeway_core::Config| Ok(Box::new(m.clone()) as Box<dyn Provider>)));
+        r.add_provider(
+            "scripted",
+            Arc::new(move |_: &leeway_core::Config| Ok(Box::new(m.clone()) as Box<dyn Provider>)),
+        );
         Ok(r)
     });
     let (tx, rx) = mpsc::channel::<Value>();
@@ -66,7 +73,11 @@ fn scope_is_a_hard_stop_and_the_engagement_is_the_persons() {
 
     call("install_workbench", json!({"name": "security"})).unwrap();
     assert!(home.join("workbenches/security/skills/engagement/SKILL.md").is_file());
-    let p = call("create_project", json!({"name": "Northwind", "workdir": {"kind": "local", "path": work}, "workbench": "security"})).unwrap();
+    let p = call(
+        "create_project",
+        json!({"name": "Northwind", "workdir": {"kind": "local", "path": work}, "workbench": "security"}),
+    )
+    .unwrap();
     let project = p["id"].as_str().unwrap().to_string();
 
     // The person fills in the engagement; an empty one comes back before that.
@@ -85,14 +96,23 @@ fn scope_is_a_hard_stop_and_the_engagement_is_the_persons() {
     });
     let saved = sec("save", json!({"project": project, "engagement": e, "version": 0})).unwrap();
     assert_eq!(saved["engagement"]["version"], 1);
-    assert!(sec("save", json!({"project": project, "engagement": e, "version": 0})).unwrap_err().contains("changed since"));
-    assert!(sec("save", json!({"project": project, "engagement": {"targets": [{"value": "x.example", "kind": "moon"}]}})).is_err());
+    assert!(sec("save", json!({"project": project, "engagement": e, "version": 0}))
+        .unwrap_err()
+        .contains("changed since"));
+    assert!(sec(
+        "save",
+        json!({"project": project, "engagement": {"targets": [{"value": "x.example", "kind": "moon"}]}})
+    )
+    .is_err());
 
     // A session of the project gets the Engagement panel, and every call is approved.
     let opened = call("new_session", json!({"workdir": "", "project": project})).unwrap();
     assert_eq!(opened["workbenches"], json!(["security"]));
     let wbs = call("session_workbenches", json!({})).unwrap();
-    assert!(wbs[0]["panels"].as_array().unwrap().iter().any(|p| p["id"] == "engagement" && p["view"] == "engagement"), "{wbs}");
+    assert!(
+        wbs[0]["panels"].as_array().unwrap().iter().any(|p| p["id"] == "engagement" && p["view"] == "engagement"),
+        "{wbs}"
+    );
     assert_eq!(call("set_permission", json!({"mode": "bypass"})).unwrap(), "bypass");
 
     call("send_message", json!({"text": "check the payments sign-in page"})).unwrap();

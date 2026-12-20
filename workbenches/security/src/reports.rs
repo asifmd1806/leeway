@@ -79,7 +79,17 @@ pub struct Report {
 
 impl Report {
     fn page(&self) -> Page {
-        Page { id: self.id.clone(), title: self.title.clone(), kind: "report".into(), version: self.version, blocks: self.blocks.clone(), next: self.next, created: self.created, updated: self.updated, ..Default::default() }
+        Page {
+            id: self.id.clone(),
+            title: self.title.clone(),
+            kind: "report".into(),
+            version: self.version,
+            blocks: self.blocks.clone(),
+            next: self.next,
+            created: self.created,
+            updated: self.updated,
+            ..Default::default()
+        }
     }
 
     /// The file, relative to the project folder.
@@ -158,7 +168,8 @@ pub fn list(workdir: &Path) -> Vec<Report> {
 pub fn get(workdir: &Path, id: &str) -> Result<Report, String> {
     let p = path(workdir, id)?;
     let bytes = std::fs::read(&p).map_err(|_| format!("this project has no report {:?}", id.trim()))?;
-    let mut r: Report = serde_json::from_slice(&bytes).map_err(|e| format!("report {:?} can't be read: {e}", id.trim()))?;
+    let mut r: Report =
+        serde_json::from_slice(&bytes).map_err(|e| format!("report {:?} can't be read: {e}", id.trim()))?;
     r.id = p.file_stem().map(|s| s.to_string_lossy().to_string()).unwrap_or_default();
     Ok(r)
 }
@@ -219,7 +230,11 @@ fn live_of(raw: &Value) -> Option<Result<(Live, Option<String>), String>> {
     if !PARTS.contains(&part.as_str()) {
         return Some(Err(format!("a live block's `part` must be one of {}", PARTS.join(", "))));
     }
-    let live = Live { finding: if part == "finding" { s("finding").to_ascii_uppercase() } else { String::new() }, target: if part == "finding" || part == "engagement" { String::new() } else { s("target") }, part };
+    let live = Live {
+        finding: if part == "finding" { s("finding").to_ascii_uppercase() } else { String::new() },
+        target: if part == "finding" || part == "engagement" { String::new() } else { s("target") },
+        part,
+    };
     if live.part == "finding" && live.finding.is_empty() {
         return Some(Err("a live `finding` block needs `finding`, the finding's id".into()));
     }
@@ -270,7 +285,14 @@ pub fn render(live: &Live, src: &Sources) -> Value {
                     if !f.confirmed_in.is_empty() {
                         how.push(format!("confirmed in {}", f.confirmed_in));
                     }
-                    json!([f.id, f.title, cap(&f.severity), or_dash(&f.target), cap(&or_dash(&f.verified)), or_dash(&how.join(", "))])
+                    json!([
+                        f.id,
+                        f.title,
+                        cap(&f.severity),
+                        or_dash(&f.target),
+                        cap(&or_dash(&f.verified)),
+                        or_dash(&how.join(", "))
+                    ])
                 })
                 .collect();
             json!({"type": "table", "columns": ["ID", "Finding", "Severity", "Target", "Verified", "Assessments"], "rows": rows})
@@ -281,8 +303,19 @@ pub fn render(live: &Live, src: &Sources) -> Value {
                 .iter()
                 .filter(|a| mine(&a.target))
                 .map(|a| {
-                    let fs: Vec<&str> = src.findings.iter().filter(|f| f.assessments().iter().any(|x| x.eq_ignore_ascii_case(&a.id))).map(|f| f.id.as_str()).collect();
-                    json!([a.id, or_dash(&a.target), or_dash(&a.assessed), cap(&or_dash(&a.status)), or_dash(&fs.join(", "))])
+                    let fs: Vec<&str> = src
+                        .findings
+                        .iter()
+                        .filter(|f| f.assessments().iter().any(|x| x.eq_ignore_ascii_case(&a.id)))
+                        .map(|f| f.id.as_str())
+                        .collect();
+                    json!([
+                        a.id,
+                        or_dash(&a.target),
+                        or_dash(&a.assessed),
+                        cap(&or_dash(&a.status)),
+                        or_dash(&fs.join(", "))
+                    ])
                 })
                 .collect();
             json!({"type": "table", "columns": ["ID", "Target", "Assessed", "Status", "Findings"], "rows": rows})
@@ -312,8 +345,18 @@ pub fn render(live: &Live, src: &Sources) -> Value {
             let Some(f) = src.findings.iter().find(|f| f.id.eq_ignore_ascii_case(&live.finding)) else {
                 return json!({"type": "callout", "tone": "warn", "text": format!("Finding {} isn't in this project's assessments any more.", live.finding)});
             };
-            let title_of = |id: &str| src.assessments.iter().find(|a| a.id.eq_ignore_ascii_case(id)).map(|a| format!("{id} ({})", or_dash(&a.assessed))).unwrap_or_else(|| id.to_string());
-            let mut facts = vec![format!("**Severity:** {}", cap(&or_dash(&f.severity))), format!("**Target:** {}", or_dash(&f.target)), format!("**Verified:** {}", cap(&or_dash(&f.verified)))];
+            let title_of = |id: &str| {
+                src.assessments
+                    .iter()
+                    .find(|a| a.id.eq_ignore_ascii_case(id))
+                    .map(|a| format!("{id} ({})", or_dash(&a.assessed)))
+                    .unwrap_or_else(|| id.to_string())
+            };
+            let mut facts = vec![
+                format!("**Severity:** {}", cap(&or_dash(&f.severity))),
+                format!("**Target:** {}", or_dash(&f.target)),
+                format!("**Verified:** {}", cap(&or_dash(&f.verified))),
+            ];
             if !f.cvss.is_empty() {
                 facts.push(format!("**CVSS:** {}", f.cvss));
             }
@@ -337,7 +380,10 @@ pub fn render(live: &Live, src: &Sources) -> Value {
                 text.push_str(&under(body));
             }
             if !f.evidence.is_empty() {
-                text.push_str(&format!("\n\n**Evidence:** {}", f.evidence.iter().map(|e| format!("`{e}`")).collect::<Vec<_>>().join(", ")));
+                text.push_str(&format!(
+                    "\n\n**Evidence:** {}",
+                    f.evidence.iter().map(|e| format!("`{e}`")).collect::<Vec<_>>().join(", ")
+                ));
             }
             json!({"type": "markdown", "text": text})
         }
@@ -372,9 +418,15 @@ fn dates(starts: &str, ends: &str) -> String {
         (it.next().is_none() && (1..=12).contains(&m) && (1..=31).contains(&d)).then_some((y, m, d))
     };
     match (day(starts), day(ends)) {
-        (Some((y1, m1, d1)), Some((y2, m2, d2))) if y1 == y2 && m1 == m2 => format!("{d1} to {d2} {} {y1}", MONTHS[m1 - 1]),
-        (Some((y1, m1, d1)), Some((y2, m2, d2))) if y1 == y2 => format!("{d1} {} to {d2} {} {y1}", MONTHS[m1 - 1], MONTHS[m2 - 1]),
-        (Some((y1, m1, d1)), Some((y2, m2, d2))) => format!("{d1} {} {y1} to {d2} {} {y2}", MONTHS[m1 - 1], MONTHS[m2 - 1]),
+        (Some((y1, m1, d1)), Some((y2, m2, d2))) if y1 == y2 && m1 == m2 => {
+            format!("{d1} to {d2} {} {y1}", MONTHS[m1 - 1])
+        }
+        (Some((y1, m1, d1)), Some((y2, m2, d2))) if y1 == y2 => {
+            format!("{d1} {} to {d2} {} {y1}", MONTHS[m1 - 1], MONTHS[m2 - 1])
+        }
+        (Some((y1, m1, d1)), Some((y2, m2, d2))) => {
+            format!("{d1} {} {y1} to {d2} {} {y2}", MONTHS[m1 - 1], MONTHS[m2 - 1])
+        }
         (Some((y, m, d)), None) if ends.trim().is_empty() => format!("{d} {} {y}", MONTHS[m - 1]),
         _ => [starts.trim(), ends.trim()].iter().filter(|s| !s.is_empty()).copied().collect::<Vec<_>>().join(" to "),
     }
@@ -415,7 +467,10 @@ fn shows(b: &Value) -> Value {
 
 /// The live blocks of `r` that no longer show what the files say.
 pub fn stale(r: &Report, src: &Sources) -> Vec<String> {
-    r.blocks.iter().filter_map(|b| r.live.get(bid(b)).filter(|l| shows(b) != render(l, src)).map(|_| bid(b).to_string())).collect()
+    r.blocks
+        .iter()
+        .filter_map(|b| r.live.get(bid(b)).filter(|l| shows(b) != render(l, src)).map(|_| bid(b).to_string()))
+        .collect()
 }
 
 /// Write each live block of `r` again from `src`, as `by`. Returns the blocks that changed.
@@ -495,12 +550,22 @@ fn prepare(raw: &[Value], src: &Sources) -> Result<(Vec<Value>, BTreeMap<usize, 
 
 /// Make a report titled `title`, or change report `id` (title, blocks or ops) when given, as `by`. Returns the report
 /// and what was done.
-pub fn write(workdir: &Path, id: Option<&str>, title: Option<&str>, change: Change<'_>, src: &Sources, ctx: &ToolContext<'_>, by: &str) -> Result<(Report, Vec<String>, bool), String> {
+pub fn write(
+    workdir: &Path,
+    id: Option<&str>,
+    title: Option<&str>,
+    change: Change<'_>,
+    src: &Sources,
+    ctx: &ToolContext<'_>,
+    by: &str,
+) -> Result<(Report, Vec<String>, bool), String> {
     let title = title.map(title_of).transpose()?;
     let (mut r, made) = match id.map(str::trim).filter(|s| !s.is_empty()) {
         Some(id) => (get(workdir, id)?, false),
         None => {
-            let Some(t) = &title else { return Err("give a `title` to make a report, or `report` to change one".into()) };
+            let Some(t) = &title else {
+                return Err("give a `title` to make a report, or `report` to change one".into());
+            };
             let base = slug(t);
             let mut id = base.clone();
             let mut n = 1;
@@ -512,7 +577,8 @@ pub fn write(workdir: &Path, id: Option<&str>, title: Option<&str>, change: Chan
             (Report { id, title: t.clone(), created: t0, updated: t0, ..Default::default() }, true)
         }
     };
-    let before: BTreeMap<String, u64> = r.blocks.iter().map(|b| (bid(b).to_string(), b.get("v").and_then(Value::as_u64).unwrap_or(1))).collect();
+    let before: BTreeMap<String, u64> =
+        r.blocks.iter().map(|b| (bid(b).to_string(), b.get("v").and_then(Value::as_u64).unwrap_or(1))).collect();
     let mut page = r.page();
     let mut done = vec![];
     let mut fresh: BTreeMap<String, Live> = BTreeMap::new();
@@ -548,7 +614,10 @@ pub fn write(workdir: &Path, id: Option<&str>, title: Option<&str>, change: Chan
             let (d, k) = canvas::edit_blocks(&mut page, &prepared, ctx, by)?;
             kept = k;
             for (k, l) in live_at {
-                let id = d.get(k).and_then(|s| s.strip_prefix("inserted ")).map(str::to_string).unwrap_or_else(|| prepared[k].get("id").and_then(Value::as_str).unwrap_or("").trim().to_string());
+                let id =
+                    d.get(k).and_then(|s| s.strip_prefix("inserted ")).map(str::to_string).unwrap_or_else(|| {
+                        prepared[k].get("id").and_then(Value::as_str).unwrap_or("").trim().to_string()
+                    });
                 if !id.is_empty() {
                     fresh.insert(id, l);
                 }
@@ -560,7 +629,12 @@ pub fn write(workdir: &Path, id: Option<&str>, title: Option<&str>, change: Chan
     r.blocks = page.blocks;
     r.next = page.next;
     // A live block stays live while nobody changed it by hand.
-    let mut live: BTreeMap<String, Live> = r.live.iter().filter(|(id, _)| r.version_of(id).is_some_and(|v| before.get(*id) == Some(&v))).map(|(k, v)| (k.clone(), v.clone())).collect();
+    let mut live: BTreeMap<String, Live> = r
+        .live
+        .iter()
+        .filter(|(id, _)| r.version_of(id).is_some_and(|v| before.get(*id) == Some(&v)))
+        .map(|(k, v)| (k.clone(), v.clone()))
+        .collect();
     live.extend(fresh);
     live.retain(|id, _| r.version_of(id).is_some());
     r.live = live;
@@ -609,7 +683,11 @@ pub fn outline(r: &Report, src: &Sources, session_dir: &Path) -> Vec<String> {
         .iter()
         .zip(canvas::outline_lines(&r.blocks, session_dir))
         .map(|(b, l)| match r.live.get(bid(b)) {
-            Some(live) => format!("{l} [live: {}{}]", live.describe(), if old.iter().any(|x| x == bid(b)) { ", out of date" } else { "" }),
+            Some(live) => format!(
+                "{l} [live: {}{}]",
+                live.describe(),
+                if old.iter().any(|x| x == bid(b)) { ", out of date" } else { "" }
+            ),
             None => l,
         })
         .collect()
@@ -622,7 +700,16 @@ mod tests {
     use std::sync::Arc;
 
     fn finding(id: &str, sev: &str, target: &str) -> Finding {
-        Finding { id: id.into(), title: format!("Title {id}"), severity: sev.into(), target: target.into(), verified: "confirmed".into(), found_in: "A-01".into(), text: "What, impact, fix.".into(), ..Default::default() }
+        Finding {
+            id: id.into(),
+            title: format!("Title {id}"),
+            severity: sev.into(),
+            target: target.into(),
+            verified: "confirmed".into(),
+            found_in: "A-01".into(),
+            text: "What, impact, fix.".into(),
+            ..Default::default()
+        }
     }
 
     #[test]
@@ -639,14 +726,18 @@ mod tests {
             budget: Default::default(),
             sandbox: None,
         };
-        let mut src = Sources { findings: vec![finding("F-001", "high", "api.example.com"), finding("F-002", "low", "app.example.com")], ..Default::default() };
+        let mut src = Sources {
+            findings: vec![finding("F-001", "high", "api.example.com"), finding("F-002", "low", "app.example.com")],
+            ..Default::default()
+        };
         let blocks = [
             json!({"type": "markdown", "text": "# Summary\n\nWritten by hand."}),
             json!({"type": "live", "part": "counts"}),
             json!({"type": "live", "part": "findings", "target": "api.example.com", "title": "API findings"}),
             json!({"type": "live", "part": "finding", "finding": "f-001"}),
         ];
-        let (r, _, made) = write(w.path(), None, Some("Client report"), Change::Blocks(&blocks), &src, &ctx, "s1").unwrap();
+        let (r, _, made) =
+            write(w.path(), None, Some("Client report"), Change::Blocks(&blocks), &src, &ctx, "s1").unwrap();
         assert!(made);
         assert_eq!(r.id, "client-report");
         assert_eq!(r.live.len(), 3);
@@ -656,7 +747,10 @@ mod tests {
         assert_eq!(dates("2026-12-08", "2026-12-19"), "8 to 19 Dec 2026");
         assert_eq!(dates("2026-11-28", "2026-12-05"), "28 Nov to 5 Dec 2026");
         assert_eq!(dates("next Monday", ""), "next Monday");
-        assert_eq!(under("## Impact\n\n```\n# not a heading\n```\n###### Deep"), "#### Impact\n\n```\n# not a heading\n```\n###### Deep");
+        assert_eq!(
+            under("## Impact\n\n```\n# not a heading\n```\n###### Deep"),
+            "#### Impact\n\n```\n# not a heading\n```\n###### Deep"
+        );
         assert!(stale(&r, &src).is_empty());
 
         // A second report of the same title gets its own file.
@@ -675,7 +769,10 @@ mod tests {
         assert!(stale(&r, &src).is_empty());
 
         // Changing a live block by hand makes it the person's; inserting a live part makes it live.
-        let ops = [json!({"op": "replace_text", "id": "b4", "find": "What, impact, fix.", "with": "Rewritten."}), json!({"op": "insert", "block": {"type": "live", "part": "engagement"}})];
+        let ops = [
+            json!({"op": "replace_text", "id": "b4", "find": "What, impact, fix.", "with": "Rewritten."}),
+            json!({"op": "insert", "block": {"type": "live", "part": "engagement"}}),
+        ];
         let (r, done, _) = write(w.path(), Some(&r.id), None, Change::Ops(&ops), &src, &ctx, "s2").unwrap();
         assert_eq!(done[1], "inserted b5");
         assert!(!r.live.contains_key("b4") && r.live.contains_key("b5") && r.live.contains_key("b2"));

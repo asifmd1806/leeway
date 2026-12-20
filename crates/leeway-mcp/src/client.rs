@@ -71,25 +71,14 @@ fn expanded(list: Vec<(String, String)>) -> Result<Vec<(String, String)>, String
 }
 
 fn strings(v: Option<&Value>) -> Vec<String> {
-    v.and_then(Value::as_array)
-        .into_iter()
-        .flatten()
-        .filter_map(|x| x.as_str().map(str::to_string))
-        .collect()
+    v.and_then(Value::as_array).into_iter().flatten().filter_map(|x| x.as_str().map(str::to_string)).collect()
 }
 
 fn pairs(v: Option<&Value>) -> Vec<(String, String)> {
     v.and_then(Value::as_object)
         .into_iter()
         .flatten()
-        .map(|(k, v)| {
-            (
-                k.clone(),
-                v.as_str()
-                    .map(str::to_string)
-                    .unwrap_or_else(|| v.to_string()),
-            )
-        })
+        .map(|(k, v)| (k.clone(), v.as_str().map(str::to_string).unwrap_or_else(|| v.to_string())))
         .collect()
 }
 
@@ -109,7 +98,9 @@ impl ServerSpec {
             let mut headers = expanded(pairs(v.get("headers"))).map_err(anyhow::Error::msg)?;
             if let Some(var) = v.get("bearer_token_env_var").and_then(Value::as_str) {
                 let token = leeway_providers::http::api_key(var).ok_or_else(|| {
-                    anyhow::anyhow!("{var} (bearer_token_env_var) is neither saved in Leeway nor set in the environment")
+                    anyhow::anyhow!(
+                        "{var} (bearer_token_env_var) is neither saved in Leeway nor set in the environment"
+                    )
                 })?;
                 headers.retain(|(k, _)| !k.eq_ignore_ascii_case("authorization"));
                 headers.push(("Authorization".into(), format!("Bearer {}", token.trim())));
@@ -146,7 +137,9 @@ impl ServerSpec {
                 cwd: v.get("cwd").and_then(Value::as_str).map(PathBuf::from),
             }
         } else {
-            anyhow::bail!("needs \"command\" (a program that speaks MCP on stdio) or \"url\" (a Streamable HTTP endpoint)");
+            anyhow::bail!(
+                "needs \"command\" (a program that speaks MCP on stdio) or \"url\" (a Streamable HTTP endpoint)"
+            );
         };
         let n = |k: &str, d: u64| v.get(k).and_then(Value::as_u64).unwrap_or(d);
         let mode = match v.get("mode").and_then(Value::as_str) {
@@ -180,15 +173,8 @@ struct HttpTarget {
 }
 
 enum Conn {
-    Stdio {
-        child: Mutex<Child>,
-        stdin: Arc<Mutex<ChildStdin>>,
-        pending: Pending,
-        stderr: Arc<Mutex<String>>,
-    },
-    Http {
-        target: Mutex<HttpTarget>,
-    },
+    Stdio { child: Mutex<Child>, stdin: Arc<Mutex<ChildStdin>>, pending: Pending, stderr: Arc<Mutex<String>> },
+    Http { target: Mutex<HttpTarget> },
 }
 
 /// A started, initialized MCP server.
@@ -242,9 +228,7 @@ fn answer_of(m: &Value) -> Answer {
 }
 
 fn write_line(stdin: &Mutex<ChildStdin>, msg: &Value) -> std::io::Result<()> {
-    let mut w = stdin
-        .lock()
-        .map_err(|_| std::io::Error::other("stdin lock poisoned"))?;
+    let mut w = stdin.lock().map_err(|_| std::io::Error::other("stdin lock poisoned"))?;
     let mut line = serde_json::to_vec(msg)?;
     line.push(b'\n');
     w.write_all(&line)?;
@@ -400,10 +384,7 @@ fn http_post_lost(t: &HttpTarget, msg: &Value, id: Option<u64>) -> (Answer, Opti
             .find(|m| m.get("id").and_then(Value::as_u64) == Some(id) && m.get("method").is_none())
             .map(answer_of)
     };
-    let ctype = resp
-        .header("content-type")
-        .unwrap_or("")
-        .to_ascii_lowercase();
+    let ctype = resp.header("content-type").unwrap_or("").to_ascii_lowercase();
     if ctype.starts_with("text/event-stream") {
         let mut parser = leeway_providers::sse::Parser::default();
         let mut reader = BufReader::new(resp.into_reader());
@@ -413,23 +394,12 @@ fn http_post_lost(t: &HttpTarget, msg: &Value, id: Option<u64>) -> (Answer, Opti
                 Ok(n) => n,
                 Err(e) => return (Err(e.to_string()), session, true),
             };
-            let ev = if n == 0 {
-                parser.flush()
-            } else {
-                parser.line(&buf)
-            };
-            if let Some(r) = ev
-                .and_then(|ev| serde_json::from_str::<Value>(&ev.data).ok())
-                .and_then(|v| pick(&v))
-            {
+            let ev = if n == 0 { parser.flush() } else { parser.line(&buf) };
+            if let Some(r) = ev.and_then(|ev| serde_json::from_str::<Value>(&ev.data).ok()).and_then(|v| pick(&v)) {
                 return (r, session, false);
             }
             if n == 0 {
-                return (
-                    Err("the server closed the stream without an answer".into()),
-                    session,
-                    true,
-                );
+                return (Err("the server closed the stream without an answer".into()), session, true);
             }
         }
     }
@@ -466,32 +436,21 @@ impl Client {
         let closed = Arc::new(AtomicBool::new(false));
         let tools_changed = Arc::new(AtomicBool::new(false));
         let conn = match &spec.transport {
-            Transport::Stdio {
-                command,
-                args,
-                env,
-                cwd: own,
-            } => {
+            Transport::Stdio { command, args, env, cwd: own } => {
                 let dir = match own {
                     Some(d) if d.is_absolute() => d.clone(),
                     Some(d) => cwd.join(d),
                     None => cwd.to_path_buf(),
                 };
                 let mut cmd = Command::new(command);
-                cmd.args(args)
-                    .envs(env.iter().map(|(k, v)| (k, v)))
-                    .current_dir(&dir);
-                cmd.stdin(Stdio::piped())
-                    .stdout(Stdio::piped())
-                    .stderr(Stdio::piped());
+                cmd.args(args).envs(env.iter().map(|(k, v)| (k, v))).current_dir(&dir);
+                cmd.stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped());
                 #[cfg(unix)]
                 {
                     use std::os::unix::process::CommandExt;
                     cmd.process_group(0); // a Ctrl-C in the terminal reaches leeway, not the server
                 }
-                let mut child = cmd
-                    .spawn()
-                    .map_err(|e| anyhow::anyhow!("could not start {command}: {e}"))?;
+                let mut child = cmd.spawn().map_err(|e| anyhow::anyhow!("could not start {command}: {e}"))?;
                 let stdin = Arc::new(Mutex::new(child.stdin.take().expect("piped stdin")));
                 let stdout = child.stdout.take().expect("piped stdout");
                 let stderr_pipe = child.stderr.take().expect("piped stderr");
@@ -516,15 +475,11 @@ impl Client {
                     });
                 }
                 {
-                    let (stdin, pending, closed, changed) = (stdin.clone(), pending.clone(), closed.clone(), tools_changed.clone());
+                    let (stdin, pending, closed, changed) =
+                        (stdin.clone(), pending.clone(), closed.clone(), tools_changed.clone());
                     std::thread::spawn(move || read_stdout(stdout, stdin, pending, closed, changed));
                 }
-                Conn::Stdio {
-                    child: Mutex::new(child),
-                    stdin,
-                    pending,
-                    stderr,
-                }
+                Conn::Stdio { child: Mutex::new(child), stdin, pending, stderr }
             }
             Transport::Http { url, headers, oauth } => Conn::Http {
                 target: Mutex::new(HttpTarget {
@@ -550,18 +505,10 @@ impl Client {
             "clientInfo": {"name": "leeway", "version": leeway_core::VERSION},
         });
         let init = c
-            .request(
-                "initialize",
-                params,
-                Duration::from_secs(spec.startup_timeout_s),
-                None,
-            )
+            .request("initialize", params, Duration::from_secs(spec.startup_timeout_s), None)
             .map_err(|e| anyhow::anyhow!("initialize failed: {e}{}", c.stderr_tail()))?;
         if let Conn::Http { target } = &c.conn {
-            let v = init
-                .get("protocolVersion")
-                .and_then(Value::as_str)
-                .unwrap_or(crate::PROTOCOL_VERSION);
+            let v = init.get("protocolVersion").and_then(Value::as_str).unwrap_or(crate::PROTOCOL_VERSION);
             target.lock().expect("lock").protocol = Some(v.to_string());
         }
         c.server_info = init;
@@ -598,10 +545,7 @@ impl Client {
 
     /// Instructions the server gave for using it, if any.
     pub fn instructions(&self) -> Option<&str> {
-        self.server_info
-            .get("instructions")
-            .and_then(Value::as_str)
-            .filter(|s| !s.trim().is_empty())
+        self.server_info.get("instructions").and_then(Value::as_str).filter(|s| !s.trim().is_empty())
     }
 
     /// Send a notification (no answer expected).
@@ -611,10 +555,7 @@ impl Client {
             Conn::Stdio { stdin, .. } => Ok(write_line(stdin, &msg)?),
             Conn::Http { target } => {
                 let t = target.lock().expect("lock").clone();
-                http_post(&t, &msg, None)
-                    .0
-                    .map(|_| ())
-                    .map_err(|e| anyhow::anyhow!(e))
+                http_post(&t, &msg, None).0.map(|_| ()).map_err(|e| anyhow::anyhow!(e))
             }
         }
     }
@@ -628,10 +569,7 @@ impl Client {
         cancel: Option<&AtomicBool>,
     ) -> Result<Value, CallError> {
         if self.closed.load(Ordering::SeqCst) {
-            return Err(CallError::Lost(format!(
-                "the server has stopped{}",
-                self.stderr_tail()
-            )));
+            return Err(CallError::Lost(format!("the server has stopped{}", self.stderr_tail())));
         }
         let id = self.next_id.fetch_add(1, Ordering::SeqCst);
         let msg = json!({"jsonrpc": "2.0", "id": id, "method": method, "params": params});
@@ -641,10 +579,7 @@ impl Client {
                 pending.lock().expect("lock").insert(id, tx);
                 if let Err(e) = write_line(stdin, &msg) {
                     pending.lock().expect("lock").remove(&id);
-                    return Err(CallError::Lost(format!(
-                        "could not write to the server: {e}{}",
-                        self.stderr_tail()
-                    )));
+                    return Err(CallError::Lost(format!("could not write to the server: {e}{}", self.stderr_tail())));
                 }
                 let r = self.wait(&rx, id, timeout, cancel);
                 pending.lock().expect("lock").remove(&id);
@@ -685,18 +620,12 @@ impl Client {
         let deadline = Instant::now() + timeout;
         loop {
             if cancel.is_some_and(|c| c.load(Ordering::SeqCst)) {
-                let _ = self.notify(
-                    "notifications/cancelled",
-                    json!({"requestId": id, "reason": "interrupted"}),
-                );
+                let _ = self.notify("notifications/cancelled", json!({"requestId": id, "reason": "interrupted"}));
                 return Err(CallError::Cancelled);
             }
             let left = deadline.saturating_duration_since(Instant::now());
             if left.is_zero() {
-                let _ = self.notify(
-                    "notifications/cancelled",
-                    json!({"requestId": id, "reason": "timed out"}),
-                );
+                let _ = self.notify("notifications/cancelled", json!({"requestId": id, "reason": "timed out"}));
                 return Err(CallError::Timeout);
             }
             match rx.recv_timeout(left.min(Duration::from_millis(100))) {
@@ -704,10 +633,7 @@ impl Client {
                 Ok(Err(e)) => return Err(CallError::Failed(e)),
                 Err(mpsc::RecvTimeoutError::Timeout) => {}
                 Err(mpsc::RecvTimeoutError::Disconnected) => {
-                    return Err(CallError::Lost(format!(
-                        "the server has stopped{}",
-                        self.stderr_tail()
-                    )))
+                    return Err(CallError::Lost(format!("the server has stopped{}", self.stderr_tail())))
                 }
             }
         }
@@ -723,16 +649,8 @@ impl Client {
                 None => json!({}),
             };
             let r = self.request("tools/list", params, timeout, None)?;
-            out.extend(
-                r.get("tools")
-                    .and_then(Value::as_array)
-                    .cloned()
-                    .unwrap_or_default(),
-            );
-            cursor = r
-                .get("nextCursor")
-                .and_then(Value::as_str)
-                .map(str::to_string);
+            out.extend(r.get("tools").and_then(Value::as_array).cloned().unwrap_or_default());
+            cursor = r.get("nextCursor").and_then(Value::as_str).map(str::to_string);
             if cursor.is_none() {
                 break;
             }

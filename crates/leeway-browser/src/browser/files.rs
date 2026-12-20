@@ -45,7 +45,12 @@ impl Download {
     /// The download in a line, for the agent.
     pub fn line(&self) -> String {
         match self.state.as_str() {
-            "done" => format!("{} ({}), saved at {}", self.name, size(self.received), self.path.as_ref().map(|p| p.display().to_string()).unwrap_or_default()),
+            "done" => format!(
+                "{} ({}), saved at {}",
+                self.name,
+                size(self.received),
+                self.path.as_ref().map(|p| p.display().to_string()).unwrap_or_default()
+            ),
             "downloading" => format!("{} is still downloading ({} so far)", self.name, size(self.received)),
             "too_big" => format!("{} was stopped: it's over {}", self.name, size(MAX_DOWNLOAD)),
             "canceled" => format!("{} was canceled", self.name),
@@ -67,7 +72,10 @@ pub fn size(n: u64) -> String {
 /// A name a page suggested, safe to use as a file name in a folder.
 pub fn safe_file_name(suggested: &str) -> String {
     let last = suggested.rsplit(['/', '\\']).next().unwrap_or("");
-    let cleaned: String = last.chars().map(|c| if c.is_control() || matches!(c, ':' | '*' | '?' | '"' | '<' | '>' | '|') { '_' } else { c }).collect();
+    let cleaned: String = last
+        .chars()
+        .map(|c| if c.is_control() || matches!(c, ':' | '*' | '?' | '"' | '<' | '>' | '|') { '_' } else { c })
+        .collect();
     let trimmed = cleaned.trim().trim_matches('.').trim();
     let mut name: String = trimmed.chars().take(150).collect();
     if name.is_empty() {
@@ -117,7 +125,8 @@ impl Browsers {
     fn set_files(&self, tab: &str, backend: i64, files: &[PathBuf]) -> Result<()> {
         let (conn, cdp) = self.conn_of(tab)?;
         let list: Vec<String> = files.iter().map(|f| f.display().to_string()).collect();
-        conn.call(Some(&cdp), "DOM.setFileInputFiles", json!({"files": list, "backendNodeId": backend})).map_err(|e| anyhow!("The page didn't take the files: {e}"))?;
+        conn.call(Some(&cdp), "DOM.setFileInputFiles", json!({"files": list, "backendNodeId": backend}))
+            .map_err(|e| anyhow!("The page didn't take the files: {e}"))?;
         Ok(())
     }
 
@@ -127,11 +136,17 @@ impl Browsers {
         if files.is_empty() {
             bail!("browser_upload needs files");
         }
-        let names = files.iter().map(|f| f.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default()).collect::<Vec<_>>().join(", ");
+        let names = files
+            .iter()
+            .map(|f| f.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default())
+            .collect::<Vec<_>>()
+            .join(", ");
         if let Some(r) = r {
             let (rf, _) = self.locate(tab, r)?;
             let (conn, cdp) = self.conn_of(tab)?;
-            let node = conn.call(Some(&cdp), "DOM.describeNode", json!({"backendNodeId": rf.backend_node})).map_err(|e| anyhow!(e))?;
+            let node = conn
+                .call(Some(&cdp), "DOM.describeNode", json!({"backendNodeId": rf.backend_node}))
+                .map_err(|e| anyhow!(e))?;
             if is_file_input(&node["node"]) {
                 if files.len() > 1 && !has_attr(&node["node"], "multiple") {
                     bail!("That file field takes one file.");
@@ -144,8 +159,15 @@ impl Browsers {
             self.click(tab, r, "left", 1, 0)?;
             let deadline = Instant::now() + Duration::from_secs(5);
             let mut st = self.lock();
-            while st.tabs.get(tab).is_some_and(|t| t.chooser.is_none()) && Instant::now() < deadline && !cancel.load(Ordering::Relaxed) {
-                st = self.changed.wait_timeout(st, Duration::from_millis(100)).map(|(g, _)| g).unwrap_or_else(|e| e.into_inner().0);
+            while st.tabs.get(tab).is_some_and(|t| t.chooser.is_none())
+                && Instant::now() < deadline
+                && !cancel.load(Ordering::Relaxed)
+            {
+                st = self
+                    .changed
+                    .wait_timeout(st, Duration::from_millis(100))
+                    .map(|(g, _)| g)
+                    .unwrap_or_else(|e| e.into_inner().0);
             }
         }
         let Some(c) = self.tab(tab).and_then(|t| t.chooser) else {
@@ -209,7 +231,9 @@ impl Browsers {
         let (received, total) = (p["receivedBytes"].as_u64().unwrap_or(0), p["totalBytes"].as_u64().unwrap_or(0));
         let state = p["state"].as_str().unwrap_or("inProgress");
         let staged = crate::chrome::downloads_dir(chrome).join(guid);
-        let Some(mut d) = self.lock().downloads.iter().find(|d| d.guid == guid && d.chrome == chrome).cloned() else { return };
+        let Some(mut d) = self.lock().downloads.iter().find(|d| d.guid == guid && d.chrome == chrome).cloned() else {
+            return;
+        };
         if d.state != "downloading" {
             return;
         }
@@ -255,7 +279,11 @@ impl Browsers {
             if Instant::now() > deadline {
                 return false;
             }
-            st = self.changed.wait_timeout(st, Duration::from_millis(50)).map(|(g, _)| g).unwrap_or_else(|e| e.into_inner().0);
+            st = self
+                .changed
+                .wait_timeout(st, Duration::from_millis(50))
+                .map(|(g, _)| g)
+                .unwrap_or_else(|e| e.into_inner().0);
         }
     }
 
@@ -272,11 +300,19 @@ impl Browsers {
         let mut st = self.lock();
         loop {
             let mine = || st.downloads.iter().filter(|d| d.tab == tab && !d.noticed);
-            let waiting = if mine().next().is_none() { begun.elapsed() < start } else { mine().any(|d| d.state == "downloading") };
+            let waiting = if mine().next().is_none() {
+                begun.elapsed() < start
+            } else {
+                mine().any(|d| d.state == "downloading")
+            };
             if !waiting || Instant::now() > deadline || cancel.load(Ordering::Relaxed) {
                 break;
             }
-            st = self.changed.wait_timeout(st, Duration::from_millis(200)).map(|(g, _)| g).unwrap_or_else(|e| e.into_inner().0);
+            st = self
+                .changed
+                .wait_timeout(st, Duration::from_millis(200))
+                .map(|(g, _)| g)
+                .unwrap_or_else(|e| e.into_inner().0);
         }
         let mut out = vec![];
         for d in st.downloads.iter_mut().filter(|d| d.tab == tab && !d.noticed) {
@@ -299,7 +335,9 @@ fn keep(staged: &Path, dir: &Path, name: &str) -> std::io::Result<PathBuf> {
 }
 
 fn has_attr(node: &Value, name: &str) -> bool {
-    node["attributes"].as_array().is_some_and(|a| a.iter().step_by(2).any(|k| k.as_str().is_some_and(|k| k.eq_ignore_ascii_case(name))))
+    node["attributes"]
+        .as_array()
+        .is_some_and(|a| a.iter().step_by(2).any(|k| k.as_str().is_some_and(|k| k.eq_ignore_ascii_case(name))))
 }
 
 fn is_file_input(node: &Value) -> bool {
@@ -307,7 +345,10 @@ fn is_file_input(node: &Value) -> bool {
         return false;
     }
     let a = node["attributes"].as_array().cloned().unwrap_or_default();
-    a.chunks(2).any(|kv| kv[0].as_str().is_some_and(|k| k.eq_ignore_ascii_case("type")) && kv.get(1).and_then(Value::as_str).is_some_and(|v| v.trim().eq_ignore_ascii_case("file")))
+    a.chunks(2).any(|kv| {
+        kv[0].as_str().is_some_and(|k| k.eq_ignore_ascii_case("type"))
+            && kv.get(1).and_then(Value::as_str).is_some_and(|v| v.trim().eq_ignore_ascii_case("file"))
+    })
 }
 
 #[cfg(test)]

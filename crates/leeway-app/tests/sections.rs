@@ -25,7 +25,10 @@ fn sections_and_chats_in_bulk() {
     let registry: BaseRegistry = Arc::new(move |config, cwd, _| {
         let mut r = Registry::core(config, cwd);
         let m = model.clone();
-        r.add_provider("scripted", Arc::new(move |_: &leeway_core::Config| Ok(Box::new(m.clone()) as Box<dyn Provider>)));
+        r.add_provider(
+            "scripted",
+            Arc::new(move |_: &leeway_core::Config| Ok(Box::new(m.clone()) as Box<dyn Provider>)),
+        );
         Ok(r)
     });
     let (tx, rx) = mpsc::channel::<Value>();
@@ -44,7 +47,8 @@ fn sections_and_chats_in_bulk() {
     assert!(call("create_section", json!({"name": "work"})).unwrap_err().contains("already"));
     call("rename_section", json!({"id": side["id"], "name": "Later"})).unwrap();
     call("move_section", json!({"id": side["id"], "to": 0})).unwrap();
-    let names: Vec<Value> = call("list_sections", json!({})).unwrap().as_array().unwrap().iter().map(|s| s["name"].clone()).collect();
+    let names: Vec<Value> =
+        call("list_sections", json!({})).unwrap().as_array().unwrap().iter().map(|s| s["name"].clone()).collect();
     assert_eq!(names, vec![json!("Later"), json!("Work")]);
 
     // A project filed under a section when made, moved, and taken out.
@@ -77,7 +81,10 @@ fn sections_and_chats_in_bulk() {
     }
 
     // Archive two at once, bring one back.
-    assert_eq!(call("archive_sessions", json!({"ids": [ids[0], ids[1], "no-such-session"], "archived": true})).unwrap(), 2);
+    assert_eq!(
+        call("archive_sessions", json!({"ids": [ids[0], ids[1], "no-such-session"], "archived": true})).unwrap(),
+        2
+    );
     assert_eq!(call("list_sessions", json!({"project": id})).unwrap().as_array().unwrap().len(), 1);
     assert_eq!(call("archive_sessions", json!({"ids": [ids[1]], "archived": false})).unwrap(), 1);
     assert_eq!(call("list_projects", json!({})).unwrap()[0]["archived_chats"], 1);

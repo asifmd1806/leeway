@@ -45,7 +45,12 @@ impl Workbench for Security {
     }
 
     fn panels(&self) -> Vec<Panel> {
-        vec![Panel::new("engagement", "Engagement", ViewKind::Engagement), Panel::new("assessments", "Assessments", ViewKind::Assessments), Panel::new("reports", "Reports", ViewKind::Reports), Panel::new("vulns", "Vulnerabilities", ViewKind::Vulns)]
+        vec![
+            Panel::new("engagement", "Engagement", ViewKind::Engagement),
+            Panel::new("assessments", "Assessments", ViewKind::Assessments),
+            Panel::new("reports", "Reports", ViewKind::Reports),
+            Panel::new("vulns", "Vulnerabilities", ViewKind::Vulns),
+        ]
     }
 
     fn tools(&self) -> Vec<Arc<dyn Tool>> {

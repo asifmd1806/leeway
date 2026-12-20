@@ -36,8 +36,16 @@ fn the_agent_keeps_assessments_and_findings_on_in_scope_targets() {
     let work = work.canonicalize().unwrap();
 
     let model = ScriptedProvider::new(vec![
-        tool_call("c1", "assessment_write", json!({"target": "northwind/billing", "assessed": "Access control in code", "status": "done", "text": "Read the invoice handlers."})),
-        tool_call("c2", "assessment_write", json!({"target": "api.northwind.example", "assessed": "Access control", "text": "Two test accounts."})),
+        tool_call(
+            "c1",
+            "assessment_write",
+            json!({"target": "northwind/billing", "assessed": "Access control in code", "status": "done", "text": "Read the invoice handlers."}),
+        ),
+        tool_call(
+            "c2",
+            "assessment_write",
+            json!({"target": "api.northwind.example", "assessed": "Access control", "text": "Two test accounts."}),
+        ),
         tool_call("c3", "assessment_write", json!({"target": "payments.northwind.example", "assessed": "Sign-in"})),
         tool_call(
             "c4",
@@ -54,7 +62,10 @@ fn the_agent_keeps_assessments_and_findings_on_in_scope_targets() {
     let registry: BaseRegistry = Arc::new(move |config, cwd, purpose| {
         let mut r = base(config, cwd, purpose)?;
         let m = m.clone();
-        r.add_provider("scripted", Arc::new(move |_: &leeway_core::Config| Ok(Box::new(m.clone()) as Box<dyn Provider>)));
+        r.add_provider(
+            "scripted",
+            Arc::new(move |_: &leeway_core::Config| Ok(Box::new(m.clone()) as Box<dyn Provider>)),
+        );
         Ok(r)
     });
     let (tx, rx) = mpsc::channel::<Value>();
@@ -68,7 +79,11 @@ fn the_agent_keeps_assessments_and_findings_on_in_scope_targets() {
 
     call("install_workbench", json!({"name": "security"})).unwrap();
     assert!(home.join("workbenches/security/skills/assessment/SKILL.md").is_file());
-    let p = call("create_project", json!({"name": "Northwind", "workdir": {"kind": "local", "path": work}, "workbench": "security"})).unwrap();
+    let p = call(
+        "create_project",
+        json!({"name": "Northwind", "workdir": {"kind": "local", "path": work}, "workbench": "security"}),
+    )
+    .unwrap();
     let project = p["id"].as_str().unwrap().to_string();
     let e = json!({"targets": [
         {"value": "api.northwind.example", "kind": "api", "in_scope": true},
@@ -83,7 +98,10 @@ fn the_agent_keeps_assessments_and_findings_on_in_scope_targets() {
 
     let opened = call("new_session", json!({"workdir": "", "project": project})).unwrap();
     let wbs = call("session_workbenches", json!({})).unwrap();
-    assert!(wbs[0]["panels"].as_array().unwrap().iter().any(|p| p["id"] == "assessments" && p["view"] == "assessments"), "{wbs}");
+    assert!(
+        wbs[0]["panels"].as_array().unwrap().iter().any(|p| p["id"] == "assessments" && p["view"] == "assessments"),
+        "{wbs}"
+    );
     assert!(opened.is_object());
     call("set_permission", json!({"mode": "bypass"})).unwrap();
     call("send_message", json!({"text": "Write up today's work."})).unwrap();
@@ -94,7 +112,8 @@ fn the_agent_keeps_assessments_and_findings_on_in_scope_targets() {
     assert!(results.contains("assessment_write: payments.northwind.example is out of scope"), "{results}");
     assert!(results.contains("F-001 · high · confirmed · api.northwind.example · Missing ownership check on invoices (found in A-01, confirmed in A-02)"), "{results}");
     assert!(work.join("assessments/a-01-access-control-in-code.md").is_file());
-    let f = std::fs::read_to_string(work.join("assessments/findings/f-001-missing-ownership-check-on-invoices.md")).unwrap();
+    let f = std::fs::read_to_string(work.join("assessments/findings/f-001-missing-ownership-check-on-invoices.md"))
+        .unwrap();
     assert!(f.starts_with("---\nid: F-001\n") && f.contains("found_in: A-01\nconfirmed_in: A-02\n"), "{f}");
 
     let got = sec("assessments", json!({"project": project})).unwrap();

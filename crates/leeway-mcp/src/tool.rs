@@ -12,15 +12,7 @@ use std::time::Duration;
 /// Tool names reach model APIs that accept `[A-Za-z0-9_-]{1,64}`.
 pub fn tool_name(server: &str, tool: &str) -> String {
     let clean = |s: &str| -> String {
-        s.chars()
-            .map(|c| {
-                if c.is_ascii_alphanumeric() || c == '_' || c == '-' {
-                    c
-                } else {
-                    '_'
-                }
-            })
-            .collect()
+        s.chars().map(|c| if c.is_ascii_alphanumeric() || c == '_' || c == '-' { c } else { '_' }).collect()
     };
     let full = format!("{}__{}", clean(server), clean(tool));
     if full.len() <= 64 {
@@ -47,33 +39,16 @@ pub struct McpTool {
 }
 
 impl McpTool {
-    pub fn new(
-        link: Arc<Link>,
-        server: &str,
-        def: &Value,
-        timeout: Duration,
-    ) -> Option<McpTool> {
+    pub fn new(link: Arc<Link>, server: &str, def: &Value, timeout: Duration) -> Option<McpTool> {
         let remote = def.get("name").and_then(Value::as_str)?.to_string();
-        let mut description = def
-            .get("description")
-            .and_then(Value::as_str)
-            .unwrap_or("")
-            .trim()
-            .to_string();
-        let title = def
-            .get("title")
-            .or_else(|| def.pointer("/annotations/title"))
-            .and_then(Value::as_str);
+        let mut description = def.get("description").and_then(Value::as_str).unwrap_or("").trim().to_string();
+        let title = def.get("title").or_else(|| def.pointer("/annotations/title")).and_then(Value::as_str);
         if description.is_empty() {
             description = title.unwrap_or(&remote).to_string();
         }
-        description.push_str(&format!(
-            "\n\n(Tool `{remote}` from the MCP server `{server}`.)"
-        ));
-        let mut parameters = def
-            .get("inputSchema")
-            .cloned()
-            .unwrap_or_else(|| json!({"type": "object", "properties": {}}));
+        description.push_str(&format!("\n\n(Tool `{remote}` from the MCP server `{server}`.)"));
+        let mut parameters =
+            def.get("inputSchema").cloned().unwrap_or_else(|| json!({"type": "object", "properties": {}}));
         if parameters.get("type").is_none() {
             parameters["type"] = json!("object");
         }
@@ -81,11 +56,7 @@ impl McpTool {
             parameters["properties"] = json!({});
         }
         Some(McpTool {
-            spec: ToolSpec {
-                name: tool_name(server, &remote),
-                description,
-                parameters,
-            },
+            spec: ToolSpec { name: tool_name(server, &remote), description, parameters },
             link,
             remote,
             timeout,
@@ -133,12 +104,7 @@ pub fn render_result(result: &Value, ctx: &ToolContext<'_>) -> Result<String, St
     let mut n = 0;
     let mut save = |data: &str, ext: &str| -> String {
         n += 1;
-        let stem = ctx
-            .output_path
-            .file_stem()
-            .and_then(|s| s.to_str())
-            .unwrap_or("mcp")
-            .to_string();
+        let stem = ctx.output_path.file_stem().and_then(|s| s.to_str()).unwrap_or("mcp").to_string();
         let path = ctx.output_path.with_file_name(format!("{stem}-{n}.{ext}"));
         match base64::engine::general_purpose::STANDARD.decode(data.trim()) {
             Ok(bytes) => match std::fs::write(&path, bytes) {
@@ -148,38 +114,15 @@ pub fn render_result(result: &Value, ctx: &ToolContext<'_>) -> Result<String, St
             Err(e) => format!("(unreadable base64: {e})"),
         }
     };
-    let ext_of = |mime: &str| {
-        mime.rsplit('/')
-            .next()
-            .unwrap_or("bin")
-            .split(['+', ';'])
-            .next()
-            .unwrap_or("bin")
-            .to_string()
-    };
-    for c in result
-        .get("content")
-        .and_then(Value::as_array)
-        .into_iter()
-        .flatten()
-    {
-        let mime = c
-            .get("mimeType")
-            .and_then(Value::as_str)
-            .unwrap_or("application/octet-stream");
+    let ext_of =
+        |mime: &str| mime.rsplit('/').next().unwrap_or("bin").split(['+', ';']).next().unwrap_or("bin").to_string();
+    for c in result.get("content").and_then(Value::as_array).into_iter().flatten() {
+        let mime = c.get("mimeType").and_then(Value::as_str).unwrap_or("application/octet-stream");
         match c.get("type").and_then(Value::as_str).unwrap_or("") {
-            "text" => parts.push(
-                c.get("text")
-                    .and_then(Value::as_str)
-                    .unwrap_or("")
-                    .to_string(),
-            ),
+            "text" => parts.push(c.get("text").and_then(Value::as_str).unwrap_or("").to_string()),
             "image" | "audio" => {
                 let kind = c["type"].as_str().unwrap_or("file");
-                let p = save(
-                    c.get("data").and_then(Value::as_str).unwrap_or(""),
-                    &ext_of(mime),
-                );
+                let p = save(c.get("data").and_then(Value::as_str).unwrap_or(""), &ext_of(mime));
                 parts.push(format!("[{kind} {mime} saved to {p}]"));
             }
             "resource" => {
@@ -215,11 +158,7 @@ pub fn render_result(result: &Value, ctx: &ToolContext<'_>) -> Result<String, St
         text
     };
     if result.get("isError").and_then(Value::as_bool) == Some(true) {
-        Err(if text.trim().is_empty() {
-            "the tool reported an error".into()
-        } else {
-            text
-        })
+        Err(if text.trim().is_empty() { "the tool reported an error".into() } else { text })
     } else {
         Ok(text)
     }
@@ -237,11 +176,9 @@ impl Tool for McpTool {
     fn call(&self, args: &Value, ctx: &ToolContext<'_>) -> Result<String, String> {
         match self.call_raw(args, Some(&ctx.cancel)) {
             Ok(r) => render_result(&r, ctx),
-            Err(CallError::Timeout) => Err(format!(
-                "{}: no answer within {}s; the call was cancelled",
-                self.spec.name,
-                self.timeout.as_secs()
-            )),
+            Err(CallError::Timeout) => {
+                Err(format!("{}: no answer within {}s; the call was cancelled", self.spec.name, self.timeout.as_secs()))
+            }
             Err(e) => Err(format!("{}: {e}", self.spec.name)),
         }
     }
@@ -283,9 +220,6 @@ mod tests {
         assert_eq!(tool_name("my server", "a.b/c"), "my_server__a_b_c");
         let long = tool_name(&"s".repeat(40), &"t".repeat(40));
         assert_eq!(long.len(), 64);
-        assert_ne!(
-            long,
-            tool_name(&"s".repeat(40), &format!("{}u", "t".repeat(39)))
-        );
+        assert_ne!(long, tool_name(&"s".repeat(40), &format!("{}u", "t".repeat(39))));
     }
 }

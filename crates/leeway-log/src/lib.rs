@@ -81,9 +81,8 @@ pub fn init_in(dir: PathBuf, opts: Options) {
         .with_span_list(false)
         .with_timer(Utc)
         .with_writer(FileSink);
-    let stderr = opts.stderr.then(|| {
-        fmt::layer().event_format(Plain).with_writer(StderrSink).with_filter(LevelFilter::WARN)
-    });
+    let stderr =
+        opts.stderr.then(|| fmt::layer().event_format(Plain).with_writer(StderrSink).with_filter(LevelFilter::WARN));
     let subscriber = Registry::default().with(filter).with(file).with(stderr);
     if tracing::subscriber::set_global_default(subscriber).is_err() {
         return;
@@ -145,7 +144,12 @@ where
     S: tracing::Subscriber + for<'a> LookupSpan<'a>,
     N: for<'a> FormatFields<'a> + 'static,
 {
-    fn format_event(&self, ctx: &FmtContext<'_, S, N>, mut w: Writer<'_>, event: &tracing::Event<'_>) -> std::fmt::Result {
+    fn format_event(
+        &self,
+        ctx: &FmtContext<'_, S, N>,
+        mut w: Writer<'_>,
+        event: &tracing::Event<'_>,
+    ) -> std::fmt::Result {
         let _ = ctx;
         let mut message = Message(String::new());
         event.record(&mut message);
@@ -380,7 +384,10 @@ impl Query {
         let rank = self.level.as_deref().and_then(|l| LEVELS.iter().position(|x| *x == l)).unwrap_or(4);
         e.rank() <= rank
             && self.target.as_deref().is_none_or(|t| e.target.starts_with(t))
-            && self.session.as_deref().is_none_or(|s| e.fields.get("session").and_then(Value::as_str).is_some_and(|x| x.starts_with(s)))
+            && self
+                .session
+                .as_deref()
+                .is_none_or(|s| e.fields.get("session").and_then(Value::as_str).is_some_and(|x| x.starts_with(s)))
     }
 }
 
@@ -411,7 +418,9 @@ mod tests {
         let _ = DIR.set(d.path().to_path_buf());
         let dir = dir();
         std::fs::create_dir_all(&dir).unwrap();
-        for (date, size) in [("2026-11-01", 10), ("2026-11-27", 10), ("2026-11-28", 50), ("2026-12-10", 50), ("2026-12-11", 500)] {
+        for (date, size) in
+            [("2026-11-01", 10), ("2026-11-27", 10), ("2026-11-28", 50), ("2026-12-10", 50), ("2026-12-11", 500)]
+        {
             std::fs::write(dir.join(format!("leeway-{date}.jsonl")), "x".repeat(size)).unwrap();
         }
         std::fs::write(dir.join("notes.txt"), "kept").unwrap();

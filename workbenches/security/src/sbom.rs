@@ -172,7 +172,9 @@ pub fn parse(file: &str, bytes: &[u8]) -> Result<Sbom, String> {
     } else {
         return Err(format!("{file} isn't a CycloneDX file: it's neither JSON nor XML"));
     };
-    if kind == "JSON" && !v.get("bomFormat").and_then(Value::as_str).is_some_and(|f| f.eq_ignore_ascii_case("CycloneDX")) {
+    if kind == "JSON"
+        && !v.get("bomFormat").and_then(Value::as_str).is_some_and(|f| f.eq_ignore_ascii_case("CycloneDX"))
+    {
         return Err(if v.get("spdxVersion").is_some() {
             format!("{file} is an SPDX file; only CycloneDX can be imported for now")
         } else {
@@ -180,7 +182,11 @@ pub fn parse(file: &str, bytes: &[u8]) -> Result<Sbom, String> {
         });
     }
     let spec = s(&v, "specVersion");
-    let mut out = Sbom { file: file.to_string(), format: format!("CycloneDX{} {kind}", if spec.is_empty() { String::new() } else { format!(" {spec}") }), ..Default::default() };
+    let mut out = Sbom {
+        file: file.to_string(),
+        format: format!("CycloneDX{} {kind}", if spec.is_empty() { String::new() } else { format!(" {spec}") }),
+        ..Default::default()
+    };
     let meta = v.get("metadata").and_then(|m| m.get("component"));
     if let Some(m) = meta {
         let c = component(m);
@@ -205,7 +211,11 @@ pub fn parse(file: &str, bytes: &[u8]) -> Result<Sbom, String> {
         if from.is_empty() {
             continue;
         }
-        let to: Vec<String> = arr(d, "dependsOn").iter().filter_map(|x| x.as_str().map(|x| x.trim().to_string())).filter(|x| !x.is_empty() && *x != from).collect();
+        let to: Vec<String> = arr(d, "dependsOn")
+            .iter()
+            .filter_map(|x| x.as_str().map(|x| x.trim().to_string()))
+            .filter(|x| !x.is_empty() && *x != from)
+            .collect();
         if to.is_empty() {
             continue;
         }
@@ -265,9 +275,26 @@ fn clip(x: &str, n: usize) -> String {
 }
 
 fn component(c: &Value) -> Component {
-    let mut out = Component { kind: s(c, "type"), group: s(c, "group"), name: s(c, "name"), version: s(c, "version"), purl: s(c, "purl"), scope: s(c, "scope"), bom_ref: s(c, "bom-ref") };
+    let mut out = Component {
+        kind: s(c, "type"),
+        group: s(c, "group"),
+        name: s(c, "name"),
+        version: s(c, "version"),
+        purl: s(c, "purl"),
+        scope: s(c, "scope"),
+        bom_ref: s(c, "bom-ref"),
+    };
     if out.bom_ref.is_empty() {
-        out.bom_ref = if out.purl.is_empty() { format!("{}{}@{}", if out.group.is_empty() { String::new() } else { format!("{}/", out.group) }, out.name, out.version) } else { out.purl.clone() };
+        out.bom_ref = if out.purl.is_empty() {
+            format!(
+                "{}{}@{}",
+                if out.group.is_empty() { String::new() } else { format!("{}/", out.group) },
+                out.name,
+                out.version
+            )
+        } else {
+            out.purl.clone()
+        };
     }
     out
 }
@@ -282,16 +309,27 @@ fn severity(s: &str) -> String {
 }
 
 fn vulnerability(x: &Value) -> FileVuln {
-    let mut out = FileVuln { id: s(x, "id"), source: x.get("source").map(|v| s(v, "name")).unwrap_or_default(), state: x.get("analysis").map(|a| s(a, "state")).unwrap_or_default(), ..Default::default() };
+    let mut out = FileVuln {
+        id: s(x, "id"),
+        source: x.get("source").map(|v| s(v, "name")).unwrap_or_default(),
+        state: x.get("analysis").map(|a| s(a, "state")).unwrap_or_default(),
+        ..Default::default()
+    };
     // The worst rating, preferring one with a score.
     let order = |sev: &str| vulndb::SEVERITIES.iter().position(|x| *x == sev).unwrap_or(9);
     for r in arr(x, "ratings") {
         let sev = severity(&s(r, "severity"));
-        let score = r.get("score").and_then(|n| n.as_f64().or_else(|| n.as_str().and_then(|t| t.trim().parse().ok()))).filter(|n| (0.0..=10.0).contains(n));
+        let score = r
+            .get("score")
+            .and_then(|n| n.as_f64().or_else(|| n.as_str().and_then(|t| t.trim().parse().ok())))
+            .filter(|n| (0.0..=10.0).contains(n));
         let better = match (out.severity.is_empty(), sev.is_empty()) {
             (_, true) => out.severity.is_empty() && score.is_some() && out.cvss.is_none(),
             (true, false) => true,
-            (false, false) => order(&sev) < order(&out.severity) || (order(&sev) == order(&out.severity) && out.cvss.is_none() && score.is_some()),
+            (false, false) => {
+                order(&sev) < order(&out.severity)
+                    || (order(&sev) == order(&out.severity) && out.cvss.is_none() && score.is_some())
+            }
         };
         if better {
             if !sev.is_empty() {
@@ -316,7 +354,11 @@ fn vulnerability(x: &Value) -> FileVuln {
         urls.push(s(src, "url"));
     }
     for u in urls {
-        if (u.starts_with("https://") || u.starts_with("http://")) && !u.contains(char::is_whitespace) && u.len() <= 500 && !out.advisories.contains(&u) {
+        if (u.starts_with("https://") || u.starts_with("http://"))
+            && !u.contains(char::is_whitespace)
+            && u.len() <= 500
+            && !out.advisories.contains(&u)
+        {
             out.advisories.push(u);
         }
     }
@@ -377,7 +419,10 @@ fn tree(text: &str) -> Result<Node, String> {
         let mut attrs = vec![];
         for a in e.attributes() {
             let a = a.map_err(|e| e.to_string())?;
-            attrs.push((a.key.local_name().as_ref().to_string(), a.normalized_value(quick_xml::XmlVersion::Implicit1_0).map_err(|e| e.to_string())?.to_string()));
+            attrs.push((
+                a.key.local_name().as_ref().to_string(),
+                a.normalized_value(quick_xml::XmlVersion::Implicit1_0).map_err(|e| e.to_string())?.to_string(),
+            ));
         }
         Ok(Node { name: e.local_name().as_ref().to_string(), attrs, text: String::new(), children: vec![] })
     };
@@ -430,7 +475,13 @@ fn xml_to_json(text: &str) -> Result<Value, String> {
     if bom.name != "bom" {
         return Err(format!("its root is <{}>, not a CycloneDX <bom>", bom.name));
     }
-    let spec = bom.attrs.iter().find(|(k, _)| k == "xmlns").and_then(|(_, ns)| ns.rsplit('/').next()).unwrap_or("").to_string();
+    let spec = bom
+        .attrs
+        .iter()
+        .find(|(k, _)| k == "xmlns")
+        .and_then(|(_, ns)| ns.rsplit('/').next())
+        .unwrap_or("")
+        .to_string();
     fn comp(c: &Node) -> Value {
         json!({
             "type": c.attr("type").unwrap_or(""),
@@ -444,7 +495,8 @@ fn xml_to_json(text: &str) -> Result<Value, String> {
         })
     }
     let meta = bom.child("metadata").and_then(|m| m.child("component")).map(comp);
-    let components: Vec<Value> = bom.child("components").map(|l| l.kids("component").map(comp).collect()).unwrap_or_default();
+    let components: Vec<Value> =
+        bom.child("components").map(|l| l.kids("component").map(comp).collect()).unwrap_or_default();
     let dependencies: Vec<Value> = bom
         .child("dependencies")
         .map(|l| l.kids("dependency").map(|d| json!({"ref": d.attr("ref").unwrap_or(""), "dependsOn": d.kids("dependency").filter_map(|x| x.attr("ref")).collect::<Vec<_>>()})).collect())
@@ -522,7 +574,11 @@ pub fn entry(f: &FileVuln, components: &HashMap<&str, &Component>) -> Option<Vul
     let targets: Vec<&Component> = f.affects.iter().filter_map(|r| components.get(r.as_str()).copied()).collect();
     let mut affected = vec![];
     for c in &targets {
-        let base = Affected { vendor: c.group.trim_start_matches('@').to_string(), product: c.name.clone(), ..Default::default() };
+        let base = Affected {
+            vendor: c.group.trim_start_matches('@').to_string(),
+            product: c.name.clone(),
+            ..Default::default()
+        };
         let mut ranges = vec![];
         let mut fixed = String::new();
         for w in &f.versions {
@@ -582,7 +638,8 @@ pub fn dir(home: &Path, project: &str) -> Result<PathBuf, String> {
 
 fn slug(file: &str) -> String {
     let stem = file.rsplit(['/', '\\']).next().unwrap_or(file);
-    let stem = stem.trim_end_matches(".json").trim_end_matches(".xml").trim_end_matches(".cdx").trim_end_matches(".bom");
+    let stem =
+        stem.trim_end_matches(".json").trim_end_matches(".xml").trim_end_matches(".cdx").trim_end_matches(".bom");
     let mut out = String::new();
     for c in stem.chars() {
         if c.is_ascii_alphanumeric() {
@@ -600,7 +657,8 @@ fn slug(file: &str) -> String {
 }
 
 fn valid(id: &str) -> Result<(), String> {
-    if !id.is_empty() && id.len() <= 60 && id.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-') {
+    if !id.is_empty() && id.len() <= 60 && id.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-')
+    {
         Ok(())
     } else {
         Err(format!("{id:?} isn't an import"))
@@ -636,7 +694,8 @@ pub fn import(home: &Path, project: &str, file: &str, bytes: &[u8], by: &str) ->
     std::fs::create_dir_all(&d).map_err(|e| format!("can't make {}: {e}", d.display()))?;
     let p = d.join(format!("{}.json", sbom.id));
     let tmp = p.with_extension("json.tmp");
-    std::fs::write(&tmp, serde_json::to_vec(&sbom).map_err(|e| e.to_string())?).map_err(|e| format!("can't write {}: {e}", p.display()))?;
+    std::fs::write(&tmp, serde_json::to_vec(&sbom).map_err(|e| e.to_string())?)
+        .map_err(|e| format!("can't write {}: {e}", p.display()))?;
     std::fs::rename(&tmp, &p).map_err(|e| format!("can't write {}: {e}", p.display()))?;
     Ok(Imported { sbom, added, known })
 }
@@ -645,7 +704,12 @@ pub fn import(home: &Path, project: &str, file: &str, bytes: &[u8], by: &str) ->
 pub fn list(home: &Path, project: &str) -> Vec<Sbom> {
     let Ok(d) = dir(home, project) else { return vec![] };
     let mut out: Vec<Sbom> = std::fs::read_dir(d)
-        .map(|d| d.flatten().filter(|e| e.path().extension().is_some_and(|x| x == "json")).filter_map(|e| serde_json::from_slice(&std::fs::read(e.path()).ok()?).ok()).collect())
+        .map(|d| {
+            d.flatten()
+                .filter(|e| e.path().extension().is_some_and(|x| x == "json"))
+                .filter_map(|e| serde_json::from_slice(&std::fs::read(e.path()).ok()?).ok())
+                .collect()
+        })
         .unwrap_or_default();
     out.sort_by(|a: &Sbom, b| b.imported.total_cmp(&a.imported).then_with(|| a.id.cmp(&b.id)));
     out
@@ -698,7 +762,9 @@ pub struct Row {
 impl Row {
     /// Whether a vulnerability the file didn't dismiss is known for it.
     pub fn vulnerable(&self) -> bool {
-        self.known.iter().any(|k| !matches!(k.state.as_str(), "not_affected" | "false_positive" | "resolved" | "resolved_with_pedigree"))
+        self.known.iter().any(|k| {
+            !matches!(k.state.as_str(), "not_affected" | "false_positive" | "resolved" | "resolved_with_pedigree")
+        })
     }
 }
 
@@ -716,7 +782,8 @@ pub fn check(home: &Path, sbom: &Sbom) -> Vec<Row> {
             }
         }
     }
-    let asks: Vec<(String, String, String, String)> = sbom.components.iter().map(|c| (c.group.clone(), c.name.clone(), c.version.clone(), c.purl.clone())).collect();
+    let asks: Vec<(String, String, String, String)> =
+        sbom.components.iter().map(|c| (c.group.clone(), c.name.clone(), c.version.clone(), c.purl.clone())).collect();
     let found = vulndb::for_components(home, &asks);
     let mut rows: Vec<Row> = sbom
         .components
@@ -725,10 +792,23 @@ pub fn check(home: &Path, sbom: &Sbom) -> Vec<Row> {
         .map(|(c, db)| {
             let mut known: Vec<Known> = db
                 .iter()
-                .map(|v| Known { id: v.id.clone(), severity: v.severity.clone(), cvss: v.cvss, known_exploited: v.known_exploited.is_some(), exploit: !v.exploits.is_empty(), fixed: v.fixed(), in_file: false, state: String::new() })
+                .map(|v| Known {
+                    id: v.id.clone(),
+                    severity: v.severity.clone(),
+                    cvss: v.cvss,
+                    known_exploited: v.known_exploited.is_some(),
+                    exploit: !v.exploits.is_empty(),
+                    fixed: v.fixed(),
+                    in_file: false,
+                    state: String::new(),
+                })
                 .collect();
             for f in sbom.vulnerabilities.iter().filter(|f| f.affects.contains(&c.bom_ref)) {
-                let id = if f.id.to_ascii_uppercase().starts_with("CVE-") { f.id.to_ascii_uppercase() } else { f.id.clone() };
+                let id = if f.id.to_ascii_uppercase().starts_with("CVE-") {
+                    f.id.to_ascii_uppercase()
+                } else {
+                    f.id.clone()
+                };
                 // A GitHub advisory the database keeps under its CVE is that CVE's entry.
                 let id = if vulndb::github::is_ghsa(&id) { vulndb::github::alias(home, &id).unwrap_or(id) } else { id };
                 match known.iter_mut().find(|k| k.id == id) {
@@ -736,11 +816,28 @@ pub fn check(home: &Path, sbom: &Sbom) -> Vec<Row> {
                         k.in_file = true;
                         k.state = f.state.clone();
                     }
-                    None => known.push(Known { id, severity: f.severity.clone(), cvss: f.cvss, in_file: true, state: f.state.clone(), ..Default::default() }),
+                    None => known.push(Known {
+                        id,
+                        severity: f.severity.clone(),
+                        cvss: f.cvss,
+                        in_file: true,
+                        state: f.state.clone(),
+                        ..Default::default()
+                    }),
                 }
             }
-            known.sort_by_key(|k| (vulndb::SEVERITIES.iter().position(|s| *s == k.severity).unwrap_or(9), std::cmp::Reverse((k.cvss.unwrap_or(0.0) * 10.0) as i64), k.id.clone()));
-            let mut depends_on: Vec<String> = sbom.dependencies.get(&c.bom_ref).map(|l| l.iter().filter_map(|r| names.get(r.as_str()).cloned()).collect()).unwrap_or_default();
+            known.sort_by_key(|k| {
+                (
+                    vulndb::SEVERITIES.iter().position(|s| *s == k.severity).unwrap_or(9),
+                    std::cmp::Reverse((k.cvss.unwrap_or(0.0) * 10.0) as i64),
+                    k.id.clone(),
+                )
+            });
+            let mut depends_on: Vec<String> = sbom
+                .dependencies
+                .get(&c.bom_ref)
+                .map(|l| l.iter().filter_map(|r| names.get(r.as_str()).cloned()).collect())
+                .unwrap_or_default();
             depends_on.sort();
             let mut ub = used_by.remove(c.bom_ref.as_str()).unwrap_or_default();
             ub.sort();
@@ -748,8 +845,19 @@ pub fn check(home: &Path, sbom: &Sbom) -> Vec<Row> {
             Row { component: c.clone(), depends_on, used_by: ub, known }
         })
         .collect();
-    let worst = |r: &Row| if r.vulnerable() { r.known.iter().filter_map(|k| vulndb::SEVERITIES.iter().position(|s| *s == k.severity)).min().unwrap_or(5) } else { 9 };
-    rows.sort_by(|a, b| worst(a).cmp(&worst(b)).then_with(|| a.component.name.to_lowercase().cmp(&b.component.name.to_lowercase())).then_with(|| vulndb::compare(&a.component.version, &b.component.version)));
+    let worst = |r: &Row| {
+        if r.vulnerable() {
+            r.known.iter().filter_map(|k| vulndb::SEVERITIES.iter().position(|s| *s == k.severity)).min().unwrap_or(5)
+        } else {
+            9
+        }
+    };
+    rows.sort_by(|a, b| {
+        worst(a)
+            .cmp(&worst(b))
+            .then_with(|| a.component.name.to_lowercase().cmp(&b.component.name.to_lowercase()))
+            .then_with(|| vulndb::compare(&a.component.version, &b.component.version))
+    });
     rows
 }
 
@@ -761,7 +869,14 @@ pub fn counts(rows: &[Row]) -> (usize, usize) {
 /// An import, for the agent: what it is, then one line a component (vulnerable ones only when `only_vulnerable`).
 pub fn text(sbom: &Sbom, rows: &[Row], only_vulnerable: bool, query: &str) -> String {
     let (n, bad) = counts(rows);
-    let mut out = format!("{} ({}, {}, imported {}): {n} component{}, {bad} with known vulnerabilities.\n", sbom.name(), sbom.file, sbom.format, vulndb::date(sbom.imported), if n == 1 { "" } else { "s" });
+    let mut out = format!(
+        "{} ({}, {}, imported {}): {n} component{}, {bad} with known vulnerabilities.\n",
+        sbom.name(),
+        sbom.file,
+        sbom.format,
+        vulndb::date(sbom.imported),
+        if n == 1 { "" } else { "s" }
+    );
     let q = query.trim().to_lowercase();
     let mut shown = 0;
     for r in rows {
@@ -769,7 +884,11 @@ pub fn text(sbom: &Sbom, rows: &[Row], only_vulnerable: bool, query: &str) -> St
             continue;
         }
         let c = &r.component;
-        if !q.is_empty() && !(c.name.to_lowercase().contains(&q) || c.group.to_lowercase().contains(&q) || c.purl.to_lowercase().contains(&q)) {
+        if !q.is_empty()
+            && !(c.name.to_lowercase().contains(&q)
+                || c.group.to_lowercase().contains(&q)
+                || c.purl.to_lowercase().contains(&q))
+        {
             continue;
         }
         shown += 1;
@@ -843,7 +962,13 @@ mod tests {
 
     fn home() -> tempfile::TempDir {
         let t = tempfile::tempdir().unwrap();
-        vulndb::fill(t.path(), &[NVD], r#"{"vulnerabilities":[]}"#, "id,file,description,date_published,author,type,platform,port,date_added,date_updated,verified,codes\n").unwrap();
+        vulndb::fill(
+            t.path(),
+            &[NVD],
+            r#"{"vulnerabilities":[]}"#,
+            "id,file,description,date_published,author,type,platform,port,date_added,date_updated,verified,codes\n",
+        )
+        .unwrap();
         t
     }
 
@@ -855,7 +980,10 @@ mod tests {
         let names: Vec<&str> = b.components.iter().map(|c| c.name.as_str()).collect();
         assert_eq!(names, ["jquery", "lodash", "express", "body-parser", "core", "log4j-core", "left-pad"]);
         let core = &b.components[4];
-        assert_eq!((core.group.as_str(), core.scope.as_str(), core.label()), ("@babel", "excluded", "@babel core 7.22.5".to_string()));
+        assert_eq!(
+            (core.group.as_str(), core.scope.as_str(), core.label()),
+            ("@babel", "excluded", "@babel core 7.22.5".to_string())
+        );
         assert_eq!(b.components[6].bom_ref, "left-pad@1.3.0");
         assert_eq!(b.dependencies["pkg:npm/express@4.18.2"], ["pkg:npm/body-parser@1.20.1"]);
         assert_eq!(b.dependencies["billing-api"].len(), 4);
@@ -863,7 +991,10 @@ mod tests {
         assert_eq!(b.vulnerabilities.len(), 4);
         let lodash = &b.vulnerabilities[0];
         assert_eq!((lodash.severity.as_str(), lodash.cvss, lodash.source.as_str()), ("high", Some(7.2), "NVD"));
-        assert_eq!(lodash.advisories, ["https://github.com/advisories/GHSA-35jh-r3h4-6jhm", "https://nvd.nist.gov/vuln/detail/CVE-2021-23337"]);
+        assert_eq!(
+            lodash.advisories,
+            ["https://github.com/advisories/GHSA-35jh-r3h4-6jhm", "https://nvd.nist.gov/vuln/detail/CVE-2021-23337"]
+        );
         // No severity given: worked out from the score.
         assert_eq!(b.vulnerabilities[1].severity, "medium");
         // The worst rating wins.
@@ -896,7 +1027,10 @@ mod tests {
     #[test]
     fn reads_vers_ranges() {
         assert_eq!(vers_range("vers:npm/<4.17.21"), Some((String::new(), false, "4.17.21".into(), true)));
-        assert_eq!(vers_range("vers:maven/>=2.0-beta9|<2.15.0"), Some(("2.0-beta9".into(), false, "2.15.0".into(), true)));
+        assert_eq!(
+            vers_range("vers:maven/>=2.0-beta9|<2.15.0"),
+            Some(("2.0-beta9".into(), false, "2.15.0".into(), true))
+        );
         assert_eq!(vers_range("vers:pypi/>1.0|<=1.4"), Some(("1.0".into(), true, "1.4".into(), false)));
         assert_eq!(vers_range("vers:npm/1.2.3"), Some(("1.2.3".into(), false, "1.2.3".into(), false)));
         // Two intervals can't be one range.
@@ -916,10 +1050,16 @@ mod tests {
         assert!(list(home, "p2").is_empty());
 
         // Searchable by product and version like any entry.
-        let f = vulndb::search(home, &vulndb::Query { query: "lodash".into(), version: "4.17.20".into(), ..Default::default() });
+        let f = vulndb::search(
+            home,
+            &vulndb::Query { query: "lodash".into(), version: "4.17.20".into(), ..Default::default() },
+        );
         let ids: Vec<&str> = f.entries.iter().map(|v| v.id.as_str()).collect();
         assert!(ids.contains(&"CVE-2021-23337") && ids.contains(&"GHSA-29mw-wpgm-hmr9"), "{ids:?}");
-        let f = vulndb::search(home, &vulndb::Query { query: "lodash".into(), version: "4.17.21".into(), ..Default::default() });
+        let f = vulndb::search(
+            home,
+            &vulndb::Query { query: "lodash".into(), version: "4.17.21".into(), ..Default::default() },
+        );
         assert!(f.entries.iter().all(|v| v.id != "CVE-2021-23337" && v.id != "GHSA-29mw-wpgm-hmr9"));
         let g = vulndb::get(home, "GHSA-29mw-wpgm-hmr9").unwrap();
         assert!(vulndb::imported(&g));
@@ -939,7 +1079,10 @@ mod tests {
         assert_eq!((jq.known[0].id.as_str(), jq.known[0].in_file), ("CVE-2020-11023", false));
         // lodash: the file's two and NVD's older one, which 4.17.20 isn't in.
         let lo = row("lodash");
-        assert_eq!(lo.known.iter().map(|k| k.id.as_str()).collect::<Vec<_>>(), ["CVE-2021-23337", "GHSA-29mw-wpgm-hmr9"]);
+        assert_eq!(
+            lo.known.iter().map(|k| k.id.as_str()).collect::<Vec<_>>(),
+            ["CVE-2021-23337", "GHSA-29mw-wpgm-hmr9"]
+        );
         assert!(lo.known.iter().all(|k| k.in_file));
         assert_eq!(lo.used_by, ["billing-api 2.3.0"]);
         // Dismissed in the file: shown, not counted.

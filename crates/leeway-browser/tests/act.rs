@@ -37,7 +37,11 @@ fn serve() -> u16 {
                         break;
                     }
                 }
-                let (body, kind, extra) = if first.contains(" /api/data ") { (r#"{"ok":1}"#, "application/json", "Set-Cookie: sid=abc\r\n") } else { (FORM, "text/html", "") };
+                let (body, kind, extra) = if first.contains(" /api/data ") {
+                    (r#"{"ok":1}"#, "application/json", "Set-Cookie: sid=abc\r\n")
+                } else {
+                    (FORM, "text/html", "")
+                };
                 let mut w = s;
                 let _ = write!(w, "HTTP/1.1 200 OK\r\nContent-Type: {kind}\r\n{extra}Content-Length: {}\r\nConnection: close\r\n\r\n{}", body.len(), body);
             });
@@ -48,7 +52,10 @@ fn serve() -> u16 {
 
 /// The ref the outline gives the line that starts with `what`.
 fn ref_of(snap: &str, what: &str) -> String {
-    let line = snap.lines().find(|l| l.trim_start().trim_start_matches("- ").starts_with(what)).unwrap_or_else(|| panic!("no {what} in\n{snap}"));
+    let line = snap
+        .lines()
+        .find(|l| l.trim_start().trim_start_matches("- ").starts_with(what))
+        .unwrap_or_else(|| panic!("no {what} in\n{snap}"));
     let i = line.find("[ref=").unwrap() + 5;
     line[i..].split(']').next().unwrap().to_string()
 }
@@ -89,8 +96,14 @@ fn acting_in_a_real_chrome() {
     b.go(&tab, &format!("localhost:{port}/")).unwrap();
     b.wait_loaded(&tab, Duration::from_secs(20), &none);
     let snap = b.snapshot(&tab).unwrap();
-    let (name, pw, agree, size) = (ref_of(&snap, "textbox \"Name\""), ref_of(&snap, "textbox \"Password\""), ref_of(&snap, "checkbox \"Agree\""), ref_of(&snap, "combobox \"Size"));
-    let (send, ask, keys) = (ref_of(&snap, "button \"Send\""), ref_of(&snap, "button \"Ask\""), ref_of(&snap, "textbox \"Keys\""));
+    let (name, pw, agree, size) = (
+        ref_of(&snap, "textbox \"Name\""),
+        ref_of(&snap, "textbox \"Password\""),
+        ref_of(&snap, "checkbox \"Agree\""),
+        ref_of(&snap, "combobox \"Size"),
+    );
+    let (send, ask, keys) =
+        (ref_of(&snap, "button \"Send\""), ref_of(&snap, "button \"Ask\""), ref_of(&snap, "textbox \"Keys\""));
 
     // Typing, ticking, picking and pressing, as a person would.
     b.type_into(&tab, &name, "Asif", false, false).unwrap();
@@ -129,14 +142,21 @@ fn acting_in_a_real_chrome() {
     assert_eq!(b.run_script(&tab, "(el) => el.value", Some(&name)).unwrap(), json!("Asif"));
 
     // The console and the requests, without sign-ins.
-    assert!(until(|| b.console(&tab, false, false).iter().any(|l| l.contains("got {\"ok\":1}"))), "{:?}", b.console(&tab, false, false));
+    assert!(
+        until(|| b.console(&tab, false, false).iter().any(|l| l.contains("got {\"ok\":1}"))),
+        "{:?}",
+        b.console(&tab, false, false)
+    );
     assert!(b.console(&tab, false, false).iter().any(|l| l == "log: sent Asif"));
     let list = b.network(&tab, "/api/data");
     assert!(list.iter().any(|l| l.contains("GET 200")), "{list:?}");
     let id = list[0].trim_start_matches('[').split(']').next().unwrap().to_string();
     let full = b.request(&tab, &id).unwrap();
     assert!(full.contains("{\"ok\":1}"), "{full}");
-    assert!(!full.contains("secret-token") && !full.to_lowercase().contains("set-cookie") && !full.contains("sid=abc"), "{full}");
+    assert!(
+        !full.contains("secret-token") && !full.to_lowercase().contains("set-cookie") && !full.contains("sid=abc"),
+        "{full}"
+    );
 
     // Scrolling, pictures, a phone's size.
     assert!(b.scroll(&tab, None, 0.0, 500.0).unwrap().contains("of the way down"));
@@ -159,7 +179,8 @@ fn acting_in_a_real_chrome() {
     let busy = b.busy(&tab, "Clicking Send");
     assert_eq!(b.tab(&tab).unwrap().busy.as_deref(), Some("Clicking Send"));
     b.input(&tab, "mouse", json!({"type": "mousePressed", "x": 5, "y": 5, "button": "left", "clickCount": 1})).unwrap();
-    b.input(&tab, "mouse", json!({"type": "mouseReleased", "x": 5, "y": 5, "button": "left", "clickCount": 1})).unwrap();
+    b.input(&tab, "mouse", json!({"type": "mouseReleased", "x": 5, "y": 5, "button": "left", "clickCount": 1}))
+        .unwrap();
     assert!(b.tab(&tab).unwrap().person);
     let t = tab.clone();
     std::thread::spawn(move || {

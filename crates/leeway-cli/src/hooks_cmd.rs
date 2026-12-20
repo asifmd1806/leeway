@@ -2,7 +2,9 @@
 //! and no model (`test`), and what a session's hooks did (`log`).
 
 use clap::Subcommand;
-use leeway_core::hooks::{HandlerRun, Hook, HookInfo, HookListing, HookResponse, SessionEvent, ToolEvent, ToolOutcome, TurnEvent};
+use leeway_core::hooks::{
+    HandlerRun, Hook, HookInfo, HookListing, HookResponse, SessionEvent, ToolEvent, ToolOutcome, TurnEvent,
+};
 use leeway_core::plugin::Registry;
 use leeway_core::session::Session;
 use serde_json::{json, Value};
@@ -89,7 +91,9 @@ fn configured(r: &Registry) -> Vec<Arc<dyn Hook>> {
 pub fn run(action: &HooksCmd, r: &Registry, cwd: &Path, root: &Path) -> anyhow::Result<i32> {
     match action {
         HooksCmd::List { json } => Ok(list(r, *json)),
-        HooksCmd::Test { event, tool, input, text, json } => test(r, cwd, event, tool.as_deref(), input.as_deref(), text.as_deref(), *json),
+        HooksCmd::Test { event, tool, input, text, json } => {
+            test(r, cwd, event, tool.as_deref(), input.as_deref(), text.as_deref(), *json)
+        }
         HooksCmd::Log { session, json } => log(root, cwd, session.as_deref(), *json),
     }
 }
@@ -102,7 +106,10 @@ fn list(r: &Registry, json_out: bool) -> i32 {
         return 0;
     }
     if all.is_empty() {
-        println!("No hooks. Add them under \"hooks\" in {}.", leeway_core::config::home().join("config.json").display());
+        println!(
+            "No hooks. Add them under \"hooks\" in {}.",
+            leeway_core::config::home().join("config.json").display()
+        );
         return 0;
     }
     let (run, skipped): (Vec<_>, Vec<_>) = all.iter().partition(|l| l.not_run.is_none());
@@ -228,11 +235,16 @@ fn test(
         return Ok(0);
     }
     for run in &got.runs {
-        let matcher = run.matcher.as_deref().filter(|m| !m.is_empty()).map(|m| format!(", matcher {m}")).unwrap_or_default();
+        let matcher =
+            run.matcher.as_deref().filter(|m| !m.is_empty()).map(|m| format!(", matcher {m}")).unwrap_or_default();
         let bg = if run.background { ", in the background" } else { "" };
         println!("{} [{}] ({}{matcher}{bg})", run.label(), run.command, run.source);
         let code = run.exit_code.map(|c| format!("exit {c}")).unwrap_or_else(|| "no exit code".into());
-        println!("  {code}, {}ms, {}", run.duration_ms, serde_json::to_value(run.outcome).unwrap_or_default().as_str().unwrap_or(""));
+        println!(
+            "  {code}, {}ms, {}",
+            run.duration_ms,
+            serde_json::to_value(run.outcome).unwrap_or_default().as_str().unwrap_or("")
+        );
         for (name, text) in [("stdout", &run.stdout), ("stderr", &run.stderr)] {
             let t = text.trim_end();
             if !t.is_empty() {
@@ -274,7 +286,9 @@ fn sample(event: &str, text: Option<&str>, tool: &str, args: &Value) -> Option<(
                                 "command_source": source, "prompt": typed});
             (name.to_string(), fields)
         }
-        "PermissionRequest" => (tool.into(), json!({"tool_name": tool, "tool_input": args, "permission_suggestions": []})),
+        "PermissionRequest" => {
+            (tool.into(), json!({"tool_name": tool, "tool_input": args, "permission_suggestions": []}))
+        }
         "PermissionDenied" => {
             let fields = json!({"tool_name": tool, "tool_input": args, "tool_use_id": "toolu_test",
                                 "reason": t("It deletes files.")});
@@ -299,7 +313,8 @@ fn sample(event: &str, text: Option<&str>, tool: &str, args: &Value) -> Option<(
         }
         "StopFailure" => {
             let kind = t("rate_limit");
-            let fields = json!({"error": kind, "error_details": null, "last_assistant_message": "the model call failed"});
+            let fields =
+                json!({"error": kind, "error_details": null, "last_assistant_message": "the model call failed"});
             (kind, fields)
         }
         "Interrupt" => {
@@ -395,7 +410,14 @@ fn log(root: &Path, cwd: &Path, id: Option<&str>, json_out: bool) -> anyhow::Res
         let when = utc_clock(t);
         let Ok(run) = serde_json::from_value::<HandlerRun>(row.clone()) else { continue };
         let outcome = serde_json::to_value(run.outcome).unwrap_or_default();
-        let mut line = format!("{when}  {}  {}  [{}]  {}ms  {}", run.label(), run.source, run.command, run.duration_ms, outcome.as_str().unwrap_or(""));
+        let mut line = format!(
+            "{when}  {}  {}  [{}]  {}ms  {}",
+            run.label(),
+            run.source,
+            run.command,
+            run.duration_ms,
+            outcome.as_str().unwrap_or("")
+        );
         if let Some(c) = run.exit_code {
             line.push_str(&format!(" (exit {c})"));
         }
@@ -424,7 +446,8 @@ mod tests {
     #[test]
     fn every_other_event_has_a_sample_input() {
         for (event, _) in leeway_core::hooks::MOMENTS {
-            let (subject, fields) = sample(event, None, "Bash", &json!({"command": "ls"})).unwrap_or_else(|| panic!("{event}"));
+            let (subject, fields) =
+                sample(event, None, "Bash", &json!({"command": "ls"})).unwrap_or_else(|| panic!("{event}"));
             assert!(!subject.is_empty() && fields.is_object(), "{event}");
         }
         assert!(sample("TeammateIdle", None, "Bash", &json!({})).is_none());

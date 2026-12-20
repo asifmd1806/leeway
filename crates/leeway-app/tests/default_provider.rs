@@ -19,7 +19,11 @@ fn an_unpicked_default_follows_the_provider_added() {
     }});
     std::fs::write(home.join("config.json"), config.to_string()).unwrap();
     let sink: Sink = Arc::new(|_| {});
-    let backend = Backend::new(leeway_app::standard_registry(Vec::new), vec![PluginInfo { name: "none".into(), description: String::new() }], sink);
+    let backend = Backend::new(
+        leeway_app::standard_registry(Vec::new),
+        vec![PluginInfo { name: "none".into(), description: String::new() }],
+        sink,
+    );
     let info = backend.call("get_app_info", json!({})).unwrap();
     assert_eq!(info["effective"]["provider"], "local", "{}", info["effective"]);
     assert_eq!(info["effective"]["model"], "coder-30b");
@@ -30,7 +34,10 @@ fn an_unpicked_default_follows_the_provider_added() {
     s["model"] = Value::Null;
     backend.call("save_settings", json!({"settings": s, "keys": {}})).unwrap();
     let info = backend.call("get_app_info", json!({})).unwrap();
-    assert_eq!((info["effective"]["provider"].as_str(), info["effective"]["model"].as_str()), (Some("local"), Some("coder-30b")));
+    assert_eq!(
+        (info["effective"]["provider"].as_str(), info["effective"]["model"].as_str()),
+        (Some("local"), Some("coder-30b"))
+    );
 
     // A provider picked in config.json stands, added or not.
     let mut config = config;

@@ -36,7 +36,11 @@ fn the_agent_writes_a_report_whose_live_parts_follow_the_findings() {
     let work = work.canonicalize().unwrap();
 
     let model = ScriptedProvider::new(vec![
-        tool_call("c1", "assessment_write", json!({"target": "api.northwind.example", "assessed": "Access control", "status": "done", "text": "Two test accounts."})),
+        tool_call(
+            "c1",
+            "assessment_write",
+            json!({"target": "api.northwind.example", "assessed": "Access control", "status": "done", "text": "Two test accounts."}),
+        ),
         tool_call(
             "c2",
             "finding_add",
@@ -64,7 +68,10 @@ fn the_agent_writes_a_report_whose_live_parts_follow_the_findings() {
     let registry: BaseRegistry = Arc::new(move |config, cwd, purpose| {
         let mut r = base(config, cwd, purpose)?;
         let m = m.clone();
-        r.add_provider("scripted", Arc::new(move |_: &leeway_core::Config| Ok(Box::new(m.clone()) as Box<dyn Provider>)));
+        r.add_provider(
+            "scripted",
+            Arc::new(move |_: &leeway_core::Config| Ok(Box::new(m.clone()) as Box<dyn Provider>)),
+        );
         Ok(r)
     });
     let (tx, rx) = mpsc::channel::<Value>();
@@ -78,7 +85,11 @@ fn the_agent_writes_a_report_whose_live_parts_follow_the_findings() {
 
     call("install_workbench", json!({"name": "security"})).unwrap();
     assert!(home.join("workbenches/security/skills/report/SKILL.md").is_file());
-    let p = call("create_project", json!({"name": "Northwind", "workdir": {"kind": "local", "path": work}, "workbench": "security"})).unwrap();
+    let p = call(
+        "create_project",
+        json!({"name": "Northwind", "workdir": {"kind": "local", "path": work}, "workbench": "security"}),
+    )
+    .unwrap();
     let project = p["id"].as_str().unwrap().to_string();
     let e = json!({"name": "Northwind Q4 test", "targets": [
         {"value": "api.northwind.example", "kind": "api", "in_scope": true},
@@ -89,7 +100,10 @@ fn the_agent_writes_a_report_whose_live_parts_follow_the_findings() {
 
     call("new_session", json!({"workdir": "", "project": project})).unwrap();
     let wbs = call("session_workbenches", json!({})).unwrap();
-    assert!(wbs[0]["panels"].as_array().unwrap().iter().any(|p| p["id"] == "reports" && p["view"] == "reports"), "{wbs}");
+    assert!(
+        wbs[0]["panels"].as_array().unwrap().iter().any(|p| p["id"] == "reports" && p["view"] == "reports"),
+        "{wbs}"
+    );
     call("set_permission", json!({"mode": "bypass"})).unwrap();
     call("send_message", json!({"text": "Write the final report."})).unwrap();
     until(&rx, "turn_end");
@@ -108,7 +122,10 @@ fn the_agent_writes_a_report_whose_live_parts_follow_the_findings() {
     assert_eq!(list["reports"][0]["stale"], json!(["b3", "b4"]));
     let r = sec("report", json!({"project": project, "id": "northwind-final-report"})).unwrap();
     assert_eq!(r["blocks"][1]["items"][0], json!({"label": "Engagement", "value": "Northwind Q4 test"}));
-    assert_eq!(r["blocks"][1]["items"].as_array().unwrap().iter().find(|i| i["label"] == "Out of scope").unwrap()["value"], "payments.northwind.example");
+    assert_eq!(
+        r["blocks"][1]["items"].as_array().unwrap().iter().find(|i| i["label"] == "Out of scope").unwrap()["value"],
+        "payments.northwind.example"
+    );
     let u = sec("report_update", json!({"project": project, "id": "northwind-final-report"})).unwrap();
     assert_eq!(u["changed"], json!(["b3", "b4"]));
     assert_eq!(u["stale"], json!([]));

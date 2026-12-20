@@ -13,25 +13,25 @@
 //! * `mcp.rs`, `review_comments.rs`, `forks.rs` (forks and bookmarks), `terminals.rs`, `hosts.rs`, `schedules.rs`.
 //! * `on_host.rs` and the `host_*.rs` files: the same commands for a chat or project on an SSH host.
 
-use leeway_core::spend::SpendBook;
 use crate::bookmarks::{self, Bookmark, Bookmarks};
 use crate::history::Entry;
+use crate::pool::{Open, Pool};
 use crate::scheduler::Scheduler;
 use crate::schedules::{self as sched, Schedules};
 use crate::settings::{self, DesktopSettings, KeyStore};
 use crate::terminals::{Buffer, TerminalInfo};
-use crate::pool::{Open, Pool};
 use crate::util::{b64, err};
+use crate::workbenches::{catalog, Info as WorkbenchInfo, Installed};
 use crate::worker::{self, Cmd, RegistryFn, Start};
+use leeway_core::bot::{self, BotDraft, Picture};
 use leeway_core::catalog::{self, Fetch};
 use leeway_core::hooks::HookStat;
 use leeway_core::manifest::DirPlugin;
 use leeway_core::plugin::{Plugin, Registry};
-use leeway_core::bot::{self, BotDraft, Picture};
 use leeway_core::project::{self, Draft, Edit, Folder, Project, Projects, Section};
 use leeway_core::review::{self, Anchor, Author, DiffRef, Place, Reviews, Thread};
 use leeway_core::session::Session;
-use crate::workbenches::{catalog, Info as WorkbenchInfo, Installed};
+use leeway_core::spend::SpendBook;
 use leeway_core::title::TitleSource;
 use leeway_core::Config;
 use leeway_host::pty::{Shell, Size};
@@ -45,27 +45,27 @@ use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-pub(crate) mod on_host;
-mod host_terminals;
-mod host_bots;
-mod bot_tasks;
-mod project_page;
-mod studio;
-mod voice;
 mod artifacts;
+mod bot_tasks;
 mod bots;
 mod chat;
 mod dispatch;
 mod forks;
+mod host_bots;
+mod host_terminals;
 mod hosts;
 mod mcp;
+pub(crate) mod on_host;
 mod panels;
+mod project_page;
 mod projects;
 mod providers;
 mod review_comments;
 mod schedules;
 mod sessions;
+mod studio;
 mod terminals;
+mod voice;
 mod workbench;
 
 /// What a registry is built for.
@@ -103,7 +103,10 @@ pub fn standard_registry(catalog: fn() -> Vec<Box<dyn Plugin>>) -> BaseRegistry 
             }
             let names: Vec<String> = cat.iter().map(|p| p.name().to_string()).collect();
             let p = DirPlugin::find(name, cwd, config.load_project_files).ok_or_else(|| {
-                anyhow::anyhow!("unknown plugin {name:?}; built in: {}; or a folder in ~/.leeway/plugins", names.join(", "))
+                anyhow::anyhow!(
+                    "unknown plugin {name:?}; built in: {}; or a folder in ~/.leeway/plugins",
+                    names.join(", ")
+                )
             })??;
             r.install(&p, config)?;
             for (k, v) in p.mcp_servers() {
@@ -159,7 +162,10 @@ const ARTIFACT_PART: u64 = 4 << 20;
 
 /// The person's home folder, for plugin sources given as a relative path.
 fn dirs_home() -> PathBuf {
-    std::env::var_os("HOME").or_else(|| std::env::var_os("USERPROFILE")).map(PathBuf::from).unwrap_or_else(|| PathBuf::from("."))
+    std::env::var_os("HOME")
+        .or_else(|| std::env::var_os("USERPROFILE"))
+        .map(PathBuf::from)
+        .unwrap_or_else(|| PathBuf::from("."))
 }
 
 #[derive(Clone, Debug, Serialize)]
@@ -562,10 +568,13 @@ fn patch_entry(entry: &mut serde_json::Map<String, Value>, patch: &serde_json::M
         if empty {
             entry.remove(k);
         } else {
-            entry.insert(k.clone(), match v {
-                Value::String(s) => Value::String(s.trim().to_string()),
-                _ => v.clone(),
-            });
+            entry.insert(
+                k.clone(),
+                match v {
+                    Value::String(s) => Value::String(s.trim().to_string()),
+                    _ => v.clone(),
+                },
+            );
         }
     }
 }
@@ -574,10 +583,12 @@ fn patch_entry(entry: &mut serde_json::Map<String, Value>, patch: &serde_json::M
 fn read_home_config() -> Res<serde_json::Map<String, Value>> {
     let path = home().join("config.json");
     match std::fs::read_to_string(&path) {
-        Ok(t) if !t.trim().is_empty() => match serde_json::from_str(&t).map_err(|e| format!("{}: {e}", path.display()))? {
-            Value::Object(o) => Ok(o),
-            _ => Err(format!("{} is not a JSON object", path.display())),
-        },
+        Ok(t) if !t.trim().is_empty() => {
+            match serde_json::from_str(&t).map_err(|e| format!("{}: {e}", path.display()))? {
+                Value::Object(o) => Ok(o),
+                _ => Err(format!("{} is not a JSON object", path.display())),
+            }
+        }
         _ => Ok(serde_json::Map::new()),
     }
 }
@@ -846,14 +857,16 @@ pub fn session_config(registry: &BaseRegistry, s: &DesktopSettings, workdir: &Pa
         let probe = registry(&cfg, workdir, Use::Probe)?;
         let entries = catalog::provider_entries(&cfg);
         let added = |n: &str| {
-            entries.iter().any(|e| e.name == n) && cfg.providers.get(n).and_then(|v| v.get("hidden")).and_then(Value::as_bool) != Some(true)
+            entries.iter().any(|e| e.name == n)
+                && cfg.providers.get(n).and_then(|v| v.get("hidden")).and_then(Value::as_bool) != Some(true)
         };
         let key_env = probe.provider_meta(&cfg.provider).and_then(|m| m.key_env);
         let ready = added(&cfg.provider) || key_env.is_some_and(|k| leeway_providers::http::api_key(&k).is_some());
         if !ready {
             // A provider that makes media only has no chat models to start with.
             let chats = |n: &str| probe.provider_meta(n).is_some_and(|m| !m.media_only);
-            let mut names: Vec<&str> = entries.iter().map(|e| e.name.as_str()).filter(|n| added(n) && chats(n)).collect();
+            let mut names: Vec<&str> =
+                entries.iter().map(|e| e.name.as_str()).filter(|n| added(n) && chats(n)).collect();
             names.sort();
             if let Some(n) = names.first() {
                 cfg.provider = n.to_string();
@@ -863,7 +876,9 @@ pub fn session_config(registry: &BaseRegistry, s: &DesktopSettings, workdir: &Pa
     } else if s.provider.is_some() && s.model.is_none() {
         let probe = registry(&cfg, workdir, Use::Probe)?;
         if let Some(m) = first_model(&probe, &catalog::provider_entries(&cfg), &cfg.provider) {
-            if home_layer.get("provider") != Some(&Value::String(cfg.provider.clone())) || home_layer.get("model").is_none() {
+            if home_layer.get("provider") != Some(&Value::String(cfg.provider.clone()))
+                || home_layer.get("model").is_none()
+            {
                 cfg.model = m;
             }
         }
@@ -1026,11 +1041,15 @@ impl Backend {
             .provider_names()
             .into_iter()
             .map(|name| {
-                let key_env =
-                    provider_key_env(&probe, &name, if name == cfg.provider { cfg.api_key_env.as_deref() } else { None });
+                let key_env = provider_key_env(
+                    &probe,
+                    &name,
+                    if name == cfg.provider { cfg.api_key_env.as_deref() } else { None },
+                );
                 let meta = probe.provider_meta(&name).unwrap_or_default();
                 let entry = entries.iter().find(|e| e.name == name);
-                let hidden = cfg.providers.get(&name).and_then(|v| v.get("hidden")).and_then(Value::as_bool) == Some(true);
+                let hidden =
+                    cfg.providers.get(&name).and_then(|v| v.get("hidden")).and_then(Value::as_bool) == Some(true);
                 let added = entry.is_some() && !hidden;
                 // Listed once the person set it up in Leeway: settings of its own, a key saved here or a sign-in.
                 // A key in the environment or cloud credentials alone don't add a provider.
@@ -1039,7 +1058,8 @@ impl Backend {
                 ProviderInfo {
                     // The chat models, or a media service's models.
                     model_count: if listed && discover {
-                        catalog::read_cache(&name).map(|(l, _)| l.iter().filter(|m| meta.media_only || m.is_chat()).count())
+                        catalog::read_cache(&name)
+                            .map(|(l, _)| l.iter().filter(|m| meta.media_only || m.is_chat()).count())
                     } else {
                         None
                     },
@@ -1100,7 +1120,10 @@ impl Backend {
                 let mut all = self.plugins.clone();
                 for p in DirPlugin::list(&cwd, cfg.load_project_files).into_iter().flatten() {
                     if !all.iter().any(|x| x.name == p.name) {
-                        all.push(PluginInfo { name: p.name, description: format!("{} (folder plugin)", p.description) });
+                        all.push(PluginInfo {
+                            name: p.name,
+                            description: format!("{} (folder plugin)", p.description),
+                        });
                     }
                 }
                 all
@@ -1250,9 +1273,17 @@ impl Backend {
     }
 
     /// The installed workbench `workbench`'s MCP server `name`: its entry, and where to sign in to it.
-    fn workbench_mcp_entry(&self, workbench: &str, name: &str) -> Res<(Value, String, leeway_mcp::auth::OAuthSettings)> {
-        let w = catalog().find(workbench).ok_or_else(|| format!("no workbench called {workbench} is installed"))?.map_err(|e| format!("{e:#}"))?;
-        let entry = w.mcp_servers().get(name).cloned().ok_or_else(|| format!("{workbench} has no MCP server {name:?}"))?;
+    fn workbench_mcp_entry(
+        &self,
+        workbench: &str,
+        name: &str,
+    ) -> Res<(Value, String, leeway_mcp::auth::OAuthSettings)> {
+        let w = catalog()
+            .find(workbench)
+            .ok_or_else(|| format!("no workbench called {workbench} is installed"))?
+            .map_err(|e| format!("{e:#}"))?;
+        let entry =
+            w.mcp_servers().get(name).cloned().ok_or_else(|| format!("{workbench} has no MCP server {name:?}"))?;
         let (url, settings) = leeway_mcp::auth::sign_in_target(name, &entry)?;
         Ok((entry, url, settings))
     }
@@ -1283,7 +1314,12 @@ impl Backend {
             return self.host_call(&host, "workbench_settings", json!({"action": action, "args": theirs}));
         }
         let s = |k: &str| -> Res<String> {
-            args.get(k).and_then(Value::as_str).map(str::trim).filter(|v| !v.is_empty()).map(str::to_string).ok_or_else(|| format!("{action} needs {k}"))
+            args.get(k)
+                .and_then(Value::as_str)
+                .map(str::trim)
+                .filter(|v| !v.is_empty())
+                .map(str::to_string)
+                .ok_or_else(|| format!("{action} needs {k}"))
         };
         let wb = s("workbench")?;
         let path = leeway_mcp::auth_path();
@@ -1292,7 +1328,11 @@ impl Backend {
             "key_page" => {
                 let name = s("name")?;
                 let (entry, ..) = self.workbench_mcp_entry(&wb, &name)?;
-                let url = entry.get("api_key_url").and_then(Value::as_str).filter(|u| u.starts_with("https://")).ok_or_else(|| format!("{name} has no page about API keys"))?;
+                let url = entry
+                    .get("api_key_url")
+                    .and_then(Value::as_str)
+                    .filter(|u| u.starts_with("https://"))
+                    .ok_or_else(|| format!("{name} has no page about API keys"))?;
                 return Ok(json!({"url": url, "opened": open_url(url)}));
             }
             "login" => {
@@ -1312,8 +1352,12 @@ impl Backend {
                 leeway_mcp::auth::set_api_key(&url, Some(key).filter(|k| !k.trim().is_empty()), &path)?;
             }
             "choose" => {
-                let w = catalog().find(&wb).ok_or_else(|| format!("no workbench called {wb} is installed"))?.map_err(|e| format!("{e:#}"))?;
-                leeway_workbench::choose(w.workbench.as_ref(), &s("key")?, &s("value")?).map_err(|e| format!("{e:#}"))?;
+                let w = catalog()
+                    .find(&wb)
+                    .ok_or_else(|| format!("no workbench called {wb} is installed"))?
+                    .map_err(|e| format!("{e:#}"))?;
+                leeway_workbench::choose(w.workbench.as_ref(), &s("key")?, &s("value")?)
+                    .map_err(|e| format!("{e:#}"))?;
                 // Hosts run their chats with this computer's workbench settings.
                 self.push_settings_everywhere();
             }
@@ -1326,7 +1370,10 @@ impl Backend {
             }
             other => return Err(format!("unknown workbench settings action {other}")),
         }
-        let w = catalog().find(&wb).ok_or_else(|| format!("no workbench called {wb} is installed"))?.map_err(|e| format!("{e:#}"))?;
+        let w = catalog()
+            .find(&wb)
+            .ok_or_else(|| format!("no workbench called {wb} is installed"))?
+            .map_err(|e| format!("{e:#}"))?;
         let servers = w.mcp_servers();
         let infos = mcp_info(&servers, self.mcp_signing_in.lock().map_err(err)?.as_deref());
         let mcp: Vec<Value> = infos
@@ -1338,7 +1385,8 @@ impl Backend {
                 let mut row = serde_json::to_value(&i).ok()?;
                 row["url"] = json!(url);
                 row["title"] = json!(title);
-                if let Some(k) = entry.get("api_key_url").and_then(Value::as_str).filter(|u| u.starts_with("https://")) {
+                if let Some(k) = entry.get("api_key_url").and_then(Value::as_str).filter(|u| u.starts_with("https://"))
+                {
                     row["api_key_url"] = json!(k);
                 }
                 Some(row)
@@ -1440,7 +1488,10 @@ mod tests {
         let o = |p: PathBuf| skill_origin(&p, &home, &cwd);
         assert_eq!(o(home.join("skills/a/SKILL.md")), ("yours", String::new()));
         assert_eq!(o(home.join("workbenches/dev/skills/a/SKILL.md")), ("workbench", "dev".into()));
-        assert_eq!(o(home.join("installed-plugins/market/review/skills/a/SKILL.md")), ("plugin", "review@market".into()));
+        assert_eq!(
+            o(home.join("installed-plugins/market/review/skills/a/SKILL.md")),
+            ("plugin", "review@market".into())
+        );
         assert_eq!(o(home.join("plugins/mine/skills/a/SKILL.md")), ("plugin", "mine".into()));
         assert_eq!(o(cwd.join(".agents/skills/a/SKILL.md")), ("project", String::new()));
         assert_eq!(o(tmp.path().join("elsewhere/a/SKILL.md")).0, "other");

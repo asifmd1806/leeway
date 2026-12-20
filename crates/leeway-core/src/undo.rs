@@ -56,11 +56,7 @@ impl Checkpoints {
 
     pub fn push(&self, cp: &Checkpoint) -> anyhow::Result<()> {
         std::fs::create_dir_all(&self.dir)?;
-        let next = self
-            .files()
-            .last()
-            .and_then(|p| p.file_stem()?.to_str()?.parse::<u64>().ok())
-            .map_or(1, |n| n + 1);
+        let next = self.files().last().and_then(|p| p.file_stem()?.to_str()?.parse::<u64>().ok()).map_or(1, |n| n + 1);
         std::fs::write(self.dir.join(format!("{next:04}.json")), serde_json::to_vec(cp)?)?;
         Ok(())
     }
@@ -115,8 +111,20 @@ impl Snapshots {
             .arg(&self.git_dir)
             .arg("--work-tree")
             .arg(&self.workdir)
-            .args(["-c", "core.autocrlf=false", "-c", "core.safecrlf=false", "-c", "user.name=leeway", "-c",
-                "user.email=leeway@localhost", "-c", "commit.gpgsign=false", "-c", "core.quotepath=false"])
+            .args([
+                "-c",
+                "core.autocrlf=false",
+                "-c",
+                "core.safecrlf=false",
+                "-c",
+                "user.name=leeway",
+                "-c",
+                "user.email=leeway@localhost",
+                "-c",
+                "commit.gpgsign=false",
+                "-c",
+                "core.quotepath=false",
+            ])
             .args(args)
             .current_dir(&self.workdir)
             .env_remove("GIT_DIR")
@@ -165,7 +173,8 @@ impl Snapshots {
                 .ok()?;
             out.status.success().then(|| String::from_utf8_lossy(&out.stdout).trim().to_string())
         };
-        let Some(out) = project(&["rev-parse", "--show-toplevel", "--git-path", "objects", "--git-path", "index"]) else {
+        let Some(out) = project(&["rev-parse", "--show-toplevel", "--git-path", "objects", "--git-path", "index"])
+        else {
             return;
         };
         let lines: Vec<&str> = out.lines().collect();
@@ -173,7 +182,11 @@ impl Snapshots {
         let canon = |p: &Path| p.canonicalize().unwrap_or_else(|_| p.to_path_buf());
         let abs = |p: &str| {
             let p = Path::new(p);
-            if p.is_absolute() { p.to_path_buf() } else { self.workdir.join(p) }
+            if p.is_absolute() {
+                p.to_path_buf()
+            } else {
+                self.workdir.join(p)
+            }
         };
         let objects = canon(&abs(objects));
         if !objects.is_dir() {
@@ -192,12 +205,18 @@ impl Snapshots {
         // A split or sparse index can't be read on its own, or would hide files that aren't on disk.
         let index = abs(index);
         let split = index.parent().is_some_and(|d| {
-            std::fs::read_dir(d).into_iter().flatten().flatten().any(|e| e.file_name().to_string_lossy().starts_with("sharedindex."))
+            std::fs::read_dir(d)
+                .into_iter()
+                .flatten()
+                .flatten()
+                .any(|e| e.file_name().to_string_lossy().starts_with("sharedindex."))
         });
         let sparse = project(&["config", "--bool", "core.sparseCheckout"]).as_deref() == Some("true");
         if index.is_file() && !split && !sparse {
             let copy = self.git_dir.join("index");
-            if std::fs::copy(&index, &copy).is_err() || self.git(&["ls-files", "--stage", "--", ":(top)/.leeway-no-such-path"]).is_err() {
+            if std::fs::copy(&index, &copy).is_err()
+                || self.git(&["ls-files", "--stage", "--", ":(top)/.leeway-no-such-path"]).is_err()
+            {
                 let _ = std::fs::remove_file(&copy);
             }
         }
@@ -258,7 +277,14 @@ mod tests {
         let c = Checkpoints::new(d.path());
         assert!(c.pop().unwrap().is_none());
         for t in ["one", "two"] {
-            c.push(&Checkpoint { text: t.into(), items: vec![Item::user_text(t)], snapshot: None, time: 0.0, plan: None }).unwrap();
+            c.push(&Checkpoint {
+                text: t.into(),
+                items: vec![Item::user_text(t)],
+                snapshot: None,
+                time: 0.0,
+                plan: None,
+            })
+            .unwrap();
         }
         assert_eq!(c.len(), 2);
         assert_eq!(c.pop().unwrap().unwrap().text, "two");

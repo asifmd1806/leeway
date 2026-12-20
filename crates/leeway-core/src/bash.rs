@@ -15,7 +15,8 @@ use std::time::{Duration, Instant};
 const READ_LIMIT: u64 = 4_000_000;
 
 /// What the model is asked to put in the `description` argument (shown to the person in place of the command).
-const DESCRIPTION_HELP: &str = "Required: a clear, concise description of what this command does, in active voice and in \
+const DESCRIPTION_HELP: &str =
+    "Required: a clear, concise description of what this command does, in active voice and in \
     the person's language. Never use words like 'complex' or 'risk'; just describe what it does. Use plain words, not \
     internal reasoning. Do not echo the command's text, flags or file paths: the person often reads this description \
     without seeing the command. For simple commands (git, npm, standard CLI tools), keep it brief (about 5–10 English \
@@ -114,7 +115,9 @@ impl Tool for BashTool {
     fn call(&self, args: &Value, ctx: &ToolContext<'_>) -> Result<String, String> {
         let cmd = args.get("command").and_then(Value::as_str).unwrap_or("").to_string();
         let timeout = match args.get("timeout_s") {
-            None | Some(Value::Null) => (if ctx.config.bash_timeout_s == 0 { 120 } else { ctx.config.bash_timeout_s }) as f64,
+            None | Some(Value::Null) => {
+                (if ctx.config.bash_timeout_s == 0 { 120 } else { ctx.config.bash_timeout_s }) as f64
+            }
             Some(v) => match v.as_f64().or_else(|| v.as_str().and_then(|s| s.trim().parse().ok())) {
                 Some(t) => t.trunc(),
                 None => {
@@ -126,7 +129,9 @@ impl Tool for BashTool {
             },
         };
         if !(1.0..=86400.0).contains(&timeout) {
-            return Err(format!("bash: timeout_s must be between 1 and 86400 seconds, got {timeout}; the command was not run"));
+            return Err(format!(
+                "bash: timeout_s must be between 1 and 86400 seconds, got {timeout}; the command was not run"
+            ));
         }
         std::fs::create_dir_all(ctx.workdir).map_err(|e| format!("bash: cannot create the working directory: {e}"))?;
         if let Some(parent) = ctx.output_path.parent() {
@@ -208,17 +213,15 @@ impl Tool for BashTool {
             let mut head = vec![0u8; half as usize];
             out.read_exact(&mut head).map_err(|e| e.to_string())?;
             raw.extend(head);
-            raw.extend(
-                format!("\n…[{} bytes omitted here]…\n", size - READ_LIMIT)
-                    .into_bytes(),
-            );
+            raw.extend(format!("\n…[{} bytes omitted here]…\n", size - READ_LIMIT).into_bytes());
             out.seek(SeekFrom::Start(size - half)).map_err(|e| e.to_string())?;
             out.read_to_end(&mut raw).map_err(|e| e.to_string())?;
         }
         let text = String::from_utf8_lossy(&raw).to_string();
         let text = text.strip_prefix(prefix.as_str()).map(str::to_string).unwrap_or(text);
         let shown = truncate_middle(&text, ctx.config.tool_output_max_chars, None);
-        let tail = if killed { format!("[killed after {timeout}s timeout]") } else { format!("[exit {rc}, {dur:.1}s]") };
+        let tail =
+            if killed { format!("[killed after {timeout}s timeout]") } else { format!("[exit {rc}, {dur:.1}s]") };
         let body = if shown.trim().is_empty() { String::new() } else { format!("{}\n", shown.trim_end_matches('\n')) };
         let result = crate::sandbox::with_notes(ctx, &cmd, body + &tail, killed || rc != 0);
         if killed || rc != 0 {
@@ -313,7 +316,8 @@ mod tests {
         assert!(out.contains("outside the folders this session can change"), "{out}");
         // The timeout still ends everything the command started inside the sandbox.
         let t0 = Instant::now();
-        let out = BashTool::default().call(&json!({"command": "sleep 30 & sleep 30", "timeout_s": 1}), &ctx).unwrap_err();
+        let out =
+            BashTool::default().call(&json!({"command": "sleep 30 & sleep 30", "timeout_s": 1}), &ctx).unwrap_err();
         assert!(out.starts_with("[killed after 1s timeout]"), "{out}");
         assert!(t0.elapsed() < Duration::from_secs(10));
     }
@@ -321,7 +325,11 @@ mod tests {
     #[test]
     fn runs_and_reports_exit_code() {
         let cfg = Config::default();
-        let out = run(json!({"command": "echo hi; echo err >&2; echo $LEEWAY_SESSION | grep -c /", "description": "x"}), &cfg).unwrap();
+        let out = run(
+            json!({"command": "echo hi; echo err >&2; echo $LEEWAY_SESSION | grep -c /", "description": "x"}),
+            &cfg,
+        )
+        .unwrap();
         assert!(out.starts_with("hi\nerr\n1\n[exit 0, "), "{out}");
         let out = run(json!({"command": "exit 3", "description": "x"}), &cfg).unwrap_err();
         assert!(out.starts_with("[exit 3, "), "{out}");
@@ -389,14 +397,17 @@ mod tests {
     fn runs_in_its_own_session() {
         let cfg = Config::default();
         // ps prints the session id of the shell; it equals the shell's own pid when the shell leads a new session.
-        let out = run(json!({"command": "[ \"$(ps -o sid= -p $$ | tr -d ' ')\" = \"$$\" ] && echo leader"}), &cfg).unwrap();
+        let out =
+            run(json!({"command": "[ \"$(ps -o sid= -p $$ | tr -d ' ')\" = \"$$\" ] && echo leader"}), &cfg).unwrap();
         assert!(out.starts_with("leader\n"), "{out}");
     }
 
     #[test]
     fn spec_names_the_account() {
         let spec = BashTool { user: Some("alice".into()) }.spec();
-        assert!(spec.description.starts_with("Run a bash command (bash -lc) as alice in the workdir from config.json."));
+        assert!(spec
+            .description
+            .starts_with("Run a bash command (bash -lc) as alice in the workdir from config.json."));
         assert_eq!(spec.parameters["required"], json!(["command", "description"]));
         assert!(!current_user().is_empty());
     }

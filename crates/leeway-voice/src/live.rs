@@ -243,7 +243,14 @@ impl Talk {
     }
 
     /// Talk until `stop`, connecting again when a connection drops.
-    fn run(&mut self, setup: &mut Setup, connect: &mut Connect, proxy: Option<&str>, rx: &Receiver<Do>, stop: &AtomicBool) -> Result<(), Fail> {
+    fn run(
+        &mut self,
+        setup: &mut Setup,
+        connect: &mut Connect,
+        proxy: Option<&str>,
+        rx: &Receiver<Do>,
+        stop: &AtomicBool,
+    ) -> Result<(), Fail> {
         self.provider = setup.provider.clone();
         self.model = setup.model.clone();
         let history = setup.history.clone();
@@ -286,7 +293,13 @@ impl Talk {
     }
 
     /// Connect and send the settings; `None` when the conversation was stopped meanwhile.
-    fn open(&mut self, setup: &Setup, at: &Endpoint, proxy: Option<&str>, stop: &AtomicBool) -> Result<Option<Socket>, Fail> {
+    fn open(
+        &mut self,
+        setup: &Setup,
+        at: &Endpoint,
+        proxy: Option<&str>,
+        stop: &AtomicBool,
+    ) -> Result<Option<Socket>, Fail> {
         let mut ws = connect(&at.url, &at.headers, proxy, &setup.provider, &setup.model)?;
         send(&mut ws, &proto::start(setup))?;
         // The model takes the settings.
@@ -314,7 +327,13 @@ impl Talk {
     }
 
     /// The conversation over one connection.
-    fn talk(&mut self, ws: &mut Socket, hearing: &mut Option<Hearing>, rx: &Receiver<Do>, stop: &AtomicBool) -> Result<(), Fail> {
+    fn talk(
+        &mut self,
+        ws: &mut Socket,
+        hearing: &mut Option<Hearing>,
+        rx: &Receiver<Do>,
+        stop: &AtomicBool,
+    ) -> Result<(), Fail> {
         let in_rate = proto::in_rate(self.kind);
         let h = match hearing {
             Some(h) => {
@@ -588,14 +607,18 @@ fn receive(ws: &mut Socket, provider: &str, model: &str) -> Result<Vec<Value>, F
             Ok(Message::Close(frame)) => {
                 return Err(match frame {
                     // Closed with a reason (Gemini says why it refused the settings this way).
-                    Some(f) if !matches!(f.code, CloseCode::Normal | CloseCode::Away) && !f.reason.trim().is_empty() => {
+                    Some(f)
+                        if !matches!(f.code, CloseCode::Normal | CloseCode::Away) && !f.reason.trim().is_empty() =>
+                    {
                         refusal(provider, model, None, &f.reason)
                     }
                     _ => Fail::Dropped(format!("{provider} closed the connection")),
                 });
             }
             Ok(_) => {}
-            Err(tungstenite::Error::Io(e)) if matches!(e.kind(), ErrorKind::WouldBlock | ErrorKind::TimedOut) => return Ok(out),
+            Err(tungstenite::Error::Io(e)) if matches!(e.kind(), ErrorKind::WouldBlock | ErrorKind::TimedOut) => {
+                return Ok(out)
+            }
             Err(tungstenite::Error::ConnectionClosed | tungstenite::Error::AlreadyClosed) => {
                 return Err(Fail::Dropped(format!("{provider} closed the connection")))
             }
@@ -610,7 +633,13 @@ fn receive(ws: &mut Socket, provider: &str, model: &str) -> Result<Vec<Value>, F
 
 /// Open `url` (wss) with `headers`, through `proxy` when one is given.
 /// Refusals say what was turned down; a connection that couldn't be made can be tried again.
-fn connect(url: &str, headers: &[(String, String)], proxy: Option<&str>, provider: &str, model: &str) -> Result<Socket, Fail> {
+fn connect(
+    url: &str,
+    headers: &[(String, String)],
+    proxy: Option<&str>,
+    provider: &str,
+    model: &str,
+) -> Result<Socket, Fail> {
     use tungstenite::client::IntoClientRequest;
     use tungstenite::http::{HeaderName, HeaderValue};
 
@@ -625,8 +654,10 @@ fn connect(url: &str, headers: &[(String, String)], proxy: Option<&str>, provide
     tcp.set_write_timeout(Some(CONNECT)).map_err(|e| Fail::Dropped(e.to_string()))?;
     let _ = tcp.set_nodelay(true);
 
-    let name = rustls::pki_types::ServerName::try_from(host.clone()).map_err(|e| Fail::over(format!("Bad host name: {e}")))?;
-    let conn = rustls::ClientConnection::new(tls(), name).map_err(|e| Fail::over(format!("Couldn't start a secure connection: {e}")))?;
+    let name =
+        rustls::pki_types::ServerName::try_from(host.clone()).map_err(|e| Fail::over(format!("Bad host name: {e}")))?;
+    let conn = rustls::ClientConnection::new(tls(), name)
+        .map_err(|e| Fail::over(format!("Couldn't start a secure connection: {e}")))?;
     let stream = rustls::StreamOwned::new(conn, tcp);
 
     let mut req = url.into_client_request().map_err(|e| Fail::over(format!("Bad address: {e}")))?;
@@ -698,7 +729,10 @@ fn open(host: &str, port: u16, proxy: Option<&str>) -> Result<TcpStream, String>
     let mut ask = format!("CONNECT {host}:{port} HTTP/1.1\r\nHost: {host}:{port}\r\n");
     if let Some(user) = user {
         use base64::Engine;
-        ask.push_str(&format!("Proxy-Authorization: Basic {}\r\n", base64::engine::general_purpose::STANDARD.encode(user)));
+        ask.push_str(&format!(
+            "Proxy-Authorization: Basic {}\r\n",
+            base64::engine::general_purpose::STANDARD.encode(user)
+        ));
     }
     ask.push_str("\r\n");
     tcp.write_all(ask.as_bytes()).map_err(|e| format!("Couldn't reach the proxy: {e}"))?;
@@ -774,11 +808,14 @@ mod tests {
         t.calls.push("c1".into());
         t.moving = true;
         t.connection_dropped();
-        assert_eq!(rx.try_iter().collect::<Vec<_>>(), vec![
-            Event::Heard("Book a table for Friday".into()),
-            Event::Said("For how many".into())
-        ]);
-        assert_eq!(t.said_so_far, vec![(true, "Book a table for Friday".to_string()), (false, "For how many".to_string())]);
+        assert_eq!(
+            rx.try_iter().collect::<Vec<_>>(),
+            vec![Event::Heard("Book a table for Friday".into()), Event::Said("For how many".into())]
+        );
+        assert_eq!(
+            t.said_so_far,
+            vec![(true, "Book a table for Friday".to_string()), (false, "For how many".to_string())]
+        );
         assert!(t.calls.is_empty() && t.tools_out == 0 && !t.moving);
         assert!(t.status.lock().unwrap().connecting);
     }

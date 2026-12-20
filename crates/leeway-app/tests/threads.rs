@@ -58,7 +58,11 @@ fn a_thread_runs_in_the_background_waits_on_the_person_and_reports_back() {
     let home = tmp.path().join("home");
     std::env::set_var("LEEWAY_HOME", &home);
     std::fs::create_dir_all(&home).unwrap();
-    std::fs::write(home.join("config.json"), r#"{"provider":"scripted","model":"m","undo_files":false,"sandbox":{"enabled":false}}"#).unwrap();
+    std::fs::write(
+        home.join("config.json"),
+        r#"{"provider":"scripted","model":"m","undo_files":false,"sandbox":{"enabled":false}}"#,
+    )
+    .unwrap();
     let work = tmp.path().join("work");
     std::fs::create_dir_all(&work).unwrap();
 
@@ -77,7 +81,10 @@ fn a_thread_runs_in_the_background_waits_on_the_person_and_reports_back() {
     let registry: BaseRegistry = Arc::new(move |config, cwd, _| {
         let mut r = Registry::core(config, cwd);
         let m = router.clone();
-        r.add_provider("scripted", Arc::new(move |_: &leeway_core::Config| Ok(Box::new(m.clone()) as Box<dyn Provider>)));
+        r.add_provider(
+            "scripted",
+            Arc::new(move |_: &leeway_core::Config| Ok(Box::new(m.clone()) as Box<dyn Provider>)),
+        );
         Ok(r)
     });
     let (tx, rx) = mpsc::channel::<Value>();
@@ -88,7 +95,8 @@ fn a_thread_runs_in_the_background_waits_on_the_person_and_reports_back() {
     let b = Backend::new(registry, vec![PluginInfo { name: "none".into(), description: String::new() }], sink);
     let call = |cmd: &str, args: Value| b.call(cmd, args);
 
-    call("save_settings", json!({"settings": {"session": {"titles": false, "suggestions": false}}, "keys": {}})).unwrap();
+    call("save_settings", json!({"settings": {"session": {"titles": false, "suggestions": false}}, "keys": {}}))
+        .unwrap();
     let opened = call("new_session", json!({"workdir": work})).unwrap();
     let parent_worker = opened["worker"].as_u64().unwrap();
     // Every change asks first; the thread takes the session's pick. Starting the thread is the session's own
@@ -172,8 +180,12 @@ fn a_thread_runs_in_the_background_waits_on_the_person_and_reports_back() {
 
     // The parent's chat shows the report as a report.
     let back = call("resume_session", json!({"id": pid})).unwrap();
-    let report = back["history"].as_array().unwrap().iter().find(|e| e["kind"] == "report").cloned().expect("a report entry");
-    assert_eq!(report, json!({"kind": "report", "thread": tid, "state": "done", "title": "Count the files", "text": "There are 3 files."}));
+    let report =
+        back["history"].as_array().unwrap().iter().find(|e| e["kind"] == "report").cloned().expect("a report entry");
+    assert_eq!(
+        report,
+        json!({"kind": "report", "thread": tid, "state": "done", "title": "Count the files", "text": "There are 3 files."})
+    );
 
     // Stopping a session with no turn running does nothing.
     assert_eq!(call("stop_session", json!({"id": pid})).unwrap(), false);

@@ -216,7 +216,8 @@ impl Project {
             config.memory_dir = Some(dir);
         }
         // A bot's sessions learn who they work for, and which other bots there are, from the files as they are now.
-        config.bot = self.is_bot().then(|| crate::bot::persona(self, &Projects::load(&default_path()).unwrap_or_default()));
+        config.bot =
+            self.is_bot().then(|| crate::bot::persona(self, &Projects::load(&default_path()).unwrap_or_default()));
     }
 
     /// The project's own memory folder, `~/.leeway/projects/ID/memory`: its chats read and keep notes there, apart
@@ -317,7 +318,9 @@ fn checked_network(n: leeway_sandbox::Network) -> anyhow::Result<leeway_sandbox:
 }
 
 /// A field that may be `null`: given (even as `null`) is `Some`, left out is `None`.
-pub(crate) fn present<'de, D: serde::Deserializer<'de>, T: Deserialize<'de>>(d: D) -> Result<Option<Option<T>>, D::Error> {
+pub(crate) fn present<'de, D: serde::Deserializer<'de>, T: Deserialize<'de>>(
+    d: D,
+) -> Result<Option<Option<T>>, D::Error> {
     Option::<T>::deserialize(d).map(Some)
 }
 
@@ -485,7 +488,9 @@ impl Projects {
         if name.chars().count() > 100 {
             anyhow::bail!("the name is longer than 100 characters");
         }
-        if let Some(p) = self.projects.iter().find(|p| Some(p.id.as_str()) != except && p.name.eq_ignore_ascii_case(&name)) {
+        if let Some(p) =
+            self.projects.iter().find(|p| Some(p.id.as_str()) != except && p.name.eq_ignore_ascii_case(&name))
+        {
             anyhow::bail!("there is already a {} called {name:?}", if p.is_bot() { "bot" } else { "project" });
         }
         Ok(name)
@@ -495,7 +500,8 @@ impl Projects {
     fn checked_sources(sources: &[Folder]) -> anyhow::Result<Vec<Folder>> {
         let mut out: Vec<Folder> = Vec::new();
         for f in sources {
-            if matches!(f, Folder::Local { path } if path.as_os_str().is_empty() || path.to_string_lossy().trim().is_empty()) {
+            if matches!(f, Folder::Local { path } if path.as_os_str().is_empty() || path.to_string_lossy().trim().is_empty())
+            {
                 continue;
             }
             let f = f.checked()?;
@@ -719,8 +725,11 @@ impl Projects {
     pub fn set_archived<'a>(&mut self, ids: impl IntoIterator<Item = &'a str>, archived: bool) -> usize {
         let mut n = 0;
         for id in ids {
-            let changed =
-                if archived { self.archived_sessions.insert(id.to_string()) } else { self.archived_sessions.remove(id) };
+            let changed = if archived {
+                self.archived_sessions.insert(id.to_string())
+            } else {
+                self.archived_sessions.remove(id)
+            };
             n += changed as usize;
         }
         n
@@ -732,7 +741,11 @@ impl Projects {
 
     /// Pin a session, or unpin it. Returns whether it changed.
     pub fn set_pinned(&mut self, session_id: &str, pinned: bool) -> bool {
-        if pinned { self.pinned_sessions.insert(session_id.to_string()) } else { self.pinned_sessions.remove(session_id) }
+        if pinned {
+            self.pinned_sessions.insert(session_id.to_string())
+        } else {
+            self.pinned_sessions.remove(session_id)
+        }
     }
 
     pub fn is_pinned(&self, session_id: &str) -> bool {
@@ -801,14 +814,32 @@ mod tests {
         assert_eq!(p.source_dirs(), vec![src.clone(), work.clone()]);
 
         // Names are unique, ignoring case; folders must exist and be absolute.
-        let again = Draft { name: "billing API".into(), workdir: Some(Folder::local(&work)), sources: vec![], ..Draft::default() };
+        let again = Draft {
+            name: "billing API".into(),
+            workdir: Some(Folder::local(&work)),
+            sources: vec![],
+            ..Draft::default()
+        };
         assert!(ps.create(again).unwrap_err().to_string().contains("already"));
-        let missing = Draft { name: "x".into(), workdir: Some(Folder::local(t.path().join("nope"))), sources: vec![], ..Draft::default() };
+        let missing = Draft {
+            name: "x".into(),
+            workdir: Some(Folder::local(t.path().join("nope"))),
+            sources: vec![],
+            ..Draft::default()
+        };
         assert!(ps.create(missing).unwrap_err().to_string().contains("not a folder"));
-        let relative = Draft { name: "x".into(), workdir: Some(Folder::local("rel")), sources: vec![], ..Draft::default() };
+        let relative =
+            Draft { name: "x".into(), workdir: Some(Folder::local("rel")), sources: vec![], ..Draft::default() };
         assert!(ps.create(relative).unwrap_err().to_string().contains("absolute"));
         assert!(ps.create(Draft { name: "x".into(), ..Draft::default() }).is_err());
-        assert!(ps.create(Draft { name: " ".into(), workdir: Some(Folder::local(&work)), sources: vec![], ..Draft::default() }).is_err());
+        assert!(ps
+            .create(Draft {
+                name: " ".into(),
+                workdir: Some(Folder::local(&work)),
+                sources: vec![],
+                ..Draft::default()
+            })
+            .is_err());
         assert_eq!(ps.projects.len(), 1);
     }
 
@@ -819,10 +850,19 @@ mod tests {
         let a = ps.create(Draft { name: "A".into(), workdir: Some(Folder::local(&work)), ..Draft::default() }).unwrap();
         assert_eq!(ps.at_folder(&Folder::local(&work)).unwrap().id, a.id);
         assert!(ps.at_folder(&Folder::local(&src)).is_none());
-        let err = ps.create(Draft { name: "B".into(), workdir: Some(Folder::local(work.join("."))), ..Draft::default() }).unwrap_err().to_string();
+        let err = ps
+            .create(Draft { name: "B".into(), workdir: Some(Folder::local(work.join("."))), ..Draft::default() })
+            .unwrap_err()
+            .to_string();
         assert!(err.contains("already has a project, A"), "{err}");
         // A bot may share the folder, and an archived project leaves it free.
-        ps.create(Draft { name: "Scout".into(), kind: Kind::Bot, workdir: Some(Folder::local(&work)), ..Draft::default() }).unwrap();
+        ps.create(Draft {
+            name: "Scout".into(),
+            kind: Kind::Bot,
+            workdir: Some(Folder::local(&work)),
+            ..Draft::default()
+        })
+        .unwrap();
         ps.update(&a.id, Edit { archived: Some(true), ..Edit::default() }).unwrap();
         assert!(ps.at_folder(&Folder::local(&work)).is_none());
         ps.create(Draft { name: "B".into(), workdir: Some(Folder::local(&work)), ..Draft::default() }).unwrap();
@@ -832,13 +872,22 @@ mod tests {
     fn a_description_is_kept_and_can_change() {
         let (_t, work, _) = dirs();
         let mut ps = Projects::default();
-        let p = ps.create(Draft { name: "D".into(), description: "  billing  ".into(), workdir: Some(Folder::local(&work)), ..Draft::default() }).unwrap();
+        let p = ps
+            .create(Draft {
+                name: "D".into(),
+                description: "  billing  ".into(),
+                workdir: Some(Folder::local(&work)),
+                ..Draft::default()
+            })
+            .unwrap();
         assert_eq!(p.description, "billing");
         let p = ps.update(&p.id, Edit { description: Some("payments".into()), ..Edit::default() }).unwrap();
         assert_eq!(p.description, "payments");
         let p = ps.update(&p.id, Edit { name: Some("E".into()), ..Edit::default() }).unwrap();
         assert_eq!(p.description, "payments");
-        let json = serde_json::to_value(ps.update(&p.id, Edit { description: Some(" ".into()), ..Edit::default() }).unwrap()).unwrap();
+        let json =
+            serde_json::to_value(ps.update(&p.id, Edit { description: Some(" ".into()), ..Edit::default() }).unwrap())
+                .unwrap();
         assert!(json.get("description").is_none());
     }
 
@@ -850,27 +899,47 @@ mod tests {
         assert_eq!(f.label(), "me@box:/srv/app/");
         assert!(f.local_path().is_none() && !f.is_local());
         let mut ps = Projects::default();
-        let p = ps.create(Draft { name: "remote".into(), workdir: Some(f.clone()), sources: vec![], ..Draft::default() }).unwrap();
+        let p = ps
+            .create(Draft { name: "remote".into(), workdir: Some(f.clone()), sources: vec![], ..Draft::default() })
+            .unwrap();
         assert_eq!(p.workdir, Folder::Ssh { host: "me@box".into(), path: "/srv/app".into() });
         assert_eq!(p.workdir.place().label(), "me@box:/srv/app");
         assert!(p.source_dirs().is_empty());
-        let mixed = Draft { name: "mixed".into(), workdir: Some(Folder::local(&work)), sources: vec![f.clone()], ..Draft::default() };
+        let mixed = Draft {
+            name: "mixed".into(),
+            workdir: Some(Folder::local(&work)),
+            sources: vec![f.clone()],
+            ..Draft::default()
+        };
         assert!(ps.create(mixed).unwrap_err().to_string().contains("same computer"));
         let other = Folder::Ssh { host: "me@other".into(), path: "/srv/lib".into() };
-        let elsewhere = ps.create(Draft { name: "elsewhere".into(), workdir: Some(f.clone()), sources: vec![other.clone()], ..Draft::default() });
+        let elsewhere = ps.create(Draft {
+            name: "elsewhere".into(),
+            workdir: Some(f.clone()),
+            sources: vec![other.clone()],
+            ..Draft::default()
+        });
         assert!(elsewhere.is_err());
         let lib = Folder::Ssh { host: "box".into(), path: "/srv/lib".into() };
         // The folder has a project: a second one there, by any name for the same computer, is refused.
         let again = Folder::Ssh { host: "box".into(), path: "/srv/app/".into() };
-        let err = ps.create(Draft { name: "again".into(), workdir: Some(again), ..Draft::default() }).unwrap_err().to_string();
+        let err = ps
+            .create(Draft { name: "again".into(), workdir: Some(again), ..Draft::default() })
+            .unwrap_err()
+            .to_string();
         assert!(err.contains("already has a project, remote"), "{err}");
         let web = Folder::Ssh { host: "me@box".into(), path: "/srv/web".into() };
-        let both = ps.create(Draft { name: "both".into(), workdir: Some(web), sources: vec![lib], ..Draft::default() }).unwrap();
+        let both = ps
+            .create(Draft { name: "both".into(), workdir: Some(web), sources: vec![lib], ..Draft::default() })
+            .unwrap();
         assert_eq!(both.sources.len(), 1);
         assert!(ps.update(&both.id, Edit { sources: Some(vec![other]), ..Edit::default() }).is_err());
         for (host, path) in [("-oProxyCommand=x", "/srv"), ("me@box", "srv"), ("me box", "/srv"), ("", "/srv")] {
             let bad = Folder::Ssh { host: host.into(), path: path.into() };
-            assert!(ps.create(Draft { name: format!("bad {host}{path}"), workdir: Some(bad), ..Draft::default() }).is_err(), "{host} {path}");
+            assert!(
+                ps.create(Draft { name: format!("bad {host}{path}"), workdir: Some(bad), ..Draft::default() }).is_err(),
+                "{host} {path}"
+            );
         }
     }
 
@@ -889,13 +958,18 @@ mod tests {
         assert_eq!(p.workbench.as_deref(), Some("dev"));
         let p = ps.update(&p.id, edit(serde_json::json!({"workbench": "dev", "name": "P2"}))).unwrap();
         assert_eq!((p.name.as_str(), p.workbench.as_deref()), ("P2", Some("dev")));
-        for change in [serde_json::json!({"workbench": "research"}), serde_json::json!({"workbench": null}), serde_json::json!({"workbench": " ", "name": "P3"})] {
+        for change in [
+            serde_json::json!({"workbench": "research"}),
+            serde_json::json!({"workbench": null}),
+            serde_json::json!({"workbench": " ", "name": "P3"}),
+        ] {
             let err = ps.update(&p.id, edit(change)).unwrap_err().to_string();
             assert!(err.contains("can't be changed"), "{err}");
         }
         assert_eq!(ps.get(&p.id).unwrap().name, "P2");
         assert_eq!(ps.get(&p.id).unwrap().workbench.as_deref(), Some("dev"));
-        let bare = ps.create(Draft { name: "Q".into(), workdir: Some(Folder::local(&_src)), ..Draft::default() }).unwrap();
+        let bare =
+            ps.create(Draft { name: "Q".into(), workdir: Some(Folder::local(&_src)), ..Draft::default() }).unwrap();
         assert_eq!(bare.workbench, None);
         assert!(!serde_json::to_string(&bare).unwrap().contains("workbench"));
         assert!(ps.update(&bare.id, edit(serde_json::json!({"workbench": "dev"}))).is_err());
@@ -907,8 +981,17 @@ mod tests {
         let (t, work, src) = dirs();
         let path = t.path().join("home").join("projects.json");
         let mut ps = Projects::load(&path).unwrap();
-        let a = ps.create(Draft { name: "A".into(), workdir: Some(Folder::local(&work)), sources: vec![], ..Draft::default() }).unwrap();
-        let b = ps.create(Draft { name: "B".into(), workdir: Some(Folder::local(&src)), sources: vec![], ..Draft::default() }).unwrap();
+        let a = ps
+            .create(Draft {
+                name: "A".into(),
+                workdir: Some(Folder::local(&work)),
+                sources: vec![],
+                ..Draft::default()
+            })
+            .unwrap();
+        let b = ps
+            .create(Draft { name: "B".into(), workdir: Some(Folder::local(&src)), sources: vec![], ..Draft::default() })
+            .unwrap();
         let a2 = ps
             .update(&a.id, Edit { pinned: Some(true), sources: Some(vec![Folder::local(&src)]), ..Edit::default() })
             .unwrap();
@@ -924,7 +1007,10 @@ mod tests {
 
         let mut back = Projects::load(&path).unwrap();
         let shape = |ps: &Projects| -> Vec<(String, String, Folder, Vec<Folder>, bool, bool)> {
-            ps.projects.iter().map(|p| (p.id.clone(), p.name.clone(), p.workdir.clone(), p.sources.clone(), p.pinned, p.archived)).collect()
+            ps.projects
+                .iter()
+                .map(|p| (p.id.clone(), p.name.clone(), p.workdir.clone(), p.sources.clone(), p.pinned, p.archived))
+                .collect()
         };
         assert_eq!(shape(&back), shape(&ps));
         assert!(back.is_archived("s1") && !back.is_archived("s2"));

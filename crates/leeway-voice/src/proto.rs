@@ -89,7 +89,14 @@ pub struct Endpoint {
 ///
 /// `key` goes as `key_in` says; with none, only `extra` headers sign in (a gateway that takes its own). `extra` are the
 /// provider's own headers, which win over one of the same name.
-pub fn endpoint(kind: Kind, api_base: &str, model: &str, key: Option<&str>, key_in: KeyIn, extra: &[(String, String)]) -> Result<Endpoint, String> {
+pub fn endpoint(
+    kind: Kind,
+    api_base: &str,
+    model: &str,
+    key: Option<&str>,
+    key_in: KeyIn,
+    extra: &[(String, String)],
+) -> Result<Endpoint, String> {
     let base = api_base.trim().trim_end_matches('/');
     let rest = base
         .strip_prefix("https://")
@@ -105,7 +112,9 @@ pub fn endpoint(kind: Kind, api_base: &str, model: &str, key: Option<&str>, key_
             let at = parts.iter().position(|p| p.starts_with("v1"));
             let version = at.map(|i| parts[i]).unwrap_or("v1beta");
             let prefix: String = parts[..at.unwrap_or(0)].iter().map(|p| format!("/{p}")).collect();
-            format!("wss://{host}{prefix}/ws/google.ai.generativelanguage.{version}.GenerativeService.BidiGenerateContent")
+            format!(
+                "wss://{host}{prefix}/ws/google.ai.generativelanguage.{version}.GenerativeService.BidiGenerateContent"
+            )
         }
     };
     let mut headers = vec![];
@@ -207,7 +216,11 @@ pub fn start(setup: &Setup) -> Value {
                     d
                 })
                 .collect();
-            let model = if setup.model.starts_with("models/") { setup.model.clone() } else { format!("models/{}", setup.model) };
+            let model = if setup.model.starts_with("models/") {
+                setup.model.clone()
+            } else {
+                format!("models/{}", setup.model)
+            };
             let mut s = json!({
                 "model": model,
                 "generationConfig": {
@@ -234,7 +247,9 @@ pub fn audio(kind: Kind, pcm: &[i16]) -> Value {
     let data = base64::engine::general_purpose::STANDARD.encode(bytes);
     match kind {
         Kind::OpenAi => json!({"type": "input_audio_buffer.append", "audio": data}),
-        Kind::Gemini => json!({"realtimeInput": {"audio": {"mimeType": format!("audio/pcm;rate={}", in_rate(kind)), "data": data}}}),
+        Kind::Gemini => {
+            json!({"realtimeInput": {"audio": {"mimeType": format!("audio/pcm;rate={}", in_rate(kind)), "data": data}}})
+        }
     }
 }
 
@@ -272,8 +287,9 @@ pub fn typed(kind: Kind, text: &str) -> Vec<Value> {
 
 /// The person talked over the reply: OpenAI is told how much of `item` was heard, so it forgets the rest.
 pub fn cut_short(kind: Kind, item: &str, heard_ms: u64) -> Option<Value> {
-    (kind == Kind::OpenAi && !item.is_empty())
-        .then(|| json!({"type": "conversation.item.truncate", "item_id": item, "content_index": 0, "audio_end_ms": heard_ms}))
+    (kind == Kind::OpenAi && !item.is_empty()).then(
+        || json!({"type": "conversation.item.truncate", "item_id": item, "content_index": 0, "audio_end_ms": heard_ms}),
+    )
 }
 
 /// What the provider turned down, when it refused the conversation.
@@ -293,9 +309,30 @@ pub enum Refused {
 pub fn explain(provider: &str, model: &str, status: Option<u16>, said: &str) -> (Refused, String) {
     let said = said.trim().trim_end_matches('.');
     let low = said.to_lowercase();
-    let model_words = ["not found", "does not exist", "not supported", "model_not_found", "invalid_model", "unknown model", "is not available", "no such model"];
+    let model_words = [
+        "not found",
+        "does not exist",
+        "not supported",
+        "model_not_found",
+        "invalid_model",
+        "unknown model",
+        "is not available",
+        "no such model",
+    ];
     let about_model = low.contains("model") && model_words.iter().any(|w| low.contains(w));
-    let key_words = ["api key", "api_key", "apikey", "unauthorized", "unauthenticated", "authentication", "permission denied", "permission_denied", "not authorized", "invalid token", "expired"];
+    let key_words = [
+        "api key",
+        "api_key",
+        "apikey",
+        "unauthorized",
+        "unauthenticated",
+        "authentication",
+        "permission denied",
+        "permission_denied",
+        "not authorized",
+        "invalid token",
+        "expired",
+    ];
     let about_key = key_words.iter().any(|w| low.contains(w));
     let refused = match status {
         Some(401) => Refused::Key,
@@ -307,8 +344,12 @@ pub fn explain(provider: &str, model: &str, status: Option<u16>, said: &str) -> 
     };
     let after = if said.is_empty() { String::new() } else { format!(": {said}") };
     let text = match refused {
-        Refused::Key => format!("{provider} turned down the API key{after}. Check the provider's key in Settings > Providers."),
-        Refused::Model => format!("{provider} doesn't offer {model} for voice{after}. Pick another model in Settings > Voice."),
+        Refused::Key => {
+            format!("{provider} turned down the API key{after}. Check the provider's key in Settings > Providers.")
+        }
+        Refused::Model => {
+            format!("{provider} doesn't offer {model} for voice{after}. Pick another model in Settings > Voice.")
+        }
         Refused::Other => match status {
             Some(code) => format!("{provider} refused the conversation (HTTP {code}){after}."),
             None if said.is_empty() => format!("{provider} ended the conversation."),
@@ -375,20 +416,25 @@ fn pcm(b64: &str) -> Vec<i16> {
 fn read_openai(msg: &Value) -> Vec<Got> {
     let got = match msg.get("type").and_then(Value::as_str).unwrap_or_default() {
         "session.updated" => Got::Ready,
-        "response.output_audio.delta" | "response.audio.delta" => Got::Audio { item: s(msg, "item_id"), pcm: pcm(&s(msg, "delta")) },
+        "response.output_audio.delta" | "response.audio.delta" => {
+            Got::Audio { item: s(msg, "item_id"), pcm: pcm(&s(msg, "delta")) }
+        }
         "input_audio_buffer.speech_started" => Got::Started,
         "input_audio_buffer.speech_stopped" => Got::Stopped,
         "conversation.item.input_audio_transcription.delta" => Got::Heard(s(msg, "delta")),
         "conversation.item.input_audio_transcription.completed" => Got::HeardAll(s(msg, "transcript")),
         "response.output_audio_transcript.delta" | "response.audio_transcript.delta" => Got::Said(s(msg, "delta")),
-        "response.output_audio_transcript.done" | "response.audio_transcript.done" => Got::SaidAll(Some(s(msg, "transcript"))),
+        "response.output_audio_transcript.done" | "response.audio_transcript.done" => {
+            Got::SaidAll(Some(s(msg, "transcript")))
+        }
         "response.function_call_arguments.done" => {
             Got::Tool { call_id: s(msg, "call_id"), name: s(msg, "name"), arguments: s(msg, "arguments") }
         }
         "response.done" => {
             let r = &msg["response"];
             if r.get("status").and_then(Value::as_str) == Some("failed") {
-                let why = r.pointer("/status_details/error/message").and_then(Value::as_str).unwrap_or("the answer failed");
+                let why =
+                    r.pointer("/status_details/error/message").and_then(Value::as_str).unwrap_or("the answer failed");
                 return vec![Got::Error(why.to_string())];
             }
             let tools = r
@@ -448,7 +494,9 @@ fn read_gemini(msg: &Value) -> Vec<Got> {
         out.push(Got::Ending);
     }
     if let Some(e) = msg.get("error") {
-        out.push(Got::Error(e.get("message").and_then(Value::as_str).unwrap_or("the model reported an error").to_string()));
+        out.push(Got::Error(
+            e.get("message").and_then(Value::as_str).unwrap_or("the model reported an error").to_string(),
+        ));
     }
     out
 }
@@ -470,7 +518,16 @@ pub fn gemini_schema(v: &Value) -> Value {
         _ => None,
     };
     if ty.is_none() {
-        ty = Some(if o.contains_key("properties") { "object" } else if o.contains_key("items") { "array" } else { "string" }.into());
+        ty = Some(
+            if o.contains_key("properties") {
+                "object"
+            } else if o.contains_key("items") {
+                "array"
+            } else {
+                "string"
+            }
+            .into(),
+        );
     }
     let ty = ty.unwrap_or_default().to_uppercase();
     out.insert("type".into(), ty.clone().into());
@@ -486,7 +543,8 @@ pub fn gemini_schema(v: &Value) -> Value {
             .map(|p| p.iter().map(|(k, x)| (k.clone(), gemini_schema(x))).collect())
             .unwrap_or_default();
         if let Some(req) = o.get("required").and_then(Value::as_array) {
-            let req: Vec<Value> = req.iter().filter(|r| r.as_str().is_some_and(|r| props.contains_key(r))).cloned().collect();
+            let req: Vec<Value> =
+                req.iter().filter(|r| r.as_str().is_some_and(|r| props.contains_key(r))).cloned().collect();
             if !req.is_empty() {
                 out.insert("required".into(), req.into());
             }
@@ -554,13 +612,24 @@ mod tests {
     fn openai_messages_are_read() {
         let got = read(Kind::OpenAi, &json!({"type": "response.output_audio.delta", "item_id": "i1", "delta": "AQA="}));
         assert_eq!(got, vec![Got::Audio { item: "i1".into(), pcm: vec![1] }]);
-        let got = read(Kind::OpenAi, &json!({"type": "conversation.item.input_audio_transcription.completed", "transcript": "hi"}));
+        let got = read(
+            Kind::OpenAi,
+            &json!({"type": "conversation.item.input_audio_transcription.completed", "transcript": "hi"}),
+        );
         assert_eq!(got, vec![Got::HeardAll("hi".into())]);
-        let got = read(Kind::OpenAi, &json!({"type": "response.function_call_arguments.done", "call_id": "c", "name": "n", "arguments": "{}"}));
+        let got = read(
+            Kind::OpenAi,
+            &json!({"type": "response.function_call_arguments.done", "call_id": "c", "name": "n", "arguments": "{}"}),
+        );
         assert_eq!(got, vec![Got::Tool { call_id: "c".into(), name: "n".into(), arguments: "{}".into() }]);
-        let got = read(Kind::OpenAi, &json!({"type": "response.done", "response": {"status": "completed", "output": [{"type": "function_call"}]}}));
+        let got = read(
+            Kind::OpenAi,
+            &json!({"type": "response.done", "response": {"status": "completed", "output": [{"type": "function_call"}]}}),
+        );
         assert_eq!(got, vec![Got::Done { tools: true }]);
-        assert!(read(Kind::OpenAi, &json!({"type": "error", "error": {"code": "response_cancel_not_active"}})).is_empty());
+        assert!(
+            read(Kind::OpenAi, &json!({"type": "error", "error": {"code": "response_cancel_not_active"}})).is_empty()
+        );
     }
 
     #[test]
@@ -571,9 +640,15 @@ mod tests {
         );
         assert_eq!(
             got,
-            vec![Got::Heard("hey".into()), Got::Audio { item: String::new(), pcm: vec![1] }, Got::SaidAll(None), Got::TurnDone]
+            vec![
+                Got::Heard("hey".into()),
+                Got::Audio { item: String::new(), pcm: vec![1] },
+                Got::SaidAll(None),
+                Got::TurnDone
+            ]
         );
-        let got = read(Kind::Gemini, &json!({"toolCall": {"functionCalls": [{"id": "1", "name": "n", "args": {"a": 1}}]}}));
+        let got =
+            read(Kind::Gemini, &json!({"toolCall": {"functionCalls": [{"id": "1", "name": "n", "args": {"a": 1}}]}}));
         assert_eq!(got, vec![Got::Tool { call_id: "1".into(), name: "n".into(), arguments: r#"{"a":1}"#.into() }]);
         assert_eq!(read(Kind::Gemini, &json!({"setupComplete": {}})), vec![Got::Ready]);
     }
@@ -595,12 +670,21 @@ mod tests {
 
     #[test]
     fn openai_connects_at_the_providers_address() {
-        let e = endpoint(Kind::OpenAi, "https://api.openai.com/v1/", "gpt-realtime", Some("k"), KeyIn::Bearer, &[]).unwrap();
+        let e = endpoint(Kind::OpenAi, "https://api.openai.com/v1/", "gpt-realtime", Some("k"), KeyIn::Bearer, &[])
+            .unwrap();
         assert_eq!(e.url, "wss://api.openai.com/v1/realtime?model=gpt-realtime");
         assert_eq!(e.headers, vec![h("Authorization", "Bearer k")]);
         // A gateway, with its own headers; one of the same name wins over the key's.
         let extra = [h("OpenAI-Organization", "org-1"), h("OpenAI-Project", "proj-1")];
-        let e = endpoint(Kind::OpenAi, "https://gw.example.com/openai/v1", "gpt-realtime", Some("k"), KeyIn::Bearer, &extra).unwrap();
+        let e = endpoint(
+            Kind::OpenAi,
+            "https://gw.example.com/openai/v1",
+            "gpt-realtime",
+            Some("k"),
+            KeyIn::Bearer,
+            &extra,
+        )
+        .unwrap();
         assert_eq!(e.url, "wss://gw.example.com/openai/v1/realtime?model=gpt-realtime");
         assert_eq!(e.headers, vec![h("Authorization", "Bearer k"), extra[0].clone(), extra[1].clone()]);
         let own = [h("authorization", "Bearer gw-token")];
@@ -628,7 +712,15 @@ mod tests {
 
     #[test]
     fn gemini_connects_at_its_api_version() {
-        let e = endpoint(Kind::Gemini, "https://generativelanguage.googleapis.com/v1beta/openai", "m", Some("a b"), KeyIn::Query, &[]).unwrap();
+        let e = endpoint(
+            Kind::Gemini,
+            "https://generativelanguage.googleapis.com/v1beta/openai",
+            "m",
+            Some("a b"),
+            KeyIn::Query,
+            &[],
+        )
+        .unwrap();
         assert_eq!(
             e.url,
             "wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContent?key=a%20b"
@@ -654,7 +746,12 @@ mod tests {
         let (r, text) = explain("Corp gateway", "gpt-realtime", Some(404), "");
         assert_eq!(r, Refused::Model);
         assert!(text.starts_with("Corp gateway doesn't offer gpt-realtime for voice."));
-        let (r, _) = explain("Gemini", "m", None, "models/m is not found for API version v1beta, or is not supported for bidiGenerateContent.");
+        let (r, _) = explain(
+            "Gemini",
+            "m",
+            None,
+            "models/m is not found for API version v1beta, or is not supported for bidiGenerateContent.",
+        );
         assert_eq!(r, Refused::Model);
         let (r, _) = explain("Gemini", "m", None, "API key not valid. Please pass a valid API key.");
         assert_eq!(r, Refused::Key);
@@ -667,7 +764,10 @@ mod tests {
 
     #[test]
     fn an_expired_session_carries_on() {
-        assert_eq!(read(Kind::OpenAi, &json!({"type": "error", "error": {"code": "session_expired", "message": "x"}})), vec![Got::Ending]);
+        assert_eq!(
+            read(Kind::OpenAi, &json!({"type": "error", "error": {"code": "session_expired", "message": "x"}})),
+            vec![Got::Ending]
+        );
         assert_eq!(read(Kind::Gemini, &json!({"goAway": {"timeLeft": "10s"}})), vec![Got::Ending]);
     }
 }

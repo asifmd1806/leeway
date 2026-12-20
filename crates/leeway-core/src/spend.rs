@@ -209,7 +209,8 @@ pub fn report(limits: &Limits, meter: &Meter) -> SpendReport {
 
 /// The meter's models, the one with the most tokens first.
 fn by_model(meter: &Meter) -> Vec<ModelSpend> {
-    let mut v: Vec<ModelSpend> = meter.models.iter().map(|(m, u)| ModelSpend { model: m.clone(), usage: u.clone() }).collect();
+    let mut v: Vec<ModelSpend> =
+        meter.models.iter().map(|(m, u)| ModelSpend { model: m.clone(), usage: u.clone() }).collect();
     let size = |u: &crate::meter::ModelUse| u.input_tokens + u.output_tokens;
     v.sort_by(|a, b| size(&b.usage).cmp(&size(&a.usage)).then_with(|| a.model.cmp(&b.model)));
     v
@@ -260,7 +261,8 @@ mod tests {
         let tmp = tempfile::tempdir().unwrap();
         let book = SpendBook::new(tmp.path().join("spend"));
         assert_eq!(book.limits(), Limits::default());
-        book.save_limits(&Limits { enabled: true, session_usd: Some(-1.0), warn_percent: 0, context_tokens: Some(0) }).unwrap();
+        book.save_limits(&Limits { enabled: true, session_usd: Some(-1.0), warn_percent: 0, context_tokens: Some(0) })
+            .unwrap();
         assert_eq!(book.limits(), Limits { enabled: true, session_usd: None, warn_percent: 80, context_tokens: None });
         // The context cap stands apart from the spend limit's switch.
         book.save_limits(&Limits { context_tokens: Some(64_000), ..Default::default() }).unwrap();

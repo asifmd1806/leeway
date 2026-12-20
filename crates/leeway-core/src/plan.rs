@@ -139,7 +139,9 @@ impl Plan {
     /// A plan from the tool's `steps` argument.
     pub fn parse(args: &Value) -> Result<Plan, String> {
         let Some(list) = args.get("steps").and_then(Value::as_array) else {
-            return Err(format!("{TOOL}: `steps` must be a list of {{\"text\", \"status\"}}; the plan was not changed"));
+            return Err(format!(
+                "{TOOL}: `steps` must be a list of {{\"text\", \"status\"}}; the plan was not changed"
+            ));
         };
         if list.len() > MAX_STEPS {
             return Err(format!("{TOOL}: at most {MAX_STEPS} steps; the plan was not changed"));
@@ -228,7 +230,11 @@ impl Tool for PlanTool {
         if plan.steps.is_empty() {
             return Ok("Plan removed.".into());
         }
-        let left = if plan.open() == 0 { "all done".to_string() } else { format!("{} of {} done", plan.done(), plan.steps.len()) };
+        let left = if plan.open() == 0 {
+            "all done".to_string()
+        } else {
+            format!("{} of {} done", plan.done(), plan.steps.len())
+        };
         Ok(format!("Plan updated ({left}):\n{}", plan.render()))
     }
 }
@@ -279,7 +285,8 @@ mod tests {
 
     #[test]
     fn progress_falls_back_to_the_first_open_step() {
-        let p = Plan::parse(&json!({"steps": [{"text": "a", "status": "done"}, {"text": "b", "status": "pending"}]})).unwrap();
+        let p = Plan::parse(&json!({"steps": [{"text": "a", "status": "done"}, {"text": "b", "status": "pending"}]}))
+            .unwrap();
         assert_eq!(p.progress().now.as_deref(), Some("b"));
         let all = Plan::parse(&json!({"steps": [{"text": "a", "status": "done"}]})).unwrap();
         assert_eq!(all.progress().now, None);

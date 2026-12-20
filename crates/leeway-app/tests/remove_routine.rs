@@ -24,7 +24,11 @@ fn the_bot_removes_a_routine_once_the_person_confirms() {
     std::env::set_var("LEEWAY_HOME", &home);
     std::env::set_var("HOME", tmp.path());
     std::fs::create_dir_all(&home).unwrap();
-    std::fs::write(home.join("config.json"), r#"{"provider":"scripted","model":"m","undo_files":false,"sandbox":{"enabled":false}}"#).unwrap();
+    std::fs::write(
+        home.join("config.json"),
+        r#"{"provider":"scripted","model":"m","undo_files":false,"sandbox":{"enabled":false}}"#,
+    )
+    .unwrap();
 
     let model = ScriptedProvider::new(vec![
         reply("Hello."),
@@ -39,7 +43,10 @@ fn the_bot_removes_a_routine_once_the_person_confirms() {
     let registry: BaseRegistry = Arc::new(move |config, cwd, _| {
         let mut r = Registry::core(config, cwd);
         let m = m.clone();
-        r.add_provider("scripted", Arc::new(move |_: &leeway_core::Config| Ok(Box::new(m.clone()) as Box<dyn Provider>)));
+        r.add_provider(
+            "scripted",
+            Arc::new(move |_: &leeway_core::Config| Ok(Box::new(m.clone()) as Box<dyn Provider>)),
+        );
         Ok(r)
     });
     let (tx, rx) = mpsc::channel::<Value>();
@@ -50,7 +57,9 @@ fn the_bot_removes_a_routine_once_the_person_confirms() {
     let b = Backend::new(registry, vec![PluginInfo { name: "none".into(), description: String::new() }], sink);
     let call = |cmd: &str, args: Value| b.call(cmd, args);
     let s = |action: &str, args: Value| b.call("schedules", json!({"action": action, "args": args}));
-    let transcript = |sid: &str| std::fs::read_to_string(home.join("sessions").join(sid).join("transcript.json")).unwrap_or_default();
+    let transcript = |sid: &str| {
+        std::fs::read_to_string(home.join("sessions").join(sid).join("transcript.json")).unwrap_or_default()
+    };
     let names = || -> Vec<String> {
         let list = s("list", json!({})).unwrap();
         list["schedules"].as_array().unwrap().iter().map(|x| x["name"].as_str().unwrap().to_string()).collect()
@@ -67,20 +76,24 @@ fn the_bot_removes_a_routine_once_the_person_confirms() {
             }
         }
     };
-    call("save_settings", json!({"settings": {"session": {"titles": false, "suggestions": false}}, "keys": {}})).unwrap();
+    call("save_settings", json!({"settings": {"session": {"titles": false, "suggestions": false}}, "keys": {}}))
+        .unwrap();
 
     let scout = call("create_bot", json!({"name": "Scout", "purpose": "Watches pricing pages."})).unwrap();
     let chat = scout["chat"].as_str().unwrap().to_string();
     wait("the greeting", || transcript(&chat).contains("Hello."));
     wait("the greeting to end", || call("running_sessions", json!({})).unwrap().as_array().unwrap().is_empty());
     let daily = json!({"every": "daily", "times": ["02:00"]});
-    s("create", json!({"draft": {"name": "Nightly check", "instructions": "x", "bot": "Scout", "when": daily}})).unwrap();
-    s("create", json!({"draft": {"name": "Morning prices", "instructions": "x", "bot": "Scout", "when": daily}})).unwrap();
+    s("create", json!({"draft": {"name": "Nightly check", "instructions": "x", "bot": "Scout", "when": daily}}))
+        .unwrap();
+    s("create", json!({"draft": {"name": "Morning prices", "instructions": "x", "bot": "Scout", "when": daily}}))
+        .unwrap();
     // Another bot's routine and a plain schedule aren't this bot's to remove.
     let ledger = call("create_bot", json!({"name": "Ledger", "purpose": "Files receipts."})).unwrap();
     wait("Ledger's greeting", || transcript(ledger["chat"].as_str().unwrap()).contains("Ledger here."));
     wait("that greeting to end", || call("running_sessions", json!({})).unwrap().as_array().unwrap().is_empty());
-    s("create", json!({"draft": {"name": "Weekly digest", "instructions": "x", "bot": "Ledger", "when": daily}})).unwrap();
+    s("create", json!({"draft": {"name": "Weekly digest", "instructions": "x", "bot": "Ledger", "when": daily}}))
+        .unwrap();
     s("create", json!({"draft": {"name": "Backups", "instructions": "x", "when": daily}})).unwrap();
     while rx.try_recv().is_ok() {}
 
@@ -92,11 +105,17 @@ fn the_bot_removes_a_routine_once_the_person_confirms() {
     let asked = seen.last().unwrap().clone();
     assert_eq!(seen.iter().filter(|e| e["kind"] == "approval").count(), 1, "{seen:?}");
     assert_eq!(asked["tool"], "remove_routine");
-    assert!(asked["reason"].as_str().unwrap().contains("Removes the routine \"Nightly check\" (every day at 02:00)"), "{asked}");
+    assert!(
+        asked["reason"].as_str().unwrap().contains("Removes the routine \"Nightly check\" (every day at 02:00)"),
+        "{asked}"
+    );
     call("answer_approval", json!({"worker": asked["worker"], "allow": false})).unwrap();
     until("turn_end");
     let t = transcript(&chat);
-    assert!(t.contains(r#"no routine named \"Weekly digest\"; yours are \"Nightly check\", \"Morning prices\""#), "{t}");
+    assert!(
+        t.contains(r#"no routine named \"Weekly digest\"; yours are \"Nightly check\", \"Morning prices\""#),
+        "{t}"
+    );
     assert!(t.contains("declined"), "{t}");
     assert!(names().contains(&"Nightly check".to_string()));
 

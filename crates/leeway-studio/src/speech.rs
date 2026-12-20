@@ -138,12 +138,12 @@ pub fn download(models: &Path, id: &str) -> Result<(), String> {
             };
             let cancelled = || cancel.load(Ordering::SeqCst);
             let fraction = |f: f32| set(&|d| d.fraction = f.clamp(0.0, 1.0));
-            let result = std::fs::create_dir_all(&models).map_err(|e| format!("making {}: {e}", models.display())).and_then(|()| {
-                match cutlass_speech::model::find(&id) {
+            let result = std::fs::create_dir_all(&models)
+                .map_err(|e| format!("making {}: {e}", models.display()))
+                .and_then(|()| match cutlass_speech::model::find(&id) {
                     Some(m) => m.download(&models, &cancelled, &fraction, &|| set(&|d| d.preparing = true)),
                     None => cutlass_voice::catalog::download(&models, &cancelled, &fraction),
-                }
-            });
+                });
             let error = match result {
                 Ok(()) => None,
                 Err(_) if cancelled() => None,
@@ -202,7 +202,14 @@ pub fn kokoro_voices() -> Vec<(&'static str, &'static str)> {
 
 /// The words spoken in the edit in `edit` from `from_us` for `length_us` microseconds (the edit's mix, as it plays),
 /// heard as `hearing` says, on the timeline clock.
-pub fn hear_edit(edit: &Path, from_us: i64, length_us: i64, options: crate::Options, hearing: &Hearing, language: Option<&str>) -> Result<Vec<Word>, String> {
+pub fn hear_edit(
+    edit: &Path,
+    from_us: i64,
+    length_us: i64,
+    options: crate::Options,
+    hearing: &Hearing,
+    language: Option<&str>,
+) -> Result<Vec<Word>, String> {
     let samples = match crate::panel_ask(edit, crate::Ask::Mix { from: from_us, length: length_us }, options)? {
         crate::Reply::Mix(samples) => samples,
         _ => return Err("the edit's sound didn't come back".into()),
@@ -233,7 +240,13 @@ fn missing(name: &str) -> String {
     format!("{name} isn't on this computer yet. It downloads from Settings > Studio > Models; the agent doesn't download models.")
 }
 
-fn hear_here(samples: Vec<f32>, from_us: i64, models: &Path, model: &str, language: Option<&str>) -> Result<Vec<Word>, String> {
+fn hear_here(
+    samples: Vec<f32>,
+    from_us: i64,
+    models: &Path,
+    model: &str,
+    language: Option<&str>,
+) -> Result<Vec<Word>, String> {
     let entry = cutlass_speech::model::find(model).ok_or_else(|| format!("there is no speech model {model:?}"))?;
     let dir = model_folder(models, entry.id);
     let name = local_model(entry.id).map_or(entry.name, |m| m.name);
@@ -250,13 +263,18 @@ fn hear_here(samples: Vec<f32>, from_us: i64, models: &Path, model: &str, langua
     if !speech.set_language(language) {
         return Err(format!("{name} doesn't hear {}", language.unwrap_or("that language")));
     }
-    let pcm = cutlass_transcription::fit(Pcm { sample_rate: HEARING_RATE, samples }, speech.sample_rate()).map_err(|e| format!("{e:?}"))?;
+    let pcm = cutlass_transcription::fit(Pcm { sample_rate: HEARING_RATE, samples }, speech.sample_rate())
+        .map_err(|e| format!("{e:?}"))?;
     let utterances = speech.recognize(&pcm).map_err(|e| format!("{name} couldn't hear it: {e:?}"))?;
     Ok(utterances
         .iter()
         .flat_map(|u| &u.words)
         .filter(|w| !w.text.trim().is_empty())
-        .map(|w| Word { start_us: from_us + w.start_ms * 1000, end_us: from_us + w.end_ms * 1000, text: w.text.trim().to_owned() })
+        .map(|w| Word {
+            start_us: from_us + w.start_ms * 1000,
+            end_us: from_us + w.end_ms * 1000,
+            text: w.text.trim().to_owned(),
+        })
         .collect())
 }
 
@@ -287,7 +305,12 @@ pub fn say(text: &str, speed: f32, speaking: &Speaking, out: &Path) -> Result<i6
             }
             let speaker = loaded.as_mut().ok_or("Kokoro didn't load")?;
             let speed = speed.clamp(cutlass_voice::SLOWEST, cutlass_voice::FASTEST);
-            (speaker.say(text, voice, speed, &|| false, &|_| {}).map_err(|e| format!("Kokoro couldn't say it: {e:?}"))?, cutlass_voice::RATE)
+            (
+                speaker
+                    .say(text, voice, speed, &|| false, &|_| {})
+                    .map_err(|e| format!("Kokoro couldn't say it: {e:?}"))?,
+                cutlass_voice::RATE,
+            )
         }
         Speaking::Api(u) => (crate::media::speak(u, text, speed)?, crate::media::VOICE_RATE),
     };
@@ -328,7 +351,12 @@ mod tests {
                 let mut sent = vec![0; length];
                 reader.read_exact(&mut sent).unwrap();
                 tx.send((head, sent)).unwrap();
-                write!(stream, "HTTP/1.1 200 OK\r\nContent-Type: {kind}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n", body.len()).unwrap();
+                write!(
+                    stream,
+                    "HTTP/1.1 200 OK\r\nContent-Type: {kind}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+                    body.len()
+                )
+                .unwrap();
                 stream.write_all(&body).unwrap();
             }
         });
@@ -342,9 +370,20 @@ mod tests {
     #[test]
     fn a_missing_local_model_says_where_it_downloads() {
         let dir = tempfile::tempdir().unwrap();
-        let e = hear(second(), 0, &Hearing::Local { models: dir.path().into(), model: WHISPER.into() }, None).unwrap_err();
-        assert!(e.starts_with("Whisper large-v3 turbo isn't on this computer yet") && e.contains("Settings > Studio > Models"), "{e}");
-        let e = say("Hi", 1.0, &Speaking::Local { models: dir.path().into(), voice: "af_heart".into() }, &dir.path().join("a.wav")).unwrap_err();
+        let e =
+            hear(second(), 0, &Hearing::Local { models: dir.path().into(), model: WHISPER.into() }, None).unwrap_err();
+        assert!(
+            e.starts_with("Whisper large-v3 turbo isn't on this computer yet")
+                && e.contains("Settings > Studio > Models"),
+            "{e}"
+        );
+        let e = say(
+            "Hi",
+            1.0,
+            &Speaking::Local { models: dir.path().into(), voice: "af_heart".into() },
+            &dir.path().join("a.wav"),
+        )
+        .unwrap_err();
         assert!(e.starts_with("Kokoro 82M isn't on this computer yet"), "{e}");
         assert!(!model_present(dir.path(), KOKORO));
         assert!(model_bytes(PARAKEET) > 1_000_000_000 && model_bytes(KOKORO) > 100_000_000);
@@ -357,13 +396,32 @@ mod tests {
         let edit = crate::edit::create(dir.path(), "Talk").unwrap();
         let options = crate::Options { settings: dir.path().join("settings.json"), ..crate::Options::default() };
         let read = crate::call(&edit, "draft.query", "project", options.clone()).text;
-        let revision: u64 = read.strip_prefix("revision=").and_then(|r| r.split_whitespace().next()).unwrap().parse().unwrap();
+        let revision: u64 =
+            read.strip_prefix("revision=").and_then(|r| r.split_whitespace().next()).unwrap().parse().unwrap();
         let red = json!({"expected_revision": revision, "requests": [
             {"op": "add_color", "track_id": "tint", "segment_id": "red", "material_id": "red-colour", "start": 0, "duration": 2_000_000, "color": "#FF0000"}]});
         assert!(!crate::call(&edit, "draft.apply", &red.to_string(), options.clone()).is_error);
         let reply = json!({"results": {"channels": [{"alternatives": [{"words": [{"word": "quiet", "start": 0.25, "end": 0.5}]}]}]}});
         let (base, sent) = serve(vec![("application/json", reply.to_string().into_bytes())]);
-        let words = hear_edit(&edit, 1_000_000, 1_000_000, options, &Hearing::Api(crate::media::Use { endpoint: crate::media::Endpoint { protocol: crate::media::Protocol::Deepgram, name: "Deepgram".into(), base, key: "k".into(), extra: vec![] }, model: "nova-3".into(), voice: String::new() }), Some("en")).unwrap();
+        let words = hear_edit(
+            &edit,
+            1_000_000,
+            1_000_000,
+            options,
+            &Hearing::Api(crate::media::Use {
+                endpoint: crate::media::Endpoint {
+                    protocol: crate::media::Protocol::Deepgram,
+                    name: "Deepgram".into(),
+                    base,
+                    key: "k".into(),
+                    extra: vec![],
+                },
+                model: "nova-3".into(),
+                voice: String::new(),
+            }),
+            Some("en"),
+        )
+        .unwrap();
         assert_eq!(words, vec![Word { start_us: 1_250_000, end_us: 1_500_000, text: "quiet".into() }]);
         let (head, body) = sent.recv().unwrap();
         assert!(head.contains("language=en"), "{head}");

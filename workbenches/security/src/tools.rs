@@ -43,7 +43,9 @@ pub fn all() -> Vec<Arc<dyn Tool>> {
 /// The session's project, or why a chat without one has no engagement.
 fn project_of(session_dir: &Path) -> Result<String, String> {
     let meta = leeway_core::session::Session { dir: session_dir.to_path_buf() }.load_meta().ok();
-    meta.and_then(|m| m.project).filter(|p| !p.is_empty()).ok_or_else(|| "an engagement belongs to a project, and this chat has none".to_string())
+    meta.and_then(|m| m.project)
+        .filter(|p| !p.is_empty())
+        .ok_or_else(|| "an engagement belongs to a project, and this chat has none".to_string())
 }
 
 fn engagement_of(name: &str, ctx: &ToolContext<'_>) -> Result<Engagement, String> {
@@ -147,8 +149,12 @@ pub fn check_text(e: &Engagement, asked: &[String]) -> String {
         for (name, v) in s.check(a) {
             out.push(match v {
                 Verdict::In(t) => format!("{name}: in scope (target {t})"),
-                Verdict::Out(t) => format!("{name}: OUT OF SCOPE (listed as out of scope: {t}). Leeway stops any call to it."),
-                Verdict::Unlisted => format!("{name}: not an in-scope target. Leeway stops any call to it unless the person adds it."),
+                Verdict::Out(t) => {
+                    format!("{name}: OUT OF SCOPE (listed as out of scope: {t}). Leeway stops any call to it.")
+                }
+                Verdict::Unlisted => {
+                    format!("{name}: not an in-scope target. Leeway stops any call to it unless the person adds it.")
+                }
                 Verdict::Other => format!("{name}: not one of the client's targets (not checked by the guardrail)"),
             });
         }
@@ -162,9 +168,10 @@ impl Tool for ScopeChangeDraft {
     fn spec(&self) -> ToolSpec {
         ToolSpec {
             name: "scope_change_draft".into(),
-            description: "Draft a request to the client to change the scope (add or remove targets), for the person to send. It \
+            description:
+                "Draft a request to the client to change the scope (add or remove targets), for the person to send. It \
                           changes nothing: only the person changes targets and scope, on the Engagement panel."
-                .into(),
+                    .into(),
             parameters: json!({
                 "type": "object",
                 "properties": {
@@ -179,15 +186,26 @@ impl Tool for ScopeChangeDraft {
 
     fn call(&self, args: &Value, ctx: &ToolContext<'_>) -> Result<String, String> {
         let e = engagement_of("scope_change_draft", ctx)?;
-        let list = |k: &str| -> Vec<String> { args.get(k).and_then(Value::as_array).map(|a| a.iter().filter_map(Value::as_str).map(|s| s.trim().to_string()).filter(|s| !s.is_empty()).collect()).unwrap_or_default() };
+        let list = |k: &str| -> Vec<String> {
+            args.get(k)
+                .and_then(Value::as_array)
+                .map(|a| {
+                    a.iter().filter_map(Value::as_str).map(|s| s.trim().to_string()).filter(|s| !s.is_empty()).collect()
+                })
+                .unwrap_or_default()
+        };
         let (add, remove) = (list("add"), list("remove"));
         if add.is_empty() && remove.is_empty() {
             return Err("scope_change_draft: name targets to add or remove".into());
         }
         let reason = args.get("reason").and_then(Value::as_str).unwrap_or("").trim();
         let to = e.contacts.first().map(|c| c.name.clone()).unwrap_or_else(|| "the client contact".into());
-        let mut d = vec![format!("Draft for the person to send to {to} (nothing has been sent or changed):"), String::new()];
-        d.push(format!("Subject: Scope change request{}", if e.name.is_empty() { String::new() } else { format!(" for {}", e.name) }));
+        let mut d =
+            vec![format!("Draft for the person to send to {to} (nothing has been sent or changed):"), String::new()];
+        d.push(format!(
+            "Subject: Scope change request{}",
+            if e.name.is_empty() { String::new() } else { format!(" for {}", e.name) }
+        ));
         d.push(String::new());
         if !add.is_empty() {
             d.push("We'd like to add these to the scope:".into());
@@ -226,7 +244,9 @@ fn in_scope(name: &str, e: &Engagement, target: &str) -> Result<(), String> {
     for (n, v) in verdicts {
         match v {
             Verdict::In(_) => {}
-            Verdict::Out(t) => return Err(format!("{name}: {n} is out of scope for this engagement (it falls under {t})")),
+            Verdict::Out(t) => {
+                return Err(format!("{name}: {n} is out of scope for this engagement (it falls under {t})"))
+            }
             _ => return Err(format!("{name}: {n} isn't one of this engagement's in-scope targets")),
         }
     }
@@ -247,9 +267,10 @@ impl Tool for AssessmentList {
     fn spec(&self) -> ToolSpec {
         ToolSpec {
             name: "assessment_list".into(),
-            description: "List this project's assessments (files in assessments/): id · target · what was assessed · status · \
+            description:
+                "List this project's assessments (files in assessments/): id · target · what was assessed · status · \
                           file · its findings. Filter by target, status or words in what was assessed."
-                .into(),
+                    .into(),
             parameters: json!({
                 "type": "object",
                 "properties": {
@@ -264,12 +285,18 @@ impl Tool for AssessmentList {
     fn call(&self, args: &Value, ctx: &ToolContext<'_>) -> Result<String, String> {
         let all = asm::assessments(ctx.workdir);
         let fs = asm::findings(ctx.workdir);
-        let (t, st, q) = (opt(args, "target").unwrap_or_default(), opt(args, "status").unwrap_or_default(), opt(args, "query").unwrap_or_default());
+        let (t, st, q) = (
+            opt(args, "target").unwrap_or_default(),
+            opt(args, "status").unwrap_or_default(),
+            opt(args, "query").unwrap_or_default(),
+        );
         let shown: Vec<String> = all
             .iter()
             .filter(|a| t.is_empty() || has(&a.target, &t))
             .filter(|a| st.is_empty() || a.status.eq_ignore_ascii_case(st.trim()))
-            .filter(|a| q.is_empty() || has(&a.assessed, &q) || has(&a.target, &q) || a.fields.values().any(|v| has(v, &q)))
+            .filter(|a| {
+                q.is_empty() || has(&a.assessed, &q) || has(&a.target, &q) || a.fields.values().any(|v| has(v, &q))
+            })
             .map(|a| asm::assessment_line(a, &fs))
             .collect();
         Ok(if all.is_empty() {
@@ -292,7 +319,8 @@ impl Tool for AssessmentGet {
     fn spec(&self) -> ToolSpec {
         ToolSpec {
             name: "assessment_get".into(),
-            description: "Read one assessment in full (its fields and text) with the findings found or confirmed in it.".into(),
+            description:
+                "Read one assessment in full (its fields and text) with the findings found or confirmed in it.".into(),
             parameters: json!({"type": "object", "properties": {"id": {"type": "string", "description": "Such as A-04."}}, "required": ["id"]}),
         }
     }
@@ -308,7 +336,11 @@ impl Tool for AssessmentGet {
             format!("Status: {}", a.status),
         ];
         out.extend(a.fields.iter().map(|(k, v)| format!("{k}: {v}")));
-        let mine: Vec<String> = fs.iter().filter(|f| f.assessments().iter().any(|x| x.eq_ignore_ascii_case(&a.id))).map(asm::finding_line).collect();
+        let mine: Vec<String> = fs
+            .iter()
+            .filter(|f| f.assessments().iter().any(|x| x.eq_ignore_ascii_case(&a.id)))
+            .map(asm::finding_line)
+            .collect();
         out.push(String::new());
         out.push(if a.text.trim().is_empty() { "(no text yet)".into() } else { a.text.trim().to_string() });
         out.push(String::new());
@@ -346,12 +378,27 @@ impl Tool for AssessmentWrite {
 
     fn call(&self, args: &Value, ctx: &ToolContext<'_>) -> Result<String, String> {
         let e = engagement_of("assessment_write", ctx)?;
-        let input = AssessmentInput { id: opt(args, "id"), target: opt(args, "target"), assessed: opt(args, "assessed"), status: opt(args, "status"), text: opt(args, "text") };
+        let input = AssessmentInput {
+            id: opt(args, "id"),
+            target: opt(args, "target"),
+            assessed: opt(args, "assessed"),
+            status: opt(args, "status"),
+            text: opt(args, "text"),
+        };
         if let Some(t) = &input.target {
             in_scope("assessment_write", &e, t)?;
         }
-        let a = asm::write_assessment(ctx.workdir, input.clone(), &by(ctx)).map_err(|e| format!("assessment_write: {e}"))?;
-        Ok(format!("{} {} in {}: {} · {} · {}", a.id, if input.id.is_some() { "changed" } else { "made" }, a.file, a.target, a.assessed, a.status))
+        let a = asm::write_assessment(ctx.workdir, input.clone(), &by(ctx))
+            .map_err(|e| format!("assessment_write: {e}"))?;
+        Ok(format!(
+            "{} {} in {}: {} · {} · {}",
+            a.id,
+            if input.id.is_some() { "changed" } else { "made" },
+            a.file,
+            a.target,
+            a.assessed,
+            a.status
+        ))
     }
 }
 
@@ -361,9 +408,10 @@ impl Tool for FindingList {
     fn spec(&self) -> ToolSpec {
         ToolSpec {
             name: "finding_list".into(),
-            description: "List this project's findings, worst first: id · severity · verified · target · title (the assessments \
+            description:
+                "List this project's findings, worst first: id · severity · verified · target · title (the assessments \
                           it was found and confirmed in). Filter by severity, target or verified."
-                .into(),
+                    .into(),
             parameters: json!({
                 "type": "object",
                 "properties": {
@@ -377,7 +425,11 @@ impl Tool for FindingList {
 
     fn call(&self, args: &Value, ctx: &ToolContext<'_>) -> Result<String, String> {
         let all = asm::findings(ctx.workdir);
-        let (sev, t, v) = (opt(args, "severity").unwrap_or_default(), opt(args, "target").unwrap_or_default(), opt(args, "verified").unwrap_or_default());
+        let (sev, t, v) = (
+            opt(args, "severity").unwrap_or_default(),
+            opt(args, "target").unwrap_or_default(),
+            opt(args, "verified").unwrap_or_default(),
+        );
         let shown: Vec<String> = all
             .iter()
             .filter(|f| sev.is_empty() || f.severity.eq_ignore_ascii_case(&sev))
@@ -428,15 +480,26 @@ impl Tool for FindingWrite {
             )
         } else {
             props["id"] = json!({"type": "string", "description": "The finding to change, such as F-004."});
-            ("finding_update", "Change a finding: any of its fields or its text. What you leave out stays as it is.", json!(["id"]))
+            (
+                "finding_update",
+                "Change a finding: any of its fields or its text. What you leave out stays as it is.",
+                json!(["id"]),
+            )
         };
-        ToolSpec { name: name.into(), description: description.into(), parameters: json!({"type": "object", "properties": props, "required": required}) }
+        ToolSpec {
+            name: name.into(),
+            description: description.into(),
+            parameters: json!({"type": "object", "properties": props, "required": required}),
+        }
     }
 
     fn call(&self, args: &Value, ctx: &ToolContext<'_>) -> Result<String, String> {
         let name = if self.add { "finding_add" } else { "finding_update" };
         let e = engagement_of(name, ctx)?;
-        let evidence = args.get("evidence").and_then(Value::as_array).map(|a| a.iter().filter_map(Value::as_str).map(str::to_string).collect());
+        let evidence = args
+            .get("evidence")
+            .and_then(Value::as_array)
+            .map(|a| a.iter().filter_map(Value::as_str).map(str::to_string).collect());
         let input = FindingInput {
             id: if self.add { None } else { opt(args, "id") },
             title: opt(args, "title"),
@@ -463,7 +526,10 @@ impl Tool for FindingWrite {
 
 /// What a report's live parts are drawn from: the engagement (when the chat has a project) and the assessment files.
 fn sources(ctx: &ToolContext<'_>) -> Sources {
-    let e = project_of(ctx.session_dir).ok().and_then(|p| engagement::load(&leeway_core::config::home(), &p).ok()).filter(|e| !e.is_empty());
+    let e = project_of(ctx.session_dir)
+        .ok()
+        .and_then(|p| engagement::load(&leeway_core::config::home(), &p).ok())
+        .filter(|e| !e.is_empty());
     Sources::read(ctx.workdir, e)
 }
 
@@ -479,16 +545,21 @@ impl Tool for ReportList {
     fn spec(&self) -> ToolSpec {
         ToolSpec {
             name: "report_list".into(),
-            description: "List this project's reports (files in reports/): id · title · blocks and live parts · version · file. \
+            description:
+                "List this project's reports (files in reports/): id · title · blocks and live parts · version · file. \
                           The most recently changed first."
-                .into(),
+                    .into(),
             parameters: json!({"type": "object", "properties": {}}),
         }
     }
 
     fn call(&self, _args: &Value, ctx: &ToolContext<'_>) -> Result<String, String> {
         let all = reports::list(ctx.workdir);
-        Ok(if all.is_empty() { "No reports yet. report_write makes one.".into() } else { all.iter().map(reports::line).collect::<Vec<_>>().join("\n") })
+        Ok(if all.is_empty() {
+            "No reports yet. report_write makes one.".into()
+        } else {
+            all.iter().map(reports::line).collect::<Vec<_>>().join("\n")
+        })
     }
 
     fn reads_only(&self, _args: &Value) -> bool {
@@ -518,7 +589,8 @@ impl Tool for ReportGet {
     }
 
     fn call(&self, args: &Value, ctx: &ToolContext<'_>) -> Result<String, String> {
-        let r = reports::get(ctx.workdir, &opt(args, "report").unwrap_or_default()).map_err(|e| format!("report_get: {e}"))?;
+        let r = reports::get(ctx.workdir, &opt(args, "report").unwrap_or_default())
+            .map_err(|e| format!("report_get: {e}"))?;
         let mut out = vec![format!("Report {} {:?} (version {}, {})", r.id, r.title, r.version, r.file())];
         let ids: Vec<String> = match args.get("ids") {
             Some(Value::Array(a)) => a.iter().filter_map(Value::as_str).map(String::from).collect(),
@@ -593,7 +665,9 @@ impl Tool for ReportWrite {
         if id.as_deref().is_some_and(|i| !i.trim().is_empty()) && title.is_none() && matches!(change, Change::None) {
             return Err(format!("{name}: give `title`, `blocks` or `ops`"));
         }
-        let (r, done, made) = reports::write(ctx.workdir, id.as_deref(), title.as_deref(), change, &sources(ctx), ctx, &by(ctx)).map_err(|e| format!("{name}: {e}"))?;
+        let (r, done, made) =
+            reports::write(ctx.workdir, id.as_deref(), title.as_deref(), change, &sources(ctx), ctx, &by(ctx))
+                .map_err(|e| format!("{name}: {e}"))?;
         let ids: Vec<&str> = r.blocks.iter().filter_map(|b| b.get("id").and_then(Value::as_str)).collect();
         Ok(if made {
             format!(
@@ -605,7 +679,12 @@ impl Tool for ReportWrite {
                 r.live.len()
             )
         } else {
-            format!("Report {} is now version {}: {}.", r.id, r.version, if done.is_empty() { "nothing changed".to_string() } else { done.join("; ") })
+            format!(
+                "Report {} is now version {}: {}.",
+                r.id,
+                r.version,
+                if done.is_empty() { "nothing changed".to_string() } else { done.join("; ") }
+            )
         })
     }
 }
@@ -616,23 +695,30 @@ impl Tool for ReportRefresh {
     fn spec(&self) -> ToolSpec {
         ToolSpec {
             name: "report_refresh".into(),
-            description: "Bring a report's live parts up to date with the engagement and the assessment files (as the panel's \
+            description:
+                "Bring a report's live parts up to date with the engagement and the assessment files (as the panel's \
                           Update does). Hand-written blocks are left as they are."
-                .into(),
+                    .into(),
             parameters: json!({"type": "object", "properties": {"report": {"type": "string"}}, "required": ["report"]}),
         }
     }
 
     fn call(&self, args: &Value, ctx: &ToolContext<'_>) -> Result<String, String> {
-        let (r, changed) = reports::refresh(ctx.workdir, &opt(args, "report").unwrap_or_default(), &sources(ctx), &by(ctx)).map_err(|e| format!("report_refresh: {e}"))?;
+        let (r, changed) =
+            reports::refresh(ctx.workdir, &opt(args, "report").unwrap_or_default(), &sources(ctx), &by(ctx))
+                .map_err(|e| format!("report_refresh: {e}"))?;
         Ok(if changed.is_empty() {
-            format!("Report {}'s {} live part{} already show the files as they are.", r.id, r.live.len(), if r.live.len() == 1 { "" } else { "s" })
+            format!(
+                "Report {}'s {} live part{} already show the files as they are.",
+                r.id,
+                r.live.len(),
+                if r.live.len() == 1 { "" } else { "s" }
+            )
         } else {
             format!("Report {} is now version {}: updated {}.", r.id, r.version, changed.join(", "))
         })
     }
 }
-
 
 // ---------------------------------------------------------------------------------------------------------------
 // The vulnerability database (shared by every security project)
@@ -683,10 +769,23 @@ impl Tool for VulnSearch {
             if let Some(e) = empty_db() {
                 return Ok(e);
             }
-            let what = if q.query.trim().is_empty() { "the filters".to_string() } else { format!("{:?}{}", q.query.trim(), if q.version.trim().is_empty() { String::new() } else { format!(" version {}", q.version.trim()) }) };
+            let what = if q.query.trim().is_empty() {
+                "the filters".to_string()
+            } else {
+                format!(
+                    "{:?}{}",
+                    q.query.trim(),
+                    if q.version.trim().is_empty() { String::new() } else { format!(" version {}", q.version.trim()) }
+                )
+            };
             return Ok(format!("Nothing in the database matches {what}. That means no known entry, not that it's safe: the database only holds what its sources list."));
         }
-        let mut out = format!("{} entr{}{}:\n", f.total, if f.total == 1 { "y" } else { "ies" }, if f.total > f.entries.len() { format!(", the first {} shown", f.entries.len()) } else { String::new() });
+        let mut out = format!(
+            "{} entr{}{}:\n",
+            f.total,
+            if f.total == 1 { "y" } else { "ies" },
+            if f.total > f.entries.len() { format!(", the first {} shown", f.entries.len()) } else { String::new() }
+        );
         for v in &f.entries {
             out.push_str(&v.line());
             out.push('\n');
@@ -695,7 +794,12 @@ impl Tool for VulnSearch {
             out.push_str(&format!("Products matched: {}\n", f.products.join(", ")));
         }
         let st = vulndb::status(&home);
-        let ages: Vec<String> = st.sources.iter().filter(|s| s.updated > 0.0).map(|s| format!("{} {}", label(&s.name), vulndb::date(s.updated))).collect();
+        let ages: Vec<String> = st
+            .sources
+            .iter()
+            .filter(|s| s.updated > 0.0)
+            .map(|s| format!("{} {}", label(&s.name), vulndb::date(s.updated)))
+            .collect();
         if !ages.is_empty() {
             out.push_str(&format!("Sources last read: {}\n", ages.join(", ")));
         }
@@ -808,11 +912,12 @@ impl Tool for SbomImport {
     fn spec(&self) -> ToolSpec {
         ToolSpec {
             name: "sbom_import".into(),
-            description: "Import a CycloneDX SBOM (JSON or XML) from a file into this project: its components, versions, \
+            description:
+                "Import a CycloneDX SBOM (JSON or XML) from a file into this project: its components, versions, \
                           package URLs and dependencies, and its vulnerabilities, which are added to the vulnerability \
                           database. Importing a file of the same name again replaces the earlier import. Says how many \
                           components have known vulnerabilities."
-                .into(),
+                    .into(),
             parameters: json!({
                 "type": "object",
                 "properties": {"path": {"type": "string", "description": "The file, relative to the project folder or absolute."}},
@@ -871,7 +976,13 @@ impl Tool for SbomList {
         let mut out = String::new();
         for b in &all {
             let (n, bad) = sbom::counts(&sbom::check(&home, b));
-            out.push_str(&format!("{} · {} · {} · {n} components · {bad} with known vulnerabilities · imported {}\n", b.id, b.name(), b.file, vulndb::date(b.imported)));
+            out.push_str(&format!(
+                "{} · {} · {} · {n} components · {bad} with known vulnerabilities · imported {}\n",
+                b.id,
+                b.name(),
+                b.file,
+                vulndb::date(b.imported)
+            ));
         }
         Ok(out)
     }
@@ -887,10 +998,11 @@ impl Tool for SbomGet {
     fn spec(&self) -> ToolSpec {
         ToolSpec {
             name: "sbom_get".into(),
-            description: "Read an imported SBOM, checked against the vulnerability database now: one line a component, \
+            description:
+                "Read an imported SBOM, checked against the vulnerability database now: one line a component, \
                           worst first: name and version · package URL · known vulnerabilities (id, severity, known \
                           exploited, fixed in, and the file's own word on it) · dependencies · what uses it."
-                .into(),
+                    .into(),
             parameters: json!({
                 "type": "object",
                 "properties": {
@@ -909,7 +1021,12 @@ impl Tool for SbomGet {
         let home = vulndb_home();
         let b = sbom::get(&home, &project, &id).map_err(|e| format!("sbom_get: {e}"))?;
         let rows = sbom::check(&home, &b);
-        Ok(sbom::text(&b, &rows, args.get("only_vulnerable").and_then(Value::as_bool).unwrap_or(false), &opt(args, "query").unwrap_or_default()))
+        Ok(sbom::text(
+            &b,
+            &rows,
+            args.get("only_vulnerable").and_then(Value::as_bool).unwrap_or(false),
+            &opt(args, "query").unwrap_or_default(),
+        ))
     }
 
     fn reads_only(&self, _args: &Value) -> bool {
@@ -933,19 +1050,49 @@ mod tests {
         // Only the assessment, finding, report, vulnerability database and SBOM import writers change anything, and none of them
         // the engagement.
         let writes: Vec<String> = all().iter().filter(|t| !t.reads_only(&json!({}))).map(|t| t.spec().name).collect();
-        assert_eq!(writes, ["assessment_write", "finding_add", "finding_update", "report_write", "report_refresh", "vuln_add", "vuln_update", "sbom_import"]);
+        assert_eq!(
+            writes,
+            [
+                "assessment_write",
+                "finding_add",
+                "finding_update",
+                "report_write",
+                "report_refresh",
+                "vuln_add",
+                "vuln_update",
+                "sbom_import"
+            ]
+        );
     }
 
     #[test]
     fn check_text_reads_plainly() {
         let e = Engagement {
             targets: vec![
-                Target { value: "app.northwind.example".into(), kind: "web".into(), in_scope: true, notes: String::new() },
-                Target { value: "payments.northwind.example".into(), kind: "web".into(), in_scope: false, notes: String::new() },
+                Target {
+                    value: "app.northwind.example".into(),
+                    kind: "web".into(),
+                    in_scope: true,
+                    notes: String::new(),
+                },
+                Target {
+                    value: "payments.northwind.example".into(),
+                    kind: "web".into(),
+                    in_scope: false,
+                    notes: String::new(),
+                },
             ],
             ..Default::default()
         };
-        let t = check_text(&e, &["https://app.northwind.example/x".into(), "payments.northwind.example".into(), "www.northwind.example".into(), "nvd.nist.gov".into()]);
+        let t = check_text(
+            &e,
+            &[
+                "https://app.northwind.example/x".into(),
+                "payments.northwind.example".into(),
+                "www.northwind.example".into(),
+                "nvd.nist.gov".into(),
+            ],
+        );
         let lines: Vec<&str> = t.lines().collect();
         assert_eq!(lines[0], "app.northwind.example: in scope (target app.northwind.example)");
         assert!(lines[1].contains("OUT OF SCOPE"));
@@ -957,9 +1104,24 @@ mod tests {
     fn assessments_and_findings_stay_on_in_scope_targets() {
         let e = Engagement {
             targets: vec![
-                Target { value: "app.northwind.example".into(), kind: "web".into(), in_scope: true, notes: String::new() },
-                Target { value: "northwind/billing".into(), kind: "repository".into(), in_scope: true, notes: String::new() },
-                Target { value: "payments.northwind.example".into(), kind: "web".into(), in_scope: false, notes: String::new() },
+                Target {
+                    value: "app.northwind.example".into(),
+                    kind: "web".into(),
+                    in_scope: true,
+                    notes: String::new(),
+                },
+                Target {
+                    value: "northwind/billing".into(),
+                    kind: "repository".into(),
+                    in_scope: true,
+                    notes: String::new(),
+                },
+                Target {
+                    value: "payments.northwind.example".into(),
+                    kind: "web".into(),
+                    in_scope: false,
+                    notes: String::new(),
+                },
             ],
             ..Default::default()
         };

@@ -110,7 +110,14 @@ impl Entry {
             (None, Some(p)) if p != "mcp" => format!("plugin {p}"),
             _ => "built in".to_string(),
         };
-        Entry { name: spec.name, description: strip_mcp_note(&spec.description), source, server, parameters: spec.parameters, call: "tool".into() }
+        Entry {
+            name: spec.name,
+            description: strip_mcp_note(&spec.description),
+            source,
+            server,
+            parameters: spec.parameters,
+            call: "tool".into(),
+        }
     }
 
     /// A tool as an MCP server lists it (`name`, `description`, `inputSchema`).
@@ -126,7 +133,14 @@ impl Entry {
             .to_string();
         let parameters = def.get("inputSchema").cloned().unwrap_or_else(|| json!({"type": "object", "properties": {}}));
         let name = if call == "tool" { crate::tool::tool_name(server, &name) } else { name };
-        Some(Entry { name, description, source: format!("MCP server {server}"), server: Some(server.to_string()), parameters, call: call.into() })
+        Some(Entry {
+            name,
+            description,
+            source: format!("MCP server {server}"),
+            server: Some(server.to_string()),
+            parameters,
+            call: call.into(),
+        })
     }
 
     /// How the model or a person calls it, in a few words.
@@ -299,7 +313,11 @@ impl WordIndex {
             let w = self.idf(q);
             if doc.contains(q) {
                 got += w;
-            } else if q.chars().count() >= 4 && doc.iter().any(|d| d.starts_with(q.as_str()) || (d.chars().count() >= 4 && q.starts_with(d.as_str()))) {
+            } else if q.chars().count() >= 4
+                && doc
+                    .iter()
+                    .any(|d| d.starts_with(q.as_str()) || (d.chars().count() >= 4 && q.starts_with(d.as_str())))
+            {
                 got += 0.6 * w;
             }
         }
@@ -343,7 +361,9 @@ pub fn model(setting: &str) -> ModelState {
     match held.get(&key) {
         Some(Slot::Ready(e)) => return ModelState::Ready(e.clone()),
         Some(Slot::Downloading) => return ModelState::Downloading,
-        Some(Slot::Failed(why, at)) if at.elapsed() < Duration::from_secs(600) => return ModelState::Failed(why.clone()),
+        Some(Slot::Failed(why, at)) if at.elapsed() < Duration::from_secs(600) => {
+            return ModelState::Failed(why.clone())
+        }
         _ => {}
     }
     if embed::is_downloaded(&dir) {
@@ -365,10 +385,13 @@ pub fn model(setting: &str) -> ModelState {
     std::thread::spawn(move || {
         let r = embed::download(&key).and_then(|d| Embedder::load(&d));
         if let Ok(mut s) = slots().lock() {
-            s.insert(key, match r {
-                Ok(e) => Slot::Ready(Arc::new(e)),
-                Err(e) => Slot::Failed(format!("the model could not be downloaded: {e:#}"), Instant::now()),
-            });
+            s.insert(
+                key,
+                match r {
+                    Ok(e) => Slot::Ready(Arc::new(e)),
+                    Err(e) => Slot::Failed(format!("the model could not be downloaded: {e:#}"), Instant::now()),
+                },
+            );
         }
     });
     ModelState::Downloading
@@ -453,10 +476,14 @@ pub fn score_texts(texts: &[String], query: &str, model: &ModelState) -> (Vec<Sc
 /// Why only words were matched, when they were.
 pub fn model_note(model: &ModelState, used: bool) -> Option<String> {
     match model {
-        ModelState::Ready(_) if !used => Some("the query has no word the model knows, so only words were matched".into()),
+        ModelState::Ready(_) if !used => {
+            Some("the query has no word the model knows, so only words were matched".into())
+        }
         ModelState::Ready(_) => None,
         ModelState::Off => Some("meaning match is off (tool_search_model is \"off\")".into()),
-        ModelState::Downloading => Some("the meaning model is still downloading (about 30 MB), so only words were matched".into()),
+        ModelState::Downloading => {
+            Some("the meaning model is still downloading (about 30 MB), so only words were matched".into())
+        }
         ModelState::Failed(why) => Some(format!("only words were matched: {why}")),
     }
 }
@@ -583,10 +610,18 @@ impl Tool for SearchTool {
             s.limit = (l as usize).clamp(1, 50);
         }
         let mut r = search(&self.entries, query, &s, &model(&s.model));
-        r.unreachable = self.failed.iter().map(|(server, error)| Unreachable { server: server.clone(), error: error.clone(), saved: false }).collect();
+        r.unreachable = self
+            .failed
+            .iter()
+            .map(|(server, error)| Unreachable { server: server.clone(), error: error.clone(), saved: false })
+            .collect();
         for l in &self.links {
             if l.is_down() {
-                r.unreachable.push(Unreachable { server: l.name().to_string(), error: "disconnected; retried and gave up".into(), saved: false });
+                r.unreachable.push(Unreachable {
+                    server: l.name().to_string(),
+                    error: "disconnected; retried and gave up".into(),
+                    saved: false,
+                });
             }
         }
         Ok(render(&r))
@@ -666,12 +701,21 @@ mod tests {
     fn meaning_finds_what_words_miss() {
         // A model where "bug" and "issue" share a direction.
         let tmp = tempfile::tempdir().unwrap();
-        let vocab = ["[PAD]", "[UNK]", "bug", "issue", "open", "create", "message", "post", "file", "read", "slack", "channel"];
+        let vocab =
+            ["[PAD]", "[UNK]", "bug", "issue", "open", "create", "message", "post", "file", "read", "slack", "channel"];
         let rows = vec![
-            vec![0.0, 0.0, 0.0], vec![0.0, 0.0, 0.0],
-            vec![1.0, 0.0, 0.0], vec![1.0, 0.1, 0.0], vec![0.3, 0.2, 0.0], vec![0.3, 0.2, 0.0],
-            vec![0.0, 1.0, 0.0], vec![0.0, 0.9, 0.1], vec![0.0, 0.0, 1.0], vec![0.0, 0.1, 1.0],
-            vec![0.0, 1.0, 0.0], vec![0.0, 1.0, 0.0],
+            vec![0.0, 0.0, 0.0],
+            vec![0.0, 0.0, 0.0],
+            vec![1.0, 0.0, 0.0],
+            vec![1.0, 0.1, 0.0],
+            vec![0.3, 0.2, 0.0],
+            vec![0.3, 0.2, 0.0],
+            vec![0.0, 1.0, 0.0],
+            vec![0.0, 0.9, 0.1],
+            vec![0.0, 0.0, 1.0],
+            vec![0.0, 0.1, 1.0],
+            vec![0.0, 1.0, 0.0],
+            vec![0.0, 1.0, 0.0],
         ];
         embed::write_test_model(tmp.path(), &vocab, &rows).unwrap();
         let m = ModelState::Ready(Arc::new(Embedder::load(tmp.path()).unwrap()));

@@ -112,7 +112,8 @@ pub fn parse_when(every: &str, at: &[String]) -> anyhow::Result<Recurrence> {
         Ok(times.clone())
     };
     let interval = |n: &str, unit: u32| -> anyhow::Result<Recurrence> {
-        let n: u32 = n.trim().parse().map_err(|_| anyhow::anyhow!("{every:?} is not an interval; write it like 30m or 2h"))?;
+        let n: u32 =
+            n.trim().parse().map_err(|_| anyhow::anyhow!("{every:?} is not an interval; write it like 30m or 2h"))?;
         if !times.is_empty() {
             anyhow::bail!("an interval runs from now on; leave out --at");
         }
@@ -123,7 +124,8 @@ pub fn parse_when(every: &str, at: &[String]) -> anyhow::Result<Recurrence> {
             [] => 0,
             [one] => {
                 let m = one.trim_start_matches(':');
-                m.parse::<u8>().map_err(|_| anyhow::anyhow!("--every hour takes the minute past the hour, like --at :15"))?
+                m.parse::<u8>()
+                    .map_err(|_| anyhow::anyhow!("--every hour takes the minute past the hour, like --at :15"))?
             }
             _ => anyhow::bail!("--every hour takes one minute past the hour, like --at :15"),
         };
@@ -135,13 +137,20 @@ pub fn parse_when(every: &str, at: &[String]) -> anyhow::Result<Recurrence> {
     } else if e == "day" || e == "daily" || e == "days" {
         Recurrence::Daily { times: need_times("day")? }
     } else if e == "weekday" || e == "weekdays" {
-        Recurrence::Weekly { days: ["mon", "tue", "wed", "thu", "fri"].map(String::from).to_vec(), times: need_times(&e)? }
+        Recurrence::Weekly {
+            days: ["mon", "tue", "wed", "thu", "fri"].map(String::from).to_vec(),
+            times: need_times(&e)?,
+        }
     } else if e == "weekend" || e == "weekends" {
         Recurrence::Weekly { days: vec!["sat".into(), "sun".into()], times: need_times(&e)? }
     } else if let Some(d) = e.strip_prefix("month:") {
         let days = d
             .split(',')
-            .map(|n| n.trim().parse::<u8>().map_err(|_| anyhow::anyhow!("month:{d} needs days of the month, 1 to 31, like month:1,15")))
+            .map(|n| {
+                n.trim()
+                    .parse::<u8>()
+                    .map_err(|_| anyhow::anyhow!("month:{d} needs days of the month, 1 to 31, like month:1,15"))
+            })
             .collect::<anyhow::Result<Vec<_>>>()?;
         Recurrence::Monthly { days, times: need_times("month")? }
     } else {
@@ -156,7 +165,9 @@ impl Fields {
     fn draft(&self, old: Option<&Schedule>) -> anyhow::Result<Draft> {
         let instructions = match (&self.instructions, &self.instructions_file) {
             (Some(t), _) => Some(t.clone()),
-            (None, Some(f)) => Some(std::fs::read_to_string(f).map_err(|e| anyhow::anyhow!("could not read {}: {e}", f.display()))?),
+            (None, Some(f)) => {
+                Some(std::fs::read_to_string(f).map_err(|e| anyhow::anyhow!("could not read {}: {e}", f.display()))?)
+            }
             (None, None) => None,
         };
         let when = match &self.every {
@@ -166,8 +177,12 @@ impl Fields {
                 let Some(old) = old else { anyhow::bail!("--at needs --every") };
                 Some(match &old.when {
                     Recurrence::Daily { .. } => Recurrence::Daily { times: self.at.clone() },
-                    Recurrence::Weekly { days, .. } => Recurrence::Weekly { days: days.clone(), times: self.at.clone() },
-                    Recurrence::Monthly { days, .. } => Recurrence::Monthly { days: days.clone(), times: self.at.clone() },
+                    Recurrence::Weekly { days, .. } => {
+                        Recurrence::Weekly { days: days.clone(), times: self.at.clone() }
+                    }
+                    Recurrence::Monthly { days, .. } => {
+                        Recurrence::Monthly { days: days.clone(), times: self.at.clone() }
+                    }
                     Recurrence::Hourly { .. } => parse_when("hour", &self.at)?,
                     Recurrence::Interval { .. } => anyhow::bail!("it runs at an interval; give --every to change that"),
                 })
@@ -283,7 +298,9 @@ pub fn run(cmd: &ScheduleCmd, registry: impl FnOnce() -> BaseRegistry) -> anyhow
                 println!("{:<24} {:<32} {:<26} {}", s.name, s.when.describe(), next, last_status(s));
             }
             if !all.schedules.is_empty() && all.live_runners().is_empty() {
-                println!("\nNothing is running schedules now: open the app, `leeway serve`, or `leeway scheduler install`.");
+                println!(
+                    "\nNothing is running schedules now: open the app, `leeway serve`, or `leeway scheduler install`."
+                );
             }
         }
         ScheduleCmd::Show { schedule } => print_schedule(Schedules::load(&path)?.find(schedule)?, 10),
@@ -320,7 +337,8 @@ pub fn run(cmd: &ScheduleCmd, registry: impl FnOnce() -> BaseRegistry) -> anyhow
         }
         ScheduleCmd::Pause { schedule } | ScheduleCmd::Resume { schedule } => {
             let pause = matches!(cmd, ScheduleCmd::Pause { .. });
-            let s = Schedules::update(&path, |all| all.edit(schedule, Draft { paused: Some(pause), ..Draft::default() }))?;
+            let s =
+                Schedules::update(&path, |all| all.edit(schedule, Draft { paused: Some(pause), ..Draft::default() }))?;
             match (pause, s.next_run) {
                 (true, _) => println!("Paused {}.", s.name),
                 (false, Some(n)) => println!("Resumed {}: its next run is {}.", s.name, local_label(n, &s.tz())),
@@ -399,7 +417,10 @@ pub fn launch_agent(exe: &Path, log: &Path) -> String {
 }
 
 fn sh(program: &str, args: &[&str]) -> anyhow::Result<()> {
-    let out = std::process::Command::new(program).args(args).output().map_err(|e| anyhow::anyhow!("could not run {program}: {e}"))?;
+    let out = std::process::Command::new(program)
+        .args(args)
+        .output()
+        .map_err(|e| anyhow::anyhow!("could not run {program}: {e}"))?;
     if !out.status.success() {
         anyhow::bail!("{program} {} failed: {}", args.join(" "), String::from_utf8_lossy(&out.stderr).trim());
     }
@@ -419,7 +440,8 @@ fn show_notifications_without_window() {
         if !path.exists() {
             continue;
         }
-        let prefs = leeway_app::settings::DesktopSettings::load(&leeway_core::config::home()).notifications.normalized();
+        let prefs =
+            leeway_app::settings::DesktopSettings::load(&leeway_core::config::home()).notifications.normalized();
         let now = leeway_core::util::now();
         let due = match Store::update(&path, |s| Ok(s.take_due_without_window(&prefs, now))) {
             Ok(due) => due,
@@ -460,11 +482,17 @@ pub fn scheduler_cmd(cmd: &SchedulerCmd, registry: impl FnOnce() -> BaseRegistry
                 println!("Running schedules: {what} (process {})", r.pid);
             }
             let installed = if cfg!(windows) {
-                std::process::Command::new("schtasks").args(["/Query", "/TN", "Leeway scheduler"]).output().is_ok_and(|o| o.status.success())
+                std::process::Command::new("schtasks")
+                    .args(["/Query", "/TN", "Leeway scheduler"])
+                    .output()
+                    .is_ok_and(|o| o.status.success())
             } else {
                 service_file().is_some_and(|f| f.exists())
             };
-            println!("Login service: {}", if installed { "installed" } else { "not installed (`leeway scheduler install`)" });
+            println!(
+                "Login service: {}",
+                if installed { "installed" } else { "not installed (`leeway scheduler install`)" }
+            );
             let on = all.schedules.iter().filter(|s| !s.paused).count();
             println!("Schedules: {} ({} paused)", all.schedules.len(), all.schedules.len() - on);
         }
@@ -472,7 +500,10 @@ pub fn scheduler_cmd(cmd: &SchedulerCmd, registry: impl FnOnce() -> BaseRegistry
             let exe = std::env::current_exe()?;
             if cfg!(windows) {
                 let tr = format!("\"{}\" scheduler run", exe.display());
-                sh("schtasks", &["/Create", "/TN", "Leeway scheduler", "/TR", &tr, "/SC", "ONLOGON", "/RL", "LIMITED", "/F"])?;
+                sh(
+                    "schtasks",
+                    &["/Create", "/TN", "Leeway scheduler", "/TR", &tr, "/SC", "ONLOGON", "/RL", "LIMITED", "/F"],
+                )?;
                 let _ = sh("schtasks", &["/Run", "/TN", "Leeway scheduler"]);
                 println!("Installed: Windows starts `leeway scheduler run` when you sign in, and it is running now.");
             } else if cfg!(target_os = "macos") {
@@ -482,7 +513,10 @@ pub fn scheduler_cmd(cmd: &SchedulerCmd, registry: impl FnOnce() -> BaseRegistry
                 std::fs::write(&file, launch_agent(&exe, &log))?;
                 let _ = sh("launchctl", &["unload", &file.display().to_string()]);
                 sh("launchctl", &["load", "-w", &file.display().to_string()])?;
-                println!("Installed {}: macOS starts `leeway scheduler run` at login, and it is running now.", file.display());
+                println!(
+                    "Installed {}: macOS starts `leeway scheduler run` at login, and it is running now.",
+                    file.display()
+                );
                 println!("Its log is {}.", log.display());
             } else {
                 let file = service_file().ok_or_else(|| anyhow::anyhow!("HOME is not set"))?;
@@ -490,7 +524,10 @@ pub fn scheduler_cmd(cmd: &SchedulerCmd, registry: impl FnOnce() -> BaseRegistry
                 std::fs::write(&file, systemd_unit(&exe))?;
                 sh("systemctl", &["--user", "daemon-reload"])?;
                 sh("systemctl", &["--user", "enable", "--now", &format!("{SERVICE}.service")])?;
-                println!("Installed {}: systemd starts `leeway scheduler run` when you log in, and it is running now.", file.display());
+                println!(
+                    "Installed {}: systemd starts `leeway scheduler run` when you log in, and it is running now.",
+                    file.display()
+                );
                 println!("To keep it running while you're logged out: loginctl enable-linger");
             }
             println!("If you move or update the leeway program, run `leeway scheduler install` again.");
@@ -530,17 +567,23 @@ mod tests {
         assert!(matches!(parse_when("2h", &[]).unwrap(), Recurrence::Interval { minutes: 120, .. }));
         assert!(parse_when("2m", &[]).is_err(), "too often");
         assert!(parse_when("1h", &at(&["09:00"])).is_err());
-        assert_eq!(parse_when("day", &at(&["18:00", "9:00"])).unwrap(), Recurrence::Daily { times: at(&["09:00", "18:00"]) });
         assert_eq!(
-            parse_when("weekdays", &at(&["09:30"])).unwrap().describe(),
-            "weekdays at 09:30"
+            parse_when("day", &at(&["18:00", "9:00"])).unwrap(),
+            Recurrence::Daily { times: at(&["09:00", "18:00"]) }
         );
+        assert_eq!(parse_when("weekdays", &at(&["09:30"])).unwrap().describe(), "weekdays at 09:30");
         assert_eq!(
             parse_when("fri,mon", &at(&["09:00"])).unwrap(),
             Recurrence::Weekly { days: at(&["mon", "fri"]), times: at(&["09:00"]) }
         );
-        assert_eq!(parse_when("month:15", &at(&["08:00"])).unwrap(), Recurrence::Monthly { days: vec![15], times: at(&["08:00"]) });
-        assert_eq!(parse_when("month:15,1", &at(&["08:00"])).unwrap(), Recurrence::Monthly { days: vec![1, 15], times: at(&["08:00"]) });
+        assert_eq!(
+            parse_when("month:15", &at(&["08:00"])).unwrap(),
+            Recurrence::Monthly { days: vec![15], times: at(&["08:00"]) }
+        );
+        assert_eq!(
+            parse_when("month:15,1", &at(&["08:00"])).unwrap(),
+            Recurrence::Monthly { days: vec![1, 15], times: at(&["08:00"]) }
+        );
         assert_eq!(parse_when("hour", &at(&[":15"])).unwrap(), Recurrence::Hourly { minute: 15 });
         assert_eq!(parse_when("hourly", &[]).unwrap(), Recurrence::Hourly { minute: 0 });
         assert!(parse_when("hour", &at(&[":75"])).is_err());

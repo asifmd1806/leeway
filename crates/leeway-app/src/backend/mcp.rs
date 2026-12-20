@@ -34,7 +34,12 @@ impl Backend {
     /// `remove {project, name}`, `retry {project, name}`, `login {project, name}` and `logout {project, name}`.
     pub fn project_mcp(&self, action: &str, args: Value) -> Res<Value> {
         let s = |k: &str| -> Res<String> {
-            args.get(k).and_then(Value::as_str).map(str::trim).filter(|v| !v.is_empty()).map(str::to_string).ok_or_else(|| format!("{action} needs {k}"))
+            args.get(k)
+                .and_then(Value::as_str)
+                .map(str::trim)
+                .filter(|v| !v.is_empty())
+                .map(str::to_string)
+                .ok_or_else(|| format!("{action} needs {k}"))
         };
         let pid = s("project")?;
         match action {

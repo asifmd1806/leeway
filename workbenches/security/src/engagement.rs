@@ -191,7 +191,11 @@ impl Engagement {
             out.push(String::new());
             out.push(format!(
                 "Contacts: {}",
-                self.contacts.iter().map(|c| if c.role.is_empty() { c.name.clone() } else { format!("{} ({})", c.name, c.role) }).collect::<Vec<_>>().join("; ")
+                self.contacts
+                    .iter()
+                    .map(|c| if c.role.is_empty() { c.name.clone() } else { format!("{} ({})", c.name, c.role) })
+                    .collect::<Vec<_>>()
+                    .join("; ")
             ));
         }
         if !self.authorisation.is_empty() {
@@ -206,7 +210,8 @@ pub fn targets_text(e: &Engagement) -> String {
     if e.targets.is_empty() {
         return "Targets: none listed yet, so nothing is in scope.".into();
     }
-    let mut out = vec![format!("Targets ({} in scope, {} out of scope):", e.in_scope().count(), e.out_of_scope().count())];
+    let mut out =
+        vec![format!("Targets ({} in scope, {} out of scope):", e.in_scope().count(), e.out_of_scope().count())];
     for t in &e.targets {
         let mut l = format!("- {} · {} · {}", t.value, t.kind, if t.in_scope { "in scope" } else { "OUT OF SCOPE" });
         if !t.notes.is_empty() {
@@ -265,7 +270,8 @@ pub fn save(home: &Path, project: &str, e: Engagement, version: Option<u64>) -> 
 fn write_atomic(path: &Path, bytes: &[u8]) -> Result<(), String> {
     let parent = path.parent().ok_or("no folder")?;
     std::fs::create_dir_all(parent).map_err(|e| format!("can't make {}: {e}", parent.display()))?;
-    let tmp = parent.join(format!(".{}.{}.tmp", path.file_name().unwrap_or_default().to_string_lossy(), std::process::id()));
+    let tmp =
+        parent.join(format!(".{}.{}.tmp", path.file_name().unwrap_or_default().to_string_lossy(), std::process::id()));
     std::fs::write(&tmp, bytes).map_err(|e| format!("can't write {}: {e}", tmp.display()))?;
     std::fs::rename(&tmp, path).map_err(|e| format!("can't write {}: {e}", path.display()))
 }
@@ -282,7 +288,12 @@ mod tests {
     fn saves_and_loads_with_versions() {
         let home = tempfile::tempdir().unwrap();
         assert!(load(home.path(), "p1").unwrap().is_empty());
-        let e = Engagement { name: " Northwind ".into(), targets: vec![target(" app.example.com ", "WEB", true), target("", "web", true)], allowed: vec!["".into(), "Test accounts only".into()], ..Default::default() };
+        let e = Engagement {
+            name: " Northwind ".into(),
+            targets: vec![target(" app.example.com ", "WEB", true), target("", "web", true)],
+            allowed: vec!["".into(), "Test accounts only".into()],
+            ..Default::default()
+        };
         let saved = save(home.path(), "p1", e, Some(0)).unwrap();
         assert_eq!(saved.version, 1);
         assert_eq!(saved.name, "Northwind");

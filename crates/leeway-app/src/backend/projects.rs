@@ -43,11 +43,19 @@ impl Backend {
                         project: p,
                     };
                 }
-                let mine: Vec<_> =
-                    sessions.iter().filter(|(_, m)| m.project.as_ref() == Some(&p.id) && m.thread_of.is_none()).collect();
+                let mine: Vec<_> = sessions
+                    .iter()
+                    .filter(|(_, m)| m.project.as_ref() == Some(&p.id) && m.thread_of.is_none())
+                    .collect();
                 let archived = mine.iter().filter(|(_, m)| store.is_archived(&m.session_id)).count();
                 let newest = mine.iter().map(|(_, m)| m.updated).fold(p.updated, f64::max);
-                ProjectRow { chats: mine.len() - archived, archived_chats: archived, last_active: newest, offline: false, project: p }
+                ProjectRow {
+                    chats: mine.len() - archived,
+                    archived_chats: archived,
+                    last_active: newest,
+                    offline: false,
+                    project: p,
+                }
             })
             .collect()
     }
@@ -57,7 +65,10 @@ impl Backend {
         let store = Projects::load(&project::default_path()).map_err(err)?;
         let mut rows = self.rows(&store, store.projects.clone());
         rows.sort_by(|a, b| {
-            b.project.pinned.cmp(&a.project.pinned).then(b.last_active.partial_cmp(&a.last_active).unwrap_or(std::cmp::Ordering::Equal))
+            b.project
+                .pinned
+                .cmp(&a.project.pinned)
+                .then(b.last_active.partial_cmp(&a.last_active).unwrap_or(std::cmp::Ordering::Equal))
         });
         Ok(rows)
     }
@@ -113,7 +124,9 @@ impl Backend {
                 && r["kind"].as_str().unwrap_or("project") == "project"
         });
         Ok(match theirs {
-            Some(r) => json!({"there": {"name": r["name"], "description": r.get("description").cloned().unwrap_or(json!("")), "workbench": r["workbench"]}}),
+            Some(r) => {
+                json!({"there": {"name": r["name"], "description": r.get("description").cloned().unwrap_or(json!("")), "workbench": r["workbench"]}})
+            }
             None => Value::Null,
         })
     }

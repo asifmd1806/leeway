@@ -68,11 +68,8 @@ impl Backend {
         if let Err(e) = relay.call("update_bot", host_copy(p, &b, &theirs, &roster(&p.id)), WAIT) {
             tracing::warn!(target: "hosts", "{key}: {}: {e}", p.name);
         }
-        let sid = relay
-            .call("bot_chat", json!({ "id": theirs }), WAIT)?
-            .as_str()
-            .ok_or("the host gave no chat")?
-            .to_string();
+        let sid =
+            relay.call("bot_chat", json!({ "id": theirs }), WAIT)?.as_str().ok_or("the host gave no chat")?.to_string();
         self.on_host.note_session(&sid, &key);
         if b.chat.as_deref() != Some(sid.as_str()) {
             b.chat = Some(sid.clone());

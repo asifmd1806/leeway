@@ -21,7 +21,10 @@ fn bots_are_projects_of_kind_bot() {
     let registry: BaseRegistry = Arc::new(move |config, cwd, _| {
         let mut r = Registry::core(config, cwd);
         let m = model.clone();
-        r.add_provider("scripted", Arc::new(move |_: &leeway_core::Config| Ok(Box::new(m.clone()) as Box<dyn Provider>)));
+        r.add_provider(
+            "scripted",
+            Arc::new(move |_: &leeway_core::Config| Ok(Box::new(m.clone()) as Box<dyn Provider>)),
+        );
         Ok(r)
     });
     let sink: Sink = Arc::new(|_: Value| {});
@@ -51,7 +54,8 @@ fn bots_are_projects_of_kind_bot() {
     assert_eq!(call("bot_chat", json!({"id": "Scout"})).unwrap(), chat.as_str());
     for _ in 0..200 {
         if !call("running_sessions", json!({})).unwrap().as_array().unwrap().iter().any(|v| v == chat.as_str()) {
-            let t = std::fs::read_to_string(home.join("sessions").join(&chat).join("transcript.json")).unwrap_or_default();
+            let t =
+                std::fs::read_to_string(home.join("sessions").join(&chat).join("transcript.json")).unwrap_or_default();
             if t.contains("Hello.") {
                 break;
             }
@@ -61,20 +65,26 @@ fn bots_are_projects_of_kind_bot() {
     let shown = call("resume_session", json!({"id": chat})).unwrap();
     assert_eq!(shown["title"], "Scout");
     assert_eq!(shown["project"], id.as_str());
-    let kinds: Vec<&str> = shown["history"].as_array().unwrap().iter().map(|e| e["kind"].as_str().unwrap_or("")).collect();
+    let kinds: Vec<&str> =
+        shown["history"].as_array().unwrap().iter().map(|e| e["kind"].as_str().unwrap_or("")).collect();
     assert!(!kinds.contains(&"user"), "{kinds:?}");
     assert!(shown["history"].as_array().unwrap().iter().any(|e| e["kind"] == "assistant" && e["text"] == "Hello."));
 
     // A bot on an SSH host is made only while the host is connected (see host_bots.rs); names are shared with projects.
-    assert!(call("create_bot", json!({"name": "Far", "purpose": "p", "workdir": {"kind": "ssh", "host": "box", "path": "/srv"}}))
-        .unwrap_err()
-        .contains("isn't connected"));
+    assert!(call(
+        "create_bot",
+        json!({"name": "Far", "purpose": "p", "workdir": {"kind": "ssh", "host": "box", "path": "/srv"}})
+    )
+    .unwrap_err()
+    .contains("isn't connected"));
     assert_eq!(call("list_bots", json!({})).unwrap().as_array().unwrap().len(), 1);
     let work = tmp.path().join("work");
     std::fs::create_dir_all(&work).unwrap();
     call("create_project", json!({"name": "Billing", "workdir": {"kind": "local", "path": work}})).unwrap();
     assert!(call("create_bot", json!({"name": "billing", "purpose": "p"})).unwrap_err().contains("already a project"));
-    assert!(call("create_project", json!({"name": "SCOUT", "workdir": {"kind": "local", "path": work}})).unwrap_err().contains("already a bot"));
+    assert!(call("create_project", json!({"name": "SCOUT", "workdir": {"kind": "local", "path": work}}))
+        .unwrap_err()
+        .contains("already a bot"));
 
     // list_bots has only bots; list_projects marks the bot so the window can keep it off the projects list.
     let bots = call("list_bots", json!({})).unwrap();
@@ -82,7 +92,8 @@ fn bots_are_projects_of_kind_bot() {
     assert_eq!(bots[0]["name"], "Scout");
     assert_eq!(bots[0]["chat"], chat.as_str());
     let projects = call("list_projects", json!({})).unwrap();
-    let kinds: Vec<_> = projects.as_array().unwrap().iter().map(|p| p["kind"].as_str().unwrap_or("project").to_string()).collect();
+    let kinds: Vec<_> =
+        projects.as_array().unwrap().iter().map(|p| p["kind"].as_str().unwrap_or("project").to_string()).collect();
     assert_eq!(kinds.len(), 2);
     assert!(kinds.contains(&"bot".to_string()) && kinds.contains(&"project".to_string()));
     assert_eq!(call("get_bot", json!({"id": "scout"})).unwrap()["id"], id.as_str());
@@ -113,10 +124,15 @@ fn bots_are_projects_of_kind_bot() {
     assert!(edited["model"].is_null());
     assert_eq!(call("new_session", json!({"project": id})).unwrap()["permission"], "bypass");
     assert!(call("update_bot", json!({"id": id, "purpose": " "})).is_err());
-    assert!(call("update_bot", json!({"id": id, "picture": {"kind": "image", "data": "data:text/html;base64,x"}})).is_err());
+    assert!(
+        call("update_bot", json!({"id": id, "picture": {"kind": "image", "data": "data:text/html;base64,x"}})).is_err()
+    );
     assert!(call("update_bot", json!({"id": id, "name": "Billing"})).unwrap_err().contains("already"));
     let back = call("update_bot", json!({"id": id, "name": "Scout", "paused": false, "model": "scripted/m"})).unwrap();
-    assert_eq!((back["name"].as_str(), back["paused"].as_bool(), back["model"].as_str()), (Some("Scout"), Some(false), Some("scripted/m")));
+    assert_eq!(
+        (back["name"].as_str(), back["paused"].as_bool(), back["model"].as_str()),
+        (Some("Scout"), Some(false), Some("scripted/m"))
+    );
     assert_eq!(back["purpose"], "Watches launches.");
     // Its own voice model, and back to the one in Settings > Voice.
     assert!(back["voice_model"].is_null());

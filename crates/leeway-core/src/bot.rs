@@ -144,7 +144,8 @@ impl Bot {
 }
 
 /// The first message of a bot's chat, sent by the app, not the person: the window shows the bot's reply only.
-pub const INTRO: &str = "[bot start] You were just made, and the person is opening your chat for the first time. Greet \
+pub const INTRO: &str =
+    "[bot start] You were just made, and the person is opening your chat for the first time. Greet \
 them in a few short lines: what you understood your job to be, two or three things they can ask you, and the one \
 question you need answered before you can start, if any. Do no other work in this turn.";
 
@@ -177,7 +178,8 @@ pub fn persona(p: &Project, store: &Projects) -> Persona {
     let here = |o: &Project| o.is_bot() && o.id != p.id && o.workdir.machine() == p.workdir.machine();
     if let Some(roster) = b.roster {
         // A host copy: the bots it can send work to are the other copies on its host.
-        let others: Vec<(String, String)> = roster.into_iter().filter(|o| o.name != p.name).map(|o| (o.name, o.purpose)).collect();
+        let others: Vec<(String, String)> =
+            roster.into_iter().filter(|o| o.name != p.name).map(|o| (o.name, o.purpose)).collect();
         let elsewhere = others
             .iter()
             .filter(|(name, _)| !store.projects.iter().any(|o| here(o) && &o.name == name))
@@ -278,7 +280,11 @@ pub fn slug(name: &str) -> String {
         }
     }
     let slug = slug.trim_end_matches('-');
-    if slug.is_empty() { "bot".into() } else { slug.into() }
+    if slug.is_empty() {
+        "bot".into()
+    } else {
+        slug.into()
+    }
 }
 
 /// The home folder a bot gets when none is picked: `~/leeway-bots/NAME`, its name in lower case with dashes.
@@ -314,7 +320,8 @@ fn checked_picture(p: Option<Picture>) -> anyhow::Result<Picture> {
         Picture::Letter { tone } if tone >= TONES => anyhow::bail!("a picture's tone is 0 to {}", TONES - 1),
         Picture::Icon { name } if !ICONS.contains(&name.as_str()) => anyhow::bail!("there's no icon called {name:?}"),
         Picture::Image { data } => {
-            let kind = ["png", "jpeg", "webp", "gif"].iter().any(|k| data.starts_with(&format!("data:image/{k};base64,")));
+            let kind =
+                ["png", "jpeg", "webp", "gif"].iter().any(|k| data.starts_with(&format!("data:image/{k};base64,")));
             if !kind {
                 anyhow::bail!("a picture is a PNG, JPEG, WebP or GIF image");
             }
@@ -429,7 +436,13 @@ pub fn create(store: &mut Projects, draft: BotDraft) -> anyhow::Result<(Project,
         }
         std::fs::create_dir_all(&path).map_err(|e| anyhow::anyhow!("can't make {}: {e}", path.display()))?;
     }
-    let mut p = store.create(Draft { name: draft.name, kind: Kind::Bot, workdir: Some(workdir), workbench: draft.workbench, ..Draft::default() })?;
+    let mut p = store.create(Draft {
+        name: draft.name,
+        kind: Kind::Bot,
+        workdir: Some(workdir),
+        workbench: draft.workbench,
+        ..Draft::default()
+    })?;
     if let Some(m) = draft.model.filter(|m| !m.trim().is_empty()) {
         match store.update(&p.id, Edit { model: Some(Some(m)), ..Edit::default() }) {
             Ok(q) => p = q,

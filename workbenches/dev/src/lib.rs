@@ -30,7 +30,11 @@ impl Workbench for Dev {
             )
             .version("0.6.0")
             .requires(&["git"])
-            .starters(&["Run the tests and fix what fails.", "Review my uncommitted changes.", "Summarise what changed on this branch."])
+            .starters(&[
+                "Run the tests and fix what fails.",
+                "Review my uncommitted changes.",
+                "Summarise what changed on this branch.",
+            ])
     }
 
     fn panels(&self) -> Vec<Panel> {
@@ -42,8 +46,6 @@ impl Workbench for Dev {
     }
 
     fn files(&self) -> Vec<(&'static str, &'static str)> {
-        vec![
-            ("INSTRUCTIONS.md", include_str!("../INSTRUCTIONS.md")),
-        ]
+        vec![("INSTRUCTIONS.md", include_str!("../INSTRUCTIONS.md"))]
     }
 }

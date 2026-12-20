@@ -162,7 +162,8 @@ impl Key {
         let nonce_bytes = unb64(env.get("nonce").and_then(Value::as_str).unwrap_or(""))?;
         let mut data = unb64(env.get("data").and_then(Value::as_str).unwrap_or(""))?;
         let key = LessSafeKey::new(UnboundKey::new(&AES_256_GCM, &self.0).map_err(|_| "bad key")?);
-        let nonce = Nonce::try_assume_unique_for_key(&nonce_bytes).map_err(|_| format!("{} is damaged", path.display()))?;
+        let nonce =
+            Nonce::try_assume_unique_for_key(&nonce_bytes).map_err(|_| format!("{} is damaged", path.display()))?;
         let plain = key
             .open_in_place(nonce, Aad::from(AAD), &mut data)
             .map_err(|_| format!("{} is damaged or was changed outside Leeway", path.display()))?;
@@ -248,7 +249,9 @@ impl Vault {
 
     fn meta(&self) -> Result<Option<Meta>, String> {
         match std::fs::read_to_string(self.meta_path()) {
-            Ok(t) => serde_json::from_str(&t).map(Some).map_err(|e| format!("{} is unreadable: {e}", self.meta_path().display())),
+            Ok(t) => serde_json::from_str(&t)
+                .map(Some)
+                .map_err(|e| format!("{} is unreadable: {e}", self.meta_path().display())),
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
             Err(e) => Err(format!("could not read {}: {e}", self.meta_path().display())),
         }
@@ -260,7 +263,9 @@ impl Vault {
 
     fn env_key(&self) -> Result<Option<Key>, String> {
         match self.env("LEEWAY_VAULT_KEY") {
-            Some(v) => Key::from_text(&v).map(Some).ok_or_else(|| "LEEWAY_VAULT_KEY must be 32 bytes, as 64 hex digits or base64".into()),
+            Some(v) => Key::from_text(&v)
+                .map(Some)
+                .ok_or_else(|| "LEEWAY_VAULT_KEY must be 32 bytes, as 64 hex digits or base64".into()),
             None => Ok(None),
         }
     }
@@ -309,11 +314,15 @@ impl Vault {
                 Key::from_text(&text).ok_or_else(|| format!("the key in {} is damaged", keychain_name()))?
             }
             Some(Mode::File) => {
-                let text = std::fs::read_to_string(self.key_file()).map_err(|e| format!("could not read {}: {e}", self.key_file().display()))?;
+                let text = std::fs::read_to_string(self.key_file())
+                    .map_err(|e| format!("could not read {}: {e}", self.key_file().display()))?;
                 Key::from_text(&text).ok_or_else(|| format!("{} is damaged", self.key_file().display()))?
             }
             Some(Mode::Passphrase) => {
-                let kdf = m.kdf.as_ref().ok_or_else(|| format!("{} has no passphrase settings", self.meta_path().display()))?;
+                let kdf = m
+                    .kdf
+                    .as_ref()
+                    .ok_or_else(|| format!("{} has no passphrase settings", self.meta_path().display()))?;
                 let k = kdf.derive(&self.passphrase(false)?)?;
                 if k.id() != m.key_id {
                     return Err("wrong passphrase for Leeway's saved keys".into());
@@ -337,9 +346,11 @@ impl Vault {
                 }
                 let k = Key::random()?;
                 let e = self.entry()?;
-                e.set_password(&k.hex()).map_err(|err| format!("could not save the key in {}: {err}", keychain_name()))?;
+                e.set_password(&k.hex())
+                    .map_err(|err| format!("could not save the key in {}: {err}", keychain_name()))?;
                 // Read it back: some keyrings accept a write they then can't return.
-                let back = e.get_password().map_err(|err| format!("{} did not keep the key: {err}", keychain_name()))?;
+                let back =
+                    e.get_password().map_err(|err| format!("{} did not keep the key: {err}", keychain_name()))?;
                 if Key::from_text(&back).as_ref() != Some(&k) {
                     return Err(format!("{} did not keep the key", keychain_name()));
                 }
@@ -508,7 +519,9 @@ impl Vault {
                         }
                     }
                 }
-                Ok(None) if !keychain && self.env("LEEWAY_VAULT_PASSPHRASE").is_none() => st.problem = Some(NO_STORE.into()),
+                Ok(None) if !keychain && self.env("LEEWAY_VAULT_PASSPHRASE").is_none() => {
+                    st.problem = Some(NO_STORE.into())
+                }
                 Ok(None) => {}
                 Err(e) => st.problem = Some(e),
             },
@@ -544,7 +557,9 @@ fn b64(b: &[u8]) -> String {
 }
 
 fn unb64(s: &str) -> Result<Vec<u8>, String> {
-    base64::engine::general_purpose::STANDARD.decode(s.trim()).map_err(|_| "damaged data in a saved keys file".to_string())
+    base64::engine::general_purpose::STANDARD
+        .decode(s.trim())
+        .map_err(|_| "damaged data in a saved keys file".to_string())
 }
 
 fn hex(b: &[u8]) -> String {

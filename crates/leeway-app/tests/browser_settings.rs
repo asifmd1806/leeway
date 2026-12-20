@@ -25,7 +25,11 @@ fn browser_settings_live_in_config_json() {
     std::env::remove_var("LEEWAY_CHROME");
     std::env::remove_var("LEEWAY_BROWSER");
     std::fs::create_dir_all(&home).unwrap();
-    std::fs::write(home.join("config.json"), r#"{"browser": {"chrome": "download", "sites": {"mode": "block_all", "allowed": ["docs.rs"]}}}"#).unwrap();
+    std::fs::write(
+        home.join("config.json"),
+        r#"{"browser": {"chrome": "download", "sites": {"mode": "block_all", "allowed": ["docs.rs"]}}}"#,
+    )
+    .unwrap();
 
     // The window learns whether the browser is on and what this computer has (null when it has no browser).
     let b = backend();

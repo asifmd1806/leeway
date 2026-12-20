@@ -35,7 +35,9 @@ impl Backend {
         probe
             .provider_names()
             .iter()
-            .filter(|n| cfg.providers.get(n.as_str()).and_then(|v| v.get("hidden")).and_then(Value::as_bool) != Some(true))
+            .filter(|n| {
+                cfg.providers.get(n.as_str()).and_then(|v| v.get("hidden")).and_then(Value::as_bool) != Some(true)
+            })
             .filter(|n| entries.iter().any(|e| &e.name == *n) || set_up_here(probe, &keys, n, signed_in))
             .cloned()
             .collect()
@@ -132,7 +134,8 @@ impl Backend {
         }
         // Prices and sizes the provider's own list leaves out come from models.dev's catalog; offline, the cached copy.
         let _ = leeway_providers::models::refresh_models_dev(refresh);
-        let list = catalog::models(&probe, &cfg, provider, if refresh { Fetch::Always } else { Fetch::IfStale }).map_err(err)?;
+        let list = catalog::models(&probe, &cfg, provider, if refresh { Fetch::Always } else { Fetch::IfStale })
+            .map_err(err)?;
         // Chat and media models alike, each saying what it takes in and makes where it makes media.
         Ok(json!({
             "provider": list.provider,
@@ -174,12 +177,15 @@ impl Backend {
             // A built-in keeps its own API.
             entry.remove("type");
         } else {
-            let existing = cfg.providers.get(&original).and_then(|v| v.get("type")).and_then(Value::as_str).map(str::to_string);
+            let existing =
+                cfg.providers.get(&original).and_then(|v| v.get("type")).and_then(Value::as_str).map(str::to_string);
             let kind = entry.get("type").and_then(Value::as_str).map(str::to_string).or(existing);
             match kind {
                 Some(k) if ENDPOINT_KINDS.contains(&k.as_str()) => {}
                 // A media service's own API, for an endpoint that was set up for it in config.json or by Studio.
-                Some(k) if !edit.entry.contains_key("type") && leeway_providers::media::Protocol::from_id(&k).is_some() => {}
+                Some(k)
+                    if !edit.entry.contains_key("type") && leeway_providers::media::Protocol::from_id(&k).is_some() => {
+                }
                 Some(k) => return Err(format!("{k} isn't an API a new provider can speak.")),
                 None => return Err("Pick the API the endpoint speaks.".into()),
             }
@@ -280,7 +286,9 @@ impl Backend {
             }
             if let Some(h) = old.as_ref().and_then(|o| o.get("headers")).and_then(Value::as_object) {
                 let own = format!("$LEEWAY_{}_", env_part(name));
-                vars.extend(h.values().filter_map(Value::as_str).filter(|v| v.starts_with(&own)).map(|v| v[1..].to_string()));
+                vars.extend(
+                    h.values().filter_map(Value::as_str).filter(|v| v.starts_with(&own)).map(|v| v[1..].to_string()),
+                );
             }
             for v in &vars {
                 ks.set(v, "");
@@ -337,12 +345,17 @@ impl Backend {
         cfg.providers.insert(name.clone(), Value::Object(e));
         let result = (|| -> Res<Value> {
             let probe = (self.registry)(&cfg, &cwd, Use::Probe).map_err(err)?;
-            let factory = probe.provider_factory(&name).ok_or_else(|| "Pick the API the endpoint speaks.".to_string())?;
+            let factory =
+                probe.provider_factory(&name).ok_or_else(|| "Pick the API the endpoint speaks.".to_string())?;
             if !factory.meta(&name).lists_models {
-                return Ok(json!({"ok": false, "error": "This API doesn't list its models, so it can't be tested without sending a request."}));
+                return Ok(
+                    json!({"ok": false, "error": "This API doesn't list its models, so it can't be tested without sending a request."}),
+                );
             }
             Ok(match factory.list_models(&catalog::config_for(&cfg, &name)) {
-                Ok(list) => json!({"ok": true, "count": list.len(), "models": list.iter().take(8).map(|m| m.id.clone()).collect::<Vec<_>>()}),
+                Ok(list) => {
+                    json!({"ok": true, "count": list.len(), "models": list.iter().take(8).map(|m| m.id.clone()).collect::<Vec<_>>()})
+                }
                 Err(e) => json!({"ok": false, "error": e}),
             })
         })();

@@ -81,7 +81,10 @@ impl Plugin for MarketPlugin {
         }
         manifest.register(r, config)?;
         if !self.bundle.skills.is_empty() {
-            r.add_skill_source(Arc::new(BundleSkills { prefix: self.bundle.name.clone(), files: self.bundle.skills.clone() }));
+            r.add_skill_source(Arc::new(BundleSkills {
+                prefix: self.bundle.name.clone(),
+                files: self.bundle.skills.clone(),
+            }));
         }
         if self.hooks_allowed && (!self.bundle.hooks.is_empty() || !self.bundle.skipped_hooks.is_empty()) {
             r.add_hook(Arc::new(PluginHooks {

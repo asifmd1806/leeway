@@ -43,7 +43,10 @@ fn a_schedule_runs_in_a_session_that_follows_its_permission_mode() {
     let registry: BaseRegistry = Arc::new(move |config, cwd, _| {
         let mut r = Registry::core(config, cwd);
         let m = m.clone();
-        r.add_provider("scripted", Arc::new(move |_: &leeway_core::Config| Ok(Box::new(m.clone()) as Box<dyn Provider>)));
+        r.add_provider(
+            "scripted",
+            Arc::new(move |_: &leeway_core::Config| Ok(Box::new(m.clone()) as Box<dyn Provider>)),
+        );
         Ok(r)
     });
     let (tx, rx) = mpsc::channel::<Value>();
@@ -125,7 +128,11 @@ fn a_schedule_runs_in_a_session_that_follows_its_permission_mode() {
     // The declined command didn't run; the allowed one did; the model was told about the one it declined.
     assert!(work.join("keep.txt").exists());
     assert!(work.join("made.txt").exists());
-    let told = model.requests().iter().flatten().any(|i| matches!(i, Item::ToolResult { output, .. } if output.contains("the person declined")));
+    let told = model
+        .requests()
+        .iter()
+        .flatten()
+        .any(|i| matches!(i, Item::ToolResult { output, .. } if output.contains("the person declined")));
     assert!(told);
     // The run started with a line on what it is, then the instructions.
     let first = model.requests()[0].iter().find_map(|i| match i {
@@ -157,5 +164,11 @@ fn a_schedule_runs_in_a_session_that_follows_its_permission_mode() {
     // Delete: its sessions stay.
     s("remove", json!({"key": id})).unwrap();
     assert!(s("list", json!({})).unwrap()["schedules"].as_array().unwrap().is_empty());
-    assert!(b.call("list_sessions", json!({"limit": 50})).unwrap().as_array().unwrap().iter().any(|r| r["id"] == session.as_str()));
+    assert!(b
+        .call("list_sessions", json!({"limit": 50}))
+        .unwrap()
+        .as_array()
+        .unwrap()
+        .iter()
+        .any(|r| r["id"] == session.as_str()));
 }

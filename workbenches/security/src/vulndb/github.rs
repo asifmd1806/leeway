@@ -29,13 +29,18 @@ const MAX_PAGES: usize = 2000;
 
 /// Where the advisories are read from. Tests point it at their own server.
 pub fn url() -> String {
-    std::env::var("LEEWAY_GITHUB_ADVISORIES_URL").ok().filter(|u| !u.trim().is_empty()).unwrap_or_else(|| "https://api.github.com/advisories".into())
+    std::env::var("LEEWAY_GITHUB_ADVISORIES_URL")
+        .ok()
+        .filter(|u| !u.trim().is_empty())
+        .unwrap_or_else(|| "https://api.github.com/advisories".into())
 }
 
 /// Whether `s` is a GHSA id (`GHSA-xxxx-xxxx-xxxx`), in any case.
 pub fn is_ghsa(s: &str) -> bool {
     let p: Vec<&str> = s.split('-').collect();
-    p.len() == 4 && p[0].eq_ignore_ascii_case("GHSA") && p[1..].iter().all(|x| x.len() == 4 && x.bytes().all(|b| b.is_ascii_alphanumeric()))
+    p.len() == 4
+        && p[0].eq_ignore_ascii_case("GHSA")
+        && p[1..].iter().all(|x| x.len() == 4 && x.bytes().all(|b| b.is_ascii_alphanumeric()))
 }
 
 /// A GHSA id the way GitHub writes it: `GHSA-` and the rest in lower case.
@@ -183,7 +188,10 @@ fn range(ecosystem: &str, name: &str, text: &str, fixed: &str) -> Affected {
     let mut a = Affected { vendor, product, ecosystem: ecosystem.to_string(), ..Default::default() };
     let mut understood = true;
     for part in text.split(',').map(str::trim).filter(|p| !p.is_empty()) {
-        let (op, v) = [">=", "<=", ">", "<", "="].iter().find_map(|op| part.strip_prefix(op).map(|v| (*op, v.trim()))).unwrap_or(("=", part));
+        let (op, v) = [">=", "<=", ">", "<", "="]
+            .iter()
+            .find_map(|op| part.strip_prefix(op).map(|v| (*op, v.trim())))
+            .unwrap_or(("=", part));
         if v.is_empty() || v.contains(char::is_whitespace) {
             understood = false;
             continue;
@@ -229,9 +237,14 @@ impl Advisory {
             s if SEVERITIES.contains(&s) => s.to_string(),
             _ => String::new(),
         };
-        let scored = |c: &Option<Cvss>| c.as_ref().and_then(|c| c.score.filter(|s| *s > 0.0 && *s <= 10.0).map(|s| (s, c.vector_string.clone().unwrap_or_default())));
+        let scored = |c: &Option<Cvss>| {
+            c.as_ref().and_then(|c| {
+                c.score.filter(|s| *s > 0.0 && *s <= 10.0).map(|s| (s, c.vector_string.clone().unwrap_or_default()))
+            })
+        };
         let sev = self.cvss_severities.unwrap_or_default();
-        let (cvss, vector) = match scored(&sev.cvss_v3).or_else(|| scored(&sev.cvss_v4)).or_else(|| scored(&self.cvss)) {
+        let (cvss, vector) = match scored(&sev.cvss_v3).or_else(|| scored(&sev.cvss_v4)).or_else(|| scored(&self.cvss))
+        {
             Some((s, v)) => (Some(s), v),
             None => (None, String::new()),
         };
@@ -259,8 +272,14 @@ impl Advisory {
             if references.len() >= MAX_REFS {
                 break;
             }
-            let web = (r.starts_with("https://") || r.starts_with("http://")) && r.len() <= 500 && !r.contains(char::is_whitespace);
-            if web && !r.contains("nvd.nist.gov/") && !r.starts_with("https://github.com/advisories/") && !references.iter().any(|l| l.url == r) {
+            let web = (r.starts_with("https://") || r.starts_with("http://"))
+                && r.len() <= 500
+                && !r.contains(char::is_whitespace);
+            if web
+                && !r.contains("nvd.nist.gov/")
+                && !r.starts_with("https://github.com/advisories/")
+                && !references.iter().any(|l| l.url == r)
+            {
                 references.push(Link { url: r, kind: String::new() });
             }
         }
@@ -291,7 +310,8 @@ type Entry = (String, Option<Vuln>);
 
 /// The advisories in one of GitHub's pages, and the latest `updated_at` among them.
 fn read_page(body: &str) -> Result<(Vec<Entry>, String), String> {
-    let list: Vec<Advisory> = serde_json::from_str(body).map_err(|e| format!("GitHub's advisories aren't the JSON they should be: {e}"))?;
+    let list: Vec<Advisory> =
+        serde_json::from_str(body).map_err(|e| format!("GitHub's advisories aren't the JSON they should be: {e}"))?;
     let latest = list.iter().filter_map(|a| a.updated_at.clone()).max().unwrap_or_default();
     Ok((list.into_iter().filter_map(Advisory::into_entry).collect(), latest))
 }
@@ -313,7 +333,9 @@ fn file_of(home: &Path, id: &str) -> PathBuf {
 }
 
 fn files(home: &Path) -> Vec<PathBuf> {
-    let mut out: Vec<PathBuf> = std::fs::read_dir(gdir(home)).map(|d| d.flatten().map(|e| e.path()).filter(|p| p.extension().is_some_and(|x| x == "jsonl")).collect()).unwrap_or_default();
+    let mut out: Vec<PathBuf> = std::fs::read_dir(gdir(home))
+        .map(|d| d.flatten().map(|e| e.path()).filter(|p| p.extension().is_some_and(|x| x == "jsonl")).collect())
+        .unwrap_or_default();
     out.sort();
     out
 }
@@ -322,7 +344,12 @@ fn read_file(p: &Path, want: &dyn Fn(&str) -> bool) -> Vec<Vuln> {
     let Ok(f) = std::fs::File::open(p) else {
         return vec![];
     };
-    BufReader::new(f).lines().map_while(Result::ok).filter(|l| line_id(l).is_some_and(want)).filter_map(|l| serde_json::from_str(&l).ok()).collect()
+    BufReader::new(f)
+        .lines()
+        .map_while(Result::ok)
+        .filter(|l| line_id(l).is_some_and(want))
+        .filter_map(|l| serde_json::from_str(&l).ok())
+        .collect()
 }
 
 /// Every advisory kept, for the product index.
@@ -453,9 +480,16 @@ fn apply(home: &Path, ids: &mut BTreeMap<String, String>, batch: BTreeMap<String
     let paths: BTreeSet<PathBuf> = drop.keys().chain(add.keys()).cloned().collect();
     for p in paths {
         let gone = drop.remove(&p).unwrap_or_default();
-        let mut list: Vec<Vuln> = read_file(&p, &|_| true).into_iter().filter(|v| !v.ghsa.iter().any(|g| gone.contains(g))).collect();
+        let mut list: Vec<Vuln> =
+            read_file(&p, &|_| true).into_iter().filter(|v| !v.ghsa.iter().any(|g| gone.contains(g))).collect();
         list.extend(add.remove(&p).unwrap_or_default());
-        list.sort_by(|a, b| (year_of(&a.id), a.id.rsplit('-').next().and_then(|n| n.parse::<u64>().ok()).unwrap_or(0), &a.id).cmp(&(year_of(&b.id), b.id.rsplit('-').next().and_then(|n| n.parse::<u64>().ok()).unwrap_or(0), &b.id)));
+        list.sort_by(|a, b| {
+            (year_of(&a.id), a.id.rsplit('-').next().and_then(|n| n.parse::<u64>().ok()).unwrap_or(0), &a.id).cmp(&(
+                year_of(&b.id),
+                b.id.rsplit('-').next().and_then(|n| n.parse::<u64>().ok()).unwrap_or(0),
+                &b.id,
+            ))
+        });
         let mut bytes = vec![];
         for v in &list {
             serde_json::to_writer(&mut bytes, v).map_err(|e| e.to_string())?;
@@ -483,7 +517,9 @@ pub struct Page {
 
 /// The `rel="next"` address in a `Link` header.
 pub fn next_link(link: &str) -> Option<String> {
-    link.split(',').find(|p| p.contains("rel=\"next\"")).and_then(|p| Some(p.split_once('<')?.1.split_once('>')?.0.trim().to_string()))
+    link.split(',')
+        .find(|p| p.contains("rel=\"next\""))
+        .and_then(|p| Some(p.split_once('<')?.1.split_once('>')?.0.trim().to_string()))
 }
 
 /// The person's own GitHub sign-in, when they have one: `GITHUB_TOKEN` or `GH_TOKEN`, or what the GitHub CLI (`gh`)
@@ -508,7 +544,9 @@ pub fn token() -> Option<String> {
     loop {
         match child.try_wait() {
             Ok(Some(s)) if s.success() => break,
-            Ok(None) if std::time::Instant::now() < deadline => std::thread::sleep(std::time::Duration::from_millis(20)),
+            Ok(None) if std::time::Instant::now() < deadline => {
+                std::thread::sleep(std::time::Duration::from_millis(20))
+            }
             _ => {
                 let _ = child.kill();
                 let _ = child.wait();
@@ -537,12 +575,16 @@ pub struct Done {
 fn first_url(base: &str, since: &str, whole_days: bool) -> String {
     let mut u = format!("{base}?type=reviewed&sort=updated&direction=asc&per_page=100");
     if !since.is_empty() {
-        let since = if whole_days { since.get(..10).unwrap_or(since).to_string() } else { since.replace('Z', "+00:00") };
-        let enc: String = since.chars().map(|c| match c {
-            ':' => "%3A".to_string(),
-            '+' => "%2B".to_string(),
-            c => c.to_string(),
-        }).collect();
+        let since =
+            if whole_days { since.get(..10).unwrap_or(since).to_string() } else { since.replace('Z', "+00:00") };
+        let enc: String = since
+            .chars()
+            .map(|c| match c {
+                ':' => "%3A".to_string(),
+                '+' => "%2B".to_string(),
+                c => c.to_string(),
+            })
+            .collect();
         u.push_str(&format!("&updated=%3E%3D{enc}"));
     }
     u
@@ -563,7 +605,11 @@ pub(super) fn update(home: &Path, fetch: &dyn Fetch, step: &mut dyn FnMut(String
     let mut read = 0usize;
     let mut pages = 0usize;
     let mut complete = false;
-    let flush = |pending: &mut BTreeMap<String, Option<Vuln>>, ids: &mut BTreeMap<String, String>, latest: &str, complete: bool| -> Result<(), String> {
+    let flush = |pending: &mut BTreeMap<String, Option<Vuln>>,
+                 ids: &mut BTreeMap<String, String>,
+                 latest: &str,
+                 complete: bool|
+     -> Result<(), String> {
         if !pending.is_empty() {
             apply(home, ids, std::mem::take(pending))?;
         }
@@ -672,11 +718,17 @@ mod tests {
     #[test]
     fn ranges_read_the_way_github_writes_them() {
         let a = range("npm", "@babel/traverse", ">= 7.0.0, < 7.23.2", "7.23.2");
-        assert_eq!((a.vendor.as_str(), a.product.as_str(), a.versions(), a.fixed_in()), ("@babel", "traverse", "7.0.0 to before 7.23.2".to_string(), "7.23.2".to_string()));
+        assert_eq!(
+            (a.vendor.as_str(), a.product.as_str(), a.versions(), a.fixed_in()),
+            ("@babel", "traverse", "7.0.0 to before 7.23.2".to_string(), "7.23.2".to_string())
+        );
         assert!(a.fixed.is_empty());
         assert_eq!(a.name(), "@babel/traverse (npm)");
         let a = range("maven", "org.apache.logging.log4j:log4j-core", "<= 2.14.1", "2.15.0");
-        assert_eq!((a.vendor.as_str(), a.product.as_str(), a.fixed_in()), ("org.apache.logging.log4j", "log4j-core", "2.15.0".to_string()));
+        assert_eq!(
+            (a.vendor.as_str(), a.product.as_str(), a.fixed_in()),
+            ("org.apache.logging.log4j", "log4j-core", "2.15.0".to_string())
+        );
         assert_eq!(a.name(), "org.apache.logging.log4j:log4j-core (Maven)");
         assert!(a.covers("2.14.1") && !a.covers("2.15.0"));
         let a = range("pip", "django", "= 4.2.1", "");
@@ -710,32 +762,52 @@ mod tests {
         assert!(v.text().contains("GitHub advisories: GHSA-jpcq-cgw6-v4j6"), "{}", v.text());
         // The GHSA id finds the same entry, in any case.
         assert_eq!(get(h, "ghsa-JPCQ-cgw6-v4j6").unwrap().id, "CVE-2020-11023");
-        assert_eq!(search(h, &Query { query: "GHSA-jpcq-cgw6-v4j6".into(), ..Default::default() }).entries[0].id, "CVE-2020-11023");
+        assert_eq!(
+            search(h, &Query { query: "GHSA-jpcq-cgw6-v4j6".into(), ..Default::default() }).entries[0].id,
+            "CVE-2020-11023"
+        );
 
         // A CVE NVD's copy lacks is GitHub's entry, found by package and version.
         let f = search(h, &Query { query: "log4j-core 2.14.1".into(), ..Default::default() });
         assert_eq!(f.entries.len(), 1);
         let l = &f.entries[0];
-        assert_eq!((l.id.as_str(), l.source.as_str(), l.severity.as_str(), l.cvss), ("CVE-2021-44228", "github", "critical", Some(10.0)));
+        assert_eq!(
+            (l.id.as_str(), l.source.as_str(), l.severity.as_str(), l.cvss),
+            ("CVE-2021-44228", "github", "critical", Some(10.0))
+        );
         assert_eq!(l.headline(), "Remote code injection in Log4j");
         assert!(search(h, &Query { query: "log4j-core 2.15.0".into(), ..Default::default() }).entries.is_empty());
 
         // One with no CVE stands under its GHSA id; its description keeps no code.
         let e = get(h, "GHSA-aaaa-bbbb-cccc").unwrap();
         assert_eq!((e.severity.as_str(), e.fixed()), ("high", vec!["2.1.0".to_string()]));
-        assert_eq!(search(h, &Query { query: "examplepkg 2.0".into(), ..Default::default() }).entries[0].id, "GHSA-aaaa-bbbb-cccc");
+        assert_eq!(
+            search(h, &Query { query: "examplepkg 2.0".into(), ..Default::default() }).entries[0].id,
+            "GHSA-aaaa-bbbb-cccc"
+        );
         assert!(!get(h, "CVE-2020-11023").unwrap().summary.contains("appendTo"));
         assert!(get(h, "GHSA-wwww-xxxx-yyyy").is_err());
 
         // An SBOM's component matches in its own registry only.
-        let ask = |purl: &str| ("org.apache.logging.log4j".to_string(), "log4j-core".to_string(), "2.14.1".to_string(), purl.to_string());
-        let found = for_components(h, &[ask("pkg:maven/org.apache.logging.log4j/log4j-core@2.14.1"), ask("pkg:npm/log4j-core@2.14.1"), ask("")]);
+        let ask = |purl: &str| {
+            ("org.apache.logging.log4j".to_string(), "log4j-core".to_string(), "2.14.1".to_string(), purl.to_string())
+        };
+        let found = for_components(
+            h,
+            &[ask("pkg:maven/org.apache.logging.log4j/log4j-core@2.14.1"), ask("pkg:npm/log4j-core@2.14.1"), ask("")],
+        );
         assert_eq!(found.iter().map(Vec::len).collect::<Vec<_>>(), [1, 0, 1]);
         let jq = for_components(h, &[(String::new(), "jquery".into(), "3.4.1".into(), "pkg:npm/jquery@3.4.1".into())]);
         assert!(jq[0].iter().any(|v| v.id == "CVE-2020-11023"));
 
         // A change by hand to GitHub's entry outlives the next reading.
-        write(h, Change { id: "CVE-2021-44228".into(), notes: "Seen on the billing service.".into(), ..Default::default() }, YOU, false).unwrap();
+        write(
+            h,
+            Change { id: "CVE-2021-44228".into(), notes: "Seen on the billing service.".into(), ..Default::default() },
+            YOU,
+            false,
+        )
+        .unwrap();
         fill(h, &[PAGE]).unwrap();
         assert_eq!(get(h, "CVE-2021-44228").unwrap().notes, "Seen on the billing service.");
     }
@@ -756,7 +828,11 @@ mod tests {
                 }
                 *left -= 1;
                 let all: Vec<Value> = serde_json::from_str(PAGE).unwrap();
-                let (body, next) = if url.contains("after=2") { (&all[2..], None) } else { (&all[..2], Some("http://127.0.0.1:1/advisories?after=2".to_string())) };
+                let (body, next) = if url.contains("after=2") {
+                    (&all[2..], None)
+                } else {
+                    (&all[..2], Some("http://127.0.0.1:1/advisories?after=2".to_string()))
+                };
                 Ok(Page { body: serde_json::to_string(body).unwrap(), next, ..Default::default() })
             }
         }

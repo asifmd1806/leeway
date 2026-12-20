@@ -51,7 +51,10 @@ fn default_threshold_keeps_good_matches_and_drops_unrelated_queries() {
             }
         }
     }
-    eprintln!("found {found} of {wanted} at threshold {}; {stray} unrelated queries returned a tool", settings.threshold);
+    eprintln!(
+        "found {found} of {wanted} at threshold {}; {stray} unrelated queries returned a tool",
+        settings.threshold
+    );
     assert_eq!(stray, 0, "a query no tool fits returned tools");
     assert!(found * 10 >= wanted * 7, "only {found} of {wanted} queries found their tool");
 }

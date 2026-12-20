@@ -44,8 +44,16 @@ pub enum Kind {
 }
 
 impl Kind {
-    pub const ALL: [Kind; 8] =
-        [Kind::SpeechToText, Kind::TextToSpeech, Kind::TextToImage, Kind::ImageToImage, Kind::TextToVideo, Kind::ImageToVideo, Kind::TextToSound, Kind::VideoToText];
+    pub const ALL: [Kind; 8] = [
+        Kind::SpeechToText,
+        Kind::TextToSpeech,
+        Kind::TextToImage,
+        Kind::ImageToImage,
+        Kind::TextToVideo,
+        Kind::ImageToVideo,
+        Kind::TextToSound,
+        Kind::VideoToText,
+    ];
 
     /// Its id in settings and in the agent's tools.
     pub fn id(self) -> &'static str {
@@ -157,7 +165,16 @@ pub enum Protocol {
 }
 
 impl Protocol {
-    pub const ALL: [Protocol; 8] = [Protocol::OpenAi, Protocol::Deepgram, Protocol::ElevenLabs, Protocol::Cohere, Protocol::Gemini, Protocol::Fal, Protocol::Replicate, Protocol::Runway];
+    pub const ALL: [Protocol; 8] = [
+        Protocol::OpenAi,
+        Protocol::Deepgram,
+        Protocol::ElevenLabs,
+        Protocol::Cohere,
+        Protocol::Gemini,
+        Protocol::Fal,
+        Protocol::Replicate,
+        Protocol::Runway,
+    ];
 
     pub fn id(self) -> &'static str {
         match self {
@@ -300,8 +317,22 @@ pub const KNOWN: &[Known] = &[
             (Kind::TextToSound, &["eleven_text_to_sound_v2"]),
         ],
     },
-    Known { id: "deepgram", name: "Deepgram", protocol: Protocol::Deepgram, base: None, key_env: "DEEPGRAM_API_KEY", models: &[(Kind::SpeechToText, &["nova-3", "nova-2"])] },
-    Known { id: "cohere", name: "Cohere", protocol: Protocol::Cohere, base: None, key_env: "COHERE_API_KEY", models: &[(Kind::SpeechToText, &["cohere-transcribe-2.0"])] },
+    Known {
+        id: "deepgram",
+        name: "Deepgram",
+        protocol: Protocol::Deepgram,
+        base: None,
+        key_env: "DEEPGRAM_API_KEY",
+        models: &[(Kind::SpeechToText, &["nova-3", "nova-2"])],
+    },
+    Known {
+        id: "cohere",
+        name: "Cohere",
+        protocol: Protocol::Cohere,
+        base: None,
+        key_env: "COHERE_API_KEY",
+        models: &[(Kind::SpeechToText, &["cohere-transcribe-2.0"])],
+    },
     Known {
         id: "groq",
         name: "Groq",
@@ -319,8 +350,14 @@ pub const KNOWN: &[Known] = &[
         models: &[
             (Kind::TextToImage, &["fal-ai/flux/schnell", "fal-ai/flux/dev"]),
             (Kind::ImageToImage, &["fal-ai/flux/dev/image-to-image"]),
-            (Kind::TextToVideo, &["fal-ai/kling-video/v2.5-turbo/pro/text-to-video", "fal-ai/kling-video/v3/standard/text-to-video"]),
-            (Kind::ImageToVideo, &["fal-ai/kling-video/v2.5-turbo/pro/image-to-video", "fal-ai/kling-video/v3/standard/image-to-video"]),
+            (
+                Kind::TextToVideo,
+                &["fal-ai/kling-video/v2.5-turbo/pro/text-to-video", "fal-ai/kling-video/v3/standard/text-to-video"],
+            ),
+            (
+                Kind::ImageToVideo,
+                &["fal-ai/kling-video/v2.5-turbo/pro/image-to-video", "fal-ai/kling-video/v3/standard/image-to-video"],
+            ),
             (Kind::TextToSound, &["fal-ai/stable-audio-25/text-to-audio"]),
         ],
     },
@@ -426,7 +463,9 @@ impl Endpoint {
 
     fn headers(&self) -> Vec<(&'static str, String)> {
         let mut h = vec![match self.protocol {
-            Protocol::OpenAi | Protocol::Cohere | Protocol::Replicate | Protocol::Runway => ("Authorization", format!("Bearer {}", self.key)),
+            Protocol::OpenAi | Protocol::Cohere | Protocol::Replicate | Protocol::Runway => {
+                ("Authorization", format!("Bearer {}", self.key))
+            }
             Protocol::Deepgram => ("Authorization", format!("Token {}", self.key)),
             Protocol::ElevenLabs => ("xi-api-key", self.key.clone()),
             Protocol::Gemini => ("x-goog-api-key", self.key.clone()),
@@ -457,7 +496,12 @@ impl Endpoint {
 
     fn post_form(&self, path: &str, form: Form) -> Result<Value, String> {
         let (kind, body) = form.finish();
-        json_of(self.request("POST", &self.url(path), 1800).set("Content-Type", &kind).send_bytes(&body).map_err(|e| self.failed(e))?)
+        json_of(
+            self.request("POST", &self.url(path), 1800)
+                .set("Content-Type", &kind)
+                .send_bytes(&body)
+                .map_err(|e| self.failed(e))?,
+        )
     }
 
     /// A failed request, in words: the service's own message when it gave one.
@@ -468,9 +512,17 @@ impl Endpoint {
                 let said = serde_json::from_str::<Value>(&body)
                     .ok()
                     .and_then(|v| {
-                        [&v["error"]["message"], &v["detail"]["message"], &v["detail"], &v["err_msg"], &v["message"], &v["error"], &v["failure"]]
-                            .into_iter()
-                            .find_map(|m| m.as_str().map(str::to_owned))
+                        [
+                            &v["error"]["message"],
+                            &v["detail"]["message"],
+                            &v["detail"],
+                            &v["err_msg"],
+                            &v["message"],
+                            &v["error"],
+                            &v["failure"],
+                        ]
+                        .into_iter()
+                        .find_map(|m| m.as_str().map(str::to_owned))
                     })
                     .unwrap_or_else(|| body.chars().take(200).collect());
                 let hint = if code == 401 || code == 403 { " Check its API key in Settings > Providers." } else { "" };
@@ -494,10 +546,14 @@ fn json_of(reply: ureq::Response) -> Result<Value, String> {
 
 /// How `provider` is reached for media: its protocol, address, key and headers, as its other calls reach it.
 pub fn endpoint(config: &Config, provider: &str) -> Result<Endpoint, String> {
-    let (_, f) = crate::all(config).into_iter().find(|(n, _)| n == provider).ok_or_else(|| format!("There is no provider {provider:?}."))?;
+    let (_, f) = crate::all(config)
+        .into_iter()
+        .find(|(n, _)| n == provider)
+        .ok_or_else(|| format!("There is no provider {provider:?}."))?;
     let label = if f.meta.label.is_empty() { provider.to_string() } else { f.meta.label.clone() };
     let entry = catalog::provider_entry(config, provider);
-    let protocol = Protocol::of(provider, &f.meta.kind, entry.as_ref().and_then(|e| e.media_api.as_deref())).ok_or_else(|| format!("{label} makes no media here."))?;
+    let protocol = Protocol::of(provider, &f.meta.kind, entry.as_ref().and_then(|e| e.media_api.as_deref()))
+        .ok_or_else(|| format!("{label} makes no media here."))?;
     let (c, _) = crate::reach(config, provider).ok_or_else(|| format!("There is no provider {provider:?}."))?;
     let mut base = c.api_base.clone().or_else(|| f.meta.api_base.clone()).unwrap_or_else(|| protocol.base().into());
     if protocol == Protocol::Gemini {
@@ -523,7 +579,10 @@ pub fn providers(config: &Config) -> Vec<(String, String)> {
         .filter(|(name, f)| {
             let entry = entries.iter().find(|e| &e.name == name);
             let api = entry.and_then(|e| e.media_api.as_deref());
-            Protocol::of(name, &f.meta.kind, api).is_some() && (known(name).is_some() || api.is_some() || entry.is_some_and(|e| e.models.iter().any(|m| !m.is_chat())))
+            Protocol::of(name, &f.meta.kind, api).is_some()
+                && (known(name).is_some()
+                    || api.is_some()
+                    || entry.is_some_and(|e| e.models.iter().any(|m| !m.is_chat())))
         })
         .map(|(name, f)| {
             let label = if f.meta.label.is_empty() { name.clone() } else { f.meta.label.clone() };
@@ -541,19 +600,28 @@ pub fn models(config: &Config, provider: &str, ask: bool) -> Vec<ModelInfo> {
     catalog::models_of(&f, config, provider, fetch)
         .models
         .into_iter()
-        .filter(|m| Kind::ALL.iter().any(|k| k.fits(m.input.as_deref().unwrap_or(&[]), m.output.as_deref().unwrap_or(""))))
+        .filter(|m| {
+            Kind::ALL.iter().any(|k| k.fits(m.input.as_deref().unwrap_or(&[]), m.output.as_deref().unwrap_or("")))
+        })
         .collect()
 }
 
 /// The names of `provider`'s media models that do `kind`.
 pub fn models_for(config: &Config, provider: &str, kind: Kind, ask: bool) -> Vec<String> {
-    models(config, provider, ask).into_iter().filter(|m| kind.fits(m.input.as_deref().unwrap_or(&[]), m.output.as_deref().unwrap_or(""))).map(|m| m.id).collect()
+    models(config, provider, ask)
+        .into_iter()
+        .filter(|m| kind.fits(m.input.as_deref().unwrap_or(&[]), m.output.as_deref().unwrap_or("")))
+        .map(|m| m.id)
+        .collect()
 }
 
 /// The kinds `provider` makes, from its media models.
 pub fn kinds_of(config: &Config, provider: &str) -> Vec<Kind> {
     let models = models(config, provider, false);
-    Kind::ALL.into_iter().filter(|k| models.iter().any(|m| k.fits(m.input.as_deref().unwrap_or(&[]), m.output.as_deref().unwrap_or("")))).collect()
+    Kind::ALL
+        .into_iter()
+        .filter(|k| models.iter().any(|m| k.fits(m.input.as_deref().unwrap_or(&[]), m.output.as_deref().unwrap_or(""))))
+        .collect()
 }
 
 // ---- Model lists ----
@@ -619,8 +687,11 @@ pub fn list_models(e: &Endpoint) -> Result<Vec<ModelInfo>, String> {
             let v = e.get(&e.url(if e.protocol == Protocol::Gemini { "/models?pageSize=1000" } else { "/models" }))?;
             let ids = v["data"].as_array().or(v["models"].as_array()).cloned().unwrap_or_default();
             for m in ids {
-                let id = m["id"].as_str().or(m["name"].as_str()).unwrap_or("").trim_start_matches("models/").to_string();
-                let long = m["supportedGenerationMethods"].as_array().is_some_and(|a| a.iter().any(|x| x == "predictLongRunning"));
+                let id =
+                    m["id"].as_str().or(m["name"].as_str()).unwrap_or("").trim_start_matches("models/").to_string();
+                let long = m["supportedGenerationMethods"]
+                    .as_array()
+                    .is_some_and(|a| a.iter().any(|x| x == "predictLongRunning"));
                 if long {
                     add(&mut out, &id, Kind::TextToVideo, m["displayName"].as_str());
                     add(&mut out, &id, Kind::ImageToVideo, None);
@@ -654,7 +725,8 @@ pub fn list_models(e: &Endpoint) -> Result<Vec<ModelInfo>, String> {
         }
         Protocol::Fal => {
             // The models are listed on fal's platform API, not at the address that runs them.
-            let base = if e.base == Protocol::Fal.base() { "https://api.fal.ai/v1".to_string() } else { e.base.clone() };
+            let base =
+                if e.base == Protocol::Fal.base() { "https://api.fal.ai/v1".to_string() } else { e.base.clone() };
             for (group, kind) in FAL_GROUPS {
                 let mut cursor = String::new();
                 for _ in 0..10 {
@@ -685,7 +757,8 @@ pub fn list_models(e: &Endpoint) -> Result<Vec<ModelInfo>, String> {
                         continue;
                     }
                     if let Some(m) = out.iter_mut().find(|m| m.id == id) {
-                        m.price = Some(catalog::UnitPrice { usd, per: p["unit"].as_str().unwrap_or("run").to_string() });
+                        m.price =
+                            Some(catalog::UnitPrice { usd, per: p["unit"].as_str().unwrap_or("run").to_string() });
                     }
                 }
             }
@@ -719,7 +792,8 @@ pub fn list_models(e: &Endpoint) -> Result<Vec<ModelInfo>, String> {
 }
 
 /// OpenAI's voices.
-pub const OPENAI_VOICES: [&str; 13] = ["alloy", "ash", "ballad", "cedar", "coral", "echo", "fable", "marin", "nova", "onyx", "sage", "shimmer", "verse"];
+pub const OPENAI_VOICES: [&str; 13] =
+    ["alloy", "ash", "ballad", "cedar", "coral", "echo", "fable", "marin", "nova", "onyx", "sage", "shimmer", "verse"];
 
 /// The voices `endpoint` speaks in: id and name. OpenAI's are a fixed list, ElevenLabs' are read from it, and the
 /// others answer none.
@@ -730,7 +804,13 @@ pub fn voices(endpoint: &Endpoint) -> Result<Vec<(String, String)>, String> {
             let answer = endpoint.get(&endpoint.url("/v2/voices?page_size=100"))?;
             Ok(answer["voices"]
                 .as_array()
-                .map(|all| all.iter().filter_map(|v| Some((v["voice_id"].as_str()?.to_owned(), v["name"].as_str().unwrap_or("").to_owned()))).collect())
+                .map(|all| {
+                    all.iter()
+                        .filter_map(|v| {
+                            Some((v["voice_id"].as_str()?.to_owned(), v["name"].as_str().unwrap_or("").to_owned()))
+                        })
+                        .collect()
+                })
                 .unwrap_or_default())
         }
         _ => Ok(Vec::new()),
@@ -765,7 +845,11 @@ pub fn transcribe(u: &Use, samples: &[f32], from_us: i64, language: Option<&str>
 }
 
 fn model_or<'a>(u: &'a Use, default: &'a str) -> &'a str {
-    if u.model.trim().is_empty() { default } else { u.model.trim() }
+    if u.model.trim().is_empty() {
+        default
+    } else {
+        u.model.trim()
+    }
 }
 
 /// The length of `samples` at [`HEARING_RATE`], in microseconds.
@@ -776,7 +860,11 @@ fn span_us(samples: &[f32]) -> i64 {
 /// `text` as one line from `at` for `length` microseconds; nothing when it is empty.
 fn one_line(text: &str, at: i64, length: i64) -> Vec<Word> {
     let text = text.split_whitespace().collect::<Vec<_>>().join(" ");
-    if text.is_empty() { vec![] } else { vec![Word { start_us: at, end_us: at + length, text }] }
+    if text.is_empty() {
+        vec![]
+    } else {
+        vec![Word { start_us: at, end_us: at + length, text }]
+    }
 }
 
 /// The most OpenAI hears in one request: ten minutes, under its 25 MB limit as 16 kHz WAV.
@@ -817,7 +905,13 @@ fn transcribe_deepgram(u: &Use, samples: &[f32], from_us: i64, language: Option<
         None => "&detect_language=true".into(),
     };
     let url = u.endpoint.url(&format!("/v1/listen?model={}&smart_format=true{lang}", model_or(u, "nova-3")));
-    let answer = json_of(u.endpoint.request("POST", &url, 1800).set("Content-Type", "audio/wav").send_bytes(&wav(samples, HEARING_RATE)).map_err(|e| u.endpoint.failed(e))?)?;
+    let answer = json_of(
+        u.endpoint
+            .request("POST", &url, 1800)
+            .set("Content-Type", "audio/wav")
+            .send_bytes(&wav(samples, HEARING_RATE))
+            .map_err(|e| u.endpoint.failed(e))?,
+    )?;
     let words = &answer["results"]["channels"][0]["alternatives"][0]["words"];
     Ok(words
         .as_array()
@@ -825,7 +919,11 @@ fn transcribe_deepgram(u: &Use, samples: &[f32], from_us: i64, language: Option<
             all.iter()
                 .filter_map(|w| {
                     let text = w["punctuated_word"].as_str().or_else(|| w["word"].as_str())?.trim().to_owned();
-                    (!text.is_empty()).then(|| Word { start_us: from_us + us(&w["start"]), end_us: from_us + us(&w["end"]), text })
+                    (!text.is_empty()).then(|| Word {
+                        start_us: from_us + us(&w["start"]),
+                        end_us: from_us + us(&w["end"]),
+                        text,
+                    })
                 })
                 .collect()
         })
@@ -842,7 +940,13 @@ fn transcribe_elevenlabs(u: &Use, samples: &[f32], from_us: i64, language: Optio
         form.text("language_code", l);
     }
     let answer = u.endpoint.post_form("/v1/speech-to-text", form)?;
-    let words: Vec<Value> = answer["words"].as_array().cloned().unwrap_or_default().into_iter().filter(|w| w["type"].as_str().is_none_or(|t| t == "word")).collect();
+    let words: Vec<Value> = answer["words"]
+        .as_array()
+        .cloned()
+        .unwrap_or_default()
+        .into_iter()
+        .filter(|w| w["type"].as_str().is_none_or(|t| t == "word"))
+        .collect();
     Ok(seconds_words(&Value::Array(words), from_us, "text"))
 }
 
@@ -869,7 +973,11 @@ fn seconds_words(words: &Value, at: i64, field: &str) -> Vec<Word> {
             all.iter()
                 .filter_map(|w| {
                     let text = w[field].as_str()?.trim().to_owned();
-                    (!text.is_empty()).then(|| Word { start_us: at + us(&w["start"]), end_us: at + us(&w["end"]), text })
+                    (!text.is_empty()).then(|| Word {
+                        start_us: at + us(&w["start"]),
+                        end_us: at + us(&w["end"]),
+                        text,
+                    })
                 })
                 .collect()
         })
@@ -904,7 +1012,11 @@ pub fn speak(u: &Use, text: &str, speed: f32) -> Result<Vec<f32>, String> {
             }
             _ => return Err(cant(u, Kind::TextToSpeech)),
         };
-        let reply = u.endpoint.request("POST", &u.endpoint.url(&path), 600).send_json(body).map_err(|e| u.endpoint.failed(e))?;
+        let reply = u
+            .endpoint
+            .request("POST", &u.endpoint.url(&path), 600)
+            .send_json(body)
+            .map_err(|e| u.endpoint.failed(e))?;
         let mut bytes = Vec::new();
         std::io::Read::read_to_end(&mut reply.into_reader(), &mut bytes).map_err(|e| e.to_string())?;
         samples.extend(bytes.chunks_exact(2).map(|b| f32::from(i16::from_le_bytes([b[0], b[1]])) / 32768.0));
@@ -922,7 +1034,12 @@ pub(crate) fn pieces(text: &str, most: usize) -> Vec<String> {
             cut -= 1;
         }
         let head = &rest[..cut];
-        let at = head.rfind(['.', '!', '?', '\n']).map(|i| i + 1).filter(|&i| i > most / 4).or_else(|| head.rfind(' ').filter(|&i| i > 0)).unwrap_or(cut);
+        let at = head
+            .rfind(['.', '!', '?', '\n'])
+            .map(|i| i + 1)
+            .filter(|&i| i > most / 4)
+            .or_else(|| head.rfind(' ').filter(|&i| i > 0))
+            .unwrap_or(cut);
         out.push(rest[..at].trim().to_owned());
         rest = rest[at..].trim_start();
     }
@@ -966,11 +1083,21 @@ pub fn describe(u: &Use, video: &Path, prompt: &str, cancel: &AtomicBool) -> Res
         json!({"file_data": {"mime_type": mime, "file_uri": uri}})
     };
     let ask = if prompt.trim().is_empty() { DESCRIBE } else { prompt.trim() };
-    let answer = e.post_json(&format!("/models/{model}:generateContent"), &json!({"contents": [{"parts": [part, {"text": ask}]}]}), 1800)?;
-    let text: Vec<&str> = answer["candidates"][0]["content"]["parts"].as_array().map(|p| p.iter().filter_map(|x| x["text"].as_str()).collect()).unwrap_or_default();
+    let answer = e.post_json(
+        &format!("/models/{model}:generateContent"),
+        &json!({"contents": [{"parts": [part, {"text": ask}]}]}),
+        1800,
+    )?;
+    let text: Vec<&str> = answer["candidates"][0]["content"]["parts"]
+        .as_array()
+        .map(|p| p.iter().filter_map(|x| x["text"].as_str()).collect())
+        .unwrap_or_default();
     let text = text.join("").trim().to_string();
     if text.is_empty() {
-        let why = answer["promptFeedback"]["blockReason"].as_str().or(answer["candidates"][0]["finishReason"].as_str()).unwrap_or("it answered nothing");
+        let why = answer["promptFeedback"]["blockReason"]
+            .as_str()
+            .or(answer["candidates"][0]["finishReason"].as_str())
+            .unwrap_or("it answered nothing");
         return Err(format!("{} said nothing about the video: {why}", e.name));
     }
     Ok(text)
@@ -988,7 +1115,9 @@ fn video_type(path: &Path) -> Result<&'static str, String> {
         "wmv" => "video/x-ms-wmv",
         "flv" => "video/x-flv",
         "3gp" => "video/3gpp",
-        other => return Err(format!("{} isn't a video the model takes (.{other}); use an MP4, MOV or WebM", path.display())),
+        other => {
+            return Err(format!("{} isn't a video the model takes (.{other}); use an MP4, MOV or WebM", path.display()))
+        }
     })
 }
 
@@ -1013,7 +1142,10 @@ fn gemini_upload(e: &Endpoint, path: &Path, mime: &str, cancel: &AtomicBool) -> 
         .set("X-Goog-Upload-Header-Content-Type", mime)
         .send_json(json!({"file": {"display_name": name}}))
         .map_err(|err| e.failed(err))?;
-    let to = start.header("x-goog-upload-url").map(str::to_owned).ok_or_else(|| format!("{} gave no address to upload the video to", e.name))?;
+    let to = start
+        .header("x-goog-upload-url")
+        .map(str::to_owned)
+        .ok_or_else(|| format!("{} gave no address to upload the video to", e.name))?;
     let sent = e
         .request("POST", &to, 3600)
         .set("X-Goog-Upload-Offset", "0")
@@ -1029,7 +1161,11 @@ fn gemini_upload(e: &Endpoint, path: &Path, mime: &str, cancel: &AtomicBool) -> 
         let now = e.get(&e.url(&format!("/{id}")))?;
         match now["state"].as_str().unwrap_or("ACTIVE") {
             "ACTIVE" => Ok(Some(())),
-            "FAILED" => Err(format!("{} couldn't read the video: {}", e.name, now["error"]["message"].as_str().unwrap_or("no reason given"))),
+            "FAILED" => Err(format!(
+                "{} couldn't read the video: {}",
+                e.name,
+                now["error"]["message"].as_str().unwrap_or("no reason given")
+            )),
             _ => Ok(None),
         }
     })?;
@@ -1098,7 +1234,11 @@ pub fn start(u: &Use, kind: Kind, ask: &Ask) -> Result<Started, String> {
         return Err(cant(u, kind));
     }
     if u.model.trim().is_empty() {
-        return Err(format!("no model is set for {} with {}; pick one in Settings > Studio", kind.label().to_lowercase(), u.endpoint.name));
+        return Err(format!(
+            "no model is set for {} with {}; pick one in Settings > Studio",
+            kind.label().to_lowercase(),
+            u.endpoint.name
+        ));
     }
     let started = match u.endpoint.protocol {
         Protocol::OpenAi => openai_make(u, kind, ask)?,
@@ -1123,7 +1263,13 @@ pub fn check(u: &Use, kind: Kind, h: &Handle) -> Result<Option<Vec<Made>>, Strin
             let now = e.get(&h.look)?;
             match now["status"].as_str().unwrap_or("") {
                 "completed" => vec![fetch(u, kind, &e.url(&format!("/videos/{}/content", h.id)), true)?],
-                "failed" | "cancelled" => return Err(format!("{} couldn't make it: {}", e.name, now["error"]["message"].as_str().unwrap_or("no reason given"))),
+                "failed" | "cancelled" => {
+                    return Err(format!(
+                        "{} couldn't make it: {}",
+                        e.name,
+                        now["error"]["message"].as_str().unwrap_or("no reason given")
+                    ))
+                }
                 _ => return Ok(None),
             }
         }
@@ -1138,7 +1284,9 @@ pub fn check(u: &Use, kind: Kind, h: &Handle) -> Result<Option<Vec<Made>>, Strin
             let mut urls = Vec::new();
             urls_in(&now["response"]["generateVideoResponse"]["generatedSamples"], &mut urls);
             if urls.is_empty() {
-                let why = now["response"]["generateVideoResponse"]["raiFilteredReasons"][0].as_str().unwrap_or("it answered no video");
+                let why = now["response"]["generateVideoResponse"]["raiFilteredReasons"][0]
+                    .as_str()
+                    .unwrap_or("it answered no video");
                 return Err(format!("{} made no video: {why}", e.name));
             }
             urls.iter().map(|url| fetch(u, kind, url, true)).collect::<Result<_, _>>()?
@@ -1167,7 +1315,13 @@ pub fn check(u: &Use, kind: Kind, h: &Handle) -> Result<Option<Vec<Made>>, Strin
                     urls_in(&now["output"], &mut urls);
                     urls.iter().map(|url| fetch(u, kind, url, false)).collect::<Result<_, _>>()?
                 }
-                "FAILED" | "CANCELLED" => return Err(format!("{} couldn't make it: {}", e.name, now["failure"].as_str().unwrap_or("no reason given"))),
+                "FAILED" | "CANCELLED" => {
+                    return Err(format!(
+                        "{} couldn't make it: {}",
+                        e.name,
+                        now["failure"].as_str().unwrap_or("no reason given")
+                    ))
+                }
                 _ => return Ok(None),
             }
         }
@@ -1215,7 +1369,12 @@ fn picture(path: &Path) -> Result<(Vec<u8>, &'static str), String> {
         "webp" => "image/webp",
         "gif" => "image/gif",
         "png" => "image/png",
-        other => return Err(format!("{} isn't a picture a service takes (.{other}); use a PNG, JPEG or WebP", path.display())),
+        other => {
+            return Err(format!(
+                "{} isn't a picture a service takes (.{other}); use a PNG, JPEG or WebP",
+                path.display()
+            ))
+        }
     };
     Ok((bytes, mime))
 }
@@ -1253,11 +1412,15 @@ fn ext_of(content_type: &str) -> Option<&'static str> {
 fn ext_in_url(url: &str) -> Option<String> {
     let path = url.split(['?', '#']).next()?;
     let ext = path.rsplit('/').next()?.rsplit_once('.')?.1.to_ascii_lowercase();
-    ["png", "jpg", "jpeg", "webp", "gif", "mp4", "webm", "mov", "mp3", "wav", "ogg", "flac", "m4a"].contains(&ext.as_str()).then_some(ext)
+    ["png", "jpg", "jpeg", "webp", "gif", "mp4", "webm", "mov", "mp3", "wav", "ogg", "flac", "m4a"]
+        .contains(&ext.as_str())
+        .then_some(ext)
 }
 
 fn decoded(kind: Kind, b64data: &str, mime: Option<&str>) -> Result<Made, String> {
-    let bytes = base64::engine::general_purpose::STANDARD.decode(b64data.trim()).map_err(|e| format!("the answer's file didn't decode: {e}"))?;
+    let bytes = base64::engine::general_purpose::STANDARD
+        .decode(b64data.trim())
+        .map_err(|e| format!("the answer's file didn't decode: {e}"))?;
     Ok(Made { bytes, ext: mime.and_then(ext_of).unwrap_or(kind.ext()).to_owned() })
 }
 
@@ -1270,11 +1433,19 @@ fn fetch(u: &Use, kind: Kind, url: &str, keyed: bool) -> Result<Made, String> {
     if !(url.starts_with("https://") || url.starts_with("http://")) {
         return Err(format!("{} answered an address Studio can't fetch", u.endpoint.name));
     }
-    let request = if keyed { u.endpoint.request("GET", url, 1800) } else { crate::http::agent_for(url, Some(1800), None).get(url) };
+    let request = if keyed {
+        u.endpoint.request("GET", url, 1800)
+    } else {
+        crate::http::agent_for(url, Some(1800), None).get(url)
+    };
     let reply = request.call().map_err(|e| u.endpoint.failed(e))?;
-    let ext = ext_of(reply.content_type()).map(str::to_owned).or_else(|| ext_in_url(url)).unwrap_or_else(|| kind.ext().to_owned());
+    let ext = ext_of(reply.content_type())
+        .map(str::to_owned)
+        .or_else(|| ext_in_url(url))
+        .unwrap_or_else(|| kind.ext().to_owned());
     let mut bytes = Vec::new();
-    std::io::Read::read_to_end(&mut reply.into_reader(), &mut bytes).map_err(|e| format!("downloading from {}: {e}", u.endpoint.name))?;
+    std::io::Read::read_to_end(&mut reply.into_reader(), &mut bytes)
+        .map_err(|e| format!("downloading from {}: {e}", u.endpoint.name))?;
     Ok(Made { bytes, ext })
 }
 
@@ -1287,7 +1458,11 @@ fn urls_in(v: &Value, out: &mut Vec<String>) {
         Value::Object(o) => {
             for (k, x) in o {
                 match x {
-                    Value::String(s) if (k == "url" || k == "uri") && (s.starts_with("http") || s.starts_with("data:")) => out.push(s.clone()),
+                    Value::String(s)
+                        if (k == "url" || k == "uri") && (s.starts_with("http") || s.starts_with("data:")) =>
+                    {
+                        out.push(s.clone())
+                    }
                     Value::Object(_) | Value::Array(_) => urls_in(x, out),
                     _ => {}
                 }
@@ -1321,7 +1496,10 @@ fn wait<T>(name: &str, cancel: &AtomicBool, mut check: impl FnMut() -> Result<Op
             return Ok(done);
         }
         if start.elapsed() > Duration::from_millis(longest) {
-            return Err(format!("{name} hadn't finished after {} minutes; it may still finish on the service's site", longest / 60_000));
+            return Err(format!(
+                "{name} hadn't finished after {} minutes; it may still finish on the service's site",
+                longest / 60_000
+            ));
         }
         let until = Instant::now() + Duration::from_millis(pause);
         while Instant::now() < until {
@@ -1372,7 +1550,12 @@ fn openai_make(u: &Use, kind: Kind, ask: &Ask) -> Result<Started, String> {
             let mut form = Form::new();
             form.text("model", &u.model);
             form.text("prompt", &ask.prompt);
-            form.file("image", &path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_else(|| "image.png".into()), mime, &bytes);
+            form.file(
+                "image",
+                &path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_else(|| "image.png".into()),
+                mime,
+                &bytes,
+            );
             if let Some(a) = &ask.aspect {
                 form.text("size", &openai_image_size(a));
             }
@@ -1421,7 +1604,11 @@ fn elevenlabs_sound(u: &Use, ask: &Ask) -> Result<Vec<Made>, String> {
     if let Some(s) = ask.seconds {
         body.insert("duration_seconds".into(), json!(s.clamp(0.5, 30.0)));
     }
-    let reply = u.endpoint.request("POST", &u.endpoint.url("/v1/sound-generation"), 600).send_json(with_options(body, ask)).map_err(|e| u.endpoint.failed(e))?;
+    let reply = u
+        .endpoint
+        .request("POST", &u.endpoint.url("/v1/sound-generation"), 600)
+        .send_json(with_options(body, ask))
+        .map_err(|e| u.endpoint.failed(e))?;
     let ext = ext_of(reply.content_type()).unwrap_or("mp3").to_owned();
     let mut bytes = Vec::new();
     std::io::Read::read_to_end(&mut reply.into_reader(), &mut bytes).map_err(|e| e.to_string())?;
@@ -1460,18 +1647,30 @@ fn gemini_make(u: &Use, kind: Kind, ask: &Ask) -> Result<Started, String> {
             if let Some(a) = &ask.aspect {
                 config.insert("imageConfig".into(), json!({"aspectRatio": a}));
             }
-            let answer = e.post_json(&format!("/models/{model}:generateContent"), &json!({"contents": [{"parts": parts}], "generationConfig": with_options(config, ask)}), 600)?;
+            let answer = e.post_json(
+                &format!("/models/{model}:generateContent"),
+                &json!({"contents": [{"parts": parts}], "generationConfig": with_options(config, ask)}),
+                600,
+            )?;
             let parts = answer["candidates"][0]["content"]["parts"].as_array().cloned().unwrap_or_default();
             let made: Vec<Made> = parts
                 .iter()
                 .filter_map(|p| {
                     let d = p.get("inlineData").or_else(|| p.get("inline_data"))?;
-                    Some(decoded(kind, d["data"].as_str()?, d.get("mimeType").or_else(|| d.get("mime_type")).and_then(Value::as_str)))
+                    Some(decoded(
+                        kind,
+                        d["data"].as_str()?,
+                        d.get("mimeType").or_else(|| d.get("mime_type")).and_then(Value::as_str),
+                    ))
                 })
                 .collect::<Result<_, _>>()?;
             if made.is_empty() {
                 let said: String = parts.iter().filter_map(|p| p["text"].as_str()).collect::<Vec<_>>().join(" ");
-                return Err(format!("{} made no picture{}", e.name, if said.trim().is_empty() { String::new() } else { format!(": {}", said.trim()) }));
+                return Err(format!(
+                    "{} made no picture{}",
+                    e.name,
+                    if said.trim().is_empty() { String::new() } else { format!(": {}", said.trim()) }
+                ));
             }
             Ok(Started::Done(made))
         }
@@ -1489,7 +1688,11 @@ fn gemini_make(u: &Use, kind: Kind, ask: &Ask) -> Result<Started, String> {
             if let Some(s) = ask.seconds {
                 parameters.insert("durationSeconds".into(), json!(s.round() as i64));
             }
-            let job = e.post_json(&format!("/models/{model}:predictLongRunning"), &json!({"instances": [instance], "parameters": with_options(parameters, ask)}), 300)?;
+            let job = e.post_json(
+                &format!("/models/{model}:predictLongRunning"),
+                &json!({"instances": [instance], "parameters": with_options(parameters, ask)}),
+                300,
+            )?;
             let name = job["name"].as_str().ok_or_else(|| format!("{} answered no job", e.name))?.to_owned();
             Ok(Started::Job(Handle { look: e.url(&format!("/{name}")), id: name, ..Handle::default() }))
         }
@@ -1520,7 +1723,8 @@ fn fal_make(u: &Use, ask: &Ask, kind: Kind) -> Result<Started, String> {
     let e = &u.endpoint;
     let model = u.model.trim().trim_matches('/');
     // fal's video models mostly take their length as text, such as "5".
-    let input = with_options(common_inputs(ask, "image_url", matches!(kind, Kind::TextToVideo | Kind::ImageToVideo))?, ask);
+    let input =
+        with_options(common_inputs(ask, "image_url", matches!(kind, Kind::TextToVideo | Kind::ImageToVideo))?, ask);
     let job = e.post_json(&format!("/{model}"), &input, 300)?;
     let field = |k: &str| job[k].as_str().map(str::to_owned).ok_or_else(|| format!("{} answered no job", e.name));
     Ok(Started::Job(Handle {
@@ -1541,7 +1745,8 @@ fn replicate_make(u: &Use, kind: Kind, ask: &Ask) -> Result<Started, String> {
         None => (e.url(&format!("/models/{model}/predictions")), json!({"input": input})),
     };
     // Replicate holds the answer up to a minute, so a quick model's files come back at once.
-    let first = json_of(e.request("POST", &url, 300).set("Prefer", "wait=60").send_json(body).map_err(|x| e.failed(x))?)?;
+    let first =
+        json_of(e.request("POST", &url, 300).set("Prefer", "wait=60").send_json(body).map_err(|x| e.failed(x))?)?;
     if let Some(made) = replicate_outcome(u, kind, &first)? {
         return Ok(Started::Done(made));
     }
@@ -1562,14 +1767,17 @@ fn replicate_outcome(u: &Use, kind: Kind, now: &Value) -> Result<Option<Vec<Made
             urls_in(&now["output"], &mut urls);
             urls.iter().map(|url| fetch(u, kind, url, false)).collect::<Result<Vec<_>, _>>().map(Some)
         }
-        "failed" | "canceled" => Err(format!("{} couldn't make it: {}", u.endpoint.name, now["error"].as_str().unwrap_or("no reason given"))),
+        "failed" | "canceled" => {
+            Err(format!("{} couldn't make it: {}", u.endpoint.name, now["error"].as_str().unwrap_or("no reason given")))
+        }
         _ => Ok(None),
     }
 }
 
 /// `aspect` as a ratio Runway takes, such as `1280:720`.
 fn runway_ratio(aspect: Option<&str>, image: bool) -> String {
-    let (wide, tall, square) = if image { ("1920:1080", "1080:1920", "1024:1024") } else { ("1280:720", "720:1280", "960:960") };
+    let (wide, tall, square) =
+        if image { ("1920:1080", "1080:1920", "1024:1024") } else { ("1280:720", "720:1280", "960:960") };
     match aspect {
         None | Some("16:9") | Some("landscape") => wide.into(),
         Some("9:16") | Some("portrait") => tall.into(),
@@ -1617,7 +1825,10 @@ impl Form {
     }
 
     pub(crate) fn text(&mut self, name: &str, value: &str) {
-        self.body.extend_from_slice(format!("--{}\r\nContent-Disposition: form-data; name=\"{name}\"\r\n\r\n{value}\r\n", self.boundary).as_bytes());
+        self.body.extend_from_slice(
+            format!("--{}\r\nContent-Disposition: form-data; name=\"{name}\"\r\n\r\n{value}\r\n", self.boundary)
+                .as_bytes(),
+        );
     }
 
     pub(crate) fn file(&mut self, name: &str, file: &str, kind: &str, bytes: &[u8]) {
@@ -1700,8 +1911,17 @@ mod tests {
                 let mut sent = vec![0; length];
                 reader.read_exact(&mut sent).unwrap();
                 tx.send((head, sent)).unwrap();
-                let body = if kind.contains("json") { String::from_utf8(body).unwrap().replace("{base}", &own).into_bytes() } else { body };
-                write!(stream, "HTTP/1.1 {status} X\r\nContent-Type: {kind}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n", body.len()).unwrap();
+                let body = if kind.contains("json") {
+                    String::from_utf8(body).unwrap().replace("{base}", &own).into_bytes()
+                } else {
+                    body
+                };
+                write!(
+                    stream,
+                    "HTTP/1.1 {status} X\r\nContent-Type: {kind}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+                    body.len()
+                )
+                .unwrap();
                 stream.write_all(&body).unwrap();
             }
         });
@@ -1713,7 +1933,11 @@ mod tests {
     }
 
     fn using(protocol: Protocol, base: &str, model: &str) -> Use {
-        Use { endpoint: Endpoint { protocol, name: "Svc".into(), base: base.into(), key: "k-123".into(), extra: vec![] }, model: model.into(), voice: String::new() }
+        Use {
+            endpoint: Endpoint { protocol, name: "Svc".into(), base: base.into(), key: "k-123".into(), extra: vec![] },
+            model: model.into(),
+            voice: String::new(),
+        }
     }
 
     fn second() -> Vec<f32> {
@@ -1734,14 +1958,24 @@ mod tests {
     fn openai_hears_words_and_newer_models_answer_text() {
         let reply = json!({"text": "Hello there", "words": [{"word": "Hello", "start": 0.1, "end": 0.4}, {"word": "there", "start": 0.5, "end": 0.9}]});
         let (base, sent) = serve(vec![ok(reply), ok(json!({"text": "Hello  there"}))]);
-        let words = transcribe(&using(Protocol::OpenAi, &format!("{base}/v1"), "whisper-1"), &second(), 2_000_000, Some("en")).unwrap();
-        assert_eq!(words, vec![Word { start_us: 2_100_000, end_us: 2_400_000, text: "Hello".into() }, Word { start_us: 2_500_000, end_us: 2_900_000, text: "there".into() }]);
+        let words =
+            transcribe(&using(Protocol::OpenAi, &format!("{base}/v1"), "whisper-1"), &second(), 2_000_000, Some("en"))
+                .unwrap();
+        assert_eq!(
+            words,
+            vec![
+                Word { start_us: 2_100_000, end_us: 2_400_000, text: "Hello".into() },
+                Word { start_us: 2_500_000, end_us: 2_900_000, text: "there".into() }
+            ]
+        );
         let (head, body) = sent.recv().unwrap();
         assert!(head.starts_with("POST /v1/audio/transcriptions") && head.contains("Bearer k-123"), "{head}");
         let body = String::from_utf8_lossy(&body);
         assert!(body.contains("whisper-1") && body.contains("timestamp_granularities[]") && body.contains("RIFF"));
 
-        let words = transcribe(&using(Protocol::OpenAi, &format!("{base}/v1"), "gpt-4o-transcribe"), &second(), 0, None).unwrap();
+        let words =
+            transcribe(&using(Protocol::OpenAi, &format!("{base}/v1"), "gpt-4o-transcribe"), &second(), 0, None)
+                .unwrap();
         assert_eq!(words, vec![Word { start_us: 0, end_us: 1_000_000, text: "Hello there".into() }]);
         let (_, body) = sent.recv().unwrap();
         let body = String::from_utf8_lossy(&body);
@@ -1766,7 +2000,9 @@ mod tests {
         assert!(head.starts_with("POST /v1/speech-to-text") && head.contains("xi-api-key: k-123"), "{head}");
         assert!(String::from_utf8_lossy(&body).contains("scribe_v2"));
 
-        let words = transcribe(&using(Protocol::Cohere, &base, "cohere-transcribe-2.0"), &second(), 3_000_000, Some("fr")).unwrap();
+        let words =
+            transcribe(&using(Protocol::Cohere, &base, "cohere-transcribe-2.0"), &second(), 3_000_000, Some("fr"))
+                .unwrap();
         assert_eq!(words, vec![Word { start_us: 3_000_000, end_us: 4_000_000, text: "Bonjour à tous".into() }]);
         let (head, body) = sent.recv().unwrap();
         assert!(head.starts_with("POST /v2/audio/transcriptions") && head.contains("Bearer k-123"), "{head}");
@@ -1777,14 +2013,18 @@ mod tests {
     #[test]
     fn openai_and_elevenlabs_speak() {
         let pcm = vec![0u8; 24_000];
-        let (base, sent) = serve(vec![(200, "application/octet-stream", pcm.clone()), (200, "application/octet-stream", pcm)]);
+        let (base, sent) =
+            serve(vec![(200, "application/octet-stream", pcm.clone()), (200, "application/octet-stream", pcm)]);
         let mut u = using(Protocol::OpenAi, &format!("{base}/v1"), "tts-1");
         u.voice = "nova".into();
         assert_eq!(speak(&u, "Hello.", 1.0).unwrap().len(), 12_000);
         let (head, body) = sent.recv().unwrap();
         assert!(head.starts_with("POST /v1/audio/speech"), "{head}");
         let body: Value = serde_json::from_slice(&body).unwrap();
-        assert_eq!((body["voice"].as_str(), body["model"].as_str(), body["response_format"].as_str()), (Some("nova"), Some("tts-1"), Some("pcm")));
+        assert_eq!(
+            (body["voice"].as_str(), body["model"].as_str(), body["response_format"].as_str()),
+            (Some("nova"), Some("tts-1"), Some("pcm"))
+        );
 
         let mut u = using(Protocol::ElevenLabs, &base, "eleven_v3");
         u.voice = "v-1".into();
@@ -1792,12 +2032,16 @@ mod tests {
         let (head, body) = sent.recv().unwrap();
         assert!(head.starts_with("POST /v1/text-to-speech/v-1?output_format=pcm_24000"), "{head}");
         assert_eq!(serde_json::from_slice::<Value>(&body).unwrap()["model_id"], "eleven_v3");
-        assert_eq!(speak(&using(Protocol::Fal, &base, "x"), "Hi", 1.0).unwrap_err(), "Svc (fal API) doesn't do text to speech here");
+        assert_eq!(
+            speak(&using(Protocol::Fal, &base, "x"), "Hi", 1.0).unwrap_err(),
+            "Svc (fal API) doesn't do text to speech here"
+        );
     }
 
     #[test]
     fn a_service_error_reads_as_its_message() {
-        let (base, _sent) = serve(vec![(401, "application/json", br#"{"error":{"message":"Incorrect API key provided"}}"#.to_vec())]);
+        let (base, _sent) =
+            serve(vec![(401, "application/json", br#"{"error":{"message":"Incorrect API key provided"}}"#.to_vec())]);
         let e = speak(&using(Protocol::OpenAi, &base, ""), "Hi.", 1.0).unwrap_err();
         assert_eq!(e, "Svc answered 401: Incorrect API key provided. Check its API key in Settings > Providers.");
     }
@@ -1805,17 +2049,27 @@ mod tests {
     #[test]
     fn openai_makes_and_edits_pictures() {
         let dir = tempfile::tempdir().unwrap();
-        let (base, sent) = serve(vec![ok(json!({"data": [{"b64_json": b64(b"picture")}]})), ok(json!({"data": [{"url": "{base}/files/out.webp"}]})), (200, "image/webp", b"edited".to_vec())]);
+        let (base, sent) = serve(vec![
+            ok(json!({"data": [{"b64_json": b64(b"picture")}]})),
+            ok(json!({"data": [{"url": "{base}/files/out.webp"}]})),
+            (200, "image/webp", b"edited".to_vec()),
+        ]);
         let u = using(Protocol::OpenAi, &base, "gpt-image-1");
         let ask = Ask { prompt: "A red kite".into(), aspect: Some("16:9".into()), ..Ask::default() };
-        assert_eq!(generate(&u, Kind::TextToImage, &ask, &no()).unwrap(), vec![Made { bytes: b"picture".to_vec(), ext: "png".into() }]);
+        assert_eq!(
+            generate(&u, Kind::TextToImage, &ask, &no()).unwrap(),
+            vec![Made { bytes: b"picture".to_vec(), ext: "png".into() }]
+        );
         let (head, body) = sent.recv().unwrap();
         assert!(head.starts_with("POST /images/generations"), "{head}");
         let body: Value = serde_json::from_slice(&body).unwrap();
         assert_eq!((body["model"].as_str(), body["size"].as_str()), (Some("gpt-image-1"), Some("1536x1024")));
 
         let ask = Ask { prompt: "Make it blue".into(), image: Some(png(dir.path())), ..Ask::default() };
-        assert_eq!(generate(&u, Kind::ImageToImage, &ask, &no()).unwrap(), vec![Made { bytes: b"edited".to_vec(), ext: "webp".into() }]);
+        assert_eq!(
+            generate(&u, Kind::ImageToImage, &ask, &no()).unwrap(),
+            vec![Made { bytes: b"edited".to_vec(), ext: "webp".into() }]
+        );
         let (head, body) = sent.recv().unwrap();
         assert!(head.starts_with("POST /images/edits"), "{head}");
         let body = String::from_utf8_lossy(&body);
@@ -1834,8 +2088,17 @@ mod tests {
             (200, "video/mp4", b"movie".to_vec()),
         ]);
         let u = using(Protocol::OpenAi, &base, "some-video-model");
-        let ask = Ask { prompt: "Waves".into(), image: Some(png(dir.path())), seconds: Some(8.0), aspect: Some("16:9".into()), ..Ask::default() };
-        assert_eq!(generate(&u, Kind::ImageToVideo, &ask, &no()).unwrap(), vec![Made { bytes: b"movie".to_vec(), ext: "mp4".into() }]);
+        let ask = Ask {
+            prompt: "Waves".into(),
+            image: Some(png(dir.path())),
+            seconds: Some(8.0),
+            aspect: Some("16:9".into()),
+            ..Ask::default()
+        };
+        assert_eq!(
+            generate(&u, Kind::ImageToVideo, &ask, &no()).unwrap(),
+            vec![Made { bytes: b"movie".to_vec(), ext: "mp4".into() }]
+        );
         let (head, body) = sent.recv().unwrap();
         assert!(head.starts_with("POST /videos"), "{head}");
         let body: Value = serde_json::from_slice(&body).unwrap();
@@ -1851,18 +2114,29 @@ mod tests {
     fn gemini_makes_pictures_and_video() {
         let dir = tempfile::tempdir().unwrap();
         let (base, sent) = serve(vec![
-            ok(json!({"candidates": [{"content": {"parts": [{"text": "Here"}, {"inlineData": {"mimeType": "image/jpeg", "data": b64(b"jpeg")}}]}}]})),
+            ok(
+                json!({"candidates": [{"content": {"parts": [{"text": "Here"}, {"inlineData": {"mimeType": "image/jpeg", "data": b64(b"jpeg")}}]}}]}),
+            ),
             ok(json!({"predictions": [{"bytesBase64Encoded": b64(b"png"), "mimeType": "image/png"}]})),
             ok(json!({"name": "models/veo/operations/op1"})),
             ok(json!({"name": "models/veo/operations/op1", "done": false})),
-            ok(json!({"done": true, "response": {"generateVideoResponse": {"generatedSamples": [{"video": {"uri": "{base}/files/v1:download?alt=media"}}]}}})),
+            ok(
+                json!({"done": true, "response": {"generateVideoResponse": {"generatedSamples": [{"video": {"uri": "{base}/files/v1:download?alt=media"}}]}}}),
+            ),
             (200, "video/mp4", b"veo".to_vec()),
         ]);
         let u = using(Protocol::Gemini, &base, "gemini-2.5-flash-image");
         let ask = Ask { prompt: "A cat".into(), image: Some(png(dir.path())), ..Ask::default() };
-        assert_eq!(generate(&u, Kind::ImageToImage, &ask, &no()).unwrap(), vec![Made { bytes: b"jpeg".to_vec(), ext: "jpg".into() }]);
+        assert_eq!(
+            generate(&u, Kind::ImageToImage, &ask, &no()).unwrap(),
+            vec![Made { bytes: b"jpeg".to_vec(), ext: "jpg".into() }]
+        );
         let (head, body) = sent.recv().unwrap();
-        assert!(head.starts_with("POST /models/gemini-2.5-flash-image:generateContent") && head.contains("x-goog-api-key: k-123"), "{head}");
+        assert!(
+            head.starts_with("POST /models/gemini-2.5-flash-image:generateContent")
+                && head.contains("x-goog-api-key: k-123"),
+            "{head}"
+        );
         let body: Value = serde_json::from_slice(&body).unwrap();
         assert_eq!(body["contents"][0]["parts"][1]["inline_data"]["mime_type"], "image/png");
 
@@ -1875,7 +2149,10 @@ mod tests {
 
         let u = using(Protocol::Gemini, &base, "veo-3.0-generate-001");
         let ask = Ask { prompt: "Rain".into(), seconds: Some(8.0), ..Ask::default() };
-        assert_eq!(generate(&u, Kind::TextToVideo, &ask, &no()).unwrap(), vec![Made { bytes: b"veo".to_vec(), ext: "mp4".into() }]);
+        assert_eq!(
+            generate(&u, Kind::TextToVideo, &ask, &no()).unwrap(),
+            vec![Made { bytes: b"veo".to_vec(), ext: "mp4".into() }]
+        );
         let (head, body) = sent.recv().unwrap();
         assert!(head.starts_with("POST /models/veo-3.0-generate-001:predictLongRunning"), "{head}");
         assert_eq!(serde_json::from_slice::<Value>(&body).unwrap()["parameters"]["durationSeconds"], 8);
@@ -1889,7 +2166,9 @@ mod tests {
     fn fal_queues_and_fetches_the_result() {
         let dir = tempfile::tempdir().unwrap();
         let (base, sent) = serve(vec![
-            ok(json!({"request_id": "r1", "status_url": "{base}/fal-ai/kling/requests/r1/status", "response_url": "{base}/fal-ai/kling/requests/r1"})),
+            ok(
+                json!({"request_id": "r1", "status_url": "{base}/fal-ai/kling/requests/r1/status", "response_url": "{base}/fal-ai/kling/requests/r1"}),
+            ),
             ok(json!({"status": "IN_PROGRESS"})),
             ok(json!({"status": "COMPLETED"})),
             ok(json!({"video": {"url": "{base}/media/out.mp4", "content_type": "video/mp4"}})),
@@ -1897,11 +2176,22 @@ mod tests {
         ]);
         let mut options = Map::new();
         options.insert("negative_prompt".into(), json!("blur"));
-        let ask = Ask { prompt: "A boat".into(), image: Some(png(dir.path())), seconds: Some(5.0), options, ..Ask::default() };
-        let made = generate(&using(Protocol::Fal, &base, "fal-ai/kling/image-to-video"), Kind::ImageToVideo, &ask, &no()).unwrap();
+        let ask = Ask {
+            prompt: "A boat".into(),
+            image: Some(png(dir.path())),
+            seconds: Some(5.0),
+            options,
+            ..Ask::default()
+        };
+        let made =
+            generate(&using(Protocol::Fal, &base, "fal-ai/kling/image-to-video"), Kind::ImageToVideo, &ask, &no())
+                .unwrap();
         assert_eq!(made, vec![Made { bytes: b"clip".to_vec(), ext: "mp4".into() }]);
         let (head, body) = sent.recv().unwrap();
-        assert!(head.starts_with("POST /fal-ai/kling/image-to-video") && head.contains("Authorization: Key k-123"), "{head}");
+        assert!(
+            head.starts_with("POST /fal-ai/kling/image-to-video") && head.contains("Authorization: Key k-123"),
+            "{head}"
+        );
         let body: Value = serde_json::from_slice(&body).unwrap();
         assert_eq!((body["duration"].as_str(), body["negative_prompt"].as_str()), (Some("5"), Some("blur")));
         assert!(body["image_url"].as_str().unwrap().starts_with("data:image/png"));
@@ -1911,16 +2201,32 @@ mod tests {
     #[test]
     fn replicate_follows_the_prediction() {
         let (base, sent) = serve(vec![
-            (201, "application/json", json!({"id": "p1", "status": "processing", "urls": {"get": "{base}/v1/predictions/p1"}}).to_string().into_bytes()),
+            (
+                201,
+                "application/json",
+                json!({"id": "p1", "status": "processing", "urls": {"get": "{base}/v1/predictions/p1"}})
+                    .to_string()
+                    .into_bytes(),
+            ),
             ok(json!({"id": "p1", "status": "succeeded", "output": ["{base}/out/a.webp", "{base}/out/b.webp"]})),
             (200, "image/webp", b"a".to_vec()),
             (200, "image/webp", b"b".to_vec()),
         ]);
         let ask = Ask { prompt: "Two pears".into(), aspect: Some("1:1".into()), ..Ask::default() };
-        let made = generate(&using(Protocol::Replicate, &format!("{base}/v1"), "black-forest-labs/flux-schnell"), Kind::TextToImage, &ask, &no()).unwrap();
+        let made = generate(
+            &using(Protocol::Replicate, &format!("{base}/v1"), "black-forest-labs/flux-schnell"),
+            Kind::TextToImage,
+            &ask,
+            &no(),
+        )
+        .unwrap();
         assert_eq!(made.len(), 2);
         let (head, body) = sent.recv().unwrap();
-        assert!(head.starts_with("POST /v1/models/black-forest-labs/flux-schnell/predictions") && head.contains("Prefer: wait=60"), "{head}");
+        assert!(
+            head.starts_with("POST /v1/models/black-forest-labs/flux-schnell/predictions")
+                && head.contains("Prefer: wait=60"),
+            "{head}"
+        );
         assert_eq!(serde_json::from_slice::<Value>(&body).unwrap()["input"]["aspect_ratio"], "1:1");
     }
 
@@ -1935,7 +2241,13 @@ mod tests {
             ok(json!({"status": "FAILED", "failure": "The prompt was not allowed"})),
         ]);
         let u = using(Protocol::Runway, &base, "gen4_turbo");
-        let ask = Ask { prompt: "Pan left".into(), image: Some(png(dir.path())), seconds: Some(5.0), aspect: Some("9:16".into()), ..Ask::default() };
+        let ask = Ask {
+            prompt: "Pan left".into(),
+            image: Some(png(dir.path())),
+            seconds: Some(5.0),
+            aspect: Some("9:16".into()),
+            ..Ask::default()
+        };
         assert_eq!(generate(&u, Kind::ImageToVideo, &ask, &no()).unwrap()[0].bytes, b"run");
         let (head, body) = sent.recv().unwrap();
         assert!(head.starts_with("POST /image_to_video") && head.contains("X-Runway-Version: 2024-11-06"), "{head}");
@@ -1949,7 +2261,12 @@ mod tests {
     fn elevenlabs_makes_sound() {
         let (base, sent) = serve(vec![(200, "audio/mpeg", b"ID3".to_vec())]);
         let ask = Ask { prompt: "Door creaks".into(), seconds: Some(3.0), ..Ask::default() };
-        assert_eq!(generate(&using(Protocol::ElevenLabs, &base, "eleven_text_to_sound_v2"), Kind::TextToSound, &ask, &no()).unwrap()[0].ext, "mp3");
+        assert_eq!(
+            generate(&using(Protocol::ElevenLabs, &base, "eleven_text_to_sound_v2"), Kind::TextToSound, &ask, &no())
+                .unwrap()[0]
+                .ext,
+            "mp3"
+        );
         let (head, body) = sent.recv().unwrap();
         assert!(head.starts_with("POST /v1/sound-generation"), "{head}");
         assert_eq!(serde_json::from_slice::<Value>(&body).unwrap()["duration_seconds"], 3.0);
@@ -1958,9 +2275,14 @@ mod tests {
     #[test]
     fn what_cant_be_made_says_why_and_a_wait_can_be_stopped() {
         let u = using(Protocol::Deepgram, "http://127.0.0.1:9", "nova-3");
-        assert_eq!(generate(&u, Kind::TextToImage, &Ask { prompt: "x".into(), ..Ask::default() }, &no()).unwrap_err(), "Svc (Deepgram API) doesn't do text to image here");
+        assert_eq!(
+            generate(&u, Kind::TextToImage, &Ask { prompt: "x".into(), ..Ask::default() }, &no()).unwrap_err(),
+            "Svc (Deepgram API) doesn't do text to image here"
+        );
         let u = using(Protocol::Fal, "http://127.0.0.1:9", "");
-        assert!(generate(&u, Kind::TextToImage, &Ask { prompt: "x".into(), ..Ask::default() }, &no()).unwrap_err().starts_with("no model is set"));
+        assert!(generate(&u, Kind::TextToImage, &Ask { prompt: "x".into(), ..Ask::default() }, &no())
+            .unwrap_err()
+            .starts_with("no model is set"));
         assert!(generate(&u, Kind::ImageToVideo, &Ask::default(), &no()).unwrap_err().contains("needs a picture"));
         let stop = AtomicBool::new(true);
         assert_eq!(wait::<()>("Svc", &stop, || Ok(None)).unwrap_err(), "stopped");
@@ -1973,13 +2295,19 @@ mod tests {
             (m.input.clone().unwrap_or_default().join("+"), m.output.clone().unwrap_or_default())
         };
         let (base, sent) = serve(vec![
-            ok(json!({"data": [{"id": "gpt-5"}, {"id": "whisper-1"}, {"id": "gpt-image-1"}, {"id": "text-embedding-3"}]})),
+            ok(
+                json!({"data": [{"id": "gpt-5"}, {"id": "whisper-1"}, {"id": "gpt-image-1"}, {"id": "text-embedding-3"}]}),
+            ),
             ok(json!({"models": [
                 {"name": "models/veo-3.0-generate-001", "displayName": "Veo 3", "supportedGenerationMethods": ["predictLongRunning"]},
                 {"name": "models/gemini-2.5-flash-image", "supportedGenerationMethods": ["generateContent"]},
                 {"name": "models/gemini-2.5-pro", "supportedGenerationMethods": ["generateContent"]}]})),
-            ok(json!([{"model_id": "eleven_v3", "name": "Eleven v3", "can_do_text_to_speech": true}, {"model_id": "eleven_sts", "can_do_text_to_speech": false}])),
-            ok(json!({"stt": [{"name": "nova-3", "canonical_name": "nova-3"}], "tts": [{"name": "aura-2", "canonical_name": "aura-2-thalia-en"}]})),
+            ok(
+                json!([{"model_id": "eleven_v3", "name": "Eleven v3", "can_do_text_to_speech": true}, {"model_id": "eleven_sts", "can_do_text_to_speech": false}]),
+            ),
+            ok(
+                json!({"stt": [{"name": "nova-3", "canonical_name": "nova-3"}], "tts": [{"name": "aura-2", "canonical_name": "aura-2-thalia-en"}]}),
+            ),
             ok(json!({"models": [{"name": "command-a"}, {"name": "cohere-transcribe-03-2026"}]})),
             ok(json!({"organization": {}, "tier": {"models": {"gen4_turbo": {}, "gen4_image": {}, "upscale_v1": {}}}})),
         ]);
@@ -2009,15 +2337,26 @@ mod tests {
     fn fal_and_replicate_list_models_by_kind_and_fal_gives_prices() {
         let empty = || ok(json!({"models": [], "has_more": false}));
         let (base, sent) = serve(vec![
-            ok(json!({"models": [{"endpoint_id": "fal-ai/flux/dev", "metadata": {"display_name": "FLUX.1 [dev]", "category": "text-to-image"}}], "next_cursor": "c2", "has_more": true})),
+            ok(
+                json!({"models": [{"endpoint_id": "fal-ai/flux/dev", "metadata": {"display_name": "FLUX.1 [dev]", "category": "text-to-image"}}], "next_cursor": "c2", "has_more": true}),
+            ),
             ok(json!({"models": [{"endpoint_id": "fal-ai/flux/schnell"}], "next_cursor": null, "has_more": false})),
             empty(),
             ok(json!({"models": [{"endpoint_id": "fal-ai/kling/text-to-video"}], "has_more": false})),
             empty(),
             empty(),
-            ok(json!({"prices": [{"endpoint_id": "fal-ai/flux/dev", "unit_price": 0.025, "unit": "image", "currency": "USD"}]})),
+            ok(
+                json!({"prices": [{"endpoint_id": "fal-ai/flux/dev", "unit_price": 0.025, "unit": "image", "currency": "USD"}]}),
+            ),
         ]);
-        let fal = list_models(&Endpoint { protocol: Protocol::Fal, name: "fal".into(), base: base.clone(), key: "k".into(), extra: vec![] }).unwrap();
+        let fal = list_models(&Endpoint {
+            protocol: Protocol::Fal,
+            name: "fal".into(),
+            base: base.clone(),
+            key: "k".into(),
+            extra: vec![],
+        })
+        .unwrap();
         let dev = fal.iter().find(|m| m.id == "fal-ai/flux/dev").unwrap();
         assert_eq!((dev.name.as_deref(), dev.output.as_deref()), (Some("FLUX.1 [dev]"), Some("image")));
         assert_eq!(dev.price, Some(catalog::UnitPrice { usd: 0.025, per: "image".into() }));
@@ -2028,10 +2367,32 @@ mod tests {
         assert!(heads[6].starts_with("GET /models/pricing?endpoint_id=fal-ai/flux/dev&"), "{heads:?}");
 
         let group = |owner: &str, name: &str| ok(json!({"slug": "x", "models": [{"owner": owner, "name": name}]}));
-        let (base, _rep) = serve(vec![group("black-forest-labs", "flux-dev"), group("bfl", "kontext"), group("google", "veo-3"), group("kwaivgi", "kling"), group("meta", "musicgen")]);
-        let rep = list_models(&Endpoint { protocol: Protocol::Replicate, name: "r".into(), base, key: "k".into(), extra: vec![] }).unwrap();
+        let (base, _rep) = serve(vec![
+            group("black-forest-labs", "flux-dev"),
+            group("bfl", "kontext"),
+            group("google", "veo-3"),
+            group("kwaivgi", "kling"),
+            group("meta", "musicgen"),
+        ]);
+        let rep = list_models(&Endpoint {
+            protocol: Protocol::Replicate,
+            name: "r".into(),
+            base,
+            key: "k".into(),
+            extra: vec![],
+        })
+        .unwrap();
         let out: Vec<(&str, &str)> = rep.iter().map(|m| (m.id.as_str(), m.output.as_deref().unwrap_or(""))).collect();
-        assert_eq!(out, [("black-forest-labs/flux-dev", "image"), ("bfl/kontext", "image"), ("google/veo-3", "video"), ("kwaivgi/kling", "video"), ("meta/musicgen", "sound")]);
+        assert_eq!(
+            out,
+            [
+                ("black-forest-labs/flux-dev", "image"),
+                ("bfl/kontext", "image"),
+                ("google/veo-3", "video"),
+                ("kwaivgi/kling", "video"),
+                ("meta/musicgen", "sound")
+            ]
+        );
     }
 
     #[test]
@@ -2046,21 +2407,34 @@ mod tests {
 
     #[test]
     fn gemini_watches_a_video_and_says_what_happens() {
-        let (base, sent) = serve(vec![ok(json!({"candidates": [{"content": {"parts": [{"text": "0:00 A kite rises."}, {"text": " 0:04 It lands."}]}}]}))]);
+        let (base, sent) = serve(vec![ok(
+            json!({"candidates": [{"content": {"parts": [{"text": "0:00 A kite rises."}, {"text": " 0:04 It lands."}]}}]}),
+        )]);
         let dir = tempfile::tempdir().unwrap();
         let clip = dir.path().join("clip.mp4");
         std::fs::write(&clip, b"tiny").unwrap();
         let u = using(Protocol::Gemini, &base, "gemini-2.5-flash");
         assert_eq!(describe(&u, &clip, "", &no()).unwrap(), "0:00 A kite rises. 0:04 It lands.");
         let (head, body) = sent.recv().unwrap();
-        assert!(head.starts_with("POST /models/gemini-2.5-flash:generateContent") && head.contains("x-goog-api-key: k-123"), "{head}");
+        assert!(
+            head.starts_with("POST /models/gemini-2.5-flash:generateContent") && head.contains("x-goog-api-key: k-123"),
+            "{head}"
+        );
         let body: Value = serde_json::from_slice(&body).unwrap();
         assert_eq!(body["contents"][0]["parts"][0]["inline_data"]["mime_type"], "video/mp4");
         assert!(body["contents"][0]["parts"][1]["text"].as_str().unwrap().starts_with("Describe what happens"));
-        assert!(describe(&using(Protocol::OpenAi, &base, "x"), &clip, "", &no()).unwrap_err().contains("doesn't do video to text"));
+        assert!(describe(&using(Protocol::OpenAi, &base, "x"), &clip, "", &no())
+            .unwrap_err()
+            .contains("doesn't do video to text"));
         assert!(describe(&u, &dir.path().join("a.txt"), "", &no()).unwrap_err().contains("isn't a video"));
-        assert_eq!(gemini_upload_url("https://generativelanguage.googleapis.com/v1beta"), "https://generativelanguage.googleapis.com/upload/v1beta/files");
-        assert_eq!(gemini_upload_url("https://gw.example.com/google/v1beta/"), "https://gw.example.com/google/upload/v1beta/files");
+        assert_eq!(
+            gemini_upload_url("https://generativelanguage.googleapis.com/v1beta"),
+            "https://generativelanguage.googleapis.com/upload/v1beta/files"
+        );
+        assert_eq!(
+            gemini_upload_url("https://gw.example.com/google/v1beta/"),
+            "https://gw.example.com/google/upload/v1beta/files"
+        );
     }
 
     #[test]

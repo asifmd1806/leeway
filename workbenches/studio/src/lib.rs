@@ -43,11 +43,19 @@ impl Workbench for Studio {
                  movies and stills. Edits are kept in the project's edits folder.",
             )
             .version("0.1.0")
-            .starters(&["Make a new edit from the clips in this folder", "Cut the pauses out of this interview", "Export the edit for YouTube"])
+            .starters(&[
+                "Make a new edit from the clips in this folder",
+                "Cut the pauses out of this interview",
+                "Export the edit for YouTube",
+            ])
     }
 
     fn panels(&self) -> Vec<Panel> {
-        vec![Panel::new("edit", "Edit", ViewKind::Edit), Panel::new("media", "Media", ViewKind::Media), Panel::new("exports", "Exports", ViewKind::Exports)]
+        vec![
+            Panel::new("edit", "Edit", ViewKind::Edit),
+            Panel::new("media", "Media", ViewKind::Media),
+            Panel::new("exports", "Exports", ViewKind::Exports),
+        ]
     }
 
     fn tools(&self) -> Vec<Arc<dyn Tool>> {
@@ -161,13 +169,17 @@ mod tests {
 
     #[test]
     fn the_skills_are_named_for_their_folders() {
-        let skills: Vec<_> = super::Studio.files().into_iter().filter(|(path, _)| path.starts_with("skills/")).collect();
+        let skills: Vec<_> =
+            super::Studio.files().into_iter().filter(|(path, _)| path.starts_with("skills/")).collect();
         assert_eq!(skills.len(), 8);
         for (path, text) in skills {
             let folder = path.split('/').nth(1).unwrap();
             assert!(text.starts_with(&format!("---\nname: {folder}\ndescription: ")), "{path}");
             for word in text.split(|c: char| !(c.is_alphanumeric() || c == '_' || c == '.')) {
-                assert!(!word.starts_with("draft.") && !word.starts_with("speech.") && !word.starts_with("player."), "{path}: {word}");
+                assert!(
+                    !word.starts_with("draft.") && !word.starts_with("speech.") && !word.starts_with("player."),
+                    "{path}: {word}"
+                );
             }
         }
     }

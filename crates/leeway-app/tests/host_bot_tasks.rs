@@ -19,7 +19,12 @@ fn registry(model: ScriptedProvider) -> BaseRegistry {
     Arc::new(move |config, cwd, _| {
         let mut r = Registry::core(config, cwd);
         let m = model.clone();
-        r.add_provider("scripted", Arc::new(move |_: &leeway_core::Config| Ok(Box::new(m.clone()) as Box<dyn leeway_core::provider::Provider>)));
+        r.add_provider(
+            "scripted",
+            Arc::new(
+                move |_: &leeway_core::Config| Ok(Box::new(m.clone()) as Box<dyn leeway_core::provider::Provider>),
+            ),
+        );
         Ok(r)
     })
 }
@@ -71,19 +76,27 @@ fn a_host_bots_tasks_open_here() {
     }
     std::env::set_var("LEEWAY_HOME", &here);
     std::env::set_var("HOME", tmp.path());
-    std::fs::write(here.join("config.json"), r#"{"provider":"scripted","model":"m","undo_files":false,"sandbox":{"enabled":false}}"#).unwrap();
+    std::fs::write(
+        here.join("config.json"),
+        r#"{"provider":"scripted","model":"m","undo_files":false,"sandbox":{"enabled":false}}"#,
+    )
+    .unwrap();
     let sink: Sink = Arc::new(|_| {});
     let backend = Backend::new(registry(ScriptedProvider::new(vec![])), plugins(), sink);
     let call = |cmd: &str, args: Value| backend.call(cmd, args);
-    call("save_settings", json!({"settings": {"session": {"titles": false, "suggestions": false}}, "keys": {}})).unwrap();
+    call("save_settings", json!({"settings": {"session": {"titles": false, "suggestions": false}}, "keys": {}}))
+        .unwrap();
 
     let mut host = Command::new(std::env::current_exe().unwrap());
     host.args(["serve_as_host", "--exact", "--nocapture", "--test-threads=1"])
         .env("LEEWAY_TEST_HOST_TASKS_HOME", &there)
         .env("LEEWAY_HOME", &there);
     backend.remote_hosts().adopt("testbox", host).unwrap();
-    let scout = call("create_bot", json!({"name": "Scout", "purpose": "Watches pricing pages.",
-        "workdir": {"kind": "ssh", "host": "testbox", "path": ""}}))
+    let scout = call(
+        "create_bot",
+        json!({"name": "Scout", "purpose": "Watches pricing pages.",
+        "workdir": {"kind": "ssh", "host": "testbox", "path": ""}}),
+    )
     .unwrap();
     let chat = scout["chat"].as_str().unwrap().to_string();
     eventually("Scout's greeting on the host", || transcript(&there, &chat).contains("Scout."));
@@ -91,7 +104,9 @@ fn a_host_bots_tasks_open_here() {
 
     // A task made on the host without this window hearing of it, as the bot's chat or a routine makes one there.
     let relay = backend.remote_hosts().relay("testbox").unwrap();
-    let task = relay.call("add_task", json!({"chat": chat, "text": "What does Globex charge?"}), Duration::from_secs(30)).unwrap();
+    let task = relay
+        .call("add_task", json!({"chat": chat, "text": "What does Globex charge?"}), Duration::from_secs(30))
+        .unwrap();
     let task = task.as_str().unwrap().to_string();
     eventually("the task's answer on the host", || transcript(&there, &task).contains("Globex charges $35."));
 
@@ -106,7 +121,9 @@ fn a_host_bots_tasks_open_here() {
     // One more made there, opened straight from its id, as a tab kept from before the app started again does.
     let other = relay.call("add_task", json!({"chat": chat, "text": "And Initech?"}), Duration::from_secs(30)).unwrap();
     let other = other.as_str().unwrap().to_string();
-    eventually("the second task to end", || call("running_sessions", json!({})).unwrap().as_array().unwrap().is_empty());
+    eventually("the second task to end", || {
+        call("running_sessions", json!({})).unwrap().as_array().unwrap().is_empty()
+    });
     assert!(call("read_session", json!({"id": other})).is_ok());
 
     // A conversation that is nowhere says so.

@@ -263,21 +263,27 @@ fn program(words: &[String]) -> &[String] {
     loop {
         let Some(first) = w.first() else { return w };
         let name = base(first);
-        let is_assignment = first.contains('=') && !first.starts_with('-') && first.split('=').next().is_some_and(|k| {
-            !k.is_empty() && k.chars().all(|c| c.is_ascii_alphanumeric() || c == '_')
-        });
+        let is_assignment = first.contains('=')
+            && !first.starts_with('-')
+            && first
+                .split('=')
+                .next()
+                .is_some_and(|k| !k.is_empty() && k.chars().all(|c| c.is_ascii_alphanumeric() || c == '_'));
         if is_assignment {
             w = &w[1..];
             continue;
         }
         match name {
-            "sudo" | "doas" | "env" | "time" | "nice" | "nohup" | "command" | "builtin" | "exec" | "timeout" | "xargs"
-            | "stdbuf" | "ionice" => {
+            "sudo" | "doas" | "env" | "time" | "nice" | "nohup" | "command" | "builtin" | "exec" | "timeout"
+            | "xargs" | "stdbuf" | "ionice" => {
                 w = &w[1..];
                 // Their own flags and values (`timeout 30`, `nice -n 5`, `xargs -0`).
                 while let Some(f) = w.first() {
                     let numeric = f.chars().next().is_some_and(|c| c.is_ascii_digit());
-                    if f.starts_with('-') || (numeric && matches!(name, "timeout" | "nice")) || f.contains('=') && name == "env" {
+                    if f.starts_with('-')
+                        || (numeric && matches!(name, "timeout" | "nice"))
+                        || f.contains('=') && name == "env"
+                    {
                         w = &w[1..];
                     } else {
                         break;
@@ -341,7 +347,9 @@ fn destroys(words: &[String]) -> Option<String> {
             destroys(&w[i + 1..]).map(|_| "It deletes the files it finds.".into())
         }
         "git" => git(w),
-        "systemctl" | "service" if w.iter().any(|x| matches!(x.as_str(), "stop" | "disable" | "mask" | "kill" | "poweroff" | "reboot")) => {
+        "systemctl" | "service"
+            if w.iter().any(|x| matches!(x.as_str(), "stop" | "disable" | "mask" | "kill" | "poweroff" | "reboot")) =>
+        {
             say("It stops a system service.")
         }
         "launchctl" if matches!(sub, "unload" | "remove" | "bootout" | "kill") => say("It stops a system service."),
@@ -353,10 +361,15 @@ fn destroys(words: &[String]) -> Option<String> {
         }
         "kubectl" if matches!(sub, "delete" | "drain") => say("It deletes cluster resources."),
         "helm" if matches!(sub, "uninstall" | "delete") => say("It removes a deployed release."),
-        "terraform" | "tofu" | "pulumi" if sub == "destroy" || has(w, &["-destroy"]) => say("It destroys infrastructure."),
+        "terraform" | "tofu" | "pulumi" if sub == "destroy" || has(w, &["-destroy"]) => {
+            say("It destroys infrastructure.")
+        }
         "aws" | "gcloud" | "az" | "gsutil" | "gh" | "doctl" | "flyctl" | "heroku" | "vercel" => {
             let verbs = ["delete", "rm", "rb", "destroy", "remove", "purge", "terminate-instances", "delete-bucket"];
-            w[1..].iter().any(|x| verbs.contains(&x.as_str()) || x.ends_with(":destroy")).then(|| "It deletes cloud resources.".into())
+            w[1..]
+                .iter()
+                .any(|x| verbs.contains(&x.as_str()) || x.ends_with(":destroy"))
+                .then(|| "It deletes cloud resources.".into())
         }
         "apt" | "apt-get" | "yum" | "dnf" | "zypper" | "pacman" | "snap" => {
             let removes = w[1..].iter().any(|x| matches!(x.as_str(), "remove" | "purge" | "autoremove" | "erase"))
@@ -364,7 +377,8 @@ fn destroys(words: &[String]) -> Option<String> {
             removes.then(|| "It removes installed software.".into())
         }
         "brew" if matches!(sub, "uninstall" | "remove" | "rm" | "zap") => say("It removes installed software."),
-        "pip" | "pip3" | "pipx" | "uv" | "conda" | "gem" | "cargo" | "rustup" | "go" | "npm" | "pnpm" | "yarn" | "bun" => {
+        "pip" | "pip3" | "pipx" | "uv" | "conda" | "gem" | "cargo" | "rustup" | "go" | "npm" | "pnpm" | "yarn"
+        | "bun" => {
             let removes = w[1..].iter().take(3).any(|x| matches!(x.as_str(), "uninstall" | "remove" | "rm" | "un"));
             removes.then(|| "It removes installed software or packages.".into())
         }
@@ -392,44 +406,149 @@ fn git(w: &[String]) -> Option<String> {
     let args = &w[i..];
     let say = |s: &str| Some(s.to_string());
     match sub {
-        "reset" if has(args, &["--hard", "--merge", "--keep"]) => say("It discards uncommitted changes (git reset --hard)."),
-        "clean" if has_short(args, 'f') || has(args, &["--force"]) => say("It deletes files git doesn't track (git clean)."),
+        "reset" if has(args, &["--hard", "--merge", "--keep"]) => {
+            say("It discards uncommitted changes (git reset --hard).")
+        }
+        "clean" if has_short(args, 'f') || has(args, &["--force"]) => {
+            say("It deletes files git doesn't track (git clean).")
+        }
         "push" => {
             let forced = has(args, &["--force", "--force-with-lease", "--mirror", "--delete", "--prune"])
                 || has_short(args, 'f')
                 || has_short(args, 'd')
-                || args.iter().skip(1).any(|a| a.starts_with('+') || (a.starts_with(':') && a.len() > 1) || a.starts_with("--force"));
+                || args
+                    .iter()
+                    .skip(1)
+                    .any(|a| a.starts_with('+') || (a.starts_with(':') && a.len() > 1) || a.starts_with("--force"));
             forced.then(|| "It force-pushes or deletes a branch on the remote.".into())
         }
         "branch" if has(args, &["-D", "-d", "--delete"]) || has_short(args, 'D') => say("It deletes a branch."),
         "tag" if has(args, &["-d", "--delete"]) => say("It deletes a tag."),
-        "checkout" if has(args, &["--", ".", "-f", "--force"]) => say("It discards uncommitted changes (git checkout)."),
+        "checkout" if has(args, &["--", ".", "-f", "--force"]) => {
+            say("It discards uncommitted changes (git checkout).")
+        }
         "restore" if !has(args, &["--staged", "-S"]) || has(args, &["--worktree", "-W"]) => {
             say("It discards uncommitted changes (git restore).")
         }
         "switch" if has(args, &["--discard-changes", "-f", "--force"]) => say("It discards uncommitted changes."),
-        "stash" if args.get(1).is_some_and(|a| matches!(a.as_str(), "drop" | "clear")) => say("It deletes saved stashes."),
+        "stash" if args.get(1).is_some_and(|a| matches!(a.as_str(), "drop" | "clear")) => {
+            say("It deletes saved stashes.")
+        }
         "rebase" | "filter-branch" | "filter-repo" => say("It rewrites git history."),
         "commit" if has(args, &["--amend"]) => say("It rewrites the last commit."),
         "rm" => say("It deletes files from the project (git rm)."),
         "update-ref" if has(args, &["-d"]) => say("It deletes a git reference."),
-        "reflog" if args.get(1).is_some_and(|a| matches!(a.as_str(), "expire" | "delete")) => say("It drops git history."),
+        "reflog" if args.get(1).is_some_and(|a| matches!(a.as_str(), "expire" | "delete")) => {
+            say("It drops git history.")
+        }
         "gc" if args.iter().any(|a| a.starts_with("--prune")) => say("It drops unreachable git history."),
-        "worktree" if args.get(1).is_some_and(|a| matches!(a.as_str(), "remove" | "prune")) => say("It removes a worktree."),
-        "remote" if args.get(1).is_some_and(|a| matches!(a.as_str(), "remove" | "rm")) => say("It removes a git remote."),
+        "worktree" if args.get(1).is_some_and(|a| matches!(a.as_str(), "remove" | "prune")) => {
+            say("It removes a worktree.")
+        }
+        "remote" if args.get(1).is_some_and(|a| matches!(a.as_str(), "remove" | "rm")) => {
+            say("It removes a git remote.")
+        }
         _ => None,
     }
 }
 
 /// Programs that only read or print.
 const READERS: &[&str] = &[
-    "ls", "cat", "head", "tail", "grep", "egrep", "fgrep", "rg", "ag", "ack", "fd", "wc", "uniq", "cut", "tr", "echo",
-    "printf", "pwd", "cd", "pushd", "popd", "which", "whereis", "type", "file", "stat", "du", "df", "date", "printenv",
-    "uname", "whoami", "id", "hostname", "tree", "diff", "cmp", "comm", "md5sum", "md5", "sha1sum", "sha256sum",
-    "shasum", "basename", "dirname", "realpath", "readlink", "jq", "test", "[", "[[", "true", "false", "sleep", "xxd",
-    "od", "hexdump", "nl", "column", "paste", "seq", "expr", "ps", "pgrep", "less", "more", "bat", "exa", "eza", "lsof",
-    "uptime", "free", "nproc", "arch", "sw_vers", "locale", "tput", "set", "export", "alias", "read",
-    "wait", "jobs", "history", "man", "help", "zcat", "zgrep", "unzip", "tar", "rev", "fold", "fmt", "look", "strings",
+    "ls",
+    "cat",
+    "head",
+    "tail",
+    "grep",
+    "egrep",
+    "fgrep",
+    "rg",
+    "ag",
+    "ack",
+    "fd",
+    "wc",
+    "uniq",
+    "cut",
+    "tr",
+    "echo",
+    "printf",
+    "pwd",
+    "cd",
+    "pushd",
+    "popd",
+    "which",
+    "whereis",
+    "type",
+    "file",
+    "stat",
+    "du",
+    "df",
+    "date",
+    "printenv",
+    "uname",
+    "whoami",
+    "id",
+    "hostname",
+    "tree",
+    "diff",
+    "cmp",
+    "comm",
+    "md5sum",
+    "md5",
+    "sha1sum",
+    "sha256sum",
+    "shasum",
+    "basename",
+    "dirname",
+    "realpath",
+    "readlink",
+    "jq",
+    "test",
+    "[",
+    "[[",
+    "true",
+    "false",
+    "sleep",
+    "xxd",
+    "od",
+    "hexdump",
+    "nl",
+    "column",
+    "paste",
+    "seq",
+    "expr",
+    "ps",
+    "pgrep",
+    "less",
+    "more",
+    "bat",
+    "exa",
+    "eza",
+    "lsof",
+    "uptime",
+    "free",
+    "nproc",
+    "arch",
+    "sw_vers",
+    "locale",
+    "tput",
+    "set",
+    "export",
+    "alias",
+    "read",
+    "wait",
+    "jobs",
+    "history",
+    "man",
+    "help",
+    "zcat",
+    "zgrep",
+    "unzip",
+    "tar",
+    "rev",
+    "fold",
+    "fmt",
+    "look",
+    "strings",
 ];
 
 /// Whether a part only reads, is a routine build or test, or neither.
@@ -444,16 +563,24 @@ fn quiet(words: &[String]) -> Kind {
         "tar" if !(has_short(w, 't') || has(w, &["--list"])) => Kind::Unclear,
         "sort" if !has(w, &["-o", "--output"]) => Kind::Reads,
         "sed" if !has_short(w, 'i') && !w.iter().any(|x| x.starts_with("--in-place")) => Kind::Reads,
-        "find" if !w.iter().any(|x| x.starts_with("-exec") || x.starts_with("-ok") || x.starts_with("-fprint") || x == "-fls") => Kind::Reads,
+        "find"
+            if !w
+                .iter()
+                .any(|x| x.starts_with("-exec") || x.starts_with("-ok") || x.starts_with("-fprint") || x == "-fls") =>
+        {
+            Kind::Reads
+        }
         n if READERS.contains(&n) => Kind::Reads,
         _ if version => Kind::Reads,
         "git" => {
             let sub = w.iter().skip(1).find(|x| !x.starts_with('-')).map(String::as_str).unwrap_or("");
             match sub {
-                "status" | "log" | "diff" | "show" | "rev-parse" | "ls-files" | "ls-tree" | "blame" | "grep" | "describe"
-                | "shortlog" | "reflog" | "cat-file" | "merge-base" | "rev-list" | "name-rev" | "config" | "remote"
-                | "for-each-ref" | "show-ref" | "whatchanged" => Kind::Reads,
-                "branch" | "tag" | "stash" if w.len() <= 3 || has(w, &["--list", "-l", "-a", "-r", "-v", "-vv", "list", "show"]) => {
+                "status" | "log" | "diff" | "show" | "rev-parse" | "ls-files" | "ls-tree" | "blame" | "grep"
+                | "describe" | "shortlog" | "reflog" | "cat-file" | "merge-base" | "rev-list" | "name-rev"
+                | "config" | "remote" | "for-each-ref" | "show-ref" | "whatchanged" => Kind::Reads,
+                "branch" | "tag" | "stash"
+                    if w.len() <= 3 || has(w, &["--list", "-l", "-a", "-r", "-v", "-vv", "list", "show"]) =>
+                {
                     Kind::Reads
                 }
                 "fetch" | "add" | "commit" | "pull" | "switch" | "checkout" | "worktree" | "merge" | "cherry-pick"
@@ -462,40 +589,58 @@ fn quiet(words: &[String]) -> Kind {
             }
         }
         "cargo" => match sub {
-            "build" | "b" | "check" | "c" | "test" | "t" | "clippy" | "doc" | "tree" | "metadata" | "bench" | "nextest"
-            | "fetch" | "search" | "locate-project" | "pkgid" | "verify-project" => Kind::Routine,
+            "build" | "b" | "check" | "c" | "test" | "t" | "clippy" | "doc" | "tree" | "metadata" | "bench"
+            | "nextest" | "fetch" | "search" | "locate-project" | "pkgid" | "verify-project" => Kind::Routine,
             "fmt" if has(w, &["--check"]) => Kind::Reads,
             _ => Kind::Unclear,
         },
         "npm" | "pnpm" | "yarn" | "bun" => match sub {
             "test" | "t" | "ls" | "list" | "view" | "outdated" | "audit" | "why" | "ci" | "install" | "i" | "build"
             | "lint" | "typecheck" => Kind::Routine,
-            "run" | "run-script" if w.get(2).is_some_and(|s| {
-                let s = s.as_str();
-                matches!(s, "build" | "test" | "lint" | "typecheck" | "check" | "format:check" | "fmt:check" | "tsc")
-                    || s.starts_with("test:")
-                    || s.starts_with("lint:")
-                    || s.starts_with("build:")
-            }) => Kind::Routine,
+            "run" | "run-script"
+                if w.get(2).is_some_and(|s| {
+                    let s = s.as_str();
+                    matches!(
+                        s,
+                        "build" | "test" | "lint" | "typecheck" | "check" | "format:check" | "fmt:check" | "tsc"
+                    ) || s.starts_with("test:")
+                        || s.starts_with("lint:")
+                        || s.starts_with("build:")
+                }) =>
+            {
+                Kind::Routine
+            }
             _ => Kind::Unclear,
         },
         "go" if matches!(sub, "build" | "test" | "vet" | "list" | "doc" | "env" | "mod") => Kind::Routine,
         "pytest" | "tsc" | "eslint" | "ruff" | "mypy" | "pyright" | "clippy-driver" | "rustc" | "javac" | "gcc"
-        | "cc" | "clang" | "swift" | "xcodebuild" | "jest" | "vitest" | "mocha" | "shellcheck" | "black" | "prettier"
-        | "rustfmt" | "gofmt" | "cmake" | "ninja" => Kind::Routine,
+        | "cc" | "clang" | "swift" | "xcodebuild" | "jest" | "vitest" | "mocha" | "shellcheck" | "black"
+        | "prettier" | "rustfmt" | "gofmt" | "cmake" | "ninja" => Kind::Routine,
         // A make target can do anything; the usual build and test ones are routine.
-        "make" if operands(w).iter().all(|t| t.contains('=') || matches!(*t, "all" | "build" | "test" | "check" | "lint" | "fmt" | "format")) => {
+        "make"
+            if operands(w).iter().all(|t| {
+                t.contains('=') || matches!(*t, "all" | "build" | "test" | "check" | "lint" | "fmt" | "format")
+            }) =>
+        {
             Kind::Routine
         }
-        "python" | "python3" if sub == "-m" && w.get(2).is_some_and(|m| matches!(m.as_str(), "pytest" | "unittest" | "mypy" | "ruff" | "pip")) => {
-            if w.get(2).is_some_and(|m| m == "pip") && !w.get(3).is_some_and(|s| matches!(s.as_str(), "list" | "show" | "freeze" | "install" | "check")) {
+        "python" | "python3"
+            if sub == "-m"
+                && w.get(2).is_some_and(|m| matches!(m.as_str(), "pytest" | "unittest" | "mypy" | "ruff" | "pip")) =>
+        {
+            if w.get(2).is_some_and(|m| m == "pip")
+                && !w.get(3).is_some_and(|s| matches!(s.as_str(), "list" | "show" | "freeze" | "install" | "check"))
+            {
                 Kind::Unclear
             } else {
                 Kind::Routine
             }
         }
-        "curl" if !has(w, &["-X", "--request", "-d", "--data", "-F", "--form", "-T", "--upload-file", "-o", "-O", "--output"])
-            && !w.iter().any(|x| x.starts_with("--data") || x.starts_with("-d") && x.len() > 2) =>
+        "curl"
+            if !has(
+                w,
+                &["-X", "--request", "-d", "--data", "-F", "--form", "-T", "--upload-file", "-o", "-O", "--output"],
+            ) && !w.iter().any(|x| x.starts_with("--data") || x.starts_with("-d") && x.len() > 2) =>
         {
             Kind::Reads
         }

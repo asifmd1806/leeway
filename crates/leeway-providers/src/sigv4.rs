@@ -51,7 +51,8 @@ pub fn sign(
 ) -> Vec<(String, String)> {
     let date_time = amz_date(now_secs);
     let date = &date_time[..8];
-    let mut all: Vec<(String, String)> = headers.iter().map(|(k, v)| (k.to_lowercase(), v.trim().to_string())).collect();
+    let mut all: Vec<(String, String)> =
+        headers.iter().map(|(k, v)| (k.to_lowercase(), v.trim().to_string())).collect();
     all.push(("x-amz-date".into(), date_time.clone()));
     if let Some(t) = &creds.session_token {
         all.push(("x-amz-security-token".into(), t.clone()));
@@ -60,12 +61,10 @@ pub fn sign(
     let canonical_headers: String = all.iter().map(|(k, v)| format!("{k}:{v}\n")).collect();
     let signed_headers = all.iter().map(|(k, _)| k.as_str()).collect::<Vec<_>>().join(";");
     // Every service but S3 encodes each path segment a second time in the canonical request.
-    let canonical_path = if path.is_empty() {
-        "/".to_string()
-    } else {
-        path.split('/').map(uri_encode).collect::<Vec<_>>().join("/")
-    };
-    let canonical = format!("{method}\n{canonical_path}\n{query}\n{canonical_headers}\n{signed_headers}\n{}", sha256_hex(body));
+    let canonical_path =
+        if path.is_empty() { "/".to_string() } else { path.split('/').map(uri_encode).collect::<Vec<_>>().join("/") };
+    let canonical =
+        format!("{method}\n{canonical_path}\n{query}\n{canonical_headers}\n{signed_headers}\n{}", sha256_hex(body));
     let scope = format!("{date}/{region}/{service}/aws4_request");
     let to_sign = format!("AWS4-HMAC-SHA256\n{date_time}\n{scope}\n{}", sha256_hex(canonical.as_bytes()));
     let k_date = hmac_sha256(format!("AWS4{}", creds.secret_key).as_bytes(), date.as_bytes());
@@ -79,7 +78,10 @@ pub fn sign(
     }
     out.push((
         "Authorization".into(),
-        format!("AWS4-HMAC-SHA256 Credential={}/{scope}, SignedHeaders={signed_headers}, Signature={signature}", creds.access_key),
+        format!(
+            "AWS4-HMAC-SHA256 Credential={}/{scope}, SignedHeaders={signed_headers}, Signature={signature}",
+            creds.access_key
+        ),
     ));
     out
 }
@@ -89,7 +91,11 @@ mod tests {
     use super::*;
 
     fn example() -> AwsCreds {
-        AwsCreds { access_key: "AKIDEXAMPLE".into(), secret_key: "wJalrXUtnFEMI/K7MDENG+bPxRfiCYEXAMPLEKEY".into(), session_token: None }
+        AwsCreds {
+            access_key: "AKIDEXAMPLE".into(),
+            secret_key: "wJalrXUtnFEMI/K7MDENG+bPxRfiCYEXAMPLEKEY".into(),
+            session_token: None,
+        }
     }
 
     // 2015-08-30T12:36:00Z, the time of AWS's published SigV4 test suite.
@@ -98,7 +104,17 @@ mod tests {
     #[test]
     fn matches_the_aws_test_suite_get_vanilla() {
         assert_eq!(amz_date(T), "20150830T123600Z");
-        let h = sign(&example(), "us-east-1", "service", "GET", "/", "", &[("host", "example.amazonaws.com".into())], b"", T);
+        let h = sign(
+            &example(),
+            "us-east-1",
+            "service",
+            "GET",
+            "/",
+            "",
+            &[("host", "example.amazonaws.com".into())],
+            b"",
+            T,
+        );
         assert_eq!(
             h.last().unwrap().1,
             "AWS4-HMAC-SHA256 Credential=AKIDEXAMPLE/20150830/us-east-1/service/aws4_request, SignedHeaders=host;x-amz-date, \
@@ -108,15 +124,30 @@ mod tests {
 
     #[test]
     fn matches_the_aws_test_suite_post_vanilla() {
-        let h = sign(&example(), "us-east-1", "service", "POST", "/", "", &[("host", "example.amazonaws.com".into())], b"", T);
-        assert!(h.last().unwrap().1.ends_with("Signature=5da7c1a2acd57cee7505fc6676e4e544621c30862966e37dddb68e92efbe5d6b"));
+        let h = sign(
+            &example(),
+            "us-east-1",
+            "service",
+            "POST",
+            "/",
+            "",
+            &[("host", "example.amazonaws.com".into())],
+            b"",
+            T,
+        );
+        assert!(h
+            .last()
+            .unwrap()
+            .1
+            .ends_with("Signature=5da7c1a2acd57cee7505fc6676e4e544621c30862966e37dddb68e92efbe5d6b"));
     }
 
     #[test]
     fn session_token_is_signed_and_sent() {
         let mut c = example();
         c.session_token = Some("TOKEN".into());
-        let h = sign(&c, "us-east-1", "bedrock", "POST", "/model/a%3Ab/converse", "", &[("host", "h".into())], b"{}", T);
+        let h =
+            sign(&c, "us-east-1", "bedrock", "POST", "/model/a%3Ab/converse", "", &[("host", "h".into())], b"{}", T);
         assert_eq!(h[1], ("x-amz-security-token".into(), "TOKEN".into()));
         assert!(h[2].1.contains("SignedHeaders=host;x-amz-date;x-amz-security-token,"));
     }

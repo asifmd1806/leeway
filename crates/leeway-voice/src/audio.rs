@@ -324,7 +324,9 @@ fn fault_of(kind: cpal::ErrorKind) -> Fault {
     use cpal::ErrorKind as K;
     match kind {
         K::Xrun | K::DeviceChanged | K::RealtimeDenied => Fault::Glitch,
-        K::StreamInvalidated | K::DeviceNotAvailable | K::DeviceBusy | K::BackendError | K::ResourceExhausted => Fault::Lost,
+        K::StreamInvalidated | K::DeviceNotAvailable | K::DeviceBusy | K::BackendError | K::ResourceExhausted => {
+            Fault::Lost
+        }
         _ => Fault::Broken,
     }
 }

@@ -129,7 +129,9 @@ pub fn selected(config: &Config, metas: &[ProviderMeta]) -> Vec<Entry> {
         }
         let ids = match &e.picker {
             Some(p) => p.clone(),
-            None => e.default_model.clone().or_else(|| meta.and_then(|m| m.default_model.clone())).into_iter().collect(),
+            None => {
+                e.default_model.clone().or_else(|| meta.and_then(|m| m.default_model.clone())).into_iter().collect()
+            }
         };
         let local = meta.is_some_and(|m| m.auth == "optional-key");
         for id in ids {
@@ -249,7 +251,14 @@ impl Helpers {
             reasoning_effort: fit(&e.efforts, config.reasoning_effort.as_deref()).or_else(|| e.default_effort.clone()),
         });
         let text = if entries.len() > 1 {
-            render(&entries, default.as_ref().map(|d| (format!("{}/{}", d.provider, d.model), d.reasoning_effort.clone())).as_ref().map(|(id, e)| (id.as_str(), e.as_deref())))
+            render(
+                &entries,
+                default
+                    .as_ref()
+                    .map(|d| (format!("{}/{}", d.provider, d.model), d.reasoning_effort.clone()))
+                    .as_ref()
+                    .map(|(id, e)| (id.as_str(), e.as_deref())),
+            )
         } else {
             String::new()
         };
@@ -281,9 +290,14 @@ impl Helpers {
             return;
         }
         let ids: Vec<String> = self.entries.iter().map(Entry::id).collect();
-        let mut levels: Vec<&str> = catalog::EFFORT_LEVELS.iter().copied().filter(|l| self.entries.iter().any(|e| e.efforts.iter().any(|x| x == l))).collect();
+        let mut levels: Vec<&str> = catalog::EFFORT_LEVELS
+            .iter()
+            .copied()
+            .filter(|l| self.entries.iter().any(|e| e.efforts.iter().any(|x| x == l)))
+            .collect();
         levels.dedup();
-        parameters["properties"]["model"] = json!({"type": "string", "enum": ids, "description": "Which model runs it (left out: the default)."});
+        parameters["properties"]["model"] =
+            json!({"type": "string", "enum": ids, "description": "Which model runs it (left out: the default)."});
         if !levels.is_empty() {
             parameters["properties"]["effort"] = json!({"type": "string", "enum": levels, "description": "How much the model reasons, one of its own levels (left out: its default)."});
         }
@@ -299,20 +313,28 @@ impl Helpers {
             None => self.entries.iter().find(|e| e.provider == default.provider && e.model == default.model),
             Some(m) => {
                 let found: Vec<&Entry> = self.entries.iter().filter(|e| e.id() == m).collect();
-                let found = if found.is_empty() { self.entries.iter().filter(|e| e.model == m).collect() } else { found };
+                let found =
+                    if found.is_empty() { self.entries.iter().filter(|e| e.model == m).collect() } else { found };
                 match found.as_slice() {
                     [one] => Some(*one),
                     _ => {
                         let ids: Vec<String> = self.entries.iter().map(Entry::id).collect();
-                        return Err(format!("no model {m:?} in the list; pick one of: {}", if ids.is_empty() { "none".into() } else { ids.join(", ") }));
+                        return Err(format!(
+                            "no model {m:?} in the list; pick one of: {}",
+                            if ids.is_empty() { "none".into() } else { ids.join(", ") }
+                        ));
                     }
                 }
             }
         };
         let Some(entry) = entry else { return Ok((default.clone(), None)) };
-        let wanted = effort.map(str::to_string).or_else(|| if model.is_none() { default.reasoning_effort.clone() } else { None });
+        let wanted =
+            effort
+                .map(str::to_string)
+                .or_else(|| if model.is_none() { default.reasoning_effort.clone() } else { None });
         let got = match &wanted {
-            Some(w) => fit(&entry.efforts, Some(w)).or_else(|| entry.default_effort.clone().filter(|d| entry.efforts.contains(d))),
+            Some(w) => fit(&entry.efforts, Some(w))
+                .or_else(|| entry.default_effort.clone().filter(|d| entry.efforts.contains(d))),
             None => None,
         };
         let note = match (effort, &got) {
@@ -351,7 +373,8 @@ fn read_speeds_at(path: &std::path::Path) -> Map<String, Value> {
 }
 
 fn speed_of(speeds: &Map<String, Value>, id: &str) -> Option<f64> {
-    let mut v: Vec<f64> = speeds.get(id)?.as_array()?.iter().filter_map(Value::as_f64).filter(|x| x.is_finite() && *x > 0.0).collect();
+    let mut v: Vec<f64> =
+        speeds.get(id)?.as_array()?.iter().filter_map(Value::as_f64).filter(|x| x.is_finite() && *x > 0.0).collect();
     if v.is_empty() {
         return None;
     }
@@ -404,7 +427,14 @@ mod tests {
             efforts: vec!["low".into(), "medium".into(), "high".into()],
             default_effort: Some("medium".into()),
             context_window: Some(200_000),
-            pricing: Some(Pricing { input: input / 1e6, cached_input: 0.0, cache_write: None, output: output / 1e6, long: None, long_above: None }),
+            pricing: Some(Pricing {
+                input: input / 1e6,
+                cached_input: 0.0,
+                cache_write: None,
+                output: output / 1e6,
+                long: None,
+                long_above: None,
+            }),
             local: false,
             speed: None,
         }
@@ -496,7 +526,11 @@ mod tests {
         let big = entry("anthropic", "claude-opus-5-5", 4.0, 20.0);
         let h = Helpers {
             entries: vec![small, big],
-            default: Some(HelperModel { provider: "anthropic".into(), model: "claude-opus-5-5".into(), reasoning_effort: Some("high".into()) }),
+            default: Some(HelperModel {
+                provider: "anthropic".into(),
+                model: "claude-opus-5-5".into(),
+                reasoning_effort: Some("high".into()),
+            }),
             text: "x".into(),
         };
         // Nothing named: the default, with its effort.
@@ -519,7 +553,10 @@ mod tests {
         // The schema offers the listed models and the levels any of them take.
         let mut p = json!({"type": "object", "properties": {}});
         h.add_parameters(&mut p);
-        assert_eq!(p["properties"]["model"]["enum"], json!(["anthropic/claude-haiku-5-5", "anthropic/claude-opus-5-5"]));
+        assert_eq!(
+            p["properties"]["model"]["enum"],
+            json!(["anthropic/claude-haiku-5-5", "anthropic/claude-opus-5-5"])
+        );
         assert_eq!(p["properties"]["effort"]["enum"], json!(["low", "medium", "high"]));
         // With one model there's nothing to choose.
         let one = Helpers { text: String::new(), ..h };

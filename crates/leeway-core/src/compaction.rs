@@ -72,7 +72,8 @@ pub const SUMMARY_HEADER: &str = "[harness] The earlier part of this session was
 pub fn split_point(items: &[Item], keep_recent_chars: usize) -> Option<usize> {
     let safe = |i: usize| -> bool {
         // A tail may not start with a tool result, nor between a run of tool calls and their results.
-        !matches!(items[i], Item::ToolResult { .. }) && !matches!(items.get(i.wrapping_sub(1)), Some(Item::ToolCall { .. }))
+        !matches!(items[i], Item::ToolResult { .. })
+            && !matches!(items.get(i.wrapping_sub(1)), Some(Item::ToolCall { .. }))
     };
     let sizes: Vec<usize> = items.iter().map(|i| i.text().chars().count() + 20).collect();
     let mut tail = 0usize;
@@ -107,7 +108,9 @@ pub fn render(items: &[Item], max_chars: usize) -> String {
             }
             Item::Assistant { text } => format!("ASSISTANT:\n{text}"),
             Item::ToolCall { name, arguments, .. } => format!("TOOL CALL {name}: {arguments}"),
-            Item::ToolResult { output, .. } => format!("TOOL RESULT:\n{}", crate::util::truncate_tool_output(output, 3000)),
+            Item::ToolResult { output, .. } => {
+                format!("TOOL RESULT:\n{}", crate::util::truncate_tool_output(output, 3000))
+            }
             Item::Note { text } => format!("HARNESS NOTE: {text}"),
             Item::Reasoning { .. } => continue,
         };
@@ -182,7 +185,13 @@ pub fn compact(
     }
     let mut out = vec![items[0].clone(), Item::user_text(format!("{SUMMARY_HEADER}\n\n{}", summary.trim()))];
     out.extend_from_slice(&items[split..]);
-    Ok(Some(Compacted { before: items.len(), after: out.len(), items: out, usage: resp.usage, summary: summary.trim().to_string() }))
+    Ok(Some(Compacted {
+        before: items.len(),
+        after: out.len(),
+        items: out,
+        usage: resp.usage,
+        summary: summary.trim().to_string(),
+    }))
 }
 
 #[cfg(test)]

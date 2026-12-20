@@ -141,7 +141,9 @@ fn shorten(v: &Value, depth: usize) -> Value {
     match v {
         Value::String(s) if s.chars().count() > MAX => Value::String(s.chars().take(MAX).collect()),
         Value::Array(a) if depth < 2 => Value::Array(a.iter().take(5).map(|x| shorten(x, depth + 1)).collect()),
-        Value::Object(o) if depth < 2 => Value::Object(o.iter().map(|(k, x)| (k.clone(), shorten(x, depth + 1))).collect()),
+        Value::Object(o) if depth < 2 => {
+            Value::Object(o.iter().map(|(k, x)| (k.clone(), shorten(x, depth + 1))).collect())
+        }
         Value::Array(_) | Value::Object(_) => Value::Null,
         _ => v.clone(),
     }
@@ -186,8 +188,15 @@ impl Session {
 
     /// Like [`Session::create_with`], with the id `id`, which another computer chose (a bot's work for a bot there
     /// is known by the same id on both). Refused when `id` isn't shaped like a session id or is taken.
-    pub fn create_as(root: &Path, id: &str, cwd: &Path, config: &crate::Config, interactive: bool) -> anyhow::Result<Session> {
-        let shaped = (8..=64).contains(&id.len()) && id.chars().all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_');
+    pub fn create_as(
+        root: &Path,
+        id: &str,
+        cwd: &Path,
+        config: &crate::Config,
+        interactive: bool,
+    ) -> anyhow::Result<Session> {
+        let shaped =
+            (8..=64).contains(&id.len()) && id.chars().all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_');
         if !shaped {
             anyhow::bail!("{id:?} isn't a session id");
         }
@@ -315,7 +324,9 @@ impl Session {
         if !self.is_running() {
             return None;
         }
-        Some(std::fs::read(self.doing_path()).ok().and_then(|raw| serde_json::from_slice(&raw).ok()).unwrap_or_default())
+        Some(
+            std::fs::read(self.doing_path()).ok().and_then(|raw| serde_json::from_slice(&raw).ok()).unwrap_or_default(),
+        )
     }
 
     /// The tool call waiting for the person, if one is. A mark left by a program that stopped doesn't count: the
@@ -436,7 +447,9 @@ impl Session {
             let _ = writeln!(f, "{line}");
         }
         if crate::hooks::debug_on() {
-            if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open(self.log_dir().join("hooks-debug.log")) {
+            if let Ok(mut f) =
+                std::fs::OpenOptions::new().create(true).append(true).open(self.log_dir().join("hooks-debug.log"))
+            {
                 let _ = writeln!(f, "{}", run.debug_line());
             }
         }
@@ -458,17 +471,25 @@ impl Session {
         let lines: Vec<Value> = raw.lines().filter_map(|l| serde_json::from_str(l).ok()).collect();
         let Some(end) = lines.iter().rposition(|v| v["reply"] == key) else { return vec![] };
         let start = lines[..end].iter().rposition(|v| v.get("reply").is_some()).map(|i| i + 1).unwrap_or(0);
-        lines[start..end].iter().filter(|v| v["kind"] == "run").filter_map(|v| serde_json::from_value(v.clone()).ok()).collect()
+        lines[start..end]
+            .iter()
+            .filter(|v| v["kind"] == "run")
+            .filter_map(|v| serde_json::from_value(v.clone()).ok())
+            .collect()
     }
 
     /// The hook stats of the turn whose reply has `key` (see [`reply_key`]), with when they were recorded: the latest,
     /// when the same reply ended more than one turn.
     pub fn hook_stats(&self, key: &str) -> Option<(HookStats, f64)> {
         let raw = std::fs::read_to_string(self.hooks_log_path()).ok()?;
-        raw.lines().rev().filter_map(|l| serde_json::from_str::<Value>(l).ok()).find(|v| v.get("reply").is_some() && v["reply"] == key).map(|v| {
-            let rows = serde_json::from_value(v["hooks"].clone()).unwrap_or_default();
-            (HookStats { rows }, v["t"].as_f64().unwrap_or(0.0))
-        })
+        raw.lines()
+            .rev()
+            .filter_map(|l| serde_json::from_str::<Value>(l).ok())
+            .find(|v| v.get("reply").is_some() && v["reply"] == key)
+            .map(|v| {
+                let rows = serde_json::from_value(v["hooks"].clone()).unwrap_or_default();
+                (HookStats { rows }, v["t"].as_f64().unwrap_or(0.0))
+            })
     }
 
     /// Every session under `root`, newest first.
@@ -610,11 +631,8 @@ impl Session {
 
     /// The session whose id starts with `prefix`, when exactly one does.
     pub fn find(root: &Path, prefix: &str) -> anyhow::Result<Session> {
-        let hits: Vec<Session> = Session::list(root)
-            .into_iter()
-            .filter(|(_, m)| m.session_id.starts_with(prefix))
-            .map(|(s, _)| s)
-            .collect();
+        let hits: Vec<Session> =
+            Session::list(root).into_iter().filter(|(_, m)| m.session_id.starts_with(prefix)).map(|(s, _)| s).collect();
         match hits.len() {
             1 => Ok(hits.into_iter().next().expect("one hit")),
             0 => anyhow::bail!("no session starts with {prefix:?}"),

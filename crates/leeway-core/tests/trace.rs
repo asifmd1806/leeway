@@ -24,12 +24,21 @@ fn a_session_with_a_subagent_is_one_trace() {
     let mut reg = Registry::core(&cfg, &work);
     let child = ScriptedProvider::new(vec![call("k1", "bash", json!({"command": "echo hi"})), reply("Found it.")]);
     let c = child.clone();
-    reg.add_provider("cheap", Arc::new(move |_: &Config| -> anyhow::Result<Box<dyn Provider>> { Ok(Box::new(c.clone())) }));
+    reg.add_provider(
+        "cheap",
+        Arc::new(move |_: &Config| -> anyhow::Result<Box<dyn Provider>> { Ok(Box::new(c.clone())) }),
+    );
 
     // Off: the session runs and no trace is written.
     trace::set_enabled(false);
     let quiet = Session::create(&tmp.path().join("sessions"), &work, &cfg).unwrap();
-    let mut agent = Agent::with_provider(cfg.clone(), quiet.clone(), reg.clone(), Box::new(ScriptedProvider::new(vec![reply("ok")]))).unwrap();
+    let mut agent = Agent::with_provider(
+        cfg.clone(),
+        quiet.clone(),
+        reg.clone(),
+        Box::new(ScriptedProvider::new(vec![reply("ok")])),
+    )
+    .unwrap();
     agent.run("hello").unwrap();
     assert!(!quiet.log_dir().join(trace::FILE).exists());
 

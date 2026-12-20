@@ -33,7 +33,10 @@ fn a_spoken_message_asks_for_a_quick_answer() {
     let registry: BaseRegistry = Arc::new(move |config, cwd, _| {
         let mut r = Registry::core(config, cwd);
         let m = m.clone();
-        r.add_provider("scripted", Arc::new(move |_: &leeway_core::Config| Ok(Box::new(m.clone()) as Box<dyn Provider>)));
+        r.add_provider(
+            "scripted",
+            Arc::new(move |_: &leeway_core::Config| Ok(Box::new(m.clone()) as Box<dyn Provider>)),
+        );
         Ok(r)
     });
     let (tx, rx) = mpsc::channel::<Value>();
@@ -43,7 +46,8 @@ fn a_spoken_message_asks_for_a_quick_answer() {
     });
     let b = Backend::new(registry, vec![PluginInfo { name: "none".into(), description: String::new() }], sink);
     let call = |cmd: &str, args: Value| b.call(cmd, args);
-    call("save_settings", json!({"settings": {"session": {"suggestions": false, "titles": false}}, "keys": {}})).unwrap();
+    call("save_settings", json!({"settings": {"session": {"suggestions": false, "titles": false}}, "keys": {}}))
+        .unwrap();
     call("new_session", json!({"workdir": work.display().to_string()})).unwrap();
 
     let said = |i: usize| model.requests()[i].iter().map(|it| it.text()).collect::<Vec<_>>().join("\n");

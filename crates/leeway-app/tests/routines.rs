@@ -39,14 +39,19 @@ fn routines_run_as_threads_of_the_bot_chat() {
     let registry: BaseRegistry = Arc::new(move |config, cwd, _| {
         let mut r = Registry::core(config, cwd);
         let m = m.clone();
-        r.add_provider("scripted", Arc::new(move |_: &leeway_core::Config| Ok(Box::new(m.clone()) as Box<dyn Provider>)));
+        r.add_provider(
+            "scripted",
+            Arc::new(move |_: &leeway_core::Config| Ok(Box::new(m.clone()) as Box<dyn Provider>)),
+        );
         Ok(r)
     });
     let sink: Sink = Arc::new(|_: Value| {});
     let b = Backend::new(registry, vec![PluginInfo { name: "none".into(), description: String::new() }], sink);
     let call = |cmd: &str, args: Value| b.call(cmd, args);
     let s = |action: &str, args: Value| b.call("schedules", json!({"action": action, "args": args}));
-    let transcript = |sid: &str| std::fs::read_to_string(home.join("sessions").join(sid).join("transcript.json")).unwrap_or_default();
+    let transcript = |sid: &str| {
+        std::fs::read_to_string(home.join("sessions").join(sid).join("transcript.json")).unwrap_or_default()
+    };
 
     let scout = call("create_bot", json!({"name": "Scout", "purpose": "Watches pricing pages."})).unwrap();
     let bot = scout["id"].as_str().unwrap().to_string();
@@ -95,7 +100,14 @@ fn routines_run_as_threads_of_the_bot_chat() {
     assert!(first.expect("the run's message").ends_with("Look over the pricing pages."));
     wait("the chat to take the report", || transcript(&chat).contains("Nightly check: nothing new."));
     let shown = call("resume_session", json!({"id": chat})).unwrap();
-    assert!(shown["history"].as_array().unwrap().iter().any(|e| e["kind"] == "report" && e["title"].as_str().unwrap_or("").starts_with("Nightly check · ")), "{shown}");
+    assert!(
+        shown["history"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|e| e["kind"] == "report" && e["title"].as_str().unwrap_or("").starts_with("Nightly check · ")),
+        "{shown}"
+    );
     // The chat's thread list holds it; the chats list doesn't.
     let chats = call("list_sessions", json!({})).unwrap();
     assert!(!chats.to_string().contains(&session));
@@ -142,15 +154,32 @@ fn a_suggested_routine_is_checked() {
     .unwrap();
     assert_eq!(ok.0, "Monday summary");
     assert_eq!(ok.2.describe(), "every Mon at 09:00");
-    assert!(leeway_app::routines::checked(&json!({"name": "x", "instructions": "y", "when": {"every": "interval", "minutes": 1}})).is_err());
-    assert!(leeway_app::routines::checked(&json!({"name": "x", "instructions": " ", "when": {"every": "hourly", "minute": 0}})).is_err());
-    assert!(leeway_app::routines::checked(&json!({"name": "x", "instructions": "y", "when": {"every": "fortnightly"}})).is_err());
+    assert!(leeway_app::routines::checked(
+        &json!({"name": "x", "instructions": "y", "when": {"every": "interval", "minutes": 1}})
+    )
+    .is_err());
+    assert!(leeway_app::routines::checked(
+        &json!({"name": "x", "instructions": " ", "when": {"every": "hourly", "minute": 0}})
+    )
+    .is_err());
+    assert!(leeway_app::routines::checked(
+        &json!({"name": "x", "instructions": "y", "when": {"every": "fortnightly"}})
+    )
+    .is_err());
 
     // A routine for a while only: it ends at a time on this computer's clock.
     let daily = json!({"every": "daily", "times": ["09:00"]});
-    let ends = leeway_app::routines::checked(&json!({"name": "x", "instructions": "y", "when": daily, "ends": "2027-01-15T18:00"})).unwrap().3;
+    let ends = leeway_app::routines::checked(
+        &json!({"name": "x", "instructions": "y", "when": daily, "ends": "2027-01-15T18:00"}),
+    )
+    .unwrap()
+    .3;
     let tz = jiff::tz::TimeZone::system();
     assert_eq!(ends, Some(leeway_app::schedules::parse_end("2027-01-15T18:00", &tz).unwrap()));
-    assert_eq!(leeway_app::routines::checked(&json!({"name": "x", "instructions": "y", "when": daily})).unwrap().3, None);
-    assert!(leeway_app::routines::checked(&json!({"name": "x", "instructions": "y", "when": daily, "ends": "soon"})).is_err());
+    assert_eq!(
+        leeway_app::routines::checked(&json!({"name": "x", "instructions": "y", "when": daily})).unwrap().3,
+        None
+    );
+    assert!(leeway_app::routines::checked(&json!({"name": "x", "instructions": "y", "when": daily, "ends": "soon"}))
+        .is_err());
 }

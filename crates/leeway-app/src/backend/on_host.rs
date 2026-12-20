@@ -13,9 +13,7 @@ const LIST_WAIT: Duration = Duration::from_secs(5);
 impl Backend {
     /// The relay of host `key`, or why there is none.
     pub(super) fn relay_of(&self, key: &str) -> Res<Arc<Relay>> {
-        self.hosts
-            .relay(key)
-            .ok_or_else(|| format!("{key} isn't connected."))
+        self.hosts.relay(key).ok_or_else(|| format!("{key} isn't connected."))
     }
 
     /// Run `cmd` on host `key` and make the answer the window's.
@@ -37,9 +35,7 @@ impl Backend {
         let (key, tag) = self.on_host.open()?;
         Some(match self.hosts.relay(&key) {
             Some(r) if r.tag() == tag => Ok((key, r)),
-            Some(_) => Err(format!(
-                "The connection to {key} started again; open the session again to go on."
-            )),
+            Some(_) => Err(format!("The connection to {key} started again; open the session again to go on.")),
             None => Err(format!("{key} isn't connected.")),
         })
     }
@@ -169,11 +165,7 @@ impl Backend {
 
     /// A folder on the host as the host names it: `~` becomes the home folder there.
     pub(super) fn host_path(relay: &Relay, path: &str) -> String {
-        let home = relay
-            .hello
-            .get("home")
-            .and_then(Value::as_str)
-            .unwrap_or("");
+        let home = relay.hello.get("home").and_then(Value::as_str).unwrap_or("");
         match path.strip_prefix('~') {
             Some(rest) if !home.is_empty() && (rest.is_empty() || rest.starts_with('/')) => {
                 format!("{home}{rest}")
@@ -196,21 +188,12 @@ impl Backend {
 
     /// A new session in project `p`, whose working folder is on an SSH host: it starts on the host.
     pub(super) fn new_session_on_host(&self, p: &Project) -> Res<Opened> {
-        let key = p
-            .workdir
-            .machine()
-            .ok_or("the project is on this computer")?;
-        let relay = self
-            .relay_of(&key)
-            .map_err(|e| format!("{}: {e}", p.name))?;
+        let key = p.workdir.machine().ok_or("the project is on this computer")?;
+        let relay = self.relay_of(&key).map_err(|e| format!("{}: {e}", p.name))?;
         self.push_settings(&relay)?;
         let theirs = self.their_project(&key, &relay, p)?;
         self.sync_now(&key, &relay, std::slice::from_ref(p));
-        let mut v = relay.call(
-            "new_session",
-            json!({"workdir": "", "project": theirs}),
-            WAIT,
-        )?;
+        let mut v = relay.call("new_session", json!({"workdir": "", "project": theirs}), WAIT)?;
         self.on_host.localize(&key, &mut v);
         let opened: Opened = serde_json::from_value(v).map_err(err)?;
         self.show_on_host(&key, &relay);
@@ -221,10 +204,7 @@ impl Backend {
     pub(super) fn resume_on_host(&self, key: &str, id: &str) -> Res<Opened> {
         let relay = self.relay_of(key)?;
         self.push_settings(&relay)?;
-        let projects = self
-            .connected_projects(None)
-            .remove(key)
-            .unwrap_or_default();
+        let projects = self.connected_projects(None).remove(key).unwrap_or_default();
         self.sync_now(key, &relay, &projects);
         let mut v = relay.call("resume_session", json!({ "id": id }), WAIT)?;
         self.on_host.localize(key, &mut v);
@@ -248,8 +228,16 @@ impl Backend {
     pub(super) fn workbench_on_host(&self, cmd: &str, args: &Value) -> Option<Res<Value>> {
         let action = args.get("action").and_then(Value::as_str).unwrap_or("");
         match cmd {
-            "session_workbenches" | "workbench_panel" | "review" | "review_threads" | "review_add" | "review_reply"
-            | "review_edit" | "review_delete" | "review_resolve" | "review_send" => self.open_host_call(cmd, args.clone()),
+            "session_workbenches"
+            | "workbench_panel"
+            | "review"
+            | "review_threads"
+            | "review_add"
+            | "review_reply"
+            | "review_edit"
+            | "review_delete"
+            | "review_resolve"
+            | "review_send" => self.open_host_call(cmd, args.clone()),
             "experiments" | "security" if !(cmd == "security" && action.starts_with("vuln")) => {
                 let id = args.get("args")?.get("project")?.as_str()?.trim();
                 let p = Projects::load(&project::default_path()).ok()?.get(id).cloned()?;
@@ -259,10 +247,19 @@ impl Backend {
             "library" | "security" => {
                 let on = self.open_on_host()?;
                 Some(on.and_then(|(key, relay)| {
-                    let mine = args.get("args").and_then(|a| a.get("project")).and_then(Value::as_str).map(str::trim).filter(|s| !s.is_empty());
+                    let mine = args
+                        .get("args")
+                        .and_then(|a| a.get("project"))
+                        .and_then(Value::as_str)
+                        .map(str::trim)
+                        .filter(|s| !s.is_empty());
                     match mine {
                         Some(id) => {
-                            let p = Projects::load(&project::default_path()).map_err(err)?.get(id).cloned().ok_or("there's no such project")?;
+                            let p = Projects::load(&project::default_path())
+                                .map_err(err)?
+                                .get(id)
+                                .cloned()
+                                .ok_or("there's no such project")?;
                             if p.workdir.machine().as_deref() != Some(key.as_str()) {
                                 return Err(format!("{} isn't on {key}", p.name));
                             }
@@ -323,15 +320,28 @@ impl Backend {
 
     /// A picture, recording or video of a chat open on a host, for the Files view's previews and a reply's pictures
     /// (see [`Backend::serve_file`]): read from the host a range at a time.
-    pub(super) fn serve_file_on_host(&self, on: Res<(String, Arc<Relay>)>, path: &str, range: Option<&str>) -> crate::media::Reply {
-        let fail = |status: u16, text: &str| crate::media::Reply { status, headers: vec![("Content-Type", "text/plain; charset=utf-8".into())], body: text.as_bytes().to_vec() };
+    pub(super) fn serve_file_on_host(
+        &self,
+        on: Res<(String, Arc<Relay>)>,
+        path: &str,
+        range: Option<&str>,
+    ) -> crate::media::Reply {
+        let fail = |status: u16, text: &str| crate::media::Reply {
+            status,
+            headers: vec![("Content-Type", "text/plain; charset=utf-8".into())],
+            body: text.as_bytes().to_vec(),
+        };
         let (_, relay) = match on {
             Ok(on) => on,
             Err(e) => return fail(404, &e),
         };
         let Some(mime) = crate::media::file_type(path) else { return fail(415, "not a picture, recording or video") };
         crate::media::serve_read(mime, range, |from, length| {
-            let got = relay.call("files", json!({"action": "part", "args": {"path": path, "from": from, "length": length}}), WAIT)?;
+            let got = relay.call(
+                "files",
+                json!({"action": "part", "args": {"path": path, "from": from, "length": length}}),
+                WAIT,
+            )?;
             super::studio::unpack(&got)
         })
     }
@@ -377,9 +387,7 @@ impl Backend {
                     })
                 })
                 .collect();
-            jobs.into_iter()
-                .flat_map(|j| j.join().unwrap_or_default())
-                .collect()
+            jobs.into_iter().flat_map(|j| j.join().unwrap_or_default()).collect()
         })
     }
 
@@ -387,10 +395,7 @@ impl Backend {
     pub(super) fn host_running(&self) -> Vec<String> {
         let keys: Vec<String> = self.connected_projects(None).into_keys().collect();
         keys.iter()
-            .filter_map(|k| {
-                self.host_call_with(k, "running_sessions", json!({}), LIST_WAIT)
-                    .ok()
-            })
+            .filter_map(|k| self.host_call_with(k, "running_sessions", json!({}), LIST_WAIT).ok())
             .flat_map(|v| serde_json::from_value::<Vec<String>>(v).unwrap_or_default())
             .collect()
     }
@@ -401,11 +406,7 @@ impl Backend {
         let Ok(relay) = self.relay_of(key) else {
             return;
         };
-        for p in self
-            .connected_projects(None)
-            .remove(key)
-            .unwrap_or_default()
-        {
+        for p in self.connected_projects(None).remove(key).unwrap_or_default() {
             let _ = self.their_project(key, &relay, &p);
         }
     }
@@ -414,12 +415,7 @@ impl Backend {
 /// The host's own project for this computer's project `p`, made there the first time: same name, working folder
 /// and workbench, and the source folders on that host. Its MCP servers and plugins are kept in step by
 /// [`sync_projects`].
-pub(crate) fn their_project(
-    on_host: &crate::onhost::OnHost,
-    key: &str,
-    relay: &Relay,
-    p: &Project,
-) -> Res<String> {
+pub(crate) fn their_project(on_host: &crate::onhost::OnHost, key: &str, relay: &Relay, p: &Project) -> Res<String> {
     if let Some(id) = on_host.their_project(&p.id) {
         return Ok(id);
     }
@@ -459,10 +455,7 @@ pub(crate) fn their_project(
                 .collect();
             let draft = json!({"name": p.name, "description": p.description, "workdir": {"kind": "local", "path": path}, "sources": sources, "workbench": p.workbench});
             let made = relay.call("create_project", draft, WAIT)?;
-            made["id"]
-                .as_str()
-                .ok_or("the host made no project")?
-                .to_string()
+            made["id"].as_str().ok_or("the host made no project")?.to_string()
         }
     };
     on_host.note_project(&p.id, key, &id);
@@ -496,7 +489,8 @@ fn run_commands_for_host(config: &mut serde_json::Map<String, Value>, keys: &mut
         let command = |e: &serde_json::Map<String, Value>, k: &str| {
             e.get(k).and_then(Value::as_str).map(str::trim).filter(|c| !c.is_empty()).map(str::to_string)
         };
-        let ttl = e.get("key_command_ttl_s").and_then(Value::as_u64).map(Duration::from_secs).unwrap_or(helper::DEFAULT_TTL);
+        let ttl =
+            e.get("key_command_ttl_s").and_then(Value::as_u64).map(Duration::from_secs).unwrap_or(helper::DEFAULT_TTL);
         if let Some(cmd) = command(e, "api_key_command") {
             match helper::output(&cmd, ttl) {
                 Ok(key) => {
@@ -610,11 +604,7 @@ pub(crate) fn reachable_markets() -> BTreeMap<String, String> {
         .into_iter()
         .filter(|m| matches!(m.source_kind, "github" | "git" | "url"))
         .map(|m| {
-            let spec = m
-                .source
-                .strip_prefix("github:")
-                .unwrap_or(&m.source)
-                .to_string();
+            let spec = m.source.strip_prefix("github:").unwrap_or(&m.source).to_string();
             (m.name, spec)
         })
         .collect()
@@ -649,22 +639,15 @@ pub(crate) fn sync_projects(
                 problems.push(format!("{}: workbench {w}: {e}", p.name));
             }
         }
-        let row = rows
-            .as_array()
-            .into_iter()
-            .flatten()
-            .find(|r| r["id"].as_str() == Some(theirs.as_str()));
+        let row = rows.as_array().into_iter().flatten().find(|r| r["id"].as_str() == Some(theirs.as_str()));
         let none = serde_json::Map::new();
-        let their_servers = row
-            .and_then(|r| r["mcp_servers"].as_object())
-            .unwrap_or(&none);
+        let their_servers = row.and_then(|r| r["mcp_servers"].as_object()).unwrap_or(&none);
         let mut mcp = |action: &str, name: &str, entry: Option<&Value>| {
             let mut args = json!({"project": theirs, "name": name});
             if let Some(e) = entry {
                 args["entry"] = e.clone();
             }
-            if let Err(e) = relay.call("project_mcp", json!({"action": action, "args": args}), WAIT)
-            {
+            if let Err(e) = relay.call("project_mcp", json!({"action": action, "args": args}), WAIT) {
                 problems.push(format!("{}: MCP server {name}: {e}", p.name));
             }
         };
@@ -678,19 +661,10 @@ pub(crate) fn sync_projects(
                 mcp("remove", name, None);
             }
         }
-        let their_plugins: Vec<&str> = row
-            .and_then(|r| r["plugins"].as_array())
-            .into_iter()
-            .flatten()
-            .filter_map(Value::as_str)
-            .collect();
-        let market = |action: &str, args: Value| {
-            relay.call(
-                "plugin_market",
-                json!({"action": action, "args": args}),
-                WAIT,
-            )
-        };
+        let their_plugins: Vec<&str> =
+            row.and_then(|r| r["plugins"].as_array()).into_iter().flatten().filter_map(Value::as_str).collect();
+        let market =
+            |action: &str, args: Value| relay.call("plugin_market", json!({"action": action, "args": args}), WAIT);
         for id in &p.plugins {
             if their_plugins.contains(&id.as_str()) {
                 continue;
@@ -710,8 +684,7 @@ pub(crate) fn sync_projects(
         }
         for id in their_plugins {
             if !p.plugins.iter().any(|x| x == id) {
-                if let Err(e) = market("remove_from_project", json!({"project": theirs, "id": id}))
-                {
+                if let Err(e) = market("remove_from_project", json!({"project": theirs, "id": id})) {
                     problems.push(format!("{}: plugin {id}: {e}", p.name));
                 }
             }
@@ -724,8 +697,7 @@ pub(crate) fn sync_projects(
 /// connected to it, which it keeps in memory for its sessions.
 pub(crate) fn use_settings(backend: &Backend, args: &Value) -> Res<Value> {
     let settings: DesktopSettings =
-        serde_json::from_value(args.get("settings").cloned().unwrap_or(Value::Null))
-            .map_err(err)?;
+        serde_json::from_value(args.get("settings").cloned().unwrap_or(Value::Null)).map_err(err)?;
     let settings = settings.normalized();
     leeway_core::config::set_home_layer(args.get("config").cloned());
     // The browser turned off in the app closes the host's tabs too (its tools already leave the chats).
@@ -734,22 +706,13 @@ pub(crate) fn use_settings(backend: &Backend, args: &Value) -> Res<Value> {
         for (name, key) in keys {
             leeway_providers::http::set_api_key(
                 name,
-                key.as_str()
-                    .map(str::trim)
-                    .filter(|k| !k.is_empty())
-                    .map(str::to_string),
+                key.as_str().map(str::trim).filter(|k| !k.is_empty()).map(str::to_string),
             );
         }
     }
-    backend
-        .approve
-        .store(settings.permission_mode().as_u8(), Ordering::SeqCst);
-    backend
-        .suggest
-        .store(settings.session.suggestions, Ordering::SeqCst);
-    backend
-        .titles
-        .store(settings.session.titles, Ordering::SeqCst);
+    backend.approve.store(settings.permission_mode().as_u8(), Ordering::SeqCst);
+    backend.suggest.store(settings.session.suggestions, Ordering::SeqCst);
+    backend.titles.store(settings.session.titles, Ordering::SeqCst);
     settings::hold(Some(settings));
     // Workbench settings too, such as where Studio renders and how it hears and speaks. An older app sends none.
     if let Some(w) = args.get("workbenches").and_then(Value::as_object) {
@@ -757,8 +720,7 @@ pub(crate) fn use_settings(backend: &Backend, args: &Value) -> Res<Value> {
     }
     // An app from before limits were handed over sends none; the host's own then stay.
     if let Some(limits) = args.get("limits").filter(|l| !l.is_null()) {
-        let limits: leeway_core::spend::Limits =
-            serde_json::from_value(limits.clone()).map_err(err)?;
+        let limits: leeway_core::spend::Limits = serde_json::from_value(limits.clone()).map_err(err)?;
         leeway_core::spend::hold_limits(Some(limits));
     }
     Ok(json!(true))

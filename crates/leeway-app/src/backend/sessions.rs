@@ -212,7 +212,8 @@ impl Backend {
                 std::thread::sleep(Duration::from_millis(20));
             }
         }
-        std::fs::remove_dir_all(&session.dir).map_err(|e| format!("could not delete {}: {e}", session.dir.display()))?;
+        std::fs::remove_dir_all(&session.dir)
+            .map_err(|e| format!("could not delete {}: {e}", session.dir.display()))?;
         self.with_projects(|s| {
             s.forget_session(&sid);
             Ok(())
@@ -252,7 +253,8 @@ impl Backend {
     /// change which conversation the window shows.
     pub fn read_session(&self, id: &str) -> Res<SessionView> {
         if let Some(key) = self.find_on_host(id) {
-            let v = self.host_call(&key, "read_session", json!({"id": id})).map_err(|e| on_host::not_reached(&key, e))?;
+            let v =
+                self.host_call(&key, "read_session", json!({"id": id})).map_err(|e| on_host::not_reached(&key, e))?;
             // The task's chat is the host's too: its task list and its other tasks are read there.
             if let Some(parent) = v["thread_of"]["id"].as_str() {
                 self.on_host.note_session(parent, &key);
@@ -265,12 +267,15 @@ impl Backend {
         let (mut history, _) = crate::history::entries(&items);
         // Messages sent while the turn runs show at the end until the agent takes them in.
         history.extend(session.sent().into_iter().map(|text| Entry::User { text }));
-        let busy = self.pool.live(&meta.session_id).is_some_and(|(_, shared)| shared.busy.load(Ordering::SeqCst)) || session.is_running();
+        let busy = self.pool.live(&meta.session_id).is_some_and(|(_, shared)| shared.busy.load(Ordering::SeqCst))
+            || session.is_running();
         // Its model as saved with it (a switch is saved at once), or the settings it was made with.
-        let saved: Value = std::fs::read(session.config_path()).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default();
+        let saved: Value =
+            std::fs::read(session.config_path()).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default();
         let field = |k: &str| saved.get(k).and_then(Value::as_str).unwrap_or_default().to_string();
         let (provider, model) = (field("provider"), field("model"));
-        let cwd = saved.get("workdir").and_then(Value::as_str).map(PathBuf::from).unwrap_or_else(|| session.dir.clone());
+        let cwd =
+            saved.get("workdir").and_then(Value::as_str).map(PathBuf::from).unwrap_or_else(|| session.dir.clone());
         Ok(SessionView {
             id: meta.session_id.clone(),
             title: meta.title.clone(),
@@ -342,7 +347,11 @@ impl Backend {
     /// short, as in talking mode.
     pub fn send_to_session(&self, id: &str, text: &str, spoken: bool) -> Res<()> {
         if let Some(key) = self.session_on_host(id) {
-            return on_host::typed(self.host_call(&key, "send_to_session", json!({"id": id, "text": text, "spoken": spoken})));
+            return on_host::typed(self.host_call(
+                &key,
+                "send_to_session",
+                json!({"id": id, "text": text, "spoken": spoken}),
+            ));
         }
         let text = text.trim();
         if text.is_empty() {
@@ -398,7 +407,8 @@ impl Backend {
         for sch in &file.schedules {
             for r in sch.runs.iter().filter(|r| r.status == "running") {
                 let (Some(w), Some(sid)) = (&r.waiting, &r.session) else { continue };
-                let title = Session::find_exact(&Session::root(), sid).and_then(|s| s.load_meta().ok()).and_then(|m| m.title);
+                let title =
+                    Session::find_exact(&Session::root(), sid).and_then(|s| s.load_meta().ok()).and_then(|m| m.title);
                 out.push(WaitingItem {
                     session: sid.clone(),
                     title,

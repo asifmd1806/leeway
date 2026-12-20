@@ -222,7 +222,7 @@ export function VulnsView() {
 function caption(total: number, shown: number, query: string, version: string) {
   const what = query.trim() ? `${query.trim()}${version.trim() ? ` ${version.trim()}` : ""}` : "";
   const n = `${total} entr${total === 1 ? "y" : "ies"}`;
-  const head = what ? `${n} ${version.trim() ? "affect" + (total === 1 ? "s" : "") : "for"} ${what}` : n;
+  const head = what ? `${n} ${version.trim() ? `affect${total === 1 ? "s" : ""}` : "for"} ${what}` : n;
   return shown < total ? `${head}, the first ${shown} shown` : head;
 }
 

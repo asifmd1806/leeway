@@ -12,7 +12,7 @@ import { threadWord, useInBot } from "@/components/bots/words";
 // once the work is done.
 
 export function progressOf(plan: Plan | null): PlanProgress | null {
-  if (!plan || !plan.steps.length) return null;
+  if (!plan?.steps.length) return null;
   const now = plan.steps.find((s) => s.status === "in_progress") || plan.steps.find((s) => s.status !== "done");
   return { done: plan.steps.filter((s) => s.status === "done").length, total: plan.steps.length, now: now?.text || null };
 }

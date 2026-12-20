@@ -239,7 +239,7 @@ function Page({ tab }: { tab: BrowserTab }) {
   const fit = () => {
     const r = img.current?.getBoundingClientRect() || box.current!.getBoundingClientRect();
     const f = frame.current;
-    const s = f && f.width && f.height ? Math.min(r.width / f.width, r.height / f.height) : 1;
+    const s = f?.width && f.height ? Math.min(r.width / f.width, r.height / f.height) : 1;
     return { r, s: s || 1 };
   };
 

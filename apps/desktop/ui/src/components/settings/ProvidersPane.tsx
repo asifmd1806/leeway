@@ -819,7 +819,7 @@ function ProviderPage({ p, info }: { p: ProviderInfo; info: AppInfo }) {
               ? ""
               : !list
                 ? "loading…"
-                : `${list.models.length} ` + (list.fetched_at ? `listed ${ago(list.fetched_at)}` : p.lists_models ? "known, not fetched yet" : "known (its API doesn't list models)")}
+                : `${list.models.length} ${list.fetched_at ? `listed ${ago(list.fetched_at)}` : p.lists_models ? "known, not fetched yet" : "known (its API doesn't list models)"}`}
           </span>
           {p.lists_models && !manual && (
             <Button size="sm" variant="ghost" className="shrink-0" disabled={loading} onClick={() => void load(true)}>

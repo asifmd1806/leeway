@@ -160,7 +160,7 @@ export function CodeEditor({ path, value, onChange, onSave, readOnly, label, com
   const offerAt = (ta: HTMLTextAreaElement) => {
     if (!complete || readOnly || ta.selectionStart !== ta.selectionEnd) return setOffer(null);
     const c = complete(ta.value, ta.selectionStart);
-    setOffer(c && c.items.length ? { ...c, at: ta.selectionStart, pick: 0 } : null);
+    setOffer(c?.items.length ? { ...c, at: ta.selectionStart, pick: 0 } : null);
   };
 
   const take = (value: string) => {

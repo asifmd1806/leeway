@@ -195,15 +195,13 @@ export function WorkbenchPanel() {
       label="Side panel"
       bar={<TabStrip tabs={tabs} active={active} add={<NewViewMenu kinds={kinds} />} />}
       tools={
-        <>
-          {refreshable && (
-            <Tip label="Refresh">
-              <Button variant="ghost" size="icon" aria-label="Refresh the view" onClick={() => void refreshPanels()}>
-                <RotateCw />
-              </Button>
-            </Tip>
-          )}
-        </>
+        refreshable && (
+          <Tip label="Refresh">
+            <Button variant="ghost" size="icon" aria-label="Refresh the view" onClick={() => void refreshPanels()}>
+              <RotateCw />
+            </Button>
+          </Tip>
+        )
       }
       closeLabel="Hide the side panel"
     >
@@ -653,8 +651,13 @@ function ListRow({ it, pkey, review }: { it: ListItem; pkey: string; review?: Di
 
 function ListView({ data, pkey }: { data: ListData; pkey: string }) {
   const items = Array.isArray(data.items) ? data.items : [];
-  const actions = (Array.isArray(data.actions) ? data.actions : []).filter((a) => a && a.label && (a.prompt || a.open === "review"));
-  const review = data.review && typeof data.review.base === "string" ? { base: data.review.base, head: data.review.head ?? null } : undefined;
+  const actions = (Array.isArray(data.actions) ? data.actions : []).filter(
+    (a) => a?.label && (a.prompt || a.open === "review"),
+  );
+  const review =
+    data.review && typeof data.review.base === "string"
+      ? { base: data.review.base, head: data.review.head ?? null }
+      : undefined;
   return (
     <div className="flex flex-col gap-1.5">
       {data.note && <p className="m-0 font-code text-[12px] text-text-2">{String(data.note)}</p>}

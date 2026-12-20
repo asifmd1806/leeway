@@ -102,6 +102,9 @@ if [ "$ui" = true ] || [ "$rust" = true ]; then
   pass
 fi
 if [ "$ui" = true ]; then
+  begin "Front end: npm run lint"
+  (cd apps/desktop/ui && npm run lint)
+  pass
   begin "Front end: npm test"
   (cd apps/desktop/ui && npm test)
   pass

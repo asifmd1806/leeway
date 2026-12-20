@@ -15,7 +15,7 @@ function setExpanded(next: boolean | ((cur: boolean) => boolean)) {
   if (v === current()) return;
   expanded = v;
   save(EXPANDED, v);
-  listeners.forEach((l) => l());
+  for (const l of listeners) l();
 }
 export function useRailExpanded(): [boolean, typeof setExpanded] {
   const v = useSyncExternalStore(

@@ -179,7 +179,12 @@ export function onEnter(text: string, start: number, end: number): Edit | null {
     if (!moved.length) return { from: start, to: start, insert };
     const to = le + 1 + rest.slice(0, moved.length).join("\n").length;
     const caret = start + insert.length;
-    return { from: start, to, insert: insert + text.slice(start, le) + "\n" + moved.join("\n"), select: [caret, caret] };
+    return {
+      from: start,
+      to,
+      insert: `${insert + text.slice(start, le)}\n${moved.join("\n")}`,
+      select: [caret, caret],
+    };
   }
   m = QUOTE.exec(line);
   if (m) {

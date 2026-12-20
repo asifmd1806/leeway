@@ -59,7 +59,9 @@ export const anchorKey = (a: LineAnchor) => `${a.path}:${a.side}:${a.line}`;
 
 let addons: ReviewAddon[] = [];
 const listeners = new Set<() => void>();
-const emit = () => listeners.forEach((l) => l());
+const emit = () => {
+  for (const l of listeners) l();
+};
 
 export function registerReviewAddon(addon: ReviewAddon): () => void {
   addons = [...addons.filter((a) => a.id !== addon.id), addon];

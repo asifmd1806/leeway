@@ -25,7 +25,7 @@ export function CommentBox({
   initial?: string;
   placeholder: string;
   submitLabel: string;
-  onSubmit: (body: string) => Promise<unknown> | void;
+  onSubmit: (body: string) => Promise<unknown> | undefined;
   onCancel: () => void;
   autoFocus?: boolean;
 }) {

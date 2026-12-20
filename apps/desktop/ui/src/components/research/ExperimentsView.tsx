@@ -27,7 +27,7 @@ export function ExperimentsView() {
 
   const counts = useMemo(() => {
     const c: Record<XStatus, number> = { planned: 0, running: 0, done: 0, failed: 0 };
-    (list || []).forEach((x) => (c[x.status] = (c[x.status] || 0) + 1));
+    for (const x of list || []) c[x.status] = (c[x.status] || 0) + 1;
     return c;
   }, [list]);
   const shown = (list || []).filter((x) => !filter || x.status === filter);

@@ -214,9 +214,9 @@ export function tabsOf(order: string[], session: WorkbenchInfo[], docs: Doc[], t
   // A bot's chat always has its tasks, first.
   if (kinds.has(BOT_TASKS)) add(BOT_TASKS);
   order.forEach(add);
-  docMap.forEach((_, id) => add(id));
-  termMap.forEach((_, id) => add(id));
-  pageMap.forEach((_, id) => add(id));
+  for (const id of docMap.keys()) add(id);
+  for (const id of termMap.keys()) add(id);
+  for (const id of pageMap.keys()) add(id);
   return out;
 }
 
@@ -489,7 +489,7 @@ export const APP_VIEWS = ["bot-tasks", "bot-routines", "bot-memory", "bot-artifa
 // The workbench panels the shown tab draws: one, or every panel of a stacked workbench.
 function shownPanels(): { w: WorkbenchInfo; panels: PanelInfo[] } | null {
   const t = activeTab();
-  if (!t || t.kind !== "panel") return null;
+  if (t?.kind !== "panel") return null;
   const w = t.view.workbench;
   return { w, panels: t.view.panel ? [t.view.panel] : w.panels };
 }

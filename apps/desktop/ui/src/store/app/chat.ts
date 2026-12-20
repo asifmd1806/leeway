@@ -43,7 +43,7 @@ export function showOpened(o: Opened) {
     title: o.title || o.session_id || "New session",
     parent: o.forked_from || null,
     threadOf: o.thread_of || null,
-    plan: o.plan && o.plan.steps.length ? o.plan : null,
+    plan: o.plan?.steps.length ? o.plan : null,
     models: o.models || [],
     perm: asPerm(o.permission),
     permOwn: false,

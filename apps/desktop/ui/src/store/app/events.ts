@@ -133,7 +133,9 @@ export function onEvent(ev: BackendEvent) {
     case "report":
       // Threads reported back: the session takes them in a turn of its own.
       endStream();
-      ev.reports.forEach((r, i) => addItem(reportItem(r, i === 0)));
+      ev.reports.forEach((r, i) => {
+        addItem(reportItem(r, i === 0));
+      });
       setBusy(true);
       break;
     case "retry":
@@ -174,7 +176,7 @@ export function onEvent(ev: BackendEvent) {
       set({ activity: ev.activity });
       break;
     case "plan":
-      set({ plan: ev.plan && ev.plan.steps.length ? ev.plan : null });
+      set({ plan: ev.plan?.steps.length ? ev.plan : null });
       break;
     case "artifacts":
       // Not shown in the chat (ASIF): the side panel's Artifacts view lists them.

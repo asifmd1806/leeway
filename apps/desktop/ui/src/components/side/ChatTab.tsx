@@ -106,7 +106,7 @@ export function ChatTab({ id, bare, about }: { id: string; bare?: boolean; about
         sessionId: view.id,
         busy,
         threadOf: view.thread_of || null,
-        plan: view.plan && view.plan.steps.length ? view.plan : null,
+        plan: view.plan?.steps.length ? view.plan : null,
         replied: saved.some((i) => i.kind === "assistant" && !!i.text.trim()),
         bare: !!botChat,
         editInPlace: (text, message, newText) =>
@@ -187,18 +187,18 @@ export function ChatTab({ id, bare, about }: { id: string; bare?: boolean; about
             bare
               ? () => null
               : botChat
-              ? (scrolled) => (
-                  <TaskHead
-                    id={id}
-                    chat={botChat}
-                    title={view.title || useChatTitles.getState().titles[id] || "Task"}
-                    brief={brief}
-                    plan={view.plan && view.plan.steps.length ? view.plan : null}
-                    busy={busy}
-                    scrolled={scrolled}
-                  />
-                )
-              : undefined
+                ? (scrolled) => (
+                    <TaskHead
+                      id={id}
+                      chat={botChat}
+                      title={view.title || useChatTitles.getState().titles[id] || "Task"}
+                      brief={brief}
+                      plan={view.plan?.steps.length ? view.plan : null}
+                      busy={busy}
+                      scrolled={scrolled}
+                    />
+                  )
+                : undefined
           }
         />
         {botChat && !bare && <TaskDone id={id} chat={botChat} busy={busy} changed={again} />}

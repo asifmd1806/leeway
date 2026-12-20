@@ -326,7 +326,7 @@ export function tokenizeLine(line: string, lang: Lang, state: State): { toks: To
     }
     if (lang.keyBefore) {
       const m = lang.keyBefore.exec(line);
-      if (m && m[2] && !lang.line.some((c) => m[2].trimStart().startsWith(c))) {
+      if (m?.[2] && !lang.line.some((c) => m[2].trimStart().startsWith(c))) {
         if (m[1]) plain += m[1];
         push(m[2], "tok-k");
         i = m[0].length;

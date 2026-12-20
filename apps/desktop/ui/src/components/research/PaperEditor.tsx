@@ -40,6 +40,7 @@ export function PaperBar({ doc }: { doc: Doc }) {
       <div role="radiogroup" aria-label="Show" className="flex shrink-0 rounded-md border border-border p-[2px]">
         {MODES.map(([m, label]) => (
           <button
+            type="button"
             key={m}
             role="radio"
             aria-checked={mode === m}
@@ -139,6 +140,7 @@ export function PaperBody({ doc }: { doc: Doc }) {
                 {error && <div className="px-3 py-1 text-text">{error}</div>}
                 {issues.map((i, n) => (
                   <button
+                    type="button"
                     key={n}
                     disabled={!i.file}
                     onClick={() => go(i)}

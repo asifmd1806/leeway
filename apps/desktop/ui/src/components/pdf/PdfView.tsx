@@ -470,7 +470,7 @@ const Page = memo(function Page({
     const t = textBox.current;
     if (!t) return;
     const spans = [...t.querySelectorAll<HTMLElement>("span")].filter((s) => !s.querySelector("span"));
-    spans.forEach((s) => s.classList.remove("pdf-mark"));
+    for (const s of spans) s.classList.remove("pdf-mark");
     if (!marks?.length) return;
     let joined = "";
     const at: { s: HTMLElement; from: number; to: number }[] = [];

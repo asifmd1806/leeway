@@ -9,7 +9,7 @@ import { cn } from "@/lib/cn";
 import { shortcutLabel } from "@/lib/shortcuts";
 import { IS_MAC } from "@/lib/transport";
 import { ago, baseName, parentDir, pct, tokens, when } from "@/lib/format";
-import type { Activity as Report, Piece } from "@/lib/types";
+import type { Activity as ActivityInfo, Piece } from "@/lib/types";
 import { closeActivity, useApp } from "@/store/app";
 import { usePanelWidth } from "@/store/panelWidth";
 import { Button } from "@/components/ui/button";
@@ -185,7 +185,7 @@ const FolderActions = ({ path }: { path: string }) => (
   </>
 );
 
-function SessionPart({ a }: { a: Report }) {
+function SessionPart({ a }: { a: ActivityInfo }) {
   const s = a.session || {};
   return (
     <div className="flex flex-col">
@@ -211,7 +211,7 @@ function FolderRow({ path }: { path: string }) {
   );
 }
 
-function Sources({ a }: { a: Report }) {
+function Sources({ a }: { a: ActivityInfo }) {
   if (!a.source_dirs.length) return <Empty>No source folders. A project can add folders the agent reads besides its working folder.</Empty>;
   return (
     <div className="flex flex-col">
@@ -275,7 +275,7 @@ function FileRow({ name, info, tag, size, onOpen, gone, path }: {
 // What each kind of instruction file is, for its info tip and the dialog.
 const KIND_FACTS: Record<string, string> = { user: "Your instructions", project: "Project instructions", workbench: "Workbench instructions" };
 
-function Instructions({ a, open }: { a: Report; open: (f: OpenFile) => void }) {
+function Instructions({ a, open }: { a: ActivityInfo; open: (f: OpenFile) => void }) {
   if (!a.instructions.length)
     return <Empty>No AGENTS.md was sent. One in the working folder, a source folder or ~/.leeway gives the agent standing instructions.</Empty>;
   return (
@@ -310,7 +310,7 @@ function memoryPath(dir: string | null | undefined, rel: string) {
 
 // Every file in the memory folder, MEMORY.md first, with its size; a file the agent created or changed in this session
 // is tagged, and one it removed is listed too, struck through. Click a file to read or edit all of it.
-function Memory({ a, open }: { a: Report; open: (f: OpenFile) => void }) {
+function Memory({ a, open }: { a: ActivityInfo; open: (f: OpenFile) => void }) {
   const m = a.memory;
   if (!m.enabled) return <Empty>Memory is off. Remove "memory": false from config.json to turn it on.</Empty>;
   const changed = new Map(m.changes.map((c) => [c.path, c]));
@@ -412,7 +412,7 @@ function PieceList({ title, items, none }: { title: string; items: Piece[]; none
   );
 }
 
-function Context({ a }: { a: Report }) {
+function Context({ a }: { a: ActivityInfo }) {
   const c = a.context;
   const window = c.window || 0;
   const whole = window || c.used || 1;

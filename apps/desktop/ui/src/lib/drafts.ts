@@ -36,7 +36,10 @@ function db(): Promise<IDBDatabase | null> {
   return opening;
 }
 
-function run<T>(mode: IDBTransactionMode, fn: (s: IDBObjectStore) => { result: unknown } | void): Promise<T | undefined> {
+function run<T>(
+  mode: IDBTransactionMode,
+  fn: (s: IDBObjectStore) => { result: unknown } | undefined,
+): Promise<T | undefined> {
   return db().then(
     (d) =>
       new Promise((resolve) => {
@@ -99,8 +102,13 @@ export async function keepDraftsOf(listed: Iterable<string>) {
   const ids = new Set(listed);
   const all = (await run<Draft[]>("readonly", (s) => s.getAll())) || [];
   const now = Date.now();
-  const gone = all.filter((d) => !ids.has(d.id) && !waiting.has(d.id) && now - (d.at || 0) > UNLISTED_KEEP_MS).map((d) => d.id);
-  if (gone.length) await run("readwrite", (s) => void gone.forEach((id) => s.delete(id)));
+  const gone = all
+    .filter((d) => !ids.has(d.id) && !waiting.has(d.id) && now - (d.at || 0) > UNLISTED_KEEP_MS)
+    .map((d) => d.id);
+  if (gone.length)
+    await run("readwrite", (s) => {
+      for (const id of gone) s.delete(id);
+    });
 }
 
 function flushAll() {

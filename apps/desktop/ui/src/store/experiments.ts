@@ -122,7 +122,7 @@ export async function removeExperiment(id: string) {
 // "7 of 12 runs", "9 runs", "0 runs".
 export function runsText(x: Experiment): string {
   const r = x.runs;
-  if (r && r.total) return `${r.done} of ${r.total} runs`;
+  if (r?.total) return `${r.done} of ${r.total} runs`;
   const n = r?.done || 0;
   return `${n} ${n === 1 ? "run" : "runs"}`;
 }

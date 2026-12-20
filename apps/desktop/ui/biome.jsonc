@@ -1,0 +1,40 @@
+{
+  "$schema": "./node_modules/@biomejs/biome/configuration_schema.json",
+  "files": { "includes": ["src/**", "tests/**", "*.ts"] },
+  "formatter": { "indentStyle": "space", "indentWidth": 2, "lineWidth": 120 },
+  "javascript": { "formatter": { "quoteStyle": "double", "semicolons": "always" } },
+  "css": { "parser": { "tailwindDirectives": true } },
+  "assist": { "enabled": false },
+  "linter": {
+    "enabled": true,
+    "rules": {
+      "preset": "recommended",
+      // Off: following these would change how the window behaves or looks (when effects rerun, which list items
+      // keep their state, which elements are buttons, the order of CSS rules), not only how the code reads.
+      "correctness": { "useExhaustiveDependencies": "off" },
+      "suspicious": {
+        "noArrayIndexKey": "off",
+        // Off: the code uses these on purpose (a `while ((m = re.exec(s)))` loop, the web app's media cookie).
+        "noAssignInExpressions": "off",
+        "noDocumentCookie": "off"
+      },
+      "style": { "noNonNullAssertion": "off", "noDescendingSpecificity": "off" },
+      // Off: `() => (setA(a), setB(b))` is the code's way of running two updates in one arrow function.
+      "complexity": { "noImportantStyles": "off", "noCommaOperator": "off" },
+      "a11y": {
+        "useSemanticElements": "off",
+        "useFocusableInteractive": "off",
+        "noStaticElementInteractions": "off",
+        "useKeyWithClickEvents": "off",
+        "noAutofocus": "off",
+        "useMediaCaption": "off",
+        "noLabelWithoutControl": "off",
+        "useAriaPropsSupportedByRole": "off",
+        "noNoninteractiveElementToInteractiveRole": "off",
+        "noInteractiveElementToNoninteractiveRole": "off",
+        "noNoninteractiveTabindex": "off",
+        "useValidAnchor": "off"
+      }
+    }
+  }
+}

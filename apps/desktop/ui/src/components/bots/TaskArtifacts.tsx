@@ -4,7 +4,7 @@
 // larger size, its title. A click opens the artifact in a dialog beside the task's conversation (TaskArtifactDialog).
 
 import { Play } from "lucide-react";
-import { useEffect, useMemo, useState } from "react";
+import { type ReactNode, useEffect, useMemo, useState } from "react";
 import { create } from "zustand";
 import { kindIcon } from "@/components/side/Artifacts";
 import { Tip } from "@/components/ui/tip";
@@ -80,7 +80,7 @@ function Thumb({ a, size, gone }: { a: Artifact; size: Size; gone: boolean }) {
   const src = mediaUrl(a.made_by.session, a.id);
   const live = !gone && !broken;
   const fail = () => setBroken(true);
-  let body;
+  let body: ReactNode;
   if (live && a.kind === "image") body = <img src={src} alt="" loading="lazy" onError={fail} className="size-full object-cover" />;
   else if (live && a.kind === "video")
     body = (

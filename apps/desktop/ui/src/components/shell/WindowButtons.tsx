@@ -42,7 +42,7 @@ function watchFullscreen() {
       .then((f) => {
         if (f === fullscreen) return;
         fullscreen = f;
-        subscribers.forEach((s) => s());
+        for (const s of subscribers) s();
       })
       .catch(() => {});
   check();

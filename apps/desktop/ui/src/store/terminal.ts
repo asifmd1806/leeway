@@ -51,7 +51,9 @@ export function decode(b64: string): Uint8Array {
 
 export function onTerminalEvent(ev: TerminalEvent) {
   if (ev.kind === "terminals_reload") {
-    void loadTerminals().then(() => refills.forEach((refill) => refill()));
+    void loadTerminals().then(() => {
+      for (const refill of refills.values()) refill();
+    });
     return;
   }
   if (ev.kind === "terminal_output") {

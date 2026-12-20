@@ -87,11 +87,11 @@ function webTransport() {
         // A browser can't show this computer's folder picker for the server, so ask for the path.
         const a = (args || {}) as { title?: string; start?: string | null };
         const p = prompt(`${a.title || "Working folder"} (an absolute path on this computer):`, a.start || "");
-        return (p && p.trim() ? p.trim() : null) as T;
+        return (p?.trim() ? p.trim() : null) as T;
       }
       const r = await fetch(`/api/${cmd}`, { method: "POST", headers, body: JSON.stringify(args ?? {}) });
       const v = await r.json().catch(() => ({ error: `${r.status} ${r.statusText}` }));
-      if (!r.ok) throw (v && v.error) || `${r.status} ${r.statusText}`;
+      if (!r.ok) throw v?.error || `${r.status} ${r.statusText}`;
       return v as T;
     },
     // Server-sent events over a POST, so the key travels in a header and not in the address.
@@ -112,7 +112,7 @@ function webTransport() {
               const { value, done } = await reader.read();
               if (done) break;
               buf += dec.decode(value, { stream: true });
-              let i;
+              let i: number;
               while ((i = buf.indexOf("\n\n")) >= 0) {
                 const chunk = buf.slice(0, i);
                 buf = buf.slice(i + 2);

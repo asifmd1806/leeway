@@ -771,7 +771,7 @@ function FindBar({ query, setQuery, scroller, busy, files, onClose }: {
     const rows = Array.from(scroller.current?.querySelectorAll<HTMLElement>("[data-match]") || []);
     if (!rows.length) return;
     const next = (at + step + rows.length) % rows.length;
-    rows.forEach((r) => r.classList.remove("review-match-on"));
+    for (const r of rows) r.classList.remove("review-match-on");
     rows[next].classList.add("review-match-on");
     rows[next].scrollIntoView({ block: "center" });
     setAt(next);

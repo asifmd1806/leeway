@@ -8,7 +8,7 @@ function run(text, edit) {
   if (!edit) return null;
   const out = text.slice(0, edit.from) + edit.insert + text.slice(edit.to);
   const [a, b] = edit.select ?? [edit.from + edit.insert.length, edit.from + edit.insert.length];
-  return a === b ? out.slice(0, a) + "|" + out.slice(a) : out.slice(0, a) + "|" + out.slice(a, b) + "|" + out.slice(b);
+  return a === b ? `${out.slice(0, a)}|${out.slice(a)}` : `${out.slice(0, a)}|${out.slice(a, b)}|${out.slice(b)}`;
 }
 const enter = (text) => {
   const at = text.indexOf("|");

@@ -190,7 +190,7 @@ interface RowProps {
   marks: Marks;
 }
 
-const matches = (l: DiffLine | null, m: Marks) => (m.find && l && l.text.toLowerCase().includes(m.find) ? "" : undefined);
+const matches = (l: DiffLine | null, m: Marks) => (m.find && l?.text.toLowerCase().includes(m.find) ? "" : undefined);
 
 function UnifiedRow({ l, path, lang, ctx, addons, gutter, cols, nowrap, marks }: RowProps) {
   const a = anchorOf(path, l);

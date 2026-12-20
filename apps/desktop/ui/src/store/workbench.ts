@@ -21,7 +21,7 @@ import { useArt } from "./artifacts";
 import { closeBrowser, onBrowserOpened, openBrowser, useBrowser } from "./browser";
 import { loadExperiments, useXp, type Experiment } from "./experiments";
 import { loadAssessments, loadEngagement, loadReports, loadVulnStatus } from "./security";
-import { loadEdits, loadExports, loadMedia, showEdit } from "./studio";
+import { loadEdits, loadExports, loadMedia, setTabSpring, showEdit } from "./studio";
 import { loadLibrary, useLib, type Paper } from "./library";
 import { onSessionActivity, onSessionOpened, openBot, setRightPanel, showPage, useApp, type BotView } from "./app";
 import { refreshReview } from "./compare";
@@ -323,6 +323,9 @@ export function showTab(id: string) {
   void refreshPanels();
   schedulePoll();
 }
+
+// A file carried from the Media or Artifacts tab opens the tab it is held over.
+setTabSpring(showTab);
 
 // Chats were deleted: their tabs close, so nothing goes on reading a chat that is gone.
 export async function forgetChats(ids: string[]) {

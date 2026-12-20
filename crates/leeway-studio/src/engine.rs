@@ -568,7 +568,7 @@ mod tests {
             state(
                 ask(Ask::Change {
                     revision: now["revision"].as_u64().unwrap(),
-                    change: Change::Add { path: path.display().to_string() },
+                    change: Change::Add { path: path.display().to_string(), at: None, lane: None },
                 })
                 .unwrap(),
             )
@@ -585,9 +585,56 @@ mod tests {
         assert_eq!(audio["clips"][0]["duration"], 1_000_000);
         assert!(ask(Ask::Change {
             revision: with_sound["revision"].as_u64().unwrap(),
-            change: Change::Add { path: dir.path().join("nope.mp4").display().to_string() }
+            change: Change::Add { path: dir.path().join("nope.mp4").display().to_string(), at: None, lane: None }
         })
         .is_err());
+        let change = |now: &serde_json::Value, change: Change| {
+            ask(Ask::Change { revision: now["revision"].as_u64().unwrap(), change }).map(state)
+        };
+
+        // A file dropped at a time over the main lane's clips goes on a lane of its own there.
+        let main_id = main["id"].as_str().unwrap().to_owned();
+        let dropped = change(
+            &with_sound,
+            Change::Add { path: movie.display().to_string(), at: Some(250_000), lane: Some(main_id) },
+        )
+        .unwrap();
+        let placed: Vec<&serde_json::Value> = dropped["lanes"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .flat_map(|l| l["clips"].as_array().unwrap())
+            .filter(|c| c["start"] == 250_000)
+            .collect();
+        assert_eq!(placed.len(), 1);
+        assert_eq!(dropped["lanes"].as_array().unwrap().iter().filter(|l| l["kind"] == "video").count(), 2);
+
+        // A transition on the cut between the two main clips, made shorter, then taken off.
+        let first_clip = clips[0]["id"].as_str().unwrap().to_owned();
+        assert!(crate::panel::transitions().iter().any(|t| t["id"] == "dissolve"));
+        let blended =
+            change(&dropped, Change::Transition { clip: first_clip.clone(), name: "dissolve".into() }).unwrap();
+        let bar = &blended["transitions"][0];
+        assert_eq!((bar["clip"].as_str(), bar["name"].as_str()), (Some(first_clip.as_str()), Some("Dissolve")));
+        let shorter =
+            change(&blended, Change::TransitionLength { clip: first_clip.clone(), duration: 200_000 }).unwrap();
+        let bar = &shorter["transitions"][0];
+        assert_eq!(bar["end"].as_i64().unwrap() - bar["start"].as_i64().unwrap(), 200_000);
+        let plain = change(&shorter, Change::RemoveTransition { clip: first_clip.clone() }).unwrap();
+        assert!(plain["transitions"].as_array().unwrap().is_empty());
+        assert!(change(&plain, Change::RemoveTransition { clip: first_clip.clone() }).is_err());
+        assert!(change(&plain, Change::Transition { clip: first_clip, name: "no-such".into() }).is_err());
+
+        // A title at the playhead goes on a title lane, and a second one there on another.
+        let titled = change(&plain, Change::Title { text: "Summer trip".into(), at: 500_000 }).unwrap();
+        let texts = |v: &serde_json::Value| {
+            v["lanes"].as_array().unwrap().iter().filter(|l| l["kind"] == "text").cloned().collect::<Vec<_>>()
+        };
+        assert_eq!(texts(&titled)[0]["clips"][0]["name"], "Summer trip");
+        assert_eq!(texts(&titled)[0]["clips"][0]["start"], 500_000);
+        let two = change(&titled, Change::Title { text: "Day one".into(), at: 1_000_000 }).unwrap();
+        assert_eq!(texts(&two).len(), 2);
+        assert!(change(&two, Change::Title { text: "  ".into(), at: 0 }).is_err());
 
         // The movie's codecs and frame rate.
         assert_eq!(

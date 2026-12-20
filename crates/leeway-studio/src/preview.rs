@@ -46,7 +46,7 @@ fn make(project: &Path, file: &Path, options: &Options) -> Result<PathBuf> {
     };
     let added = Ask::Change {
         revision: revision(&edit)?,
-        change: crate::panel::Change::Add { path: file.to_string_lossy().into_owned() },
+        change: crate::panel::Change::Add { path: file.to_string_lossy().into_owned(), at: None, lane: None },
     };
     engine::panel(&edit, added, options.clone()).map_err(|e| anyhow!(e))?;
     // The picture fills the frame at its own size.

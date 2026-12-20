@@ -2,6 +2,7 @@
 // open session's project, the shown edit's lanes and clips, and the person's changes to it. A change goes through the
 // same undo history as the agent's, so Undo here takes back the agent's last change too, and the chat's undo the
 // person's. Read when the Edit view shows and after each of the agent's tool calls.
+import type { PointerEvent as PressEvent } from "react";
 import { create } from "zustand";
 import { invoke } from "@/lib/transport";
 import { addToInput, useApp } from "@/store/app";
@@ -54,7 +55,11 @@ export type Change =
   | { kind: "split"; clips: string[]; at: number }
   | { kind: "delete"; clips: string[]; ripple?: boolean }
   | { kind: "enable"; clips: string[]; on: boolean }
-  | { kind: "add"; path: string }
+  | { kind: "add"; path: string; at?: number; lane?: string }
+  | { kind: "transition"; clip: string; name: string }
+  | { kind: "transition_length"; clip: string; duration: number }
+  | { kind: "remove_transition"; clip: string }
+  | { kind: "title"; text: string; at: number }
   | { kind: "undo" }
   | { kind: "redo" };
 
@@ -271,4 +276,120 @@ export async function download(path: string, name: string) {
   } catch (e) {
     toast(String(e), 8000);
   }
+}
+
+// A transition a cut can take, from Cutlass's shelf.
+export interface TransitionOffer {
+  id: string;
+  name: string;
+  group: string;
+}
+
+let offers: Promise<TransitionOffer[]> | null = null;
+// The transitions there are, read once.
+export function transitionOffers(): Promise<TransitionOffer[]> {
+  offers ||= call<{ transitions: TransitionOffer[] }>("transitions").then(
+    (r) => r.transitions,
+    (e) => {
+      offers = null;
+      throw e;
+    },
+  );
+  return offers;
+}
+
+// Starts writing the shown edit as exports/NAME.mp4, its short side `size` pixels (the canvas's when left out). The
+// Exports panel shows it being written.
+export async function exportEdit(name: string, size?: number): Promise<boolean> {
+  if (!useStudio.getState().edit) await loadEdits();
+  const folder = useStudio.getState().folder;
+  if (!folder) {
+    toast("There's no edit to export. Ask the agent to make one.");
+    return false;
+  }
+  try {
+    await call("export", { edit: folder, name, ...(size ? { size } : {}) });
+    void loadExports();
+    return true;
+  } catch (e) {
+    toast(String(e), 7000);
+    return false;
+  }
+}
+
+// ---- carrying a file onto the timeline ------------------------------------------------------------------------------
+
+// A file being dragged from the Media or Artifacts panel, where the pointer is. Pointer events, not the browser's
+// drag and drop, so it works the same in every window.
+export interface Carry {
+  path: string;
+  name: string;
+  x: number;
+  y: number;
+}
+
+export const useCarry = create<{ carry: Carry | null }>(() => ({ carry: null }));
+
+let dropAt: ((c: Carry) => boolean) | null = null;
+
+// Shows a side panel tab by its id (the workbench store sets it): holding a carried file over a tab opens it, so a file
+// can go from the Media or Artifacts tab to the Edit tab.
+let showTabNow: ((id: string) => void) | null = null;
+export function setTabSpring(fn: (id: string) => void) {
+  showTabNow = fn;
+}
+const SPRING_MS = 450;
+
+// The timeline takes what is dropped on it: `fn` answers whether the drop was its.
+export function onCarryDrop(fn: (c: Carry) => boolean) {
+  dropAt = fn;
+  return () => {
+    if (dropAt === fn) dropAt = null;
+  };
+}
+
+// Starts carrying `path` from a pointer press on a row; it is carried once the pointer moves a few pixels, and
+// dropped where the pointer is let go.
+export function startCarry(e: PressEvent, path: string, name: string) {
+  if (e.button !== 0) return;
+  const from = { x: e.clientX, y: e.clientY };
+  let carrying = false;
+  let over: string | null = null; // the tab under the pointer
+  let spring = 0;
+  const move = (m: PointerEvent) => {
+    if (!carrying && Math.hypot(m.clientX - from.x, m.clientY - from.y) < 5) return;
+    carrying = true;
+    useCarry.setState({ carry: { path, name, x: m.clientX, y: m.clientY } });
+    const tab =
+      (document.elementFromPoint(m.clientX, m.clientY) as HTMLElement | null)?.closest<HTMLElement>("[data-tab]")
+        ?.dataset.tab || null;
+    if (tab === over) return;
+    over = tab;
+    window.clearTimeout(spring);
+    if (tab) spring = window.setTimeout(() => showTabNow?.(tab), SPRING_MS);
+  };
+  const end = (u: PointerEvent) => {
+    window.clearTimeout(spring);
+    window.removeEventListener("pointermove", move);
+    window.removeEventListener("pointerup", end);
+    window.removeEventListener("pointercancel", cancel);
+    useCarry.setState({ carry: null });
+    if (carrying && dropAt) {
+      // The click that ends a drop doesn't open what was carried.
+      const swallow = (c: MouseEvent) => c.stopPropagation();
+      window.addEventListener("click", swallow, { capture: true });
+      window.setTimeout(() => window.removeEventListener("click", swallow, { capture: true }), 0);
+      dropAt({ path, name, x: u.clientX, y: u.clientY });
+    }
+  };
+  const cancel = () => {
+    window.clearTimeout(spring);
+    window.removeEventListener("pointermove", move);
+    window.removeEventListener("pointerup", end);
+    window.removeEventListener("pointercancel", cancel);
+    useCarry.setState({ carry: null });
+  };
+  window.addEventListener("pointermove", move);
+  window.addEventListener("pointerup", end);
+  window.addEventListener("pointercancel", cancel);
 }

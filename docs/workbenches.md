@@ -808,6 +808,15 @@ bottom, and sound clips show their wave; both fill in as they are read, and pict
   clips off, **Shift+Delete** also closes the gap, and **E** turns them off or on. Space plays, and the arrow keys
   step a frame. Cmd/Ctrl+wheel zooms. Right-click has the same, and **Name in the chat**, which puts
   `@clip:EDIT/CLIP` in the message box for the agent.
+- Right-click a clip on the main lane that has a clip right after it for **Add transition**, which lists Cutlass's
+  transitions by group; the transition goes on the cut after the clip, shortened to fit the two clips. Once there, it
+  shows as a bar over the cut: drag its ends to make it longer or shorter, and right-click the clip or the bar for
+  **Change transition** or **Remove transition**.
+- **Add title** (the T button) asks for the words and puts them at the playhead for three seconds, on the first title
+  lane free there, else a new one.
+- Drag a file from the Media panel, or a picture, video or recording from the Artifacts view, onto the timeline: it
+  starts where it's dropped, on that lane when the lane is of its kind and free, else on another or a new one. Hold
+  the file over the Edit tab to switch to it on the way.
 
 Each change is one step in the edit's undo history, which the panel and the agent share: Undo in the panel takes
 back the agent's last change too. The panel reads the edit again after each of the agent's tool calls.
@@ -817,7 +826,9 @@ each one's length, size in pixels, frame rate, codecs and file size, and marks t
 puts the picked file at the end of its lane in that edit, as one undoable step; a picture gets 5 seconds.
 
 **The Exports panel** lists the files in `exports/`, the newest first, with the edit each came from and the mix's
-loudness. An export being written shows how far along it is. The picked file plays at the top.
+loudness. An export being written shows how far along it is. The picked file plays at the top. **Export** writes the
+edit the Edit panel shows as `exports/NAME.mp4` (H.264 video, AAC sound), at the canvas's size or 720p, 1080p or 4K
+on its short side; a name that is taken is refused.
 
 **Settings > Studio > Render on** picks where the Edit panel's playback, the agent's looks and exports are drawn:
 

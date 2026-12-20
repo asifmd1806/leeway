@@ -2,10 +2,25 @@
 // its sound or scrubbed, and its timeline. On the timeline a click picks a clip (Shift or Cmd/Ctrl adds), a drag
 // moves the picked clips (up or down to another lane of their kind), a drag at a clip's edge trims it and Alt+drag
 // slips its media under it. S splits at the playhead, Delete takes clips off (Shift+Delete closes the gap), E turns
-// them off or on, and Cmd/Ctrl+Z undoes, the agent's changes as well as the person's. Right-click has the same, and
-// names a clip in the message box for the agent.
+// them off or on, and Cmd/Ctrl+Z undoes, the agent's changes as well as the person's. Right-click has the same, names
+// a clip in the message box for the agent, and adds, changes or removes the transition after a main-lane clip; a
+// transition's bar is dragged by its ends to make it longer or shorter. A file dragged from the Media or Artifacts
+// panel lands where it is dropped, and Add title puts words at the playhead.
 import { ContextMenu } from "radix-ui";
-import { AtSign, Eye, EyeOff, Magnet, Redo2, Scissors, Trash2, Undo2 } from "lucide-react";
+import {
+  AtSign,
+  Blend,
+  ChevronRight,
+  Eye,
+  EyeOff,
+  Magnet,
+  Redo2,
+  Scissors,
+  Trash2,
+  Type,
+  Undo2,
+  X,
+} from "lucide-react";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { Button } from "@/components/ui/button";
 import { Empty } from "@/components/ui/misc";
@@ -21,12 +36,16 @@ import {
   loadEdits,
   looksAt,
   nameInChat,
+  onCarryDrop,
   showEdit,
+  transitionOffers,
+  useCarry,
   useStudio,
   type Clip,
   type ClipLook,
   type EditState,
   type Lane,
+  type TransitionOffer,
 } from "@/store/studio";
 import { frameSize, Transport, useFrame, useHeight, usePlayer } from "./play";
 
@@ -69,6 +88,9 @@ function Editor({ edit }: { edit: EditState }) {
   const player = usePlayer({ edit: folder }, edit.duration);
   const [picked, setPicked] = useState<string[]>([]);
   const [snapping, setSnapping] = useState(true);
+  const [title, setTitle] = useState<string | null>(null); // the words of a title being typed
+  const [offers, setOffers] = useState<TransitionOffer[]>([]);
+  useEffect(() => void transitionOffers().then(setOffers, () => {}), []);
   const [viewer, viewH] = useHeight();
   const frame = useFrame(
     { edit: folder },
@@ -97,7 +119,20 @@ function Editor({ edit }: { edit: EditState }) {
     },
     undo: () => edit.can_undo && void change({ kind: "undo" }),
     redo: () => edit.can_redo && void change({ kind: "redo" }),
+    title: (text: string) =>
+      text.trim() &&
+      void change({ kind: "title", text, at: Math.round(player.time) }).then((ok) => ok && setTitle(null)),
   };
+  // The right-clicked main-lane clip that has a clip right after it, and the transition on that cut.
+  const one = picked.length === 1 ? clips.find((c) => c.id === picked[0]) : undefined;
+  const mainLane = edit.lanes.find((l) => l.main);
+  const cutAfter =
+    one &&
+    one.lane === mainLane?.id &&
+    mainLane.clips.some((c) => c.id !== one.id && c.start === one.start + one.duration)
+      ? one.id
+      : null;
+  const blend = cutAfter ? edit.transitions.find((t) => t.clip === cutAfter) : undefined;
 
   const onKey = (e: React.KeyboardEvent) => {
     const t = e.target as HTMLElement;
@@ -137,6 +172,34 @@ function Editor({ edit }: { edit: EditState }) {
           {shape(edit.width, edit.height)} · {clock(edit.duration)}
         </span>
         <span className="flex-1" />
+        {title !== null && (
+          <span className="flex min-w-0 shrink items-center gap-0.5">
+            <input
+              autoFocus
+              value={title}
+              onChange={(e) => setTitle(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === "Enter") act.title(title);
+                if (e.key === "Escape") setTitle(null);
+              }}
+              placeholder="Title"
+              aria-label="Title words"
+              className="h-[26px] w-[150px] min-w-0 rounded-sm border border-border bg-bg px-2 text-[12.5px] outline-none focus:border-border-strong"
+            />
+            <Tool label="Cancel" onClick={() => setTitle(null)}>
+              <X />
+            </Tool>
+          </span>
+        )}
+        <Tool
+          label="Add title at the playhead"
+          disabled={busy}
+          pressed={title !== null}
+          onClick={() => setTitle(title === null ? "" : null)}
+        >
+          <Type />
+        </Tool>
+        <Sep />
         <Tool label="Undo" keys={shortcutLabel("undo", IS_MAC)} disabled={!edit.can_undo || busy} onClick={act.undo}>
           <Undo2 />
         </Tool>
@@ -170,6 +233,7 @@ function Editor({ edit }: { edit: EditState }) {
       </div>
 
       <Transport player={player} duration={edit.duration} />
+      <CarryGhost />
 
       <ContextMenu.Root>
         <ContextMenu.Trigger asChild>
@@ -198,6 +262,22 @@ function Editor({ edit }: { edit: EditState }) {
             <Item disabled={picked.length !== 1} onSelect={() => nameInChat(picked[0])}>
               <AtSign /> Name in the chat
             </Item>
+            {cutAfter && offers.length > 0 && (
+              <>
+                <ContextMenu.Separator className="mx-0.5 my-1 h-px bg-border" />
+                <Transitions
+                  label={blend ? "Change transition" : "Add transition"}
+                  offers={offers}
+                  current={blend?.name}
+                  pick={(name) => void change({ kind: "transition", clip: cutAfter, name })}
+                />
+                {blend && (
+                  <Item onSelect={() => void change({ kind: "remove_transition", clip: cutAfter })}>
+                    <X /> Remove transition
+                  </Item>
+                )}
+              </>
+            )}
             <ContextMenu.Separator className="mx-0.5 my-1 h-px bg-border" />
             <Item disabled={!picked.length} onSelect={() => act.remove(false)}>
               <Trash2 /> Delete
@@ -208,6 +288,20 @@ function Editor({ edit }: { edit: EditState }) {
           </ContextMenu.Content>
         </ContextMenu.Portal>
       </ContextMenu.Root>
+    </div>
+  );
+}
+
+// The name of a file being dragged onto the timeline, beside the pointer.
+function CarryGhost() {
+  const carry = useCarry((s) => s.carry);
+  if (!carry) return null;
+  return (
+    <div
+      className="pointer-events-none fixed z-50 max-w-[220px] truncate rounded-sm border border-border-strong bg-bg px-2 py-1 text-[12px] shadow-pop"
+      style={{ left: carry.x + 12, top: carry.y + 8 }}
+    >
+      {carry.name}
     </div>
   );
 }
@@ -266,12 +360,76 @@ export function Item({
   );
 }
 
+// The transitions a cut can take, by their group; `current` is the one there now.
+function Transitions({
+  label,
+  offers,
+  current,
+  pick,
+}: {
+  label: string;
+  offers: TransitionOffer[];
+  current?: string;
+  pick: (id: string) => void;
+}) {
+  const groups = [...new Set(offers.map((o) => o.group || "Other"))];
+  const menu =
+    "float z-40 flex max-h-[60vh] min-w-[170px] flex-col overflow-y-auto rounded-md border border-border-strong bg-bg p-[5px] shadow-pop";
+  const row =
+    "flex cursor-pointer select-none items-center gap-2 rounded-sm px-2.5 py-[7px] font-[450] outline-none data-[highlighted]:bg-surface-2 data-[state=open]:bg-surface-2 [&_svg]:size-4";
+  return (
+    <ContextMenu.Sub>
+      <ContextMenu.SubTrigger className={row}>
+        <Blend /> {label}
+        <ChevronRight className="ml-auto" />
+      </ContextMenu.SubTrigger>
+      <ContextMenu.Portal>
+        <ContextMenu.SubContent collisionPadding={8} className={menu}>
+          {groups.map((g) => (
+            <ContextMenu.Sub key={g}>
+              <ContextMenu.SubTrigger className={row}>
+                {g}
+                <ChevronRight className="ml-auto" />
+              </ContextMenu.SubTrigger>
+              <ContextMenu.Portal>
+                <ContextMenu.SubContent collisionPadding={8} className={menu}>
+                  {offers
+                    .filter((o) => (o.group || "Other") === g)
+                    .map((o) => (
+                      <ContextMenu.Item
+                        key={o.id}
+                        onSelect={() => pick(o.id)}
+                        className={cn(row, o.name === current && "font-semibold")}
+                      >
+                        {o.name}
+                      </ContextMenu.Item>
+                    ))}
+                </ContextMenu.SubContent>
+              </ContextMenu.Portal>
+            </ContextMenu.Sub>
+          ))}
+        </ContextMenu.SubContent>
+      </ContextMenu.Portal>
+    </ContextMenu.Sub>
+  );
+}
+
 // ---- the timeline -------------------------------------------------------------------------------------------------
 
 type Drag =
   | { kind: "move"; x: number; y: number; dragged: string; dt: number; dl: number; went: boolean }
   | { kind: "trim"; x: number; clip: string; edge: "start" | "end"; dt: number; went: boolean }
   | { kind: "slip"; x: number; clip: string; dt: number; went: boolean }
+  | {
+      kind: "blend";
+      x: number;
+      clip: string;
+      cut: number;
+      overlap: boolean;
+      edge: "start" | "end";
+      length: number;
+      went: boolean;
+    }
   | { kind: "scrub" };
 
 // "V1", "A1", "T1"…: video lanes counted up from the lowest, the others down from the highest.
@@ -369,6 +527,25 @@ function Timeline({
     snapping
       ? [time, 0, ...all.filter((c) => !skip.includes(c.id)).flatMap((c) => [c.start, c.start + c.duration])]
       : [];
+  const carry = useCarry((s) => s.carry);
+  // Where a carried file would land: the lane under the pointer and the time, snapped to clip edges.
+  const landing = (x: number, y: number) => {
+    const el = scroller.current;
+    if (!el) return null;
+    const r = el.getBoundingClientRect();
+    if (x < r.left || x > r.right || y < r.top || y > r.bottom) return null;
+    const lane = edit.lanes[Math.floor((y - r.top + el.scrollTop - RULER_H) / LANE_H)];
+    return { at: Math.max(0, Math.round(snap(timeAt(x), marks([]), scale))), lane: lane?.id };
+  };
+  const dropping = carry ? landing(carry.x, carry.y) : null;
+  useEffect(() =>
+    onCarryDrop((c) => {
+      const at = landing(c.x, c.y);
+      if (!at) return false;
+      void change({ kind: "add", path: c.path, at: at.at, ...(at.lane ? { lane: at.lane } : {}) });
+      return true;
+    }),
+  );
 
   const onClipDown = (e: React.PointerEvent, c: Clip & { lane: string }, lane: Lane) => {
     if (e.button !== 0) {
@@ -394,6 +571,11 @@ function Timeline({
   const onMove = (e: React.PointerEvent) => {
     if (!drag) return;
     if (drag.kind === "scrub") return seek(timeAt(e.clientX), true);
+    if (drag.kind === "blend") {
+      const t = timeAt(e.clientX);
+      const length = drag.overlap ? 2 * Math.abs(t - drag.cut) : Math.max(0, drag.cut - t);
+      return setDrag({ ...drag, length, went: drag.went || Math.abs(e.clientX - drag.x) > 3 });
+    }
     const went =
       drag.went || Math.abs(e.clientX - drag.x) > 3 || (drag.kind === "move" && Math.abs(e.clientY - drag.y) > 6);
     if (!went) return;
@@ -415,6 +597,10 @@ function Timeline({
     const d = drag;
     setDrag(null);
     if (!d || d.kind === "scrub" || !d.went) return;
+    if (d.kind === "blend") {
+      void change({ kind: "transition_length", clip: d.clip, duration: Math.round(d.length) });
+      return;
+    }
     if (d.kind === "move") {
       const ids = picked.includes(d.dragged) ? picked : [d.dragged];
       const spans = all.filter((c) => ids.includes(c.id));
@@ -435,7 +621,8 @@ function Timeline({
     c: Clip & { lane: string },
     laneIndex: number,
   ): { start: number; duration: number; laneIndex: number } => {
-    if (!drag || drag.kind === "scrub" || !drag.went) return { start: c.start, duration: c.duration, laneIndex };
+    if (!drag || drag.kind === "scrub" || drag.kind === "blend" || !drag.went)
+      return { start: c.start, duration: c.duration, laneIndex };
     if (drag.kind === "move" && (picked.includes(drag.dragged) ? picked.includes(c.id) : drag.dragged === c.id)) {
       const ids = picked.includes(drag.dragged) ? picked : [drag.dragged];
       const m = moved(
@@ -578,20 +765,68 @@ function Timeline({
           )}
           {edit.transitions.map((t) => {
             const i = edit.lanes.findIndex((l) => l.id === t.lane);
-            return i < 0 ? null : (
+            const c = all.find((x) => x.id === t.clip);
+            if (i < 0 || !c) return null;
+            const cut = c.start + c.duration;
+            const overlap = t.start < cut && t.end > cut;
+            const dragging = drag?.kind === "blend" && drag.clip === t.clip && drag.went ? drag.length : null;
+            const [from, to] =
+              dragging === null
+                ? [t.start, t.end]
+                : overlap
+                  ? [cut - dragging / 2, cut + dragging / 2]
+                  : [cut - dragging, cut];
+            const grab = (edge: "start" | "end") => (e: React.PointerEvent) => {
+              if (e.button !== 0) return;
+              e.stopPropagation();
+              scroller.current?.setPointerCapture(e.pointerId);
+              setDrag({
+                kind: "blend",
+                x: e.clientX,
+                clip: t.clip,
+                cut,
+                overlap,
+                edge,
+                length: t.end - t.start,
+                went: false,
+              });
+            };
+            return (
               <div
                 key={`${t.clip}-${t.start}`}
                 title={t.name}
-                className="pointer-events-none absolute z-[3] rounded-full bg-text-2"
+                onPointerDown={(e) => e.button !== 0 && setPicked([t.clip])}
+                className="absolute z-[3] rounded-full bg-text-2"
                 style={{
-                  left: t.start * scale,
-                  width: Math.max(4, (t.end - t.start) * scale),
-                  top: RULER_H + i * LANE_H + 1,
-                  height: 4,
+                  left: from * scale,
+                  width: Math.max(8, (to - from) * scale),
+                  top: RULER_H + i * LANE_H,
+                  height: 7,
                 }}
-              />
+              >
+                <span className="absolute inset-y-0 left-0 w-1.5 cursor-ew-resize" onPointerDown={grab("start")} />
+                {overlap && (
+                  <span className="absolute inset-y-0 right-0 w-1.5 cursor-ew-resize" onPointerDown={grab("end")} />
+                )}
+              </div>
             );
           })}
+          {dropping && (
+            <div
+              className="pointer-events-none absolute z-20 w-0.5 bg-invert"
+              style={{
+                left: dropping.at * scale,
+                top:
+                  RULER_H +
+                  Math.max(
+                    0,
+                    edit.lanes.findIndex((l) => l.id === dropping.lane),
+                  ) *
+                    LANE_H,
+                height: dropping.lane ? LANE_H : height - RULER_H,
+              }}
+            />
+          )}
           {drag?.kind === "slip" && drag.went && (
             <div
               className="pointer-events-none absolute z-20 rounded-sm bg-invert px-1.5 py-0.5 text-[10.5px] text-invert-text"

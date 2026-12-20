@@ -25,6 +25,10 @@ use std::path::{Path, PathBuf};
 /// - `exports`: the files in `exports/`, the newest first, with the edit each came from and a movie being written
 ///   with how far along it is: `{exports: [{path, name, size, modified, kind, width, height, duration, edit, lufs,
 ///   running}]}`.
+/// - `transitions`: the transitions a cut can take: `{transitions: [{id, name, group}]}`.
+/// - `export {edit, name, size?}`: start writing the edit as `exports/NAME.mp4` (H.264 and AAC), its picture's short
+///   side `size` pixels (the canvas's own when left out); answers `{path}` at once, and the Exports panel shows how
+///   far along it is. A file of that name there already is kept: the answer is an error.
 ///
 /// `state`, `frame` and `sound` take `file` (a media file in the project, absolute or under its folder) in place of
 /// `edit`, to play a file the web view can't (see [`leeway_studio::preview`]).
@@ -35,6 +39,12 @@ pub fn answer(project: &Path, action: &str, args: &Value) -> Result<Value, Strin
     }
     if action == "exports" {
         return Ok(json!({"exports": exports(project)}));
+    }
+    if action == "transitions" {
+        return Ok(json!({"transitions": leeway_studio::panel::transitions()}));
+    }
+    if action == "export" {
+        return export(project, args);
     }
     if action == "edits" {
         let edits: Vec<Value> = leeway_studio::edit::list(project)
@@ -296,6 +306,39 @@ fn exports(project: &Path) -> Vec<Value> {
     rows
 }
 
+/// The sizes an export's picture can have, by its short side.
+const EXPORT_SIZES: [u64; 6] = [480, 720, 1080, 1440, 2160, 4320];
+
+/// Start writing the edit `args` names as `exports/NAME.mp4` in the background, as `studio_export` does.
+fn export(project: &Path, args: &Value) -> Result<Value, String> {
+    let edit =
+        leeway_studio::edit::find(project, args.get("edit").and_then(Value::as_str)).map_err(|e| format!("{e:#}"))?;
+    let name = args.get("name").and_then(Value::as_str).map(str::trim).unwrap_or_default();
+    let name = name.strip_suffix(".mp4").unwrap_or(name).trim();
+    if name.is_empty() || name.starts_with('.') || name.contains(['/', '\\']) {
+        return Err("give the export a name, without folders".into());
+    }
+    let path = project.join("exports").join(format!("{name}.mp4"));
+    if path.exists() {
+        return Err(format!("exports/{name}.mp4 is there already; pick another name"));
+    }
+    let mut input = format!("new {}", path.display());
+    match args.get("size").and_then(Value::as_u64) {
+        Some(size) if EXPORT_SIZES.contains(&size) => input.push_str(&format!(" size={size}")),
+        Some(size) => return Err(format!("{size} isn't a size an export can have")),
+        None => {}
+    }
+    let options = leeway_studio::Options {
+        render: crate::render_on(),
+        replace: None,
+        settings: leeway_workbench::settings_path("studio-cutlass"),
+    };
+    std::thread::spawn(move || {
+        let _ = leeway_studio::call(&edit, "export.start", &input, options);
+    });
+    Ok(json!({"path": path.display().to_string()}))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -316,5 +359,20 @@ mod tests {
         assert!(in_project(&project, "footage").is_err());
         let err = answer(&project, "frame", &json!({"file": "../b.mkv", "time": 0})).unwrap_err();
         assert!(err.contains("isn't in the project"), "{err}");
+    }
+
+    #[test]
+    fn an_export_needs_a_new_name() {
+        let tmp = tempfile::tempdir().unwrap();
+        let project = tmp.path().join("p");
+        leeway_studio::edit::create(&project, "Cut").unwrap();
+        std::fs::create_dir_all(project.join("exports")).unwrap();
+        std::fs::write(project.join("exports/promo.mp4"), b"").unwrap();
+        let err = |args: Value| answer(&project, "export", &args).unwrap_err();
+        assert!(err(json!({"name": " "})).contains("give the export a name"));
+        assert!(err(json!({"name": "a/b"})).contains("without folders"));
+        assert!(err(json!({"name": "promo.mp4"})).contains("there already"));
+        assert!(err(json!({"name": "new", "size": 999})).contains("isn't a size"));
+        assert!(answer(&project, "transitions", &json!({})).unwrap()["transitions"].as_array().unwrap().len() >= 20);
     }
 }

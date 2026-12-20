@@ -1,16 +1,26 @@
 // The Studio workbench's Exports panel (docs/workbenches.md#exports): the files in the project's exports folder, the
 // newest first, with the edit each came from. A movie being written shows how far along it is; a picked file plays
-// above the list.
+// above the list. Export writes the shown edit as a new MP4, named and sized by the person.
 import { ContextMenu } from "radix-ui";
-import { Download, FolderOpen } from "lucide-react";
+import { Download, FolderOpen, Upload } from "lucide-react";
 import { useEffect, useState } from "react";
+import { Button } from "@/components/ui/button";
 import { Empty } from "@/components/ui/misc";
+import { Select } from "@/components/ui/select";
 import { cn } from "@/lib/cn";
 import { bytes } from "@/lib/format";
 import { clock } from "@/lib/timeline";
 import { projectMediaUrl } from "@/lib/transport";
 import { useApp } from "@/store/app";
-import { download, loadExports, useProjectHost, useStudio, type ExportRow } from "@/store/studio";
+import {
+  download,
+  exportEdit,
+  loadEdits,
+  loadExports,
+  useProjectHost,
+  useStudio,
+  type ExportRow,
+} from "@/store/studio";
 import { openMediaTab } from "@/store/workbench";
 import { Item } from "./EditView";
 import { FilePlayer, useVideoCheck } from "./play";
@@ -33,11 +43,18 @@ export function ExportsView() {
 
   if (!projectId) return <Empty className="p-4">Exports shows what a Studio project's edits were exported to.</Empty>;
   if (!exports) return <Empty className="p-4">Loading…</Empty>;
-  if (!exports.length) return <Empty className="p-4">No exports yet. Ask the agent to export an edit.</Empty>;
+  if (!exports.length)
+    return (
+      <div className="flex h-full min-h-0 flex-col">
+        <ExportBar />
+        <Empty className="p-4">No exports yet.</Empty>
+      </div>
+    );
   const done = exports.filter((e) => e.running == null);
   const shown = done.find((e) => e.path === picked) || done[0] || null;
   return (
     <div className="flex h-full min-h-0 flex-col overflow-y-auto">
+      <ExportBar />
       {shown && <Player row={shown} />}
       <div className="flex flex-col" role="listbox" aria-label="Exports">
         {exports.map((e) => (
@@ -93,6 +110,74 @@ export function ExportsView() {
           </ContextMenu.Root>
         ))}
       </div>
+    </div>
+  );
+}
+
+const SIZES = [
+  { value: "", label: "Canvas size" },
+  { value: "720", label: "720p" },
+  { value: "1080", label: "1080p" },
+  { value: "2160", label: "4K" },
+];
+
+// Export: the shown edit's name and a size, then Export starts writing exports/NAME.mp4.
+function ExportBar() {
+  const edit = useStudio((s) => s.edit);
+  const [open, setOpen] = useState(false);
+  const [name, setName] = useState("");
+  const [size, setSize] = useState("");
+  const [busy, setBusy] = useState(false);
+  useEffect(() => {
+    if (!useStudio.getState().edits) void loadEdits();
+  }, []);
+  const start = async () => {
+    if (!name.trim() || busy) return;
+    setBusy(true);
+    const ok = await exportEdit(name.trim(), size ? Number(size) : undefined);
+    setBusy(false);
+    if (ok) setOpen(false);
+  };
+  return (
+    <div className="flex shrink-0 items-center gap-1.5 border-b border-border px-3 py-1.5">
+      {open ? (
+        <>
+          <input
+            autoFocus
+            value={name}
+            onChange={(e) => setName(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === "Enter") void start();
+              if (e.key === "Escape") setOpen(false);
+            }}
+            placeholder="Name"
+            aria-label="Export name"
+            className="h-[26px] min-w-0 flex-1 rounded-sm border border-border bg-bg px-2 text-[12.5px] outline-none focus:border-border-strong"
+          />
+          <Select size="sm" label="Size" value={size} onChange={setSize} options={SIZES} />
+          <Button size="sm" variant="primary" disabled={!name.trim() || busy} onClick={() => void start()}>
+            Export
+          </Button>
+          <Button size="sm" variant="ghost" onClick={() => setOpen(false)}>
+            Cancel
+          </Button>
+        </>
+      ) : (
+        <>
+          <span className="min-w-0 flex-1 truncate text-[12px] text-text-3">{edit ? edit.name : ""}</span>
+          <Button
+            size="sm"
+            variant="outline"
+            disabled={!edit}
+            onClick={() => {
+              setName(edit?.name || "");
+              setOpen(true);
+            }}
+          >
+            <Upload /> Export
+          </Button>
+        </>
+      )}
     </div>
   );
 }

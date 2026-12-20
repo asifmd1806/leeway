@@ -1,5 +1,6 @@
 // The Studio workbench's Media panel (docs/workbenches.md#media): the footage, sound and pictures in the project,
-// with which the shown edit has. Add puts a file at the end of its lane in that edit.
+// with which the shown edit has. Add puts a file at the end of its lane in that edit; dragging one onto the Edit tab's
+// timeline puts it where it is dropped.
 import { ContextMenu } from "radix-ui";
 import { FolderOpen, Image as ImageIcon, Music, Plus } from "lucide-react";
 import { useEffect, useState } from "react";
@@ -10,7 +11,7 @@ import { bytes } from "@/lib/format";
 import { clock } from "@/lib/timeline";
 import { projectMediaUrl } from "@/lib/transport";
 import { useApp } from "@/store/app";
-import { addToEdit, loadEdits, loadMedia, useProjectHost, useStudio, type MediaRow } from "@/store/studio";
+import { addToEdit, loadEdits, loadMedia, startCarry, useProjectHost, useStudio, type MediaRow } from "@/store/studio";
 import { openMediaTab } from "@/store/workbench";
 import { Item } from "./EditView";
 
@@ -54,6 +55,7 @@ export function MediaView() {
                 aria-selected={picked === m.path}
                 tabIndex={0}
                 onClick={() => setPicked(m.path)}
+                onPointerDown={(e) => startCarry(e, m.path, m.name)}
                 onContextMenu={() => setPicked(m.path)}
                 onDoubleClick={() => void addToEdit(m.path)}
                 onKeyDown={(e) => e.key === "Enter" && void addToEdit(m.path)}

@@ -304,13 +304,24 @@ enum Cmd {
     },
     /// Open the web app: the desktop app's window in your browser, served from this computer only.
     Serve {
-        /// The port on 127.0.0.1: 4870 unless it's taken (the browser keeps the web app's own choices, such as its
-        /// look, per address, so the same port keeps them). 0 picks a free one.
+        /// The port: 4870 unless it's taken (the browser keeps the web app's own choices, such as its look, per
+        /// address, so the same port keeps them). 0 picks a free one.
         #[arg(long)]
         port: Option<u16>,
         /// Print the address instead of opening a browser.
         #[arg(long)]
         no_browser: bool,
+        /// Where to listen: localhost (the default), tailscale or mesh for this computer's address there, or an
+        /// address on one of them. Repeat to listen on several.
+        #[arg(long, value_name = "WHERE")]
+        listen: Vec<String>,
+        /// A name the web app also answers to, such as the one `tailscale serve` or a Cloudflare tunnel gives it.
+        /// Repeat for several.
+        #[arg(long, value_name = "NAME")]
+        allow_host: Vec<String>,
+        /// Replace the key with a new one and sign out every browser, so every address printed before stops working.
+        #[arg(long)]
+        new_key: bool,
     },
     /// The backend for the app on another computer, spoken to over this program's standard input and output: what
     /// the app starts on an SSH host to run that host's projects there (see docs/hosts.md).
@@ -758,27 +769,77 @@ fn base_registry(extra: Vec<String>) -> leeway_app::BaseRegistry {
 /// `leeway serve`'s port when none is given.
 const SERVE_PORT: u16 = 4870;
 
-fn serve(port: Option<u16>, no_browser: bool, extra: Vec<String>) -> anyhow::Result<i32> {
+/// What `leeway serve` was given.
+struct ServeOptions {
+    port: Option<u16>,
+    no_browser: bool,
+    listen: Vec<String>,
+    allow_host: Vec<String>,
+    new_key: bool,
+}
+
+fn serve(opts: &ServeOptions, extra: Vec<String>) -> anyhow::Result<i32> {
+    use leeway_app::web::access;
+    let interfaces = access::interfaces();
+    let mut ips = Vec::new();
+    for spec in if opts.listen.is_empty() { vec!["localhost".to_string()] } else { opts.listen.clone() } {
+        for ip in access::listen_addresses(&spec, &interfaces).map_err(|e| anyhow::anyhow!(e))? {
+            if !ips.contains(&ip) {
+                ips.push(ip);
+            }
+        }
+    }
+    let names: Vec<String> = opts
+        .allow_host
+        .iter()
+        .map(|n| access::check_host_name(n))
+        .collect::<Result<_, _>>()
+        .map_err(|e| anyhow::anyhow!(e))?;
+    let home = leeway_core::config::home();
+    let token = access::lasting_key(&home, opts.new_key).map_err(|e| anyhow::anyhow!(e))?;
+    if opts.new_key {
+        leeway_app::web::devices::remove(&home, None).map_err(|e| anyhow::anyhow!(e))?;
+        println!("Made a new key and signed out every browser.");
+    }
     let registry = base_registry(extra);
     let plugins: Vec<leeway_app::PluginInfo> = catalog()
         .iter()
         .map(|p| leeway_app::PluginInfo { name: p.name().into(), description: p.description().into() })
         .collect();
+    let where_ = ips.iter().map(|ip| ip.to_string()).collect::<Vec<_>>().join(", ");
     let bind = |port: u16| {
-        leeway_app::web::Server::bind(port, registry.clone(), plugins.clone())
-            .map_err(|e| anyhow::anyhow!("could not listen on 127.0.0.1:{port}: {e}"))
+        leeway_app::web::Server::bind_on(&ips, port, &names, token.clone(), registry.clone(), plugins.clone())
+            .map_err(|e| anyhow::anyhow!("could not listen on {where_} port {port}: {e}"))
     };
-    let server = match port {
+    let server = match opts.port {
         Some(p) => bind(p)?,
         None => bind(SERVE_PORT).or_else(|_| {
             eprintln!("Port {SERVE_PORT} is taken, so this runs on another one; the web app's own choices, such as its look, start fresh there.");
             bind(0)
         })?,
     };
+    for addr in server.addrs() {
+        println!("Leeway is serving at {}", server.url_for(*addr));
+    }
+    let port = server.addr().port();
+    for n in &names {
+        let at = if n.contains(':') { n.clone() } else { format!("{n} (or {n}:{port})") };
+        println!(
+            "It also answers to {at}; add #token={} to the address you open, or type the key there.",
+            server.token()
+        );
+    }
+    if ips.iter().all(|ip| ip.is_loopback()) && names.is_empty() {
+        println!(
+            "Only this computer can reach it, and the address carries a key: keep it to yourself. Ctrl-C stops it."
+        );
+    } else {
+        println!(
+            "The address carries a key that lets anyone who has it act as you: keep it to yourself. Ctrl-C stops it."
+        );
+    }
     let url = server.url();
-    println!("Leeway is serving at {url}");
-    println!("Only this computer can reach it, and the address carries a key: keep it to yourself. Ctrl-C stops it.");
-    if !no_browser && !leeway_app::backend::open_url(&url) {
+    if !opts.no_browser && !leeway_app::backend::open_url(&url) {
         eprintln!("(Could not open a browser; open the address above yourself.)");
     }
     server.run();
@@ -1175,7 +1236,16 @@ fn run(cli: Cli) -> anyhow::Result<i32> {
             });
         }
         Some(Cmd::Logout { service }) => return Ok(login::logout(service)),
-        Some(Cmd::Serve { port, no_browser }) => return serve(*port, *no_browser, cli.plugins.clone()),
+        Some(Cmd::Serve { port, no_browser, listen, allow_host, new_key }) => {
+            let opts = ServeOptions {
+                port: *port,
+                no_browser: *no_browser,
+                listen: listen.clone(),
+                allow_host: allow_host.clone(),
+                new_key: *new_key,
+            };
+            return serve(&opts, cli.plugins.clone());
+        }
         Some(Cmd::Relay) => return relay(cli.plugins.clone()),
         Some(Cmd::Hostd) => return hostd(cli.plugins.clone()),
         Some(Cmd::Remote { target, version, url, copy, check, args }) => {
@@ -1719,9 +1789,28 @@ mod tests {
             matches!(cli.command, Some(Cmd::Login { ref service, new: true, no_browser: true, .. }) if service == "chatgpt")
         );
         let cli = Cli::try_parse_from(["leeway", "serve", "--port", "4870", "--no-browser"]).unwrap();
-        assert!(matches!(cli.command, Some(Cmd::Serve { port: Some(4870), no_browser: true })));
+        assert!(matches!(cli.command, Some(Cmd::Serve { port: Some(4870), no_browser: true, new_key: false, .. })));
         let cli = Cli::try_parse_from(["leeway", "serve"]).unwrap();
-        assert!(matches!(cli.command, Some(Cmd::Serve { port: None, no_browser: false })));
+        assert!(
+            matches!(cli.command, Some(Cmd::Serve { port: None, no_browser: false, ref listen, .. }) if listen.is_empty())
+        );
+        let cli = Cli::try_parse_from([
+            "leeway",
+            "serve",
+            "--listen",
+            "tailscale",
+            "--listen",
+            "localhost",
+            "--allow-host",
+            "box.tail1.ts.net",
+            "--new-key",
+        ])
+        .unwrap();
+        assert!(matches!(
+            cli.command,
+            Some(Cmd::Serve { ref listen, ref allow_host, new_key: true, .. })
+                if listen == &["tailscale", "localhost"] && allow_host == &["box.tail1.ts.net"]
+        ));
         assert!(matches!(
             Cli::parse_from(["leeway", "remote", "box", "--copy"]).command,
             Some(Cmd::Remote { ref target, copy: true, check: false, .. }) if target == "box"

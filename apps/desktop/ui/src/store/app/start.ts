@@ -1,7 +1,6 @@
 // Starting the window: listening for events and reading what the app needs first.
 
 import { listen, onUnauthorized, WEB } from "../../lib/transport";
-import { toast } from "../toast";
 import { loadTerminals } from "../terminal";
 import { setBrowserInfo } from "../browser";
 import { refreshSchedules } from "../schedules";
@@ -21,7 +20,13 @@ const set = useApp.setState;
 // ---- start ---------------------------------------------------------------------------------------------------------
 
 export async function start() {
-  onUnauthorized(() => toast("This page needs the address leeway serve printed (it carries the key).", 15000));
+  // Signed out (from Settings here or in the desktop app, or by `leeway serve --new-key`): back to the sign-in.
+  let signedOut = false;
+  onUnauthorized(() => {
+    if (signedOut) return;
+    signedOut = true;
+    location.reload();
+  });
   await listen(onEvent);
   const info = await call<AppInfo>("get_app_info");
   set({ info, workdirInput: info.settings.last_workdir || "" });

@@ -332,6 +332,29 @@ with the changed files beside the diff: a click shows one file's diff, a double 
 Its menus hold the file list's place, side by side, word wrap, hide whitespace, group by folder and highlight changed
 words. See [The `review` view](workbenches.md#review).
 
+## Quitting the app
+
+The desktop app's backend runs in Leeway's daemon, a process of its own on this computer that the app starts when it
+opens. Quitting the app (or closing its window) leaves the daemon running, so:
+
+- a turn that is running goes on, and one waiting for your yes waits until you open the app again;
+- threads, background sessions and bots' tasks keep working;
+- terminals keep their shells and output;
+- [scheduled sessions](scheduled.md) run on their times;
+- SSH hosts stay connected.
+
+Open the app again and it shows them as they are, with what happened while it was closed. Each window connected to
+the daemon has its own open session; a chat open in two of them is the same chat in both, and a message sent in one
+shows in the other. Voice mode ends when the
+app quits, and the agent's browser closes once no turn is running.
+
+When you update or rebuild the app, the next one you open starts a daemon of its own build. The old daemon starts
+nothing new, finishes the turns and scheduled runs it has, and then ends; a turn of it that waits for a yes is answered
+no.
+
+The daemon writes to `~/.leeway/logs`, like the app (its lines are marked `daemon`), and what it prints goes to
+`~/.leeway/logs/daemon.log`.
+
 ## Logs
 
 **Settings > Session > Logs and telemetry** turns [session traces](sessions.md#session-traces) on or off (off until you turn them on) and sets how
@@ -465,10 +488,12 @@ anywhere in the session, with a first shell when there is none, and pressed on a
   on this computer, and 16 more on each SSH host.
 - **Room:** drag the panel's left edge to make it wider. Terminals keep running while another tab shows, the panel
   is closed, or you switch sessions or pages. In the web app, a reloaded page finds its terminals again, with their
-  recent output (room for the scrollback lines set in Settings > Appearance > Terminal, 1 to 16 MB).
-- **Quitting:** in the desktop app, terminals on this computer keep running when you quit, and open again with their
-  recent output when you reopen the app. They end when you close their tab, their shell exits, or you log out or
-  restart the computer.
+  recent output (room for the scrollback lines set in Settings > Appearance > Terminal, 1 to 16 MB). A terminal that
+  has printed more than that comes back as its screen and up to 2,000 lines above it, so a full-screen program such as
+  vim or htop shows as it is, with the keys and mouse it asked for.
+- **Quitting:** in the desktop app, terminals on this computer keep running when you quit (see
+  [Quitting the app](#quitting-the-app)), and open again with their recent output when you reopen the app. They end
+  when you close their tab, their shell exits, or you log out or restart the computer.
 - **Keys:** everything you type goes to the shell, Ctrl+K and Ctrl+B included; only the side panel's keys (Ctrl+\`, Ctrl+Shift+E,
   Ctrl+Shift+B) stay the window's. On
   Windows and Linux, Ctrl+Shift+C copies the selection, and on Windows Ctrl+C does too while text is selected (as in
@@ -476,6 +501,19 @@ anywhere in the session, with a first shell when there is none, and pressed on a
 - **Looks:** like the computer's own terminal app, on the window's light or dark background. The colors your shell
   and its programs pick are drawn as picked; only Increase contrast adjusts the ones that would be hard to read. See
   [Appearance](#appearance) for the Terminal settings.
+- **Links:** addresses a program prints, and the links it marks as links (OSC 8), open with Cmd+click on a Mac and
+  Ctrl+click elsewhere, in Leeway's browser when the project's browser is on, else in your own browser.
+- **Find:** Cmd+F on a Mac, Ctrl+Shift+F elsewhere, searches the screen and its scrollback. Enter finds the next match
+  up, Shift+Enter the next one down, Escape closes it.
+- **Copying from programs:** a program can copy to the clipboard the way vim, tmux and programs over SSH do (OSC 52).
+  Programs can't read the clipboard.
+- **Pictures:** pictures programs print as sixel or iTerm's inline images show in the terminal.
+- **New terminals:** + > New terminal opens in the folder the terminal in front is in, when its shell says where it is
+  (OSC 7; zsh with oh-my-zsh, fish and macOS's shells do); otherwise in the project's folder.
+- **Prompts and icons:** box lines, blocks and Powerline separators are drawn to fill their cells, emoji take two
+  cells, and the Nerd Font icons that prompt themes print (oh-my-zsh, powerlevel10k, starship) come from the bundled
+  Symbols Nerd Font when the terminal's font lacks them, so these prompts need no font installed. A Nerd Font picked
+  in Settings > Appearance > Terminal draws its own icons.
 
 The shell is your own: `$SHELL` on macOS and Linux (or the account's shell when the app has no `$SHELL`; a login
 shell on a Mac), PowerShell on Windows, and your login shell on another computer. It starts the way it does in your
@@ -557,11 +595,48 @@ It runs on port 4870 unless you give `--port`. The browser keeps the web app's o
 unsent messages) per address, so a fixed port keeps them between runs. When 4870 is taken, it says so and runs on
 another port, where those choices start fresh; `--port 0` asks for any free port.
 
-The server listens on `127.0.0.1` only. The address it prints carries a random key, which the page keeps for the
-tab and takes out of the address bar; every request must carry it, and requests whose `Host` or `Origin` is another
-site are refused, so other web pages open in the same browser can't drive the agent. Anyone who has the address can,
-so keep it to yourself. To reach it from another computer, forward the port over SSH
-(`ssh -L 4870:127.0.0.1:4870 host`, then `leeway serve` on the host) rather than exposing it.
+The server listens on `127.0.0.1` unless you tell it otherwise. The address it prints carries a key. Opening it
+signs that browser in and takes the key out of the address bar; a browser opened without it asks for the key once.
+After that the browser keeps a cookie and opens straight into the app. Requests whose `Host` or `Origin` is another
+site are refused, so other web pages open in the same browser can't drive the agent. Anyone who has the key can, so
+keep it to yourself. After five wrong keys, each next try waits longer, up to 15 minutes.
+
+The key is kept in `~/.leeway/web-key`, readable by you only, so the address stays the same between runs. Settings >
+Web app, in the web app or the desktop app, lists the signed-in browsers with when each was last used, and signs one
+or all of them out. A browser unused for 90 days is signed out. `leeway serve --new-key` makes a new key and signs out
+every browser.
+
+### Use it from other devices
+
+Over [Tailscale](https://tailscale.com) or [Cloudflare Mesh](https://developers.cloudflare.com/cloudflare-one/), the
+web app opens on your phone, tablet or another computer. Your other device needs the same network and the address
+`leeway serve` prints.
+
+```sh
+leeway serve --listen tailscale --no-browser   # http://100.x.y.z:4870/#token=...
+leeway serve --listen mesh --no-browser        # this computer's Cloudflare Mesh address
+leeway serve --listen tailscale --listen localhost
+```
+
+`--listen` takes `tailscale`, `mesh`, `localhost`, or one of this computer's addresses on those networks. It refuses
+every other address, the local network's included: the server speaks plain HTTP, so it listens only where the
+network keeps the traffic private.
+
+For HTTPS and a name, put a proxy in front and let the web app answer to the proxy's name with `--allow-host`:
+
+```sh
+# Tailscale: https://mybox.tail1234.ts.net on your tailnet
+leeway serve --no-browser --allow-host mybox.tail1234.ts.net
+tailscale serve --bg 4870
+
+# Cloudflare Tunnel: https://leeway.example.com
+leeway serve --no-browser --allow-host leeway.example.com
+cloudflared tunnel run --url http://127.0.0.1:4870 leeway
+```
+
+Then open the name with the key from the printed address, `https://mybox.tail1234.ts.net/#token=...`. A
+Cloudflare tunnel's name can be reached from the whole internet; put a Cloudflare Access policy on it, so only you
+get as far as the page.
 
 Two things differ from the desktop app: the folder button asks for a path instead of showing a picker, and "Sign in
 with ChatGPT" opens the browser on the computer running `leeway serve`.
@@ -598,8 +673,8 @@ Install what Tauri needs on your system first ([full list](https://tauri.app/sta
 While working on the window, `cargo tauri dev` in `apps/desktop` starts Vite's dev server (`npm run dev` in
 `apps/desktop/ui`, on port 5173) and opens the app on it, so changes to the front end show without a rebuild. For the
 web app, run `leeway serve --port 4870 --no-browser` in one terminal and `npm run dev` there in another, then open
-`http://localhost:5173/` with the `#token=...` part of the address `leeway serve` printed. Vite passes `/api` on to
-`leeway serve` (another port: set `LEEWAY_PORT` for `npm run dev`).
+`http://localhost:5173/` with the `#token=...` part of the address `leeway serve` printed. Vite passes `/api`, `/auth`
+and `/media` on to `leeway serve` (another port: set `LEEWAY_PORT` for `npm run dev`).
 
 ## Installers
 
@@ -747,13 +822,16 @@ read them. A key already set in the environment works too, and the Settings pane
 | `crates/leeway-app/src/history.rs` | Turns a saved transcript into chat entries when a session is resumed, and finds where to fork at a reply |
 | `crates/leeway-app/src/bookmarks.rs` | `bookmarks.json`: saved replies |
 | `crates/leeway-app/src/settings.rs` | `desktop.json` and `desktop-keys.json` |
-| `crates/leeway-app/src/web.rs` | The local web server behind `leeway serve` |
-| `apps/desktop/src/main.rs` | Tauri commands that call the backend, and the plugin `catalog()` |
+| `crates/leeway-app/src/web/` | The web server behind `leeway serve`, and in `access.rs` the addresses it may listen on, the names it answers to and its key, and in `devices.rs` the signed-in browsers |
+| `crates/leeway-app/src/daemon.rs` | Leeway's daemon, which runs the desktop app's backend in a process of its own, and the app's connection to it |
+| `crates/leeway-app/src/hub.rs` | The apps connected to a daemon, and the events kept for an app that connects again |
+| `crates/leeway-app/src/endpoint.rs` | The socket (on Windows, the local port and token) a daemon takes connections on |
+| `apps/desktop/src/main.rs` | The `call` command that passes the window's commands to the daemon, the commands only the app runs (dialogs, notifications, links, the island), and the plugin `catalog()` |
 | `apps/desktop/src/shellpath.rs` | On macOS, reads `PATH` from the login shell at startup |
 | `apps/desktop/src/talk.rs` | Talking to a bot from anywhere: the menu bar's (tray's) menu of bots, the shortcut for the primary bot, and the island window, placed by its style and place on the screen under the pointer (see [Talking to a bot](bots.md#talking-to-a-bot)) |
 | `crates/leeway-app/build.rs` | Embeds the built front end (`apps/desktop/ui/dist`) in the binary for `leeway serve` |
 | `apps/desktop/ui/` | The window: a React 19 app in TypeScript, built with Vite (`package.json`, with exact versions in `package-lock.json`) |
-| `apps/desktop/ui/src/lib/transport.ts` | The one place that talks to the backend: Tauri's `invoke` and events in the app, `POST /api/<command>` and the `/api/events` stream in a browser |
+| `apps/desktop/ui/src/lib/transport.ts` | The one place that talks to the backend: Tauri's `invoke` (through `call`, to the daemon) and events in the app, `POST /api/<command>` and the `/api/events` stream in a browser |
 | `apps/desktop/ui/src/store/` | The window's state in Zustand stores: `app/` (sessions, transcript, pages, panels, split by area, with `events.ts` where backend events land and `index.ts` gathering what the window imports), `workbench.ts` (the workbench panel) and `toast.ts` |
 | `apps/desktop/ui/src/components/` | The screens: `shell/` (title bar, rail, sidebar), `chat/` (transcript, reply actions, message box), `pages/` (projects, bookmarks), `side/` (activity drawer and its file window, workbench panel and views), `settings/` (one file per section, Plugins included; React Hook Form and Zod), `dialogs/` (project dialog, command list, confirm) and `ui/` (buttons, menus, dialogs on Radix UI) |
 | `apps/desktop/ui/src/styles/index.css` | Tailwind CSS, the colour variables for each theme, Markdown and code styles |

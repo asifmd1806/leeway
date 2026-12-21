@@ -6,6 +6,7 @@ import { useReview } from "../src/store/compare.ts";
 import {
   commit,
   entryOf,
+  lineAction,
   lineState,
   loadLines,
   pull,
@@ -157,4 +158,13 @@ test("a commit can be undone and redone with the record it answered", async () =
   await redo();
   assert.equal(argsOf("redo")[0].record.after, "f");
   assert.equal(useGit.getState().done.length, 1);
+});
+
+test("lines of a file with a conflict are never staged one by one", async () => {
+  useGit.setState({
+    status: { ...status, files: [{ path: "c.txt", staged: "none", untracked: false, conflicted: true }] },
+  });
+  const f = { path: "c.txt", status: "modified", additions: 3, deletions: 0, binary: false };
+  await lineAction(f, "stage", [{ kind: "add", new: 1, text: "<<<<<<< HEAD" }]);
+  assert.equal(argsOf("stage_lines").length, 0);
 });

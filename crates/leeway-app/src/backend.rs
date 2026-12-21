@@ -213,6 +213,8 @@ pub struct ProviderInfo {
     pub picker: Option<Vec<String>>,
     /// The models its config.json entry lists, as Settings > Providers edits them.
     pub own_models: Vec<OwnModel>,
+    /// What its models make and where it runs, for Settings > Providers' filters (see [`catalog::tags`]).
+    pub tags: Vec<String>,
     /// How many models its API listed last time it was asked (the cached list), for a listed provider.
     pub model_count: Option<usize>,
 }
@@ -973,7 +975,7 @@ impl Backend {
                     if !(same && replayed) {
                         sink(json!({"kind": "terminals_reload"}));
                     }
-                    if same && !replayed && on_host.open().is_some_and(|(k, _)| k == key) {
+                    if same && !replayed && on_host.open_anywhere(key) {
                         sink(json!({"kind": "reload_session"}));
                     }
                     return;
@@ -1055,7 +1057,27 @@ impl Backend {
                 // A key in the environment or cloud credentials alone don't add a provider.
                 let listed = !hidden && (added || set_up_here(&probe, &keys, &name, signed_in));
                 let discover = meta.lists_models && entry.and_then(|e| e.list_models) != Some(false);
+                let api_base = if name == cfg.provider {
+                    cfg.api_base.clone().or(meta.api_base.clone())
+                } else {
+                    meta.api_base.clone()
+                };
+                let auth = auth_of(&probe, &name);
+                let mut known = meta.known.clone();
+                if let Some((listed_models, _)) = catalog::read_cache(&name) {
+                    known.extend(listed_models);
+                }
+                if let Some(e) = entry {
+                    known.extend(e.models.iter().map(|m| catalog::ModelInfo {
+                        id: m.id.clone(),
+                        input: m.input.clone(),
+                        output: m.output.clone(),
+                        ..Default::default()
+                    }));
+                }
+                let tags = catalog::tags(meta.media_only, &known, api_base.as_deref(), &auth);
                 ProviderInfo {
+                    tags,
                     // The chat models, or a media service's models.
                     model_count: if listed && discover {
                         catalog::read_cache(&name)
@@ -1091,10 +1113,10 @@ impl Backend {
                         .unwrap_or_default(),
                     label: if meta.label.is_empty() { name.clone() } else { meta.label },
                     default_model: probe.provider_factory(&name).and_then(|f| f.default_model().map(str::to_string)),
-                    auth: auth_of(&probe, &name),
+                    auth,
                     key: settings::key_status(&keys, &key_env),
                     key_env,
-                    api_base: if name == cfg.provider { cfg.api_base.clone().or(meta.api_base) } else { meta.api_base },
+                    api_base,
                     lists_models: meta.lists_models,
                     custom: meta.custom,
                     media_only: meta.media_only,

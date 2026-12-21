@@ -90,7 +90,7 @@ A project on an SSH host runs the agent's browser on the host, without a window,
 `LEEWAY_BROWSER=/path/to/browser` runs that program instead of looking (`LEEWAY_CHROME` works too); which browser it is
 comes from its file name.
 
-Each profile runs one browser, closed after ten minutes with no tabs and when the app quits.
+Each profile runs one browser, closed after ten minutes with no tabs, and when the app quits once no turn is running.
 
 ## The browser skill
 

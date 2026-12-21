@@ -1,7 +1,7 @@
 // One front end for both the desktop app (Tauri loads dist/ from disk, or the dev server in `cargo tauri dev`) and
 // the web app (`leeway serve` embeds dist/ in its binary; see crates/leeway-app/build.rs).
 import { cpSync, existsSync, readFileSync } from "node:fs";
-import { defineConfig, type Plugin } from "vite";
+import { defineConfig, type Plugin, type ProxyOptions } from "vite";
 import react from "@vitejs/plugin-react";
 import tailwindcss from "@tailwindcss/vite";
 import { fileURLToPath, URL } from "node:url";
@@ -29,6 +29,13 @@ function pdfjsData(): Plugin {
   };
 }
 
+// `leeway serve`, for the web app in development (see server.proxy below).
+const toServe: ProxyOptions = {
+  target: `http://127.0.0.1:${process.env.LEEWAY_PORT ?? "4870"}`,
+  changeOrigin: true,
+  configure: (proxy) => proxy.on("proxyReq", (req) => req.removeHeader("origin")),
+};
+
 export default defineConfig({
   plugins: [react(), tailwindcss(), pdfjsData()],
   resolve: { alias: { "@": fileURLToPath(new URL("./src", import.meta.url)) } },
@@ -38,14 +45,9 @@ export default defineConfig({
     port: 5173,
     strictPort: true,
     // For the web app in development: `leeway serve --port 4870` in another terminal (or set LEEWAY_PORT), and
-    // Vite passes /api on to it. Host is rewritten and Origin dropped, so the server's DNS-rebinding checks pass.
-    proxy: {
-      "/api": {
-        target: `http://127.0.0.1:${process.env.LEEWAY_PORT ?? "4870"}`,
-        changeOrigin: true,
-        configure: (proxy) => proxy.on("proxyReq", (req) => req.removeHeader("origin")),
-      },
-    },
+    // Vite passes /api, /auth and /media on to it. Host is rewritten and Origin dropped, so the server's
+    // DNS-rebinding checks pass.
+    proxy: { "/api": toServe, "/auth": toServe, "/media": toServe },
   },
   build: {
     outDir: "dist",

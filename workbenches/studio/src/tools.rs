@@ -561,9 +561,7 @@ impl Tool for Speak {
         let voices = crate::voices::Voices::load(ctx.config);
         let mut speaking = voices.speaking().map_err(|e| format!("studio_speak: {e}"))?;
         if let Some(v) = str_arg(args, "voice") {
-            if let leeway_studio::speech::Speaking::Api(u) = &mut speaking {
-                u.voice = v.to_string();
-            }
+            speaking.voice = v.to_string();
         }
         let speed = num_arg(args, "speed").unwrap_or(1.0).clamp(0.5, 2.0) as f32;
         let dir = ctx.workdir.join("media").join("voice");

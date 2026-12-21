@@ -1,19 +1,40 @@
+import { ClipboardAddon } from "@xterm/addon-clipboard";
 import { FitAddon } from "@xterm/addon-fit";
+import { ImageAddon } from "@xterm/addon-image";
+import { SearchAddon } from "@xterm/addon-search";
+import { Unicode11Addon } from "@xterm/addon-unicode11";
+import { WebLinksAddon } from "@xterm/addon-web-links";
+import { WebglAddon } from "@xterm/addon-webgl";
 import { Terminal } from "@xterm/xterm";
 import "@xterm/xterm/css/xterm.css";
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
+import { copyText } from "@/lib/format";
 import { onAppearance } from "@/lib/appearance";
 import { panelShortcut } from "@/lib/shortcuts";
 import { invoke, IS_MAC, IS_WINDOWS } from "@/lib/transport";
 import type { TerminalInfo } from "@/lib/types";
-import { attach, decode, resize, sendKeys, type Chunk } from "@/store/terminal";
-import { Charset, charsetFor, terminalLook } from "./look";
+import { openLink } from "@/store/browser";
+import { attach, decode, resize, sendKeys, setFolder, type Chunk } from "@/store/terminal";
+import { FindBar } from "./FindBar";
+import { Charset, charsetFor, folderOf, SYMBOLS_FONT, terminalLook } from "./look";
 
 // One terminal, drawn by xterm.js. It stays mounted while the drawer is hidden or another tab is showing, so its
 // screen and scrollback are kept; `visible` refits it to its box and gives it the keyboard.
+//
+// The terminal on show is drawn on the GPU (WebGL), which draws box lines, blocks and Powerline separators to fill
+// their cells; the others keep their screen without a GPU context, as a window gets only a few. Where WebGL can't
+// start, or the window takes its context back, the terminal is drawn with the page's own text until it shows again.
+/** A link in the terminal, opened as the systems' terminals open one: clicked with Cmd held on a Mac, Ctrl elsewhere. */
+function follow(e: MouseEvent, url: string) {
+  if (!(IS_MAC ? e.metaKey : e.ctrlKey) || !/^https?:\/\//i.test(url)) return;
+  e.preventDefault();
+  void openLink(url);
+}
+
 export function TermView({ t, visible }: { t: TerminalInfo; visible: boolean }) {
   const box = useRef<HTMLDivElement>(null);
-  const live = useRef<{ term: Terminal; fit: FitAddon } | null>(null);
+  const live = useRef<{ term: Terminal; fit: FitAddon; gpu: (on: boolean) => void; search: SearchAddon } | null>(null);
+  const [finding, setFinding] = useState(false);
 
   useEffect(() => {
     const el = box.current;
@@ -24,11 +45,71 @@ export function TermView({ t, visible }: { t: TerminalInfo; visible: boolean }) 
       allowTransparency: false,
       cols: t.cols,
       rows: t.rows,
+      // For the Unicode version and the find bar's highlights below.
+      allowProposedApi: true,
+      // Links a program prints as links (OSC 8), opened as a plain address is: with Cmd or Ctrl held.
+      linkHandler: { activate: (e, url) => follow(e, url), allowNonHttpProtocols: false },
     });
     const fit = new FitAddon();
     term.loadAddon(fit);
+    // Character widths as Unicode 11 and later give them (emoji two cells wide), as shells and prompt themes count.
+    term.loadAddon(new Unicode11Addon());
+    term.unicode.activeVersion = "11";
+    // Addresses in the output open with Cmd+click on a Mac and Ctrl+click elsewhere, as in the systems' terminals.
+    term.loadAddon(new WebLinksAddon((e, url) => follow(e, url)));
+    const search = new SearchAddon();
+    term.loadAddon(search);
+    // A program may copy to the clipboard (OSC 52, as vim, tmux and ssh sessions do), never read it.
+    term.loadAddon(
+      new ClipboardAddon(undefined, {
+        readText: () => "",
+        writeText: (selection, text) => (String(selection) === "p" ? undefined : copyText(text)),
+      }),
+    );
+    // The folder the shell is in, when it says (OSC 7, as zsh with oh-my-zsh, fish and macOS's shells do): a new
+    // terminal opens there.
+    term.parser.registerOscHandler(7, (data) => {
+      const folder = folderOf(data);
+      if (folder) setFolder(t.id, folder);
+      return true;
+    });
     term.open(el);
-    live.current = { term, fit };
+    // Pictures programs print (sixel, and iTerm's inline images), as in iTerm2, WezTerm and Windows Terminal. It
+    // draws over the screen, so it comes once the terminal is on the page.
+    term.loadAddon(new ImageAddon({ sixelSupport: true, iipSupport: true }));
+
+    let webgl: WebglAddon | null = null;
+    const gpu = (on: boolean) => {
+      if (!on) {
+        webgl?.dispose();
+        webgl = null;
+        return;
+      }
+      if (webgl) return;
+      try {
+        const addon = new WebglAddon();
+        addon.onContextLoss(() => {
+          if (webgl === addon) webgl = null;
+          addon.dispose();
+        });
+        term.loadAddon(addon);
+        webgl = addon;
+      } catch {
+        webgl = null;
+      }
+    };
+    live.current = { term, fit, gpu, search };
+
+    // The icon font loads when first needed, which a canvas doesn't ask for: load it, then draw again with it.
+    let gone = false;
+    void document.fonts
+      ?.load(`${term.options.fontSize ?? 13}px "${SYMBOLS_FONT}"`, "\ue0a0\uf015")
+      .then(() => {
+        if (gone) return;
+        term.clearTextureAtlas();
+        term.refresh(0, term.rows - 1);
+      })
+      .catch(() => {});
 
     const refit = () => {
       if (!el.offsetWidth || !el.offsetHeight) return;
@@ -55,10 +136,11 @@ export function TermView({ t, visible }: { t: TerminalInfo; visible: boolean }) 
     const fill = (again: boolean) => {
       const was = have;
       have = -1;
-      void invoke<{ data: string; end: number }>("terminal_buffer", { id: t.id })
+      void invoke<{ data: string; end: number; screen?: boolean }>("terminal_buffer", { id: t.id })
         .then((b) => {
           if (again) term.reset();
-          term.write(charset.read(decode(b.data)));
+          // Its screen, drawn in UTF-8 whatever the terminal's character set, or what it printed.
+          term.write(b.screen ? decode(b.data) : charset.read(decode(b.data)));
           have = b.end;
         })
         .catch(() => {
@@ -80,6 +162,12 @@ export function TermView({ t, visible }: { t: TerminalInfo; visible: boolean }) 
     term.attachCustomKeyEventHandler((e) => {
       if (e.type !== "keydown") return true;
       if (((e.ctrlKey || e.metaKey) && e.code === "Backquote") || panelShortcut(e, IS_MAC)) return false;
+      // Find: Cmd+F on a Mac, Ctrl+Shift+F elsewhere (Ctrl+F belongs to the shell).
+      if (e.code === "KeyF" && (IS_MAC ? e.metaKey && !e.ctrlKey : e.ctrlKey && e.shiftKey && !e.metaKey)) {
+        e.preventDefault();
+        setFinding(true);
+        return false;
+      }
       const copy = !IS_MAC && e.ctrlKey && e.code === "KeyC" && (e.shiftKey || (IS_WINDOWS && term.hasSelection()));
       if (copy) {
         const sel = term.getSelection();
@@ -116,6 +204,8 @@ export function TermView({ t, visible }: { t: TerminalInfo; visible: boolean }) 
     refit();
 
     return () => {
+      gone = true;
+      gpu(false);
       detach();
       data.dispose();
       sized.dispose();
@@ -138,8 +228,10 @@ export function TermView({ t, visible }: { t: TerminalInfo; visible: boolean }) 
   }, [exited, t.remote]);
 
   useEffect(() => {
-    if (!visible || !live.current) return;
-    const { term, fit } = live.current;
+    if (!live.current) return;
+    const { term, fit, gpu } = live.current;
+    gpu(visible);
+    if (!visible) return;
     const id = requestAnimationFrame(() => {
       try {
         fit.fit();
@@ -151,5 +243,14 @@ export function TermView({ t, visible }: { t: TerminalInfo; visible: boolean }) 
     return () => cancelAnimationFrame(id);
   }, [visible]);
 
-  return <div ref={box} className="absolute inset-0 px-2 pt-1.5" style={{ display: visible ? undefined : "none" }} />;
+  const closeFind = () => {
+    setFinding(false);
+    live.current?.term.focus();
+  };
+  return (
+    <div className="absolute inset-0" style={{ display: visible ? undefined : "none" }}>
+      <div ref={box} className="absolute inset-0 px-2 pt-1.5" />
+      {finding && live.current && <FindBar search={live.current.search} onClose={closeFind} />}
+    </div>
+  );
 }

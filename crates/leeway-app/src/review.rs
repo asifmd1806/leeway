@@ -42,6 +42,8 @@
 //! * `checkout_commit`, `cherry_pick`, `revert {name}`; `reset {name, how}` (`soft`, `mixed` or `hard`);
 //!   `tag {name, at, message}`, `delete_tag {name}`, `push_tag {name}`.
 //! * `stashes`; `stash {message, paths}`; `unstash {index, keep}`; `drop_stash {index}`.
+//! * `ai_message`: a commit message for the staged changes; `ai_explain {name}`: what a commit does;
+//!   `ai_stage {message}`: stage only the unstaged changes that match a description ([`crate::git_ai`]).
 //! * `undo {record}`, `redo {record}`. Each change that moves a branch or `HEAD` (commit, switch, the branch
 //!   actions, pull, merge, rebase, pick, revert, reset) answers `{record}` ([`leeway_core::git::undo::Record`]),
 //!   which these take back or do again.
@@ -219,6 +221,46 @@ pub fn run(backend: &Backend, action: &str, args: &Value) -> Res<Value> {
         "stash" => repo.stash(&a.message, &a.paths).map(|()| Value::Null).map_err(e),
         "unstash" => repo.unstash(a.index, a.keep).map(|()| Value::Null).map_err(e),
         "drop_stash" => repo.drop_stash(a.index).map(|()| Value::Null).map_err(e),
+        "ai_message" => {
+            let staged = repo.staged_patch().map_err(e)?;
+            let subjects = repo.recent_subjects(12);
+            backend.git_ai(|p, cfg| crate::git_ai::commit_message(p, cfg, &staged, &subjects)).map(Value::String)
+        }
+        "ai_explain" => {
+            let commit = repo.commit_patch(&a.name).map_err(e)?;
+            let agents = repo.root_file("AGENTS.md", 24 << 10);
+            backend.git_ai(|p, cfg| crate::git_ai::explain(p, cfg, &commit, agents.as_deref())).map(Value::String)
+        }
+        "ai_stage" => {
+            let wanted = a.message.trim();
+            if wanted.is_empty() {
+                return Err("say which changes to stage".into());
+            }
+            let changes = repo.unstaged_changes(80).map_err(e)?;
+            if changes.is_empty() {
+                return Err("there are no unstaged changes".into());
+            }
+            let picks = backend.git_ai(|p, cfg| crate::git_ai::pick(p, cfg, wanted, &changes))?;
+            let mut by_file: Vec<(String, Vec<usize>)> = vec![];
+            let mut new_files = vec![];
+            for i in &picks {
+                let c = &changes[*i];
+                match c.hunk {
+                    None => new_files.push(c.path.clone()),
+                    Some(h) => match by_file.iter_mut().find(|(p, _)| *p == c.path) {
+                        Some((_, hs)) => hs.push(h),
+                        None => by_file.push((c.path.clone(), vec![h])),
+                    },
+                }
+            }
+            for (path, hunks) in &by_file {
+                repo.stage_hunks(path, hunks).map_err(e)?;
+            }
+            if !new_files.is_empty() {
+                repo.stage(&new_files).map_err(e)?;
+            }
+            Ok(json!({ "staged": picks.len(), "of": changes.len() }))
+        }
         "undo" | "redo" => {
             let rec = a.record.as_ref().ok_or("nothing to undo")?;
             let done = if action == "undo" { repo.undo(rec) } else { repo.redo(rec) };

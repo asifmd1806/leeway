@@ -51,6 +51,7 @@ mod bots;
 mod chat;
 mod dispatch;
 mod forks;
+mod git_ai;
 mod host_bots;
 mod host_terminals;
 mod hosts;

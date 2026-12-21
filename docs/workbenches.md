@@ -395,6 +395,11 @@ With **Uncommitted changes**, the view also stages and commits:
   branches, pulls, merges, rebases, picks, reverts and moving the branch. Nothing is undone over changes it would
   lose: an undo that throws commits away waits until the working tree has no changes, and one whose branch has moved
   since is refused.
+- AI help, from the cheapest of your selected models (or the model new chats use): the sparkle in the commit box
+  writes the message from the staged changes, following the style of the last commits; **Stage with AI…** in the
+  commit button's menu stages only the unstaged hunks and new files that match what you describe; **Explain with AI**
+  on a commit in History explains what it changes and why, reading the repository's `AGENTS.md` too, with Copy and
+  Dismiss under it.
 - Keys, when the focus is in the view and not in a text box: j and k go to the next and previous file, s stages the
   file, u unstages it, x discards it and c goes to the commit message.
 

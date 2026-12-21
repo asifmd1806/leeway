@@ -11,6 +11,7 @@ import { Menu, MenuContent, MenuItem, MenuSep, MenuSub, MenuTrigger } from "@/co
 import { CopyButton } from "@/components/ui/misc";
 import { Tip } from "@/components/ui/tip";
 import { cn } from "@/lib/cn";
+import { Markdown } from "@/lib/markdown";
 import { agoWords, ago } from "@/lib/format";
 import { useReview } from "@/store/compare";
 import { useGit } from "@/store/git";
@@ -20,6 +21,8 @@ import {
   cherryPick,
   closeCommit,
   deleteTag,
+  dismissExplanation,
+  explainCommit,
   pushTag,
   loadHistory,
   openCommit,
@@ -111,6 +114,7 @@ function DropdownActions({ c, ask }: { c: Logged; ask: (what: "branch" | "tag") 
       <MenuItem disabled={a.busy} onSelect={() => ask("tag")}>
         New tag…
       </MenuItem>
+      <MenuItem onSelect={() => void explainCommit(c)}>Explain with AI</MenuItem>
       <MenuSep />
       <MenuItem disabled={a.busy || !a.branch} onSelect={() => void cherryPick(c)}>
         Pick onto {a.branch || "the branch"}
@@ -173,6 +177,14 @@ function RowMenu({ c, ask, children }: { c: Logged; ask: (what: "branch" | "tag"
           </CItem>
           <CItem disabled={a.busy} onSelect={() => ask("tag")}>
             New tag…
+          </CItem>
+          <CItem
+            onSelect={() => {
+              void openCommit(c);
+              void explainCommit(c);
+            }}
+          >
+            Explain with AI
           </CItem>
           {sep}
           <CItem disabled={a.busy || !a.branch} onSelect={() => void cherryPick(c)}>
@@ -326,6 +338,18 @@ export function CommitHead() {
         {c.author} · {agoWords(c.date)}
         {c.refs.length > 0 && ` · ${c.refs.map((r) => r.replace(/^HEAD:/, "")).join(", ")}`}
       </p>
+      {h.explaining === c.commit && <p className="m-0 mt-1 px-2 text-[12px] text-text-3">Explaining…</p>}
+      {h.explanation?.commit === c.commit && (
+        <div className="mx-2 mt-1.5 rounded-sm border border-border bg-surface px-2.5 py-2 text-[12.5px]">
+          <Markdown text={h.explanation.text} />
+          <div className="mt-1.5 flex justify-end gap-1.5">
+            <CopyButton value={h.explanation.text} what="explanation" />
+            <Button size="sm" variant="ghost" onClick={dismissExplanation}>
+              Dismiss
+            </Button>
+          </div>
+        </div>
+      )}
       {body && (
         <p className="m-0 mt-1 max-h-[120px] overflow-auto whitespace-pre-wrap px-2 text-[12px] text-text-2">{body}</p>
       )}

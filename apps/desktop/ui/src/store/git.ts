@@ -418,3 +418,36 @@ export async function dropStash(s: Stash) {
   const ok = await ask("Drop this stash?", `${s.message}. Its changes are thrown away. This can't be undone.`, "Drop");
   if (ok) await run("Dropping…", "drop_stash", { index: s.index }, "status");
 }
+
+// ---- AI help -----------------------------------------------------------------------------------------------------
+
+// Write the commit message from the staged changes, into the commit box.
+export async function aiMessage() {
+  if (get().busy) return;
+  set({ busy: "Writing the message…" });
+  try {
+    const message = await call<string>("ai_message");
+    set({ message });
+  } catch (e) {
+    toast(err(e), 6000);
+  } finally {
+    set({ busy: null });
+  }
+}
+
+// Stage only the unstaged changes that match a description. Resolves to whether it ran.
+export async function aiStage(description: string) {
+  if (get().busy) return false;
+  set({ busy: "Picking the changes…" });
+  let done: { staged: number; of: number } | null = null;
+  try {
+    done = await call<{ staged: number; of: number }>("ai_stage", { message: description });
+  } catch (e) {
+    toast(err(e), 6000);
+  } finally {
+    set({ busy: null });
+  }
+  await refreshStatus();
+  if (done) toast(done.staged ? `Staged ${done.staged} of ${done.of} changes` : "No change matched");
+  return !!done;
+}

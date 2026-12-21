@@ -8,7 +8,7 @@ impl Backend {
     pub(super) fn artifact_session(&self, args: &Value) -> Res<Option<Session>> {
         let id = match args.get("session").and_then(Value::as_str).filter(|s| !s.is_empty()) {
             Some(s) => Some(s.to_string()),
-            None => match self.pool.open.lock().map_err(err)?.as_ref() {
+            None => match self.pool.open().as_ref() {
                 Some(open) => open.session_id(),
                 None => None,
             },

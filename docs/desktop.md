@@ -343,7 +343,9 @@ opens. Quitting the app (or closing its window) leaves the daemon running, so:
 - [scheduled sessions](scheduled.md) run on their times;
 - SSH hosts stay connected.
 
-Open the app again and it shows them as they are, with what happened while it was closed. Voice mode ends when the
+Open the app again and it shows them as they are, with what happened while it was closed. Each window connected to
+the daemon has its own open session; a chat open in two of them is the same chat in both, and a message sent in one
+shows in the other. Voice mode ends when the
 app quits, and the agent's browser closes once no turn is running.
 
 When you update or rebuild the app, the next one you open starts a daemon of its own build. The old daemon starts

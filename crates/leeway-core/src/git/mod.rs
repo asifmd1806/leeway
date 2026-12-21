@@ -19,8 +19,10 @@
 use serde::Serialize;
 use std::process::{Command, Output, Stdio};
 
+pub mod lines;
 pub mod work;
 
+pub use lines::LineStates;
 pub use work::{Committed, Entry, Staged, Status};
 
 /// The working tree as a side: committed, staged, unstaged and untracked changes.
@@ -49,6 +51,8 @@ const MAX_DIFF_BYTES: usize = 4 << 20;
 /// remote backend has to provide.
 pub trait Host: Send + Sync {
     fn run(&self, dir: &str, program: &str, args: &[&str]) -> anyhow::Result<Output>;
+    /// The same, with `input` on the program's standard input (a patch for `git apply`).
+    fn run_input(&self, dir: &str, program: &str, args: &[&str], input: &[u8]) -> anyhow::Result<Output>;
     /// How the host reads to a person, such as `this computer` or `me@build-box`.
     fn label(&self) -> String;
 }
@@ -62,6 +66,13 @@ impl Host for Local {
         c.args(args).current_dir(dir).stdin(Stdio::null());
         quiet_git(&mut c);
         c.output().map_err(|e| anyhow::anyhow!("could not run {program}: {e}"))
+    }
+
+    fn run_input(&self, dir: &str, program: &str, args: &[&str], input: &[u8]) -> anyhow::Result<Output> {
+        let mut c = Command::new(program);
+        c.args(args).current_dir(dir);
+        quiet_git(&mut c);
+        with_input(c, input).map_err(|e| anyhow::anyhow!("could not run {program}: {e}"))
     }
 
     fn label(&self) -> String {
@@ -108,6 +119,16 @@ impl Host for Ssh {
         cmd.args(&line).stdin(Stdio::null()).output().map_err(|e| anyhow::anyhow!("could not run ssh: {e}"))
     }
 
+    fn run_input(&self, dir: &str, program: &str, args: &[&str], input: &[u8]) -> anyhow::Result<Output> {
+        let line = self.command_line(dir, program, args)?;
+        let mut cmd = Command::new("ssh");
+        for (k, v) in leeway_host::ssh::options(&self.host, false).env {
+            cmd.env(k, v);
+        }
+        cmd.args(&line);
+        with_input(cmd, input).map_err(|e| anyhow::anyhow!("could not run ssh: {e}"))
+    }
+
     fn label(&self) -> String {
         self.host.clone()
     }
@@ -120,6 +141,19 @@ pub fn host_for(folder: &crate::project::Folder) -> (Box<dyn Host>, String) {
         Folder::Local { path } => (Box::new(Local), path.display().to_string()),
         Folder::Ssh { host, path } => (Box::new(Ssh { host: host.clone() }), path.clone()),
     }
+}
+
+/// Run `c` with `input` written to its standard input (from another thread, so a full output pipe can't stall it).
+fn with_input(mut c: Command, input: &[u8]) -> std::io::Result<Output> {
+    use std::io::Write;
+    let mut child = c.stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped()).spawn()?;
+    let mut stdin = child.stdin.take().ok_or_else(|| std::io::Error::other("no standard input"))?;
+    let data = input.to_vec();
+    let writer = std::thread::spawn(move || stdin.write_all(&data));
+    let out = child.wait_with_output()?;
+    // A program that stops reading early (and fails, saying why) is not a write error worth reporting.
+    let _ = writer.join();
+    Ok(out)
 }
 
 fn sh_quote(s: &str) -> String {

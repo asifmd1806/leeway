@@ -28,6 +28,10 @@
 //! * `last_message`: the last commit's message, to amend it.
 //! * `commit {message, amend, push}`: commits what is staged ([`leeway_core::git::Committed`]).
 //! * `push`: pushes the checked-out branch, setting its upstream the first time.
+//! * `line_states {path, old_path}`: which changed lines of a file are unstaged additions and staged removals
+//!   ([`leeway_core::git::LineStates`]).
+//! * `stage_lines`, `unstage_lines`, `discard_lines {path, old_path, adds, dels}`: the same for picked lines, added
+//!   ones by their number in the working tree and removed ones by their number in the last commit.
 
 use crate::backend::{Backend, Res};
 use leeway_core::git::{self, Repo};
@@ -54,6 +58,8 @@ struct Args {
     message: String,
     amend: bool,
     push: bool,
+    adds: Vec<u32>,
+    dels: Vec<u32>,
 }
 
 fn e(err: anyhow::Error) -> String {
@@ -130,6 +136,18 @@ pub fn run(backend: &Backend, action: &str, args: &Value) -> Res<Value> {
         "last_message" => repo.last_message().map(Value::String).map_err(e),
         "commit" => to(serde_json::to_value(repo.commit(&a.message, a.amend, a.push).map_err(e)?)),
         "push" => repo.push().map(|()| Value::Null).map_err(e),
+        "line_states" => to(serde_json::to_value(repo.line_states(&a.path, a.old_path.as_deref()).map_err(e)?)),
+        "stage_lines" | "unstage_lines" | "discard_lines" => {
+            let picked = git::lines::Picked { adds: a.adds.clone(), dels: a.dels.clone() };
+            let old = a.old_path.as_deref();
+            match action {
+                "stage_lines" => repo.stage_lines(&a.path, old, &picked),
+                "unstage_lines" => repo.unstage_lines(&a.path, old, &picked),
+                _ => repo.discard_lines(&a.path, old, &picked),
+            }
+            .map(|()| Value::Null)
+            .map_err(e)
+        }
         other => Err(format!("unknown review action {other}")),
     }
 }

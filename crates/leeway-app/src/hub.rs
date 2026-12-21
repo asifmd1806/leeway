@@ -139,7 +139,8 @@ impl Hub {
             }
             c.live = true;
         }
-        json!({"replayed": replayed, "daemon_id": self.id, "seq": s.seq})
+        // The connection's own window (see crate::relay::view_of), so the app can tell its own messages from others'.
+        json!({"replayed": replayed, "daemon_id": self.id, "seq": s.seq, "view": n.to_string()})
     }
 
     /// An app that asks for anything gets events from then on, whether or not it attached.
@@ -189,6 +190,7 @@ pub fn serve(hub: &Hub, backend: &Arc<Backend>, input: Box<dyn BufRead + Send>, 
         hub.live(n);
         extra.and_then(|f| f(n, cmd, args))
     };
-    relay::serve_lines(backend.clone(), input, out, Some(&hook));
+    let conn = n.to_string();
+    relay::serve_lines(backend.clone(), input, out, &conn, Some(&hook));
     hub.leave(n);
 }

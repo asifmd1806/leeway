@@ -6,6 +6,9 @@ import { useReview } from "../src/store/compare.ts";
 import {
   commit,
   entryOf,
+  lineState,
+  loadLines,
+  toggleLine,
   refreshStatus,
   setAmend,
   setMessage,
@@ -39,6 +42,7 @@ beforeEach(async () => {
   backend.answer("review", ({ action }) => {
     if (action === "status") return status;
     if (action === "last_message") return "Last one";
+    if (action === "line_states") return { unstaged_adds: [3], staged_dels: [7] };
     if (action === "commit") return { commit: "f".repeat(40), short: "fffffff", amend: false, pushed: null };
     return null;
   });
@@ -83,4 +87,38 @@ test("a folder's box is ticked only when all of it is staged", () => {
   assert.equal(together(["some"]), "some");
   assert.equal(together(["none", undefined]), "none");
   assert.equal(together([]), "none");
+});
+
+test("a partly staged file's lines say which are staged", async () => {
+  const add = (n) => ({ kind: "add", new: n, text: "" });
+  const del = (n) => ({ kind: "del", old: n, text: "" });
+  const f = { path: "a.txt", status: "modified", additions: 2, deletions: 2, binary: false };
+  assert.equal(lineState("a.txt", add(3)), null); // not read yet
+  await loadLines(f);
+  assert.deepEqual(argsOf("line_states")[0], { folder: "/repo", path: "a.txt", old_path: null });
+  assert.equal(lineState("a.txt", add(3)), "unstaged");
+  assert.equal(lineState("a.txt", add(4)), "staged");
+  assert.equal(lineState("a.txt", del(7)), "staged");
+  assert.equal(lineState("a.txt", del(8)), "unstaged");
+  assert.equal(lineState("a.txt", { kind: "context", old: 1, new: 1, text: "" }), null);
+  // A file staged whole needs no reading.
+  assert.equal(lineState("new.txt", add(1)), "staged");
+});
+
+test("Shift+click stages every changed line from the last one clicked", async () => {
+  const f = { path: "a.txt", status: "modified", additions: 2, deletions: 2, binary: false };
+  await loadLines(f);
+  const lines = [
+    { kind: "del", old: 8, text: "" },
+    { kind: "add", new: 2, text: "" },
+    { kind: "add", new: 3, text: "" },
+  ];
+  toggleLine(f, lines[0], false, lines);
+  await new Promise((r) => setTimeout(r, 10));
+  assert.deepEqual(argsOf("stage_lines")[0], { folder: "/repo", path: "a.txt", old_path: null, adds: [], dels: [8] });
+  await loadLines(f);
+  toggleLine(f, lines[2], true, lines);
+  await new Promise((r) => setTimeout(r, 10));
+  assert.deepEqual(argsOf("stage_lines")[1].adds, [2, 3]);
+  assert.deepEqual(argsOf("stage_lines")[1].dels, [8]);
 });

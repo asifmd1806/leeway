@@ -48,7 +48,9 @@ pub(crate) fn working(picture: &Picture<'_>, request: &Request) -> Result<Workin
         for (row, _) in (first_row..).zip(0..band.len() / row_bytes) {
             let row = u32::try_from(row).map_err(|_| Error::Limit)?;
             if let Some(tables) = &fast {
-                let out = band.get_mut(index..index + row_bytes).ok_or(Error::Length)?;
+                let out = band
+                    .get_mut(index..index + row_bytes)
+                    .ok_or(Error::Length)?;
                 tables.row(picture, y_stride, c_stride, row, out)?;
                 index += row_bytes;
                 continue;
@@ -105,9 +107,13 @@ const BAND_PIXELS: u64 = 256 * 1024;
 /// How many threads a `width` by `height` picture is converted on: one per core, at most 8, and none for a band
 /// smaller than [`BAND_PIXELS`].
 fn bands_for(width: u32, height: u32) -> usize {
-    let cores = std::thread::available_parallelism().map_or(1, std::num::NonZeroUsize::get).min(8);
+    let cores = std::thread::available_parallelism()
+        .map_or(1, std::num::NonZeroUsize::get)
+        .min(8);
     let pixels = u64::from(width) * u64::from(height);
-    let most = usize::try_from(pixels / BAND_PIXELS).unwrap_or(usize::MAX).max(1);
+    let most = usize::try_from(pixels / BAND_PIXELS)
+        .unwrap_or(usize::MAX)
+        .max(1);
     cores.min(most).min(height as usize).max(1)
 }
 
@@ -232,19 +238,45 @@ impl Tables {
     }
 
     /// Row `row` of `picture` into `out`, four bytes a pixel.
-    fn row(&self, picture: &Picture<'_>, y_stride: usize, c_stride: usize, row: u32, out: &mut [u8]) -> Result<(), Error> {
+    fn row(
+        &self,
+        picture: &Picture<'_>,
+        y_stride: usize,
+        c_stride: usize,
+        row: u32,
+        out: &mut [u8],
+    ) -> Result<(), Error> {
         let width = usize::try_from(picture.width).map_err(|_| Error::Limit)?;
         let (_, chroma_row) = chroma_at(picture.layout, 0, row);
-        let luma_start = usize::try_from(row).map_err(|_| Error::Limit)?.checked_mul(y_stride).ok_or(Error::Limit)?;
-        let chroma_start = usize::try_from(chroma_row).map_err(|_| Error::Limit)?.checked_mul(c_stride).ok_or(Error::Limit)?;
-        let luma = picture.y.get(luma_start..luma_start + width).ok_or(Error::Length)?;
-        let chroma_width = usize::try_from(chroma_at(picture.layout, picture.width - 1, row).0).map_err(|_| Error::Limit)? + 1;
-        let cb = picture.u.get(chroma_start..chroma_start + chroma_width).ok_or(Error::Length)?;
-        let cr = picture.v.get(chroma_start..chroma_start + chroma_width).ok_or(Error::Length)?;
+        let luma_start = usize::try_from(row)
+            .map_err(|_| Error::Limit)?
+            .checked_mul(y_stride)
+            .ok_or(Error::Limit)?;
+        let chroma_start = usize::try_from(chroma_row)
+            .map_err(|_| Error::Limit)?
+            .checked_mul(c_stride)
+            .ok_or(Error::Limit)?;
+        let luma = picture
+            .y
+            .get(luma_start..luma_start + width)
+            .ok_or(Error::Length)?;
+        let chroma_width = usize::try_from(chroma_at(picture.layout, picture.width - 1, row).0)
+            .map_err(|_| Error::Limit)?
+            + 1;
+        let cb = picture
+            .u
+            .get(chroma_start..chroma_start + chroma_width)
+            .ok_or(Error::Length)?;
+        let cr = picture
+            .v
+            .get(chroma_start..chroma_start + chroma_width)
+            .ok_or(Error::Length)?;
         let halved = matches!(picture.layout, Layout::Yuv420 | Layout::Yuv422);
         for ((col, &y), slot) in luma.iter().enumerate().zip(out.chunks_exact_mut(4)) {
             let c = if halved { col / 2 } else { col };
-            let (Some(&b), Some(&r)) = (cb.get(c), cr.get(c)) else { return Err(Error::Length) };
+            let (Some(&b), Some(&r)) = (cb.get(c), cr.get(c)) else {
+                return Err(Error::Length);
+            };
             let (y, b, r) = (usize::from(y), usize::from(b), usize::from(r));
             let ey = self.luma[y];
             let red = clamp01(ey + self.red_cr[r]);
@@ -389,7 +421,9 @@ mod fast {
         let y: Vec<u8> = (0..=255).collect();
         for range in [ColorRange::Limited, ColorRange::Full] {
             for matrix in [Matrix::Bt709, Matrix::Bt601, Matrix::Bt2020] {
-                let Some(tables) = Tables::new(limited(range), matrix) else { unreachable!() };
+                let Some(tables) = Tables::new(limited(range), matrix) else {
+                    unreachable!()
+                };
                 for cb in (0..=255_u8).step_by(3) {
                     for cr in (0..=255_u8).step_by(5) {
                         let u = vec![cb; 256];
@@ -412,10 +446,16 @@ mod fast {
                         let mut out = vec![0_u8; 256 * 4];
                         assert!(tables.row(&picture, 256, 256, 0, &mut out).is_ok());
                         for col in 0..width {
-                            let Ok(rgb) = encoded_rgb(&picture, 256, 256, col, 0) else { unreachable!() };
+                            let Ok(rgb) = encoded_rgb(&picture, 256, 256, col, 0) else {
+                                unreachable!()
+                            };
                             let want = rgb.map(|c| byte(clamp01(c)));
                             let i = col as usize * 4;
-                            assert_eq!(&out[i..i + 3], &want, "{range:?} {matrix:?} y {col} cb {cb} cr {cr}");
+                            assert_eq!(
+                                &out[i..i + 3],
+                                &want,
+                                "{range:?} {matrix:?} y {col} cb {cb} cr {cr}"
+                            );
                         }
                     }
                 }
@@ -443,17 +483,41 @@ mod bands {
     /// A picture large enough to be split over threads comes out as the pixel-by-pixel conversion does.
     #[test]
     fn a_large_picture_is_the_same_split_or_not() {
-        for (layout, depth, width, height) in [(Layout::Yuv420, Depth::Eight, 1280_u32, 720_u32), (Layout::Yuv422, Depth::Ten, 1024, 600)] {
+        for (layout, depth, width, height) in [
+            (Layout::Yuv420, Depth::Eight, 1280_u32, 720_u32),
+            (Layout::Yuv422, Depth::Ten, 1024, 600),
+        ] {
             let bytes = if depth == Depth::Eight { 1 } else { 2 };
-            let chroma_w = if layout == Layout::Yuv420 || layout == Layout::Yuv422 { width / 2 } else { width };
-            let chroma_h = if layout == Layout::Yuv420 { height / 2 } else { height };
+            let chroma_w = if layout == Layout::Yuv420 || layout == Layout::Yuv422 {
+                width / 2
+            } else {
+                width
+            };
+            let chroma_h = if layout == Layout::Yuv420 {
+                height / 2
+            } else {
+                height
+            };
             let take = |v: Vec<u8>, n: usize| -> Vec<u8> {
-                if bytes == 1 { v.chunks(2).map(|c| c[0]).take(n).collect() } else { v.into_iter().take(n * 2).collect() }
+                if bytes == 1 {
+                    v.chunks(2).map(|c| c[0]).take(n).collect()
+                } else {
+                    v.into_iter().take(n * 2).collect()
+                }
             };
             let mask = if depth == Depth::Eight { 0xff } else { 0x3ff };
-            let y = take(noise((width * height) as usize, 1, mask), (width * height) as usize);
-            let u = take(noise((chroma_w * chroma_h) as usize, 2, mask), (chroma_w * chroma_h) as usize);
-            let v = take(noise((chroma_w * chroma_h) as usize, 3, mask), (chroma_w * chroma_h) as usize);
+            let y = take(
+                noise((width * height) as usize, 1, mask),
+                (width * height) as usize,
+            );
+            let u = take(
+                noise((chroma_w * chroma_h) as usize, 2, mask),
+                (chroma_w * chroma_h) as usize,
+            );
+            let v = take(
+                noise((chroma_w * chroma_h) as usize, 3, mask),
+                (chroma_w * chroma_h) as usize,
+            );
             let picture = Picture {
                 layout,
                 depth,
@@ -470,12 +534,18 @@ mod bands {
                 curve: Curve::Rec709,
             };
             let request = Request::draft(0);
-            let Ok(done) = working(&picture, &request) else { unreachable!() };
-            let Ok((primary, _)) = transfer::mappers(&picture, &request) else { unreachable!() };
+            let Ok(done) = working(&picture, &request) else {
+                unreachable!()
+            };
+            let Ok((primary, _)) = transfer::mappers(&picture, &request) else {
+                unreachable!()
+            };
             let (ys, cs) = ((width * bytes) as usize, (chroma_w * bytes) as usize);
             for row in (0..height).step_by(7) {
                 for col in (0..width).step_by(3) {
-                    let Ok(rgb) = encoded_rgb(&picture, ys, cs, col, row) else { unreachable!() };
+                    let Ok(rgb) = encoded_rgb(&picture, ys, cs, col, row) else {
+                        unreachable!()
+                    };
                     let want = quantize(primary.map(rgb));
                     let i = ((row * width + col) * 4) as usize;
                     assert_eq!(&done.rgba[i..i + 3], &want, "{layout:?} {col},{row}");

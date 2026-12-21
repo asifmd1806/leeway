@@ -314,6 +314,22 @@ impl Pool {
         all
     }
 
+    /// The sessions with a turn running in this program now, and each one's permission mode.
+    pub fn running_turns(&self) -> Vec<(String, Mode)> {
+        let views = self.views.lock().unwrap_or_else(|e| e.into_inner());
+        let bg = self.bg.lock().unwrap_or_else(|e| e.into_inner());
+        let mut out: Vec<(String, Mode)> = Vec::new();
+        for o in views.values().chain(bg.values()) {
+            if let Some(sid) = o.session_id().filter(|_| o.shared.busy.load(Ordering::SeqCst)) {
+                if !out.iter().any(|(s, _)| *s == sid) {
+                    out.push((sid, o.shared.mode()));
+                }
+            }
+        }
+        out.sort_by(|a, b| a.0.cmp(&b.0));
+        out
+    }
+
     /// How many sessions have a turn running in this program now.
     pub fn turns_running(&self) -> usize {
         self.all_shared().iter().filter(|s| s.busy.load(Ordering::SeqCst)).count()

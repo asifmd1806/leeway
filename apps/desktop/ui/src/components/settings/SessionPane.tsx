@@ -129,6 +129,9 @@ export function SessionPane() {
           ]}
         />
       </Setting>
+      <Setting label="Start at login">
+        <Check name="start_at_login">Carry on sessions and schedules after a restart</Check>
+      </Setting>
       <Setting label="Logs and telemetry">
         <Check name="traces">Keep a trace of each session</Check>
         <div className="mt-1.5 flex items-center gap-3">

@@ -111,7 +111,12 @@ pub fn run_if_asked(make: impl FnOnce() -> (BaseRegistry, Vec<PluginInfo>)) {
         libc::umask(0o077);
     }
     let build = build();
-    let code = match serve(&endpoint(&build), &build, make) {
+    let at = endpoint(&build);
+    {
+        let (dir, build) = (at.dir.clone(), build.clone());
+        std::thread::spawn(move || keep_login_item(&dir, &build));
+    }
+    let code = match serve(&at, &build, make) {
         Ok(()) => 0,
         Err(e) => {
             eprintln!("leeway daemon: {e}");
@@ -119,6 +124,29 @@ pub fn run_if_asked(make: impl FnOnce() -> (BaseRegistry, Vec<PluginInfo>)) {
         }
     };
     std::process::exit(code);
+}
+
+/// While this build is the current one, start this program as the daemon at login, or not, as Settings › Session ›
+/// Start at login says (see [`crate::login`]).
+fn keep_login_item(dir: &Path, build: &str) {
+    let mut failed = false;
+    while !taken_over(dir, build) {
+        let on = crate::settings::DesktopSettings::load(&leeway_core::config::home()).session.start_at_login;
+        let program = crate::endpoint::this_program();
+        let kept = match (&program, on) {
+            (Ok(p), true) => crate::login::keep(Some((p, &[ARG]))),
+            _ => crate::login::keep(None),
+        };
+        match kept {
+            Ok(()) => failed = false,
+            Err(e) if !failed => {
+                tracing::warn!(target: "daemon", "couldn't set what starts at login: {e}");
+                failed = true;
+            }
+            Err(_) => {}
+        }
+        std::thread::sleep(CHECK);
+    }
 }
 
 /// Serve as the daemon of `build` at `at` until another build takes over and nothing runs here. Returns at once when
@@ -130,6 +158,13 @@ pub fn serve(at: &Endpoint, build: &str, make: impl FnOnce() -> (BaseRegistry, V
     let hub = Hub::new();
     hub.tell("build", json!(build));
     let backend = Arc::new(Backend::new(registry, plugins, hub.sink()));
+    // Turns a daemon was running when it ended (the computer restarted) go on, here, before anything else starts.
+    let running = |name: &str| name != build && endpoint(name).connect().is_some();
+    for file in crate::turns::left_over("app", running) {
+        backend.carry_on_from(&file);
+        crate::turns::done(&file);
+    }
+    backend.record_turns(crate::turns::file("app", build));
     backend.start_scheduler("app");
     backend.start_hosts();
     backend.keep_terminals();

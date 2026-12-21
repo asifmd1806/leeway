@@ -567,8 +567,7 @@ function ScheduleForm({
             )}
           </div>
           <p className="m-0 mt-auto text-[12.5px] text-text-3">
-            Schedules run until the computer restarts, and after a restart with{" "}
-            <code className="font-code">leeway scheduler install</code>. Times it misses are skipped.
+            Times it misses, such as while the computer is off, are skipped.
           </p>
         </div>
       )}

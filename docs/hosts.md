@@ -54,7 +54,8 @@ What works on such a project today:
 - While the host isn't connected, the project stays in the sidebar, greyed out and marked **offline**, with none of
   its chats: they show again once the host connects. A chat keeps running there while the connection is down, and
   one waiting for your yes keeps waiting. When the host connects again, the open chat picks up where it was, with
-  what happened meanwhile; if the host restarted in between, it asks to be opened again.
+  what happened meanwhile; if the host restarted in between, it asks to be opened again, and a turn the restart
+  stopped carries on there once the app connects.
 - Not yet: the file tree, the editor, the review of changes and the files panel of a chat on another computer, and
   forking or bookmarking such a chat. A ChatGPT sign-in isn't handed to the host yet either.
 - A **schedule** can use a project on a host. This computer keeps the schedule and starts each run at its time, and
@@ -264,7 +265,9 @@ process.
   minutes, and a connection's own when it closes; a session it had open runs on in the background while a turn runs.
   A session open in two windows has one worker. The daemon doesn't end when the apps leave: turns go on and approvals wait. It ends
   only when a newer version has been installed (`~/.leeway/bin/current`), no app is connected and no turn or
-  terminal shell runs, checked every 30 s; then it removes its socket and releases the lock. `tests/hostd.rs` covers two bridges sharing
+  terminal shell runs, checked every 30 s; then it removes its socket and releases the lock. It keeps the sessions
+  with a turn running in `~/.leeway/turns/host-VERSION.json`; a daemon that starts after one ended with turns running
+  carries them on once the app sends its settings and keys (`Backend::carry_on_after_settings`). `tests/hostd.rs` covers two bridges sharing
   a daemon that stays after both, replay after a gap, a gap too long to replay, another user's connection, a bridge
   starting the daemon and the folder's mode; `tests/host_reconnect.rs` drops the connection during a running turn,
   during an approval and while a terminal's command runs, connects again, and finds the terminal from a second app; `tests/remote_sessions.rs` runs its host through a bridge and daemon.

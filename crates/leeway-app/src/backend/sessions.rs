@@ -3,6 +3,9 @@
 
 use super::*;
 
+/// How often [`Backend::record_turns`] looks at the turns running.
+const TURNS_LOOK: Duration = Duration::from_secs(3);
+
 impl Backend {
     /// Sessions, newest first: those started in `workdir`, or all of them.
     pub fn list_sessions(&self, workdir: Option<String>, limit: Option<usize>) -> Vec<SessionRow> {
@@ -168,6 +171,78 @@ impl Backend {
             std::thread::spawn(move || {
                 let _ = relay.call("view_closed", json!({ "view": view }), Duration::from_secs(10));
             });
+        }
+    }
+
+    /// Keep the sessions with a turn running here in `file`, looking every few seconds, so that the program that
+    /// runs this backend next can carry them on if this one ends before they finish (see [`Backend::carry_on_from`]).
+    pub fn record_turns(self: &Arc<Self>, file: PathBuf) {
+        let me = Arc::downgrade(self);
+        let _ = std::thread::Builder::new().name("leeway-turns".into()).spawn(move || {
+            let mut last = None;
+            while let Some(b) = me.upgrade() {
+                let turns: Vec<Value> = b
+                    .pool
+                    .running_turns()
+                    .into_iter()
+                    .map(|(s, m)| json!({"session": s, "mode": m.as_str()}))
+                    .collect();
+                drop(b);
+                if last.as_ref() != Some(&turns) {
+                    let kept = if turns.is_empty() {
+                        match std::fs::remove_file(&file) {
+                            Err(e) if e.kind() != std::io::ErrorKind::NotFound => Err(e),
+                            _ => Ok(()),
+                        }
+                    } else {
+                        let partial = file.with_extension("json.new");
+                        std::fs::write(&partial, json!({ "turns": turns }).to_string())
+                            .and_then(|_| std::fs::rename(&partial, &file))
+                    };
+                    if kept.is_ok() {
+                        last = Some(turns);
+                    }
+                }
+                std::thread::sleep(TURNS_LOOK);
+            }
+        });
+    }
+
+    /// Carry on each turn that `file` says was running when the program before this one ended (see
+    /// [`Backend::record_turns`]), in the background, with the permission mode it had. Returns how many.
+    pub fn carry_on_from(&self, file: &Path) -> usize {
+        let Ok(text) = std::fs::read_to_string(file) else { return 0 };
+        let Ok(v) = serde_json::from_str::<Value>(&text) else { return 0 };
+        let mut n = 0;
+        for t in v["turns"].as_array().into_iter().flatten() {
+            let Some(session) = t["session"].as_str() else { continue };
+            if let Some(mode) = t["mode"].as_str().and_then(leeway_core::permission::Mode::parse) {
+                self.pool.pick_mode(session, mode);
+            }
+            match self.pool.deliver(session, Cmd::CarryOn) {
+                Ok(true) => {
+                    tracing::info!(target: "daemon", session, "carrying on a turn that stopped when Leeway ended");
+                    n += 1;
+                }
+                Ok(false) => {}
+                Err(e) => tracing::warn!(target: "daemon", session, "couldn't carry on its turn: {e:#}"),
+            }
+        }
+        n
+    }
+
+    /// Carry on the turns `files` recorded once this program has the person's settings and keys (a host daemon gets
+    /// them from the app that connects; see [`crate::hostd`]).
+    pub fn carry_on_after_settings(&self, files: Vec<PathBuf>) {
+        self.carry_on.lock().unwrap_or_else(|e| e.into_inner()).extend(files);
+    }
+
+    /// The app sent its settings and keys: carry on the turns waiting for them, once.
+    pub(crate) fn settings_came(&self) {
+        let files = std::mem::take(&mut *self.carry_on.lock().unwrap_or_else(|e| e.into_inner()));
+        for file in files {
+            self.carry_on_from(&file);
+            crate::turns::done(&file);
         }
     }
 

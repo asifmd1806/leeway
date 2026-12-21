@@ -19,6 +19,15 @@
 //! * `log {base, skip, limit}`: the history of `base` (a branch or commit), newest first
 //!   ([`leeway_core::git::Commit`]). A commit's own changes are `compare` from its first parent to it, or from
 //!   `:empty` for the first commit.
+//!
+//! And the ones that change the repository, run when the person clicks ([`leeway_core::git::work`]):
+//!
+//! * `status`: the branch, its upstream and how much of each changed file is staged ([`leeway_core::git::Status`]).
+//! * `stage {paths}`, `unstage {paths}`, `stage_all`, `unstage_all`: what the next commit takes.
+//! * `discard {paths}`: puts files back as they are in the last commit; new files are deleted.
+//! * `last_message`: the last commit's message, to amend it.
+//! * `commit {message, amend, push}`: commits what is staged ([`leeway_core::git::Committed`]).
+//! * `push`: pushes the checked-out branch, setting its upstream the first time.
 
 use crate::backend::{Backend, Res};
 use leeway_core::git::{self, Repo};
@@ -41,6 +50,10 @@ struct Args {
     ignore_whitespace: bool,
     skip: Option<usize>,
     limit: Option<usize>,
+    paths: Vec<String>,
+    message: String,
+    amend: bool,
+    push: bool,
 }
 
 fn e(err: anyhow::Error) -> String {
@@ -108,6 +121,15 @@ pub fn run(backend: &Backend, action: &str, args: &Value) -> Res<Value> {
             .map_err(e)?,
         )),
         "log" => to(serde_json::to_value(repo.log(&a.base, a.skip.unwrap_or(0), a.limit.unwrap_or(50)).map_err(e)?)),
+        "status" => to(serde_json::to_value(repo.status().map_err(e)?)),
+        "stage" => repo.stage(&a.paths).map(|()| Value::Null).map_err(e),
+        "unstage" => repo.unstage(&a.paths).map(|()| Value::Null).map_err(e),
+        "stage_all" => repo.stage_all().map(|()| Value::Null).map_err(e),
+        "unstage_all" => repo.unstage_all().map(|()| Value::Null).map_err(e),
+        "discard" => repo.discard(&a.paths).map(|()| Value::Null).map_err(e),
+        "last_message" => repo.last_message().map(Value::String).map_err(e),
+        "commit" => to(serde_json::to_value(repo.commit(&a.message, a.amend, a.push).map_err(e)?)),
+        "push" => repo.push().map(|()| Value::Null).map_err(e),
         other => Err(format!("unknown review action {other}")),
     }
 }

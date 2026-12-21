@@ -196,9 +196,9 @@ export async function startReview(folder?: string) {
     const refs = await call<Refs>("refs", { folder: pick });
     if (mine !== gen) return;
     const keep = get().refs?.folder === refs.folder && get().base;
-    // The first time: the uncommitted changes (the last commit to the working tree), or with no commit yet, the
-    // working tree against the base the backend suggests.
-    const base = keep ? get().base : refs.head ? "HEAD" : refs.default_base || refs.current || "HEAD";
+    // The first time: the uncommitted changes (the last commit to the working tree), or with no commit yet, every
+    // file in the working tree.
+    const base = keep ? get().base : refs.head ? "HEAD" : EMPTY;
     set({ refs, base, target: keep ? get().target : WORKTREE, mergeBase: keep ? get().mergeBase : false, ready: true });
     await compare();
   } catch (e) {

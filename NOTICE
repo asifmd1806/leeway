@@ -9,10 +9,14 @@ license requires.
 
 Rust port and new code: also released under the MIT License.
 
-Fonts bundled with the desktop and web apps (apps/desktop/ui/fonts) are released under the SIL Open Font
-License 1.1; each font's license is next to it:
+The text fonts bundled with the desktop and web apps (apps/desktop/ui/public/fonts) are released under the SIL
+Open Font License 1.1; each font's license is next to it:
   Inter (The Inter Project Authors), IBM Plex Sans and IBM Plex Mono (IBM Corp.),
   Source Serif 4 (Adobe), JetBrains Mono (The JetBrains Mono Project Authors).
+
+The terminal's icon font (apps/desktop/ui/public/fonts/symbols-nerd-font) is Symbols Nerd Font Mono from Nerd Fonts
+3.5.1, released under the MIT License; its icon sets keep their own licenses (MIT, Apache-2.0, CC BY 4.0, OFL-1.1,
+Unlicense), listed in that folder's NOTICE.md with each license text in its licenses folder.
 
 Studio's video engine (vendor/cutlass) is taken from Cutlass, https://github.com/1mrnewton/cutlass, at commit
 c11b163 (version 0.8.0), released under MIT OR Apache-2.0. Its license texts are vendor/cutlass/LICENSE-MIT and

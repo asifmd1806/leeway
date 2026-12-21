@@ -476,6 +476,10 @@ anywhere in the session, with a first shell when there is none, and pressed on a
 - **Looks:** like the computer's own terminal app, on the window's light or dark background. The colors your shell
   and its programs pick are drawn as picked; only Increase contrast adjusts the ones that would be hard to read. See
   [Appearance](#appearance) for the Terminal settings.
+- **Prompts and icons:** box lines, blocks and Powerline separators are drawn to fill their cells, emoji take two
+  cells, and the Nerd Font icons that prompt themes print (oh-my-zsh, powerlevel10k, starship) come from the bundled
+  Symbols Nerd Font when the terminal's font lacks them, so these prompts need no font installed. A Nerd Font picked
+  in Settings > Appearance > Terminal draws its own icons.
 
 The shell is your own: `$SHELL` on macOS and Linux (or the account's shell when the app has no `$SHELL`; a login
 shell on a Mac), PowerShell on Windows, and your login shell on another computer. It starts the way it does in your

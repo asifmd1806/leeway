@@ -42,7 +42,8 @@ globalThis.sessionStorage = new MemoryStorage();
 // The window paints once a frame; here a frame is the next turn of the event loop.
 globalThis.requestAnimationFrame = (cb) => setTimeout(() => cb(performance.now()), 0);
 globalThis.cancelAnimationFrame = (id) => clearTimeout(id);
+// The app sends the backend's commands to Leeway's daemon through `call`; the stand-in answers them as the daemon would.
 globalThis.__TAURI__ = {
-  core: { invoke: (cmd, args) => backend.invoke(cmd, args) },
+  core: { invoke: (cmd, args) => (cmd === "call" ? backend.invoke(args.cmd, args.args) : backend.invoke(cmd, args)) },
   event: { listen: async () => () => undefined, emitTo: async () => undefined },
 };

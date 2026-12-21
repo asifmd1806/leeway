@@ -332,6 +332,27 @@ with the changed files beside the diff: a click shows one file's diff, a double 
 Its menus hold the file list's place, side by side, word wrap, hide whitespace, group by folder and highlight changed
 words. See [The `review` view](workbenches.md#review).
 
+## Quitting the app
+
+The desktop app's backend runs in Leeway's daemon, a process of its own on this computer that the app starts when it
+opens. Quitting the app (or closing its window) leaves the daemon running, so:
+
+- a turn that is running goes on, and one waiting for your yes waits until you open the app again;
+- threads, background sessions and bots' tasks keep working;
+- terminals keep their shells and output;
+- [scheduled sessions](scheduled.md) run on their times;
+- SSH hosts stay connected.
+
+Open the app again and it shows them as they are, with what happened while it was closed. Voice mode ends when the
+app quits, and the agent's browser closes once no turn is running.
+
+When you update or rebuild the app, the next one you open starts a daemon of its own build. The old daemon starts
+nothing new, finishes the turns and scheduled runs it has, and then ends; a turn of it that waits for a yes is answered
+no.
+
+The daemon writes to `~/.leeway/logs`, like the app (its lines are marked `daemon`), and what it prints goes to
+`~/.leeway/logs/daemon.log`.
+
 ## Logs
 
 **Settings > Session > Logs and telemetry** turns [session traces](sessions.md#session-traces) on or off (off until you turn them on) and sets how
@@ -466,9 +487,9 @@ anywhere in the session, with a first shell when there is none, and pressed on a
 - **Room:** drag the panel's left edge to make it wider. Terminals keep running while another tab shows, the panel
   is closed, or you switch sessions or pages. In the web app, a reloaded page finds its terminals again, with their
   recent output (room for the scrollback lines set in Settings > Appearance > Terminal, 1 to 16 MB).
-- **Quitting:** in the desktop app, terminals on this computer keep running when you quit, and open again with their
-  recent output when you reopen the app. They end when you close their tab, their shell exits, or you log out or
-  restart the computer.
+- **Quitting:** in the desktop app, terminals on this computer keep running when you quit (see
+  [Quitting the app](#quitting-the-app)), and open again with their recent output when you reopen the app. They end
+  when you close their tab, their shell exits, or you log out or restart the computer.
 - **Keys:** everything you type goes to the shell, Ctrl+K and Ctrl+B included; only the side panel's keys (Ctrl+\`, Ctrl+Shift+E,
   Ctrl+Shift+B) stay the window's. On
   Windows and Linux, Ctrl+Shift+C copies the selection, and on Windows Ctrl+C does too while text is selected (as in
@@ -748,12 +769,15 @@ read them. A key already set in the environment works too, and the Settings pane
 | `crates/leeway-app/src/bookmarks.rs` | `bookmarks.json`: saved replies |
 | `crates/leeway-app/src/settings.rs` | `desktop.json` and `desktop-keys.json` |
 | `crates/leeway-app/src/web.rs` | The local web server behind `leeway serve` |
-| `apps/desktop/src/main.rs` | Tauri commands that call the backend, and the plugin `catalog()` |
+| `crates/leeway-app/src/daemon.rs` | Leeway's daemon, which runs the desktop app's backend in a process of its own, and the app's connection to it |
+| `crates/leeway-app/src/hub.rs` | The apps connected to a daemon, and the events kept for an app that connects again |
+| `crates/leeway-app/src/endpoint.rs` | The socket (on Windows, the local port and token) a daemon takes connections on |
+| `apps/desktop/src/main.rs` | The `call` command that passes the window's commands to the daemon, the commands only the app runs (dialogs, notifications, links, the island), and the plugin `catalog()` |
 | `apps/desktop/src/shellpath.rs` | On macOS, reads `PATH` from the login shell at startup |
 | `apps/desktop/src/talk.rs` | Talking to a bot from anywhere: the menu bar's (tray's) menu of bots, the shortcut for the primary bot, and the island window, placed by its style and place on the screen under the pointer (see [Talking to a bot](bots.md#talking-to-a-bot)) |
 | `crates/leeway-app/build.rs` | Embeds the built front end (`apps/desktop/ui/dist`) in the binary for `leeway serve` |
 | `apps/desktop/ui/` | The window: a React 19 app in TypeScript, built with Vite (`package.json`, with exact versions in `package-lock.json`) |
-| `apps/desktop/ui/src/lib/transport.ts` | The one place that talks to the backend: Tauri's `invoke` and events in the app, `POST /api/<command>` and the `/api/events` stream in a browser |
+| `apps/desktop/ui/src/lib/transport.ts` | The one place that talks to the backend: Tauri's `invoke` (through `call`, to the daemon) and events in the app, `POST /api/<command>` and the `/api/events` stream in a browser |
 | `apps/desktop/ui/src/store/` | The window's state in Zustand stores: `app/` (sessions, transcript, pages, panels, split by area, with `events.ts` where backend events land and `index.ts` gathering what the window imports), `workbench.ts` (the workbench panel) and `toast.ts` |
 | `apps/desktop/ui/src/components/` | The screens: `shell/` (title bar, rail, sidebar), `chat/` (transcript, reply actions, message box), `pages/` (projects, bookmarks), `side/` (activity drawer and its file window, workbench panel and views), `settings/` (one file per section, Plugins included; React Hook Form and Zod), `dialogs/` (project dialog, command list, confirm) and `ui/` (buttons, menus, dialogs on Radix UI) |
 | `apps/desktop/ui/src/styles/index.css` | Tailwind CSS, the colour variables for each theme, Markdown and code styles |

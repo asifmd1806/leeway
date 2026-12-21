@@ -134,10 +134,24 @@ function webTransport() {
   };
 }
 
+// The desktop app's own commands: the rest go to Leeway's daemon, which runs the backend, through `call`.
+const DESKTOP = new Set([
+  "notify",
+  "open_link",
+  "pick_folder",
+  "browser_choose_files",
+  "talk_setup",
+  "talk_shortcut",
+  "talk_start",
+  "island_fit",
+  "island_hide",
+]);
+
 function tauriTransport(t: TauriGlobal) {
   return {
     invoke<T>(cmd: string, args?: Args): Promise<T> {
-      return t.core.invoke<T>(cmd, args);
+      if (DESKTOP.has(cmd)) return t.core.invoke<T>(cmd, args);
+      return t.core.invoke<T>("call", { cmd, args: args ?? {} });
     },
     async listen(cb: (ev: BackendEvent) => void) {
       await t.event.listen("leeway://event", (e) => cb(e.payload as BackendEvent));

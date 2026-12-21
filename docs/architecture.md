@@ -68,7 +68,7 @@ crates/leeway-workbench-shared  views workbenches share, such as the Files view'
 workbenches/dev, research, security, studio  the workbenches that ship with Leeway, each a crate
 crates/leeway-studio      the Studio workbench's video engine, over Cutlass's code
 vendor/cutlass            Cutlass's video engine crates (MIT OR Apache-2.0), in a workspace of their own
-crates/leeway-app         the backend of the desktop and web apps, the local web server and the host daemon
+crates/leeway-app         the backend of the desktop and web apps, the local web server, the app daemon and the host daemon
 crates/leeway-cli         the `leeway` binary
 apps/desktop              the Tauri desktop app (leeway-desktop) and its window in apps/desktop/ui
 docs/                     the documentation

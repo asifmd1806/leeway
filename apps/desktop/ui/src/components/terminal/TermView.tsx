@@ -1,4 +1,6 @@
 import { FitAddon } from "@xterm/addon-fit";
+import { Unicode11Addon } from "@xterm/addon-unicode11";
+import { WebglAddon } from "@xterm/addon-webgl";
 import { Terminal } from "@xterm/xterm";
 import "@xterm/xterm/css/xterm.css";
 import { useEffect, useRef } from "react";
@@ -7,13 +9,17 @@ import { panelShortcut } from "@/lib/shortcuts";
 import { invoke, IS_MAC, IS_WINDOWS } from "@/lib/transport";
 import type { TerminalInfo } from "@/lib/types";
 import { attach, decode, resize, sendKeys, type Chunk } from "@/store/terminal";
-import { Charset, charsetFor, terminalLook } from "./look";
+import { Charset, charsetFor, SYMBOLS_FONT, terminalLook } from "./look";
 
 // One terminal, drawn by xterm.js. It stays mounted while the drawer is hidden or another tab is showing, so its
 // screen and scrollback are kept; `visible` refits it to its box and gives it the keyboard.
+//
+// The terminal on show is drawn on the GPU (WebGL), which draws box lines, blocks and Powerline separators to fill
+// their cells; the others keep their screen without a GPU context, as a window gets only a few. Where WebGL can't
+// start, or the window takes its context back, the terminal is drawn with the page's own text until it shows again.
 export function TermView({ t, visible }: { t: TerminalInfo; visible: boolean }) {
   const box = useRef<HTMLDivElement>(null);
-  const live = useRef<{ term: Terminal; fit: FitAddon } | null>(null);
+  const live = useRef<{ term: Terminal; fit: FitAddon; gpu: (on: boolean) => void } | null>(null);
 
   useEffect(() => {
     const el = box.current;
@@ -24,11 +30,48 @@ export function TermView({ t, visible }: { t: TerminalInfo; visible: boolean }) 
       allowTransparency: false,
       cols: t.cols,
       rows: t.rows,
+      // For the Unicode version below.
+      allowProposedApi: true,
     });
     const fit = new FitAddon();
     term.loadAddon(fit);
+    // Character widths as Unicode 11 and later give them (emoji two cells wide), as shells and prompt themes count.
+    term.loadAddon(new Unicode11Addon());
+    term.unicode.activeVersion = "11";
     term.open(el);
-    live.current = { term, fit };
+
+    let webgl: WebglAddon | null = null;
+    const gpu = (on: boolean) => {
+      if (!on) {
+        webgl?.dispose();
+        webgl = null;
+        return;
+      }
+      if (webgl) return;
+      try {
+        const addon = new WebglAddon();
+        addon.onContextLoss(() => {
+          if (webgl === addon) webgl = null;
+          addon.dispose();
+        });
+        term.loadAddon(addon);
+        webgl = addon;
+      } catch {
+        webgl = null;
+      }
+    };
+    live.current = { term, fit, gpu };
+
+    // The icon font loads when first needed, which a canvas doesn't ask for: load it, then draw again with it.
+    let gone = false;
+    void document.fonts
+      ?.load(`${term.options.fontSize ?? 13}px "${SYMBOLS_FONT}"`, "\ue0a0\uf015")
+      .then(() => {
+        if (gone) return;
+        term.clearTextureAtlas();
+        term.refresh(0, term.rows - 1);
+      })
+      .catch(() => {});
 
     const refit = () => {
       if (!el.offsetWidth || !el.offsetHeight) return;
@@ -116,6 +159,8 @@ export function TermView({ t, visible }: { t: TerminalInfo; visible: boolean }) 
     refit();
 
     return () => {
+      gone = true;
+      gpu(false);
       detach();
       data.dispose();
       sized.dispose();
@@ -138,8 +183,10 @@ export function TermView({ t, visible }: { t: TerminalInfo; visible: boolean }) 
   }, [exited, t.remote]);
 
   useEffect(() => {
-    if (!visible || !live.current) return;
-    const { term, fit } = live.current;
+    if (!live.current) return;
+    const { term, fit, gpu } = live.current;
+    gpu(visible);
+    if (!visible) return;
     const id = requestAnimationFrame(() => {
       try {
         fit.fit();

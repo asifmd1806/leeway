@@ -375,6 +375,12 @@ With **Uncommitted changes**, the view also stages and commits:
   to `origin` (or the repository's only remote) under its own name and tracks it from then on. A failed push leaves
   the commit made and says why.
 
+- In the diff, each changed line starts with a box, filled when the line is staged. Click it to stage or unstage that
+  line; Shift+click does the same to every changed line from the last one clicked. Each hunk's header holds **Stage
+  hunk**, **Unstage hunk** and **Discard**, which throws away the hunk's unstaged lines after asking.
+- Keys, when the focus is in the view and not in a text box: j and k go to the next and previous file, s stages the
+  file, u unstages it, x discards it and c goes to the commit message.
+
 In a repository with no commits yet, Uncommitted changes lists every file, and the first commit is made the same way.
 These changes run on the computer the repository is on, over SSH for a project on another computer.
 

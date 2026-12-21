@@ -6,7 +6,7 @@
 import { create } from "zustand";
 import { invoke } from "@/lib/transport";
 import { ask } from "./app";
-import { compare, startReview, useReview } from "./compare";
+import { compare, startReview, useReview, type DiffLine, type FileChange } from "./compare";
 import { toast } from "./toast";
 
 export type Staged = "all" | "some" | "none";
@@ -36,15 +36,29 @@ interface Committed {
   push_error?: string;
 }
 
+// Which changed lines of a file are unstaged additions (working tree numbers) and staged removals (HEAD numbers).
+export interface LineStates {
+  unstaged_adds: number[];
+  staged_dels: number[];
+}
+
 interface Git {
   folder: string | null; // the folder the status is of
   status: GitStatus | null;
+  lines: Record<string, LineStates | "loading" | "failed">; // by path, for files partly staged
   busy: string | null; // what is running, such as "Committing…"
   message: string; // the commit message being written
   amend: boolean;
 }
 
-export const useGit = create<Git>(() => ({ folder: null, status: null, busy: null, message: "", amend: false }));
+export const useGit = create<Git>(() => ({
+  folder: null,
+  status: null,
+  lines: {},
+  busy: null,
+  message: "",
+  amend: false,
+}));
 
 const get = useGit.getState;
 const set = useGit.setState;
@@ -60,9 +74,9 @@ export async function refreshStatus() {
   const mine = ++gen;
   try {
     const status = await call<GitStatus>("status");
-    if (mine === gen) set({ folder, status });
+    if (mine === gen) set({ folder, status, lines: {} });
   } catch {
-    if (mine === gen) set({ folder, status: null });
+    if (mine === gen) set({ folder, status: null, lines: {} });
   }
 }
 
@@ -154,4 +168,78 @@ export async function commit(push: boolean) {
 
 export async function push() {
   if (await run("Pushing…", "push", {}, "status")) toast("Pushed");
+}
+
+// ---- lines -------------------------------------------------------------------------------------------------------
+
+// Read which lines of a partly staged file are staged (a file staged whole or not at all needs no reading).
+export async function loadLines(f: FileChange) {
+  const e = entryOf(f.path);
+  if (e?.staged !== "some" || get().lines[f.path]) return;
+  set((s) => ({ lines: { ...s.lines, [f.path]: "loading" } }));
+  const mine = gen;
+  try {
+    const states = await call<LineStates>("line_states", { path: f.path, old_path: e.old_path ?? f.old_path ?? null });
+    if (mine === gen) set((s) => ({ lines: { ...s.lines, [f.path]: states } }));
+  } catch {
+    if (mine === gen) set((s) => ({ lines: { ...s.lines, [f.path]: "failed" } }));
+  }
+}
+
+// Whether a changed line of the uncommitted changes (the last commit to the working tree) is staged.
+export function lineState(path: string, l: DiffLine, g: Git = get()): "staged" | "unstaged" | null {
+  if (l.kind === "context" || !g.status) return null;
+  const e = g.status.files.find((x) => x.path === path);
+  if (!e || e.untracked || e.staged === "none") return "unstaged";
+  if (e.staged === "all") return "staged";
+  const st = g.lines[path];
+  if (!st || typeof st === "string") return null;
+  if (l.kind === "add") return st.unstaged_adds.includes(l.new ?? -1) ? "unstaged" : "staged";
+  return st.staged_dels.includes(l.old ?? -1) ? "staged" : "unstaged";
+}
+
+export type LineAction = "stage" | "unstage" | "discard";
+
+// Stage, unstage or throw away some changed lines of a file.
+export async function lineAction(f: FileChange, action: LineAction, lines: DiffLine[]) {
+  const pick = lines.filter((l) => l.kind !== "context");
+  if (!pick.length) return;
+  if (action === "discard") {
+    const n = pick.length;
+    const ok = await ask(
+      `Discard ${n} line${n === 1 ? "" : "s"}?`,
+      `The unstaged changes to ${n === 1 ? "this line" : "these lines"} of ${f.path.split("/").pop()} are thrown away. This can't be undone.`,
+      "Discard",
+    );
+    if (!ok) return;
+  }
+  const e = entryOf(f.path);
+  await run(
+    action === "stage" ? "Staging…" : action === "unstage" ? "Unstaging…" : "Discarding…",
+    `${action}_lines`,
+    {
+      path: f.path,
+      old_path: e?.old_path ?? f.old_path ?? null,
+      adds: pick.filter((l) => l.kind === "add").map((l) => l.new),
+      dels: pick.filter((l) => l.kind === "del").map((l) => l.old),
+    },
+    action === "discard" ? "compare" : "status",
+  );
+}
+
+// A click on a line's box: stage it or unstage it, and with Shift, do the same to every changed line from the last
+// one clicked in this file.
+let last: { path: string; line: DiffLine } | null = null;
+export function toggleLine(f: FileChange, l: DiffLine, range: boolean, all: DiffLine[]) {
+  const st = lineState(f.path, l);
+  if (!st) return;
+  const action: LineAction = st === "staged" ? "unstage" : "stage";
+  let pick = [l];
+  if (range && last?.path === f.path) {
+    const a = all.indexOf(last.line);
+    const b = all.indexOf(l);
+    if (a >= 0 && b >= 0) pick = all.slice(Math.min(a, b), Math.max(a, b) + 1);
+  }
+  last = { path: f.path, line: l };
+  void lineAction(f, action, pick);
 }

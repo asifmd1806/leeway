@@ -3,7 +3,7 @@
 // rebase, cherry-pick or revert that stopped on a conflict, with Continue and Stop.
 
 import { ArrowDown, ArrowUp, ChevronDown, GitBranch, RefreshCw } from "lucide-react";
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Dialog } from "@/components/ui/dialog";
 import {
@@ -180,8 +180,11 @@ export function BranchRow() {
         </MenuContent>
       </Menu>
       <NameDialog
-        mode={naming}
-        current={current}
+        open={!!naming}
+        title={naming === "rename" ? `Rename ${current}` : "New branch"}
+        placeholder="Branch name"
+        button={naming === "rename" ? "Rename" : "Make branch"}
+        same={naming === "rename" ? current : null}
         onClose={() => setNaming(null)}
         onDone={async (name) => {
           const ok = naming === "rename" && current ? await renameBranch(current, name) : await createBranch(name);
@@ -192,37 +195,48 @@ export function BranchRow() {
   );
 }
 
-function NameDialog({
-  mode,
-  current,
+// Asks for a name (a branch's, a tag's) and hands it on.
+export function NameDialog({
+  open,
+  title,
+  placeholder,
+  button,
+  same,
   onClose,
   onDone,
 }: {
-  mode: "new" | "rename" | null;
-  current: string | null;
+  open: boolean;
+  title: string;
+  placeholder: string;
+  button: string;
+  same?: string | null; // a name that changes nothing, such as the branch's own when renaming it
   onClose: () => void;
   onDone: (name: string) => void;
 }) {
   const [name, setName] = useState("");
+  useEffect(() => {
+    if (open) setName("");
+  }, [open]);
   const input = useRef<HTMLInputElement>(null);
   const busy = useGit((s) => !!s.busy);
-  const ok = !!name.trim() && name.trim() !== current && !busy;
+  const ok = !!name.trim() && name.trim() !== same && !busy;
   const go = () => ok && onDone(name.trim());
+  const close = () => {
+    onClose();
+    setName("");
+  };
   return (
     <Dialog
-      open={!!mode}
-      onClose={() => {
-        onClose();
-        setName("");
-      }}
-      title={mode === "rename" ? `Rename ${current}` : "New branch"}
+      open={open}
+      onClose={close}
+      title={title}
       initialFocus={input}
       className="w-[min(400px,calc(100vw-32px))]"
       footer={
         <>
-          <Button onClick={onClose}>Cancel</Button>
+          <Button onClick={close}>Cancel</Button>
           <Button variant="primary" disabled={!ok} onClick={go}>
-            {mode === "rename" ? "Rename" : "Make branch"}
+            {button}
           </Button>
         </>
       }
@@ -232,8 +246,8 @@ function NameDialog({
         value={name}
         onChange={(e) => setName(e.target.value)}
         onKeyDown={(e) => e.key === "Enter" && go()}
-        placeholder="Branch name"
-        aria-label="Branch name"
+        placeholder={placeholder}
+        aria-label={placeholder}
         className="w-full rounded-sm border border-border-strong bg-bg px-2.5 py-1.5 font-code text-[13px] outline-none focus:border-invert"
       />
     </Dialog>

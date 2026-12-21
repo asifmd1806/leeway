@@ -37,6 +37,10 @@
 //! * `fetch`, `pull {how}` (`ff`, `rebase` or `merge`), `merge {name}`, `rebase {name}`.
 //! * `continue`, `abort`: a merge, rebase, cherry-pick or revert that stopped on a conflict (`status` says which).
 //! * `take_side {paths, side}`: settle conflicted files with `ours` or `theirs`, and stage them.
+//! * `history {all, skip, limit}`: commits newest first with the branches and tags at them, of every branch with
+//!   `all` ([`leeway_core::git::history`]); `details {name}`: one commit's author and whole message.
+//! * `checkout_commit`, `cherry_pick`, `revert {name}`; `reset {name, how}` (`soft`, `mixed` or `hard`);
+//!   `tag {name, at, message}`.
 
 use crate::backend::{Backend, Res};
 use leeway_core::git::{self, Repo};
@@ -71,6 +75,8 @@ struct Args {
     force: bool,
     how: String,
     side: String,
+    all: bool,
+    at: String,
 }
 
 fn e(err: anyhow::Error) -> String {
@@ -172,6 +178,27 @@ pub fn run(backend: &Backend, action: &str, args: &Value) -> Res<Value> {
             };
             repo.take_side(&a.paths, side).map(|()| Value::Null).map_err(e)
         }
+        "history" => {
+            to(serde_json::to_value(repo.history(a.all, a.skip.unwrap_or(0), a.limit.unwrap_or(100)).map_err(e)?))
+        }
+        "details" => to(serde_json::to_value(repo.details(&a.name).map_err(e)?)),
+        "checkout_commit" => repo.checkout_detached(&a.name).map(|()| Value::Null).map_err(e),
+        "cherry_pick" => repo.cherry_pick(&a.name).map(|()| Value::Null).map_err(e),
+        "revert" => repo.revert(&a.name).map(|()| Value::Null).map_err(e),
+        "reset" => {
+            use git::history::Reset;
+            let how = match a.how.as_str() {
+                "soft" => Reset::Soft,
+                "mixed" => Reset::Mixed,
+                "hard" => Reset::Hard,
+                other => return Err(format!("no reset {other:?}")),
+            };
+            repo.reset(&a.name, how).map(|()| Value::Null).map_err(e)
+        }
+        "tag" => repo
+            .tag(&a.name, &a.at, Some(a.message.as_str()).filter(|m| !m.is_empty()))
+            .map(|()| Value::Null)
+            .map_err(e),
         "line_states" => to(serde_json::to_value(repo.line_states(&a.path, a.old_path.as_deref()).map_err(e)?)),
         "stage_lines" | "unstage_lines" | "discard_lines" => {
             let picked = git::lines::Picked { adds: a.adds.clone(), dels: a.dels.clone() };

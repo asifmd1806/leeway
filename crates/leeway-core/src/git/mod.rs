@@ -20,6 +20,7 @@ use serde::Serialize;
 use std::process::{Command, Output, Stdio};
 
 pub mod branches;
+pub mod history;
 pub mod lines;
 pub mod work;
 

@@ -387,6 +387,14 @@ With **Uncommitted changes**, the view also stages and commits:
   conflicts are left, **Continue** and **Stop** (which puts everything back as it was before it started). Conflicted
   files say so in the list. Edit them and stage them, or right-click for Keep this branch's version and Keep the
   incoming version; Continue works once none are left.
+- The commit button's menu also holds **Stash all changes** (new files included, leaving the working tree clean) and
+  **Stashes**, where each stash can be brought back (and taken off the list), applied and kept, or dropped. Stash in
+  a file's or folder's right-click menu puts only those files aside.
+- **Undo** and **Redo** (Ctrl+Z and Ctrl+Shift+Z, Cmd on a Mac, or More settings) take back and do again what the view
+  did to the branches: commits and amends (their changes go back to staged), switching, new, renamed and deleted
+  branches, pulls, merges, rebases, picks, reverts and moving the branch. Nothing is undone over changes it would
+  lose: an undo that throws commits away waits until the working tree has no changes, and one whose branch has moved
+  since is refused.
 - Keys, when the focus is in the view and not in a text box: j and k go to the next and previous file, s stages the
   file, u unstages it, x discards it and c goes to the commit message.
 
@@ -404,6 +412,7 @@ when; the arrow goes back to the list. Right-click a commit, or use the header's
 - **Revert**: a new commit that undoes it.
 - **Move** the branch **here**: Keep the changes staged, Keep the changes unstaged, or Throw the changes away (which
   asks first, as it can't be undone).
+- **Push** and **Delete** a tag at the commit.
 - **Copy commit id**.
 
 A pick or revert that stops on a conflict shows the same bar as a merge does.

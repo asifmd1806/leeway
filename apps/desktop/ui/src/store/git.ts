@@ -36,6 +36,16 @@ interface Committed {
   amend: boolean;
   pushed: boolean | null;
   push_error?: string;
+  record?: UndoRecord | null;
+}
+
+// What a change that moved a branch or HEAD did, enough for the backend to take it back or do it again.
+export type UndoRecord = { kind: string; label?: string } & Record<string, unknown>;
+
+export interface Stash {
+  index: number;
+  message: string;
+  date: number;
 }
 
 // Which changed lines of a file are unstaged additions (working tree numbers) and staged removals (HEAD numbers).
@@ -48,6 +58,9 @@ interface Git {
   folder: string | null; // the folder the status is of
   status: GitStatus | null;
   lines: Record<string, LineStates | "loading" | "failed">; // by path, for files partly staged
+  stashes: Stash[];
+  done: UndoRecord[]; // changes that can be undone, the last one last
+  undone: UndoRecord[]; // changes undone that can be done again
   busy: string | null; // what is running, such as "Committing…"
   message: string; // the commit message being written
   amend: boolean;
@@ -57,6 +70,9 @@ export const useGit = create<Git>(() => ({
   folder: null,
   status: null,
   lines: {},
+  stashes: [],
+  done: [],
+  undone: [],
   busy: null,
   message: "",
   amend: false,
@@ -75,8 +91,14 @@ export async function refreshStatus() {
   if (!folder) return;
   const mine = ++gen;
   try {
-    const status = await call<GitStatus>("status");
-    if (mine === gen) set({ folder, status, lines: {} });
+    const [status, stashes] = await Promise.all([
+      call<GitStatus>("status"),
+      call<Stash[]>("stashes").catch(() => [] as Stash[]),
+    ]);
+    if (mine !== gen) return;
+    // Undo belongs to one repository.
+    const moved = get().folder !== folder ? { done: [], undone: [] } : {};
+    set({ folder, status, stashes, lines: {}, ...moved });
   } catch {
     if (mine === gen) set({ folder, status: null, lines: {} });
   }
@@ -108,7 +130,8 @@ export async function run(
   if (get().busy) return false;
   set({ busy });
   try {
-    await call(action, args);
+    const answer = await call<{ record?: UndoRecord | null } | null>(action, args);
+    if (answer?.record) remember(answer.record);
     return true;
   } catch (e) {
     toast(String(e).replace(/^Error: /, ""), 6000);
@@ -160,6 +183,7 @@ export async function commit(push: boolean) {
   try {
     done = await call<Committed>("commit", { message, amend, push });
     set({ message: "", amend: false });
+    if (done.record) remember(done.record);
   } catch (e) {
     toast(String(e).replace(/^Error: /, ""), 6000);
   } finally {
@@ -272,7 +296,8 @@ export async function deleteBranch(name: string) {
   set({ busy: "Deleting…" });
   let refused = "";
   try {
-    await call("delete_branch", { name, force: false });
+    const answer = await call<{ record?: UndoRecord | null } | null>("delete_branch", { name, force: false });
+    if (answer?.record) remember(answer.record);
   } catch (e) {
     refused = err(e);
   } finally {
@@ -326,3 +351,70 @@ export async function abortUnderway() {
 // Settle conflicted files by keeping one side whole.
 export const takeSide = (paths: string[], side: "ours" | "theirs") =>
   run("Settling…", "take_side", { paths, side }, "compare");
+
+// ---- undo --------------------------------------------------------------------------------------------------------
+
+const MAX_UNDO = 50;
+
+function remember(r: UndoRecord) {
+  set((s) => ({ done: [...s.done, r].slice(-MAX_UNDO), undone: [] }));
+}
+
+// What the next undo and redo would take back or do again, for the menu.
+export const undoLabel = (r: UndoRecord | undefined) => (r ? String(r.label || describe(r)) : "");
+
+function describe(r: UndoRecord): string {
+  if (r.kind === "checkout") return "switching";
+  if (r.kind === "branch_create") return `new branch ${r.branch}`;
+  if (r.kind === "branch_delete") return `deleting ${r.branch}`;
+  if (r.kind === "branch_rename") return `renaming ${r.from}`;
+  return "the last change";
+}
+
+async function step(dir: "undo" | "redo") {
+  const g = get();
+  const from = dir === "undo" ? g.done : g.undone;
+  const r = from[from.length - 1];
+  if (!r || g.busy) return;
+  set({ busy: dir === "undo" ? "Undoing…" : "Redoing…" });
+  let ok = false;
+  try {
+    await call("undo" === dir ? "undo" : "redo", { record: r });
+    ok = true;
+  } catch (e) {
+    toast(err(e), 6000);
+  } finally {
+    set({ busy: null });
+  }
+  if (ok) {
+    set((s) =>
+      dir === "undo"
+        ? { done: s.done.slice(0, -1), undone: [...s.undone, r] }
+        : { undone: s.undone.slice(0, -1), done: [...s.done, r] },
+    );
+    toast(`${dir === "undo" ? "Undid" : "Redid"} ${undoLabel(r)}`);
+  }
+  await startReview(useReview.getState().folder || undefined);
+  await refreshStatus();
+}
+
+export const undo = () => step("undo");
+export const redo = () => step("redo");
+
+// ---- stashes -----------------------------------------------------------------------------------------------------
+
+// Put changes aside (only these files, when given), leaving the working tree clean.
+export async function stashChanges(paths: string[] = []) {
+  if (await run("Stashing…", "stash", { message: "", paths: pathsOf(paths) }, "compare")) toast("Stashed");
+}
+
+// Bring a stash's changes back; `keep` leaves it in the list.
+export async function unstash(s: Stash, keep: boolean) {
+  if (await run("Bringing back…", "unstash", { index: s.index, keep }, "compare"))
+    toast(keep ? "Applied the stash" : "Brought back the stash");
+}
+
+export async function dropStash(s: Stash) {
+  const ok = await ask("Drop this stash?", `${s.message}. Its changes are thrown away. This can't be undone.`, "Drop");
+  if (ok) await run("Dropping…", "drop_stash", { index: s.index }, "status");
+}

@@ -5,7 +5,7 @@
 
 import { ArrowLeft, Ellipsis } from "lucide-react";
 import { ContextMenu } from "radix-ui";
-import { useEffect, useMemo, useState, type ReactNode } from "react";
+import { Fragment, useEffect, useMemo, useState, type ReactNode } from "react";
 import { Button } from "@/components/ui/button";
 import { Menu, MenuContent, MenuItem, MenuSep, MenuSub, MenuTrigger } from "@/components/ui/menu";
 import { CopyButton } from "@/components/ui/misc";
@@ -19,6 +19,8 @@ import {
   checkoutCommit,
   cherryPick,
   closeCommit,
+  deleteTag,
+  pushTag,
   loadHistory,
   openCommit,
   resetTo,
@@ -64,6 +66,8 @@ function Graph({ row, width }: { row: GraphRow; width: number }) {
     </svg>
   );
 }
+
+const tagsOf = (c: Logged) => c.refs.filter((r) => r.startsWith("tag: ")).map((r) => r.slice(5));
 
 function RefChip({ name }: { name: string }) {
   const head = name.startsWith("HEAD:");
@@ -123,6 +127,16 @@ function DropdownActions({ c, ask }: { c: Logged; ask: (what: "branch" | "tag") 
           ))}
         </MenuSub>
       )}
+      {tagsOf(c).map((t) => (
+        <MenuSub key={t} label={`Tag ${t}`}>
+          <MenuItem disabled={a.busy} onSelect={() => void pushTag(t)}>
+            Push
+          </MenuItem>
+          <MenuItem disabled={a.busy} onSelect={() => void deleteTag(t)}>
+            Delete…
+          </MenuItem>
+        </MenuSub>
+      ))}
       <MenuSep />
       <MenuItem onSelect={() => void navigator.clipboard?.writeText(c.commit)}>Copy commit id</MenuItem>
     </>
@@ -184,6 +198,17 @@ function RowMenu({ c, ask, children }: { c: Logged; ask: (what: "branch" | "tag"
               </ContextMenu.Portal>
             </ContextMenu.Sub>
           )}
+          {tagsOf(c).length > 0 && sep}
+          {tagsOf(c).map((t) => (
+            <Fragment key={t}>
+              <CItem disabled={a.busy} onSelect={() => void pushTag(t)}>
+                Push tag {t}
+              </CItem>
+              <CItem disabled={a.busy} onSelect={() => void deleteTag(t)}>
+                Delete tag {t}…
+              </CItem>
+            </Fragment>
+          ))}
           {sep}
           <CItem onSelect={() => void navigator.clipboard?.writeText(c.commit)}>Copy commit id</CItem>
         </ContextMenu.Content>

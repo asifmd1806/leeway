@@ -5,7 +5,7 @@ import { Check, ChevronDown, Minus } from "lucide-react";
 import { ContextMenu } from "radix-ui";
 import type { ReactNode } from "react";
 import { Button } from "@/components/ui/button";
-import { Menu, MenuCheck, MenuContent, MenuItem, MenuSep, MenuTrigger } from "@/components/ui/menu";
+import { Menu, MenuCheck, MenuContent, MenuItem, MenuSep, MenuSub, MenuTrigger } from "@/components/ui/menu";
 import { Tip } from "@/components/ui/tip";
 import { cn } from "@/lib/cn";
 import {
@@ -14,7 +14,10 @@ import {
   push,
   setAmend,
   setMessage,
+  dropStash,
   stage,
+  stashChanges,
+  unstash,
   takeSide,
   unstage,
   useGit,
@@ -107,6 +110,9 @@ export function StageMenu({ paths, state, children }: { paths: string[]; state: 
             </>
           )}
           <ContextMenu.Separator className="mx-0.5 my-1 h-px bg-border" />
+          <Item disabled={busy} onSelect={() => void stashChanges(paths)}>
+            Stash
+          </Item>
           <Item disabled={busy} onSelect={() => void discard(paths)}>
             Discard changes…
           </Item>
@@ -178,6 +184,28 @@ export function CommitBox({ staged }: { staged: number }) {
             <MenuItem disabled={!branch} onSelect={() => void push()}>
               Push{g.status?.ahead ? ` ${g.status.ahead} commit${g.status.ahead === 1 ? "" : "s"}` : ""}
             </MenuItem>
+            <MenuSep />
+            <MenuItem disabled={!g.status?.files.length} onSelect={() => void stashChanges()}>
+              Stash all changes
+            </MenuItem>
+            {g.stashes.length > 0 && (
+              <MenuSub label={`Stashes (${g.stashes.length})`}>
+                {g.stashes.map((st) => (
+                  <MenuSub
+                    key={st.index}
+                    label={
+                      <span className="block max-w-[220px] truncate">
+                        {st.message.replace(/^(WIP )?[Oo]n [^:]+: /, "")}
+                      </span>
+                    }
+                  >
+                    <MenuItem onSelect={() => void unstash(st, false)}>Bring back</MenuItem>
+                    <MenuItem onSelect={() => void unstash(st, true)}>Apply and keep</MenuItem>
+                    <MenuItem onSelect={() => void dropStash(st)}>Drop…</MenuItem>
+                  </MenuSub>
+                ))}
+              </MenuSub>
+            )}
           </MenuContent>
         </Menu>
       </div>

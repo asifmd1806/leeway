@@ -74,8 +74,11 @@ import {
   loadLines,
   refreshStatus,
   stage,
+  redo,
   stageAll,
   together,
+  undo,
+  undoLabel,
   toggleLine,
   unstage,
   unstageAll,
@@ -274,6 +277,8 @@ export function ChangesView() {
   // With the uncommitted changes, each file shows how much of it is staged, and the commit box sits under the list.
   const working = mode === "uncommitted" && s.target === WORKTREE;
   const git = useGit((g) => g.status);
+  const undoable = useGit((g) => g.done[g.done.length - 1]);
+  const redoable = useGit((g) => g.undone[g.undone.length - 1]);
   useEffect(() => {
     if (working && s.compared) void refreshStatus();
   }, [working, s.compared]);
@@ -303,8 +308,15 @@ export function ChangesView() {
   // With the uncommitted changes: j and k move between files, s and u stage and unstage the file, x discards it and
   // c goes to the commit message.
   const onKey = (e: React.KeyboardEvent) => {
-    if (!working || !git || e.metaKey || e.ctrlKey || e.altKey) return;
     if ((e.target as HTMLElement).closest("input, textarea, select, [contenteditable='true']")) return;
+    // Undo and redo what was done to the branches, in any of the view's comparisons.
+    const mod = e.metaKey || e.ctrlKey;
+    if (mod && !e.altKey && (e.key.toLowerCase() === "z" || e.key.toLowerCase() === "y")) {
+      e.preventDefault();
+      void (e.key.toLowerCase() === "y" || e.shiftKey ? redo() : undo());
+      return;
+    }
+    if (!working || !git || mod || e.altKey) return;
     const at = listed.findIndex((f) => f.path === current?.path);
     const path = current?.path;
     const keys: Record<string, () => void> = {
@@ -448,6 +460,16 @@ export function ChangesView() {
   const moreItems = (
     <>
       <MenuItem onSelect={() => void startReview(s.folder || undefined)}>Refresh</MenuItem>
+      {(undoable || redoable) && (
+        <>
+          <MenuItem disabled={!undoable} onSelect={() => void undo()}>
+            {undoable ? `Undo ${undoLabel(undoable)}` : "Undo"}
+          </MenuItem>
+          <MenuItem disabled={!redoable} onSelect={() => void redo()}>
+            {redoable ? `Redo ${undoLabel(redoable)}` : "Redo"}
+          </MenuItem>
+        </>
+      )}
       {mode === "history" && (
         <MenuCheck checked={hist.all} onSelect={() => setAll(!hist.all)}>
           All branches

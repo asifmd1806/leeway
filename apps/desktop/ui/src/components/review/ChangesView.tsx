@@ -985,18 +985,20 @@ function Body({
   const addons = useReviewAddons();
   const staging = useContext(Staging);
   const g = useGit();
+  // A file with a conflict is staged whole once it's settled, never line by line.
+  const lines = staging && !g.status?.files.find((e) => e.path === f.path)?.conflicted;
   useEffect(() => {
-    if (staging) void loadLines(f);
-  }, [staging, f, g.status]);
+    if (lines) void loadLines(f);
+  }, [lines, f, g.status]);
   const stageHooks = useMemo(() => {
-    if (!staging || !state?.diff) return undefined;
+    if (!lines || !state?.diff) return undefined;
     const all = state.diff.hunks.flatMap((h) => h.lines).filter((l) => l.kind !== "context");
     return {
       state: (l: DiffLine) => lineState(f.path, l, g),
       toggle: (l: DiffLine, range: boolean) => toggleLine(f, l, range, all),
       hunk: (h: Hunk) => <HunkActions f={f} h={h} g={g} />,
     };
-  }, [staging, state?.diff, f, g]);
+  }, [lines, state?.diff, f, g]);
   if (state?.error) return <p className="m-0 whitespace-pre-wrap px-3 py-2.5 font-code text-[12px]">{state.error}</p>;
   if (!state?.diff) return <Note>Loading…</Note>;
   return (

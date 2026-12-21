@@ -210,7 +210,7 @@ export type LineAction = "stage" | "unstage" | "discard";
 // Stage, unstage or throw away some changed lines of a file.
 export async function lineAction(f: FileChange, action: LineAction, lines: DiffLine[]) {
   const pick = lines.filter((l) => l.kind !== "context");
-  if (!pick.length) return;
+  if (!pick.length || entryOf(f.path)?.conflicted) return;
   if (action === "discard") {
     const n = pick.length;
     const ok = await ask(

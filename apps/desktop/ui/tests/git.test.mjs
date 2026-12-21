@@ -6,6 +6,7 @@ import { useReview } from "../src/store/compare.ts";
 import {
   commit,
   entryOf,
+  lineAction,
   lineState,
   loadLines,
   pull,
@@ -133,4 +134,13 @@ test("pulls, switches and settles conflicts in the session's folder", async () =
   assert.deepEqual(argsOf("pull")[0], { folder: "/repo", how: "rebase" });
   assert.deepEqual(argsOf("switch")[0], { folder: "/repo", name: "origin/side" });
   assert.deepEqual(argsOf("take_side")[0], { folder: "/repo", paths: ["f.txt"], side: "theirs" });
+});
+
+test("lines of a file with a conflict are never staged one by one", async () => {
+  useGit.setState({
+    status: { ...status, files: [{ path: "c.txt", staged: "none", untracked: false, conflicted: true }] },
+  });
+  const f = { path: "c.txt", status: "modified", additions: 3, deletions: 0, binary: false };
+  await lineAction(f, "stage", [{ kind: "add", new: 1, text: "<<<<<<< HEAD" }]);
+  assert.equal(argsOf("stage_lines").length, 0);
 });

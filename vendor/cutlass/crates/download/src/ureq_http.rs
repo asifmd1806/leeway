@@ -216,7 +216,7 @@ mod tests {
 
     use ureq::tls::RootCerts;
 
-    use super::{Http, start_from_content_range, total_from_content_range};
+    use super::{start_from_content_range, total_from_content_range, Http};
 
     #[test]
     fn certificates_are_checked_by_the_operating_system() {

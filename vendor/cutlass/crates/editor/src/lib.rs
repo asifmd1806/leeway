@@ -162,8 +162,8 @@ pub use mask::{
 };
 pub use media_place::{MediaPlace, extract_request, media_requests, sound_row};
 pub use pen::{
-    HAND_DRAWN_TOLERANCE, PEN_DRAG_MIN, PenPath, PenPress, STROKE_COLORS, STROKE_WIDTHS,
-    hand_drawn, stroke_requests,
+    HAND_DRAWN_TOLERANCE, PEN_DRAG_MIN, PenPath, PenPress, STROKE_COLORS, STROKE_WIDTHS, hand_drawn,
+    stroke_requests,
 };
 pub use project_choices::{
     COLOR_SPACES, PROJECT_RATES, PROJECT_RATIOS, PROJECT_RESOLUTIONS, ProjectSettings,

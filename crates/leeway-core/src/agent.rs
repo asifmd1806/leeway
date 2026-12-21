@@ -37,6 +37,12 @@ pub const NO_RESULT: &str = "[harness] this tool call has no result: the agent p
 const INTERRUPTED: &str = "[interrupted by the user before this finished]";
 /// How the note that reports a compaction starts, so a display can tell it apart from other notes.
 pub const COMPACTED_NOTE: &str = "[harness] the earlier conversation was compacted";
+/// What the model is told when a turn that stopped in the middle goes on (see [`Agent::carry_on`]).
+pub const CARRY_ON_NOTE: &str =
+    "[harness] Leeway stopped during your previous turn (the computer restarted, or Leeway \
+was ended) and has started again. Carry on from where you stopped; a tool call the stop cut off has an error result \
+and did not finish.";
+
 /// Goes before messages the person sent while a turn ran (see [`Agent::steer_handle`]): they are waiting, so the
 /// model answers them first, briefly, and then goes on with its work.
 pub const STEERED_NOTE: &str = "[harness] the person sent the message below while you were working. Answer it first, \
@@ -798,6 +804,30 @@ impl Agent {
         self.hook_stats = HookStats::default();
         self.begin(crate::bot::INTRO, vec![])?;
         self.interactive_turn(crate::bot::INTRO).map(Some)
+    }
+
+    /// Carry on a turn that stopped in the middle because the program running it ended (the computer restarted, or
+    /// Leeway was ended): when the model still owes a reply, the conversation ending with the person's message or with
+    /// tool results, it goes on from there, told why. A tool call the stop cut off already has an error result (see
+    /// [`Agent::open`]). None when the last turn had ended.
+    pub fn carry_on(&mut self) -> anyhow::Result<Option<(RunStatus, String)>> {
+        self.load_transcript_if_edited("between turns");
+        let last = self.items.iter().rev().find(|i| !matches!(i, Item::Note { .. } | Item::Reasoning { .. }));
+        if !matches!(last, Some(Item::User { .. } | Item::ToolResult { .. })) {
+            return Ok(None);
+        }
+        self.cancel.store(false, Ordering::SeqCst);
+        self.hook_stats = HookStats::default();
+        // A session that stopped in its first turn hasn't saved the title its first message gives it.
+        if self.meta.title.is_none() {
+            if let Ok(task) = std::fs::read_to_string(self.session.task_path()) {
+                self.meta.title = Some(crate::title::fallback(&task));
+                self.save_meta();
+            }
+        }
+        self.notes.push(CARRY_ON_NOTE.into());
+        self.session.journal("carry_on", json!({}));
+        self.interactive_turn("carry on").map(Some)
     }
 
     /// Run a turn for the reports the session's threads sent (see [`crate::thread`]): they become its next message.

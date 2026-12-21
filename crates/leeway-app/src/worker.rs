@@ -377,6 +377,8 @@ pub enum Cmd {
     Wake,
     /// Start a bot's chat with its greeting (see [`leeway_core::bot::INTRO`]); nothing once the chat has started.
     Introduce,
+    /// Carry on a turn the program running it stopped in the middle of (see [`leeway_core::Agent::carry_on`]).
+    CarryOn,
     /// Take back the last message: the transcript, and the files the agent changed in that turn.
     Undo,
     /// Send the person's message number `message` (from 0; `text` is the message as the window shows it, see
@@ -620,11 +622,15 @@ fn run(start: Start, rx: Receiver<Cmd>, shared: Arc<Shared>, make_registry: Regi
             Cmd::Voice(_) => continue,
             Cmd::Send(text) => (text, false),
             Cmd::Say(text) => (text, true),
-            Cmd::Wake | Cmd::Introduce => {
-                let intro = matches!(cmd, Cmd::Introduce);
+            Cmd::Wake | Cmd::Introduce | Cmd::CarryOn => {
                 if let Some(a) = agent.as_mut() {
                     shared.busy.store(true, Ordering::SeqCst);
-                    match if intro { a.introduce() } else { a.wake() } {
+                    let ran = match cmd {
+                        Cmd::Introduce => a.introduce(),
+                        Cmd::CarryOn => a.carry_on(),
+                        _ => a.wake(),
+                    };
+                    match ran {
                         Ok(Some((status, summary))) => {
                             ended(a, &shared, status, summary);
                             follow_up(a, &shared);

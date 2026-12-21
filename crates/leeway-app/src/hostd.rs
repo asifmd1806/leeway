@@ -183,6 +183,11 @@ pub fn run(registry: BaseRegistry, plugins: Vec<PluginInfo>) -> std::io::Result<
     relay::forget_kept_routines();
     let hub = Hub::new();
     let backend = Arc::new(Backend::new(registry, plugins, hub.sink()));
+    // Turns a daemon was running when it ended (the host restarted) go on once the app sends the settings and keys,
+    // which this daemon doesn't keep.
+    let running = |name: &str| name != version() && UnixStream::connect(dir.join(format!("hostd-{name}.sock"))).is_ok();
+    backend.carry_on_after_settings(crate::turns::left_over("host", running));
+    backend.record_turns(crate::turns::file("host", &version()));
     {
         let (hub, backend) = (hub.clone(), backend.clone());
         std::thread::spawn(move || accept(listener, hub, backend, uid()));

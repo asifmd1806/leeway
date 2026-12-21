@@ -368,7 +368,13 @@ pub fn serve_lines(backend: Arc<Backend>, input: Box<dyn BufRead + Send>, out: O
                 Some(f) => f(),
                 None => match cmd.as_str() {
                     "ping" => Ok(json!("pong")),
-                    "use_settings" => crate::backend::on_host::use_settings(&b, &args),
+                    "use_settings" => {
+                        let done = crate::backend::on_host::use_settings(&b, &args);
+                        if done.is_ok() {
+                            b.settings_came();
+                        }
+                        done
+                    }
                     crate::skill_copy::CMD => crate::skill_copy::serve(&args),
                     "scheduled_start" | "scheduled_status" | "scheduled_answer" | "scheduled_stop" => {
                         crate::host_runs::serve(&b, &cmd, &args)

@@ -8,6 +8,9 @@ import {
   entryOf,
   lineState,
   loadLines,
+  pull,
+  switchBranch,
+  takeSide,
   toggleLine,
   refreshStatus,
   setAmend,
@@ -121,4 +124,13 @@ test("Shift+click stages every changed line from the last one clicked", async ()
   await new Promise((r) => setTimeout(r, 10));
   assert.deepEqual(argsOf("stage_lines")[1].adds, [2, 3]);
   assert.deepEqual(argsOf("stage_lines")[1].dels, [8]);
+});
+
+test("pulls, switches and settles conflicts in the session's folder", async () => {
+  await pull("rebase");
+  await switchBranch("origin/side");
+  await takeSide(["f.txt"], "theirs");
+  assert.deepEqual(argsOf("pull")[0], { folder: "/repo", how: "rebase" });
+  assert.deepEqual(argsOf("switch")[0], { folder: "/repo", name: "origin/side" });
+  assert.deepEqual(argsOf("take_side")[0], { folder: "/repo", paths: ["f.txt"], side: "theirs" });
 });

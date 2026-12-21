@@ -24,12 +24,14 @@ impl Backend {
         Ok((place, title, None))
     }
 
-    /// Open a terminal (see [`Backend::terminal_place`] for where), sized `cols`×`rows` cells. The window's
-    /// Settings > Appearance > Terminal say how many lines it keeps (`scrollback`, 10,000 when unset) and its
+    /// Open a terminal (see [`Backend::terminal_place`] for where; in `folder` instead when it names a folder on that
+    /// computer, as the window asks for the folder the terminal in front is in), sized `cols`×`rows` cells. The
+    /// window's Settings > Appearance > Terminal say how many lines it keeps (`scrollback`, 10,000 when unset) and its
     /// character set; a terminal in UTF-8 gets a UTF-8 locale when the app has none.
     pub fn terminal_open(
         &self,
         project: Option<&str>,
+        folder: Option<&str>,
         cols: u16,
         rows: u16,
         scrollback: Option<u32>,
@@ -38,10 +40,18 @@ impl Backend {
         if let Some(p) = self.project_on_host(project)? {
             return self.host_terminal_open(
                 &p,
-                json!({"cols": cols, "rows": rows, "scrollback": scrollback, "charset": charset}),
+                json!({"cols": cols, "rows": rows, "scrollback": scrollback, "charset": charset, "folder": folder}),
             );
         }
-        let (place, title, project) = self.terminal_place(project)?;
+        let (mut place, mut title, project) = self.terminal_place(project)?;
+        if let Some(dir) = folder.map(Path::new).filter(|d| d.is_absolute() && d.is_dir()) {
+            if place.host.is_local() {
+                place = HostPlace::local(dir);
+                if project.is_none() {
+                    title = place.name();
+                }
+            }
+        }
         let utf8 = charset.is_none_or(|c| c.trim().eq_ignore_ascii_case("utf-8"));
         let shell = Shell { locale: utf8.then(leeway_host::pty::utf8_locale).flatten(), ..Shell::default() };
         let keep = crate::terminals::kept_bytes(scrollback.unwrap_or(10_000));

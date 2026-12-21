@@ -1,8 +1,9 @@
 //! What starts scheduled sessions (see [`crate::schedules`]): a thread that wakes every few seconds, claims the
 //! schedules that are due and runs each in a new session on its own thread.
 //!
-//! Three programs host it: the desktop app and `leeway serve` while they are open, and `leeway scheduler run` (which
-//! `leeway scheduler install` makes a login service, so schedules run while the app is closed). Any number of them
+//! Three programs host it: the desktop app's daemon ([`crate::daemon`], which outlives the app until the computer
+//! restarts), `leeway serve` while it is open, and `leeway scheduler run` (which `leeway scheduler install` makes a
+//! login service, so schedules run after a restart too). Any number of them
 //! may run at once: a run is claimed in `schedules.json` under its lock before it starts, so each due run starts
 //! once. Each host says it is alive in the same file every [`schedules::BEAT`]; a run whose host stopped saying so
 //! is marked stopped.
@@ -63,6 +64,8 @@ pub struct Scheduler {
     host_runs: std::sync::OnceLock<Arc<HostRuns>>,
     /// What wakes a bot's chat when one of its routine runs reports: the app's sessions.
     threads: std::sync::OnceLock<Arc<dyn ThreadHost>>,
+    /// Cleared when this program stops starting runs (a daemon a newer build took over from): the runs it has go on.
+    claiming: AtomicBool,
 }
 
 /// A run claimed in the file, to start.
@@ -105,6 +108,7 @@ impl Scheduler {
             last_beat: Mutex::new(0.0),
             host_runs: std::sync::OnceLock::new(),
             threads: std::sync::OnceLock::new(),
+            claiming: AtomicBool::new(true),
         })
     }
 
@@ -117,6 +121,16 @@ impl Scheduler {
     /// waits for the chat's next turn.
     pub fn wake_through(&self, host: Arc<dyn ThreadHost>) {
         let _ = self.threads.set(host);
+    }
+
+    /// Start no more runs; the ones running go on, and this program still says it is alive while they do.
+    pub fn stop_claiming(&self) {
+        self.claiming.store(false, Ordering::SeqCst);
+    }
+
+    /// How many runs this program is running.
+    pub fn runs_running(&self) -> usize {
+        self.cancels().len()
     }
 
     pub(crate) fn path(&self) -> &std::path::Path {
@@ -178,14 +192,15 @@ impl Scheduler {
                 }
             }
         }
-        let due = file.schedules.iter().any(|s| !s.paused && s.next_run.is_some_and(|n| n <= at));
+        let claiming = self.claiming.load(Ordering::SeqCst);
+        let due = claiming && file.schedules.iter().any(|s| !s.paused && s.next_run.is_some_and(|n| n <= at));
         if !(due || beat) {
             return Ok(());
         }
         let (claims, settled) = Schedules::update(&self.path, |all| {
             all.beat(&self.runner);
             let settled = all.settle_orphans();
-            let claims = self.claim_due_with(all, now(), &paused_bots());
+            let claims = if claiming { self.claim_due_with(all, now(), &paused_bots()) } else { Vec::new() };
             Ok((claims, settled))
         })?;
         if settled > 0 || !claims.is_empty() {

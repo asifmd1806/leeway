@@ -1,11 +1,12 @@
 //! The terminal keeper: the desktop app's terminals on this computer run in a small process of their own, so they keep
-//! running when the app quits and come back, with their recent output, when it opens again. Terminals on an SSH host
-//! already do this in the host daemon ([`crate::hostd`]); this is the same for this computer.
+//! running when the app and its daemon ([`crate::daemon`]) end, and come back, with their recent output, when the app
+//! opens again. Terminals on an SSH host already do this in the host daemon ([`crate::hostd`]); this is the same for
+//! this computer.
 //!
-//! * The keeper is the desktop program started again with [`ARG`] and the folder it serves in. The app starts one the
-//!   first time it opens a terminal and none runs; it runs in a session of its own (macOS, Linux) or with no console
-//!   of its own (Windows), so the app's quitting doesn't reach it. In an AppImage it is the AppImage file that runs
-//!   again, since the folder the app runs from goes away when the app quits.
+//! * The keeper is the desktop program started again with [`ARG`] and the folder it serves in. The app's daemon starts
+//!   one the first time it opens a terminal and none runs; it runs in a session of its own (macOS, Linux) or with no
+//!   console of its own (Windows), so the daemon's ending doesn't reach it. In an AppImage it is the AppImage file
+//!   that runs again, since the folder the app runs from goes away when the app quits.
 //! * One keeper per user: it holds a lock on `terminals-1.lock` in `~/.leeway/run` while it serves.
 //! * macOS and Linux: the app connects to `terminals-1.sock` there (0600, in a folder only this user can open), and a
 //!   connection from another user is closed. Windows: the keeper listens on 127.0.0.1 and writes the port and a
@@ -28,8 +29,7 @@ use serde::Deserialize;
 use serde_json::{json, Value};
 use std::collections::HashMap;
 use std::io::{self, BufRead, BufReader, Write};
-use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
+use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{mpsc, Arc, Mutex};
 use std::time::{Duration, Instant};
@@ -52,10 +52,7 @@ const WAIT: Duration = Duration::from_secs(30);
 /// How long the keeper waits for an app that doesn't read what it sends before it drops that app.
 const STALLED: Duration = Duration::from_secs(5);
 
-#[cfg(unix)]
-type Stream = std::os::unix::net::UnixStream;
-#[cfg(windows)]
-type Stream = std::net::TcpStream;
+use crate::endpoint::{Endpoint, Stream};
 
 /// Where a keeper serves: the folder that holds its lock and its socket (or, on Windows, its address).
 #[derive(Clone, Debug)]
@@ -66,43 +63,11 @@ pub struct Paths {
 impl Paths {
     /// This user's: `~/.leeway/run`, or on macOS and Linux `/tmp/leeway-UID` when that path is too long for a socket.
     pub fn standard() -> Paths {
-        let home = leeway_core::config::home().join("run");
-        let home = std::path::absolute(&home).unwrap_or(home);
-        #[cfg(unix)]
-        {
-            // A socket's path has a small limit, 104 bytes on macOS.
-            if home.join(format!("terminals-{PROTOCOL}.sock")).as_os_str().len() > 100 {
-                // SAFETY: geteuid has no preconditions.
-                return Paths { dir: PathBuf::from(format!("/tmp/leeway-{}", unsafe { libc::geteuid() })) };
-            }
-        }
-        Paths { dir: home }
+        Paths { dir: crate::endpoint::standard_dir(&format!("terminals-{PROTOCOL}.sock")) }
     }
 
-    fn lock(&self) -> PathBuf {
-        self.dir.join(format!("terminals-{PROTOCOL}.lock"))
-    }
-
-    #[cfg(unix)]
-    fn socket(&self) -> PathBuf {
-        self.dir.join(format!("terminals-{PROTOCOL}.sock"))
-    }
-
-    #[cfg(windows)]
-    fn address(&self) -> PathBuf {
-        self.dir.join(format!("terminals-{PROTOCOL}.addr"))
-    }
-
-    /// Make the folder, closed to other users.
-    fn make(&self) -> io::Result<()> {
-        #[cfg(unix)]
-        {
-            crate::hostd::private_dir(&self.dir)
-        }
-        #[cfg(windows)]
-        {
-            std::fs::create_dir_all(&self.dir)
-        }
+    fn endpoint(&self) -> Endpoint {
+        Endpoint::at(&self.dir, &format!("terminals-{PROTOCOL}"))
     }
 }
 
@@ -296,16 +261,6 @@ fn serve_client(hub: &Hub, terms: &Terminals, stream: Stream, id: &str) {
     let _ = stream.shutdown(std::net::Shutdown::Both);
 }
 
-/// The lock that makes this keeper the only one, held while it serves.
-fn take_lock(path: &Path) -> io::Result<Option<std::fs::File>> {
-    let f = std::fs::OpenOptions::new().create(true).truncate(false).write(true).open(path)?;
-    match f.try_lock() {
-        Ok(()) => Ok(Some(f)),
-        Err(std::fs::TryLockError::WouldBlock) => Ok(None),
-        Err(std::fs::TryLockError::Error(e)) => Err(e),
-    }
-}
-
 fn new_id() -> String {
     let nanos = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_nanos()).unwrap_or(0);
     format!("{:x}-{:x}", std::process::id(), nanos)
@@ -314,8 +269,9 @@ fn new_id() -> String {
 /// Serve terminals in `paths` until no app has been connected for `idle` and no shell runs. Returns at once when
 /// another keeper serves there.
 pub fn serve(paths: &Paths, idle: Duration) -> io::Result<()> {
-    paths.make()?;
-    let Some(lock) = take_lock(&paths.lock())? else { return Ok(()) };
+    let endpoint = paths.endpoint();
+    endpoint.make()?;
+    let Some(lock) = endpoint.lock()? else { return Ok(()) };
     let id = new_id();
     let hub = Arc::new(Hub::default());
     if let Ok(mut s) = hub.state.lock() {
@@ -336,80 +292,8 @@ pub fn serve(paths: &Paths, idle: Duration) -> io::Result<()> {
 }
 
 /// Listen for apps and serve each on its own thread; returns the file an app finds the keeper by.
-#[cfg(unix)]
 fn listen(paths: &Paths, hub: Arc<Hub>, terms: Arc<Terminals>, id: String) -> io::Result<PathBuf> {
-    use std::os::unix::fs::PermissionsExt;
-    let socket = paths.socket();
-    let _ = std::fs::remove_file(&socket);
-    let listener = std::os::unix::net::UnixListener::bind(&socket)?;
-    std::fs::set_permissions(&socket, std::fs::Permissions::from_mode(0o600))?;
-    // SAFETY: geteuid has no preconditions.
-    let me = unsafe { libc::geteuid() };
-    std::thread::Builder::new().name("leeway-keeper".into()).spawn(move || {
-        for stream in listener.incoming() {
-            let Ok(stream) = stream else { continue };
-            if crate::hostd::peer_uid(&stream).ok() != Some(me) {
-                let _ = stream.shutdown(std::net::Shutdown::Both);
-                continue;
-            }
-            let (hub, terms, id) = (hub.clone(), terms.clone(), id.clone());
-            let _ = std::thread::Builder::new().name("leeway-keeper-app".into()).spawn(move || {
-                serve_client(&hub, &terms, stream, &id);
-            });
-        }
-    })?;
-    Ok(socket)
-}
-
-#[cfg(windows)]
-fn token() -> io::Result<String> {
-    use ring::rand::SecureRandom;
-    let mut bytes = [0u8; 32];
-    ring::rand::SystemRandom::new().fill(&mut bytes).map_err(|_| io::Error::other("no random numbers"))?;
-    Ok(bytes.iter().map(|b| format!("{b:02x}")).collect())
-}
-
-/// Whether `a` and `b` are the same, taking as long whatever their first difference.
-#[cfg(any(windows, test))]
-fn same(a: &[u8], b: &[u8]) -> bool {
-    a.len() == b.len() && a.iter().zip(b).fold(0u8, |d, (x, y)| d | (x ^ y)) == 0
-}
-
-#[cfg(windows)]
-fn listen(paths: &Paths, hub: Arc<Hub>, terms: Arc<Terminals>, id: String) -> io::Result<PathBuf> {
-    let listener = std::net::TcpListener::bind(("127.0.0.1", 0))?;
-    let port = listener.local_addr()?.port();
-    let token = token()?;
-    let address = paths.address();
-    let partial = address.with_extension("addr.new");
-    std::fs::write(&partial, format!("{port} {token}\n"))?;
-    std::fs::rename(&partial, &address)?;
-    std::thread::Builder::new().name("leeway-keeper".into()).spawn(move || {
-        for stream in listener.incoming() {
-            let Ok(stream) = stream else { continue };
-            let (hub, terms, id, token) = (hub.clone(), terms.clone(), id.clone(), token.clone());
-            let _ = std::thread::Builder::new().name("leeway-keeper-app".into()).spawn(move || {
-                // The first line is the token; anything else closes the connection.
-                let _ = stream.set_read_timeout(Some(STALLED));
-                let mut first = Vec::new();
-                let mut byte = [0u8; 1];
-                while first.len() <= 128 {
-                    match io::Read::read(&mut &stream, &mut byte) {
-                        Ok(1) if byte[0] == b'\n' => break,
-                        Ok(1) => first.push(byte[0]),
-                        _ => return,
-                    }
-                }
-                if !same(first.trim_ascii(), token.as_bytes()) {
-                    let _ = stream.shutdown(std::net::Shutdown::Both);
-                    return;
-                }
-                let _ = stream.set_read_timeout(None);
-                serve_client(&hub, &terms, stream, &id);
-            });
-        }
-    })?;
-    Ok(address)
+    paths.endpoint().listen("leeway-keeper", move |stream| serve_client(&hub, &terms, stream, &id))
 }
 
 // ---- the app's side ------------------------------------------------------------------------------------------------
@@ -488,20 +372,7 @@ impl Keeper {
     }
 
     fn connect_once(&self) -> Option<Conn> {
-        #[cfg(unix)]
-        let stream = Stream::connect(self.paths.socket()).ok()?;
-        #[cfg(windows)]
-        let stream = {
-            let text = std::fs::read_to_string(self.paths.address()).ok()?;
-            let mut parts = text.split_whitespace();
-            let port: u16 = parts.next()?.parse().ok()?;
-            let token = parts.next()?;
-            let s =
-                Stream::connect_timeout(&(std::net::Ipv4Addr::LOCALHOST, port).into(), Duration::from_secs(2)).ok()?;
-            let mut w = &s;
-            writeln!(w, "{token}").ok()?;
-            s
-        };
+        let stream = self.paths.endpoint().connect()?;
         let _ = stream.set_read_timeout(Some(Duration::from_secs(5)));
         let mut lines = BufReader::new(stream.try_clone().ok()?);
         let mut hello = String::new();
@@ -666,49 +537,10 @@ impl Keeper {
     }
 }
 
-/// Start a keeper as this program again, on its own: in a session of its own on macOS and Linux, with no console on
-/// Windows, so the app's quitting doesn't end it. Its output goes to `~/.leeway/logs/terminals.log`.
+/// Start a keeper as this program again, on its own (see [`crate::endpoint::start_this_program`]), so the app's
+/// quitting doesn't end it. Its output goes to `~/.leeway/logs/terminals.log`.
 pub fn start_this_program(paths: &Paths) -> io::Result<()> {
-    // In an AppImage the program runs from a folder that goes away when the app quits; the AppImage file stays.
-    let program = std::env::var_os("APPIMAGE")
-        .map(PathBuf::from)
-        .filter(|p| p.is_file())
-        .map_or_else(std::env::current_exe, Ok)?;
-    let mut cmd = Command::new(program);
-    cmd.arg(ARG).arg(&paths.dir).current_dir(&paths.dir).stdin(Stdio::null());
-    let logs = leeway_core::config::home().join("logs");
-    let log = std::fs::create_dir_all(&logs)
-        .and_then(|_| std::fs::OpenOptions::new().create(true).append(true).open(logs.join("terminals.log")));
-    match log {
-        Ok(log) => cmd.stdout(log.try_clone()?).stderr(log),
-        Err(_) => cmd.stdout(Stdio::null()).stderr(Stdio::null()),
-    };
-    detach(&mut cmd);
-    let mut child = cmd.spawn()?;
-    std::thread::spawn(move || child.wait());
-    Ok(())
-}
-
-#[cfg(unix)]
-fn detach(cmd: &mut Command) {
-    use std::os::unix::process::CommandExt;
-    // SAFETY: setsid is async-signal-safe and touches nothing of the parent.
-    unsafe {
-        cmd.pre_exec(|| {
-            if libc::setsid() < 0 {
-                return Err(io::Error::last_os_error());
-            }
-            Ok(())
-        });
-    }
-}
-
-#[cfg(windows)]
-fn detach(cmd: &mut Command) {
-    use std::os::windows::process::CommandExt;
-    const DETACHED_PROCESS: u32 = 0x0000_0008;
-    const CREATE_NEW_PROCESS_GROUP: u32 = 0x0000_0200;
-    cmd.creation_flags(DETACHED_PROCESS | CREATE_NEW_PROCESS_GROUP);
+    crate::endpoint::start_this_program(&[ARG.as_ref(), paths.dir.as_os_str()], &paths.dir, "terminals.log")
 }
 
 #[cfg(test)]
@@ -748,7 +580,7 @@ mod tests {
         })
     }
 
-    fn open(k: &Keeper, id: u64, dir: &Path) -> TerminalInfo {
+    fn open(k: &Keeper, id: u64, dir: &std::path::Path) -> TerminalInfo {
         let shell = Shell { program: None, locale: None };
         k.open(id, &Place::local(dir), "t", Some("p1".into()), Size { cols: 80, rows: 24 }, &shell, 1 << 20)
             .unwrap()
@@ -797,7 +629,7 @@ mod tests {
 
         // Nothing runs and no app is connected: the keeper ends, and the window hears so.
         drop(app);
-        until("the keeper to end", || !paths.socket().exists());
+        until("the keeper to end", || !paths.endpoint().file().exists());
         let (sink, _) = collect();
         assert!(Keeper::new(paths.clone(), launcher(started.clone()), sink).list(&|| 1).is_empty());
         assert_eq!(started.load(Ordering::SeqCst), 1, "listing doesn't start a keeper");
@@ -814,19 +646,13 @@ mod tests {
         open(&app, 1, work.path());
         // Another keeper started now finds the lock taken and returns.
         serve(&paths, Duration::from_millis(100)).unwrap();
-        assert!(paths.socket().exists());
+        assert!(paths.endpoint().file().exists());
         app.write(1, "sleep 30\n", None).unwrap().unwrap();
         std::thread::sleep(Duration::from_millis(200));
         app.close(1).unwrap().unwrap();
         assert!(app.list(&|| 9).is_empty());
         // With its shell stopped and the app gone, the keeper has nothing left to keep.
         drop(app);
-        until("the keeper to end", || !paths.socket().exists());
-    }
-
-    #[test]
-    fn tokens_are_compared_whole() {
-        assert!(same(b"abc", b"abc"));
-        assert!(!same(b"abc", b"abd") && !same(b"abc", b"ab"));
+        until("the keeper to end", || !paths.endpoint().file().exists());
     }
 }

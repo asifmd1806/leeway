@@ -15,6 +15,18 @@ impl Backend {
         );
     }
 
+    /// Scheduled runs this program is running now.
+    pub fn scheduled_runs_here(&self) -> usize {
+        self.scheduler.get().map_or(0, |s| s.runs_running())
+    }
+
+    /// Start no more scheduled runs here; those running go on (a daemon a newer build took over from).
+    pub fn stop_starting_runs(&self) {
+        if let Some(s) = self.scheduler.get() {
+            s.stop_claiming();
+        }
+    }
+
     /// This program's scheduler, made as `kind` the first time; it reaches SSH hosts through the app's connections.
     pub(super) fn scheduler_as(&self, kind: &str) -> Arc<Scheduler> {
         self.scheduler

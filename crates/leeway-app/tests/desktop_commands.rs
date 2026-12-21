@@ -1,7 +1,8 @@
-//! Every command the window invokes is one the desktop app registers. The window runs in the desktop app (Tauri) and
-//! in the web app (`leeway serve`); the web app's server sends any command to `Backend::call`, but the desktop app
-//! answers only the commands listed in its `generate_handler!`, and a missing one fails there alone, with "Command X
-//! not found". The desktop crate needs WebKitGTK to build, so this reads its source instead.
+//! Every command the window invokes is one the desktop app answers. The window runs in the desktop app (Tauri) and in
+//! the web app (`leeway serve`); the web app's server sends any command to `Backend::call`. The desktop app runs its
+//! own few commands (those `DESKTOP` lists in the window's transport.ts, each in its `generate_handler!`) and sends the
+//! rest through `call` to Leeway's daemon, which answers `Backend::call`'s commands and its own; a command none of them
+//! knows fails in the desktop app alone. The desktop crate needs WebKitGTK to build, so this reads its source instead.
 #![allow(clippy::unwrap_used)]
 
 use std::collections::BTreeSet;
@@ -82,34 +83,36 @@ fn names_after(text: &str, word: &str) -> Vec<String> {
     out
 }
 
-#[test]
-fn the_desktop_app_registers_every_command_the_window_invokes() {
-    let registered = registered();
-    let invoked = invoked();
-    assert!(invoked.contains("create_bot") && invoked.contains("list_sessions"), "the scan found {invoked:?}");
-    let missing: Vec<_> = invoked.difference(&registered).collect();
-    assert!(
-        missing.is_empty(),
-        "the window invokes these, but apps/desktop/src/main.rs doesn't register them: {missing:?}"
-    );
+/// The commands the window's transport sends to the desktop app itself (its `DESKTOP` set).
+fn desktop() -> BTreeSet<String> {
+    let t = std::fs::read_to_string(repo().join("apps/desktop/ui/src/lib/transport.ts")).unwrap();
+    let start =
+        t.find("const DESKTOP = new Set([").expect("transport.ts's DESKTOP") + "const DESKTOP = new Set([".len();
+    let end = start + t[start..].find("])").unwrap();
+    t[start..end].split(',').map(|s| s.trim().trim_matches('"').to_string()).filter(|s| !s.is_empty()).collect()
+}
+
+/// Whether the daemon answers `name`: a command of `Backend::call` or one of the daemon's own.
+fn daemon_answers(name: &str) -> bool {
+    let arm = format!("\"{name}\" =>");
+    ["crates/leeway-app/src/backend/dispatch.rs", "crates/leeway-app/src/daemon.rs"]
+        .iter()
+        .any(|f| std::fs::read_to_string(repo().join(f)).unwrap().contains(&arm))
 }
 
 #[test]
-fn commands_passed_to_backend_call_are_ones_it_knows() {
-    // The desktop app's `through_call!` commands go to `Backend::call` by name, so each must be a name it matches.
-    let main = std::fs::read_to_string(repo().join("apps/desktop/src/main.rs")).unwrap();
-    let backend = std::fs::read_to_string(repo().join("crates/leeway-app/src/backend/dispatch.rs")).unwrap();
-    let start = main.find("through_call!(").expect("through_call!(...)") + "through_call!(".len();
-    let end = start + main[start..].find(");").unwrap();
-    let names: Vec<_> = main[start..end]
-        .lines()
-        .map(|l| l.split("//").next().unwrap().trim().trim_end_matches(','))
-        .filter(|l| !l.is_empty())
-        .collect();
-    assert!(names.contains(&"create_bot"));
-    for name in names {
-        assert!(backend.contains(&format!("\"{name}\" =>")), "Backend::call has no {name:?}");
-    }
+fn the_desktop_app_answers_every_command_the_window_invokes() {
+    let (registered, desktop, invoked) = (registered(), desktop(), invoked());
+    assert!(invoked.contains("create_bot") && invoked.contains("list_sessions"), "the scan found {invoked:?}");
+    assert!(registered.contains("call"), "the desktop app registers call");
+    let mut own = registered.clone();
+    own.remove("call");
+    assert_eq!(desktop, own, "transport.ts's DESKTOP and the desktop app's generate_handler! differ");
+    let missing: Vec<_> = invoked.iter().filter(|n| !desktop.contains(*n) && !daemon_answers(n)).collect();
+    assert!(
+        missing.is_empty(),
+        "the window invokes these, but neither the desktop app nor the daemon answers them: {missing:?}"
+    );
 }
 
 #[test]

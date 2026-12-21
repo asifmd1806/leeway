@@ -267,7 +267,14 @@ pub fn serve_with(backend: Arc<Backend>, input: Box<dyn BufRead + Send>, out: Ou
 
 /// A daemon's own handling of a request, before the backend's: `Some` answers it, `None` leaves it to the backend.
 /// It runs on the thread that reads the requests, so each is handled before the next is read.
-pub type Hook<'a> = &'a (dyn Fn(&str, &Value) -> Option<Result<Value, String>> + Sync);
+pub type Hook<'a> = &'a (dyn Fn(&str, &Value) -> Option<Handled> + Sync);
+
+/// How a daemon handles a request itself: answered at once, before the next request is read, or on a thread of its
+/// own like the backend's requests.
+pub enum Handled {
+    Now(Result<Value, String>),
+    Later(Box<dyn FnOnce() -> Result<Value, String> + Send>),
+}
 
 /// Run each request read from `input` and write its answer to `out`, until `input` ends; returns once each request
 /// has been answered. The host daemon ([`crate::hostd`]) runs this for each app connected to it, with `hook` for the
@@ -293,23 +300,31 @@ pub fn serve_lines(backend: Arc<Backend>, input: Box<dyn BufRead + Send>, out: O
             continue;
         };
         let args = req.get("args").cloned().unwrap_or(Value::Null);
-        if let Some(answer) = hook.and_then(|h| h(&cmd, &args)) {
-            match answer {
-                Ok(v) => send(&out, &json!({"id": id, "ok": v})),
-                Err(e) => send(&out, &json!({"id": id, "error": e})),
+        let mut own = None;
+        match hook.and_then(|h| h(&cmd, &args)) {
+            Some(Handled::Now(answer)) => {
+                match answer {
+                    Ok(v) => send(&out, &json!({"id": id, "ok": v})),
+                    Err(e) => send(&out, &json!({"id": id, "error": e})),
+                }
+                continue;
             }
-            continue;
+            Some(Handled::Later(f)) => own = Some(f),
+            None => {}
         }
         let (b, o) = (backend.clone(), out.clone());
         let spawned = std::thread::Builder::new().name("leeway-relay".into()).spawn(move || {
-            let answer = match cmd.as_str() {
-                "ping" => Ok(json!("pong")),
-                "use_settings" => crate::backend::on_host::use_settings(&b, &args),
-                crate::skill_copy::CMD => crate::skill_copy::serve(&args),
-                "scheduled_start" | "scheduled_status" | "scheduled_answer" | "scheduled_stop" => {
-                    crate::host_runs::serve(&b, &cmd, &args)
-                }
-                _ => b.call(&cmd, args),
+            let answer = match own {
+                Some(f) => f(),
+                None => match cmd.as_str() {
+                    "ping" => Ok(json!("pong")),
+                    "use_settings" => crate::backend::on_host::use_settings(&b, &args),
+                    crate::skill_copy::CMD => crate::skill_copy::serve(&args),
+                    "scheduled_start" | "scheduled_status" | "scheduled_answer" | "scheduled_stop" => {
+                        crate::host_runs::serve(&b, &cmd, &args)
+                    }
+                    _ => b.call(&cmd, args),
+                },
             };
             match answer {
                 Ok(v) => send(&o, &json!({"id": id, "ok": v})),

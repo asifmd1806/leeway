@@ -12,7 +12,7 @@ impl Backend {
             let p = store.find(id).map_err(err)?;
             return Ok((p.workdir.place(), p.name.clone(), Some(p.id.clone())));
         }
-        if let Some(open) = self.pool.open.lock().map_err(err)?.as_ref() {
+        if let Some(open) = self.pool.open().as_ref() {
             let place = HostPlace::local(&open.workdir);
             let title = place.name();
             return Ok((place, title, None));

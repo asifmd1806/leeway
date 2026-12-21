@@ -975,7 +975,7 @@ impl Backend {
                     if !(same && replayed) {
                         sink(json!({"kind": "terminals_reload"}));
                     }
-                    if same && !replayed && on_host.open().is_some_and(|(k, _)| k == key) {
+                    if same && !replayed && on_host.open_anywhere(key) {
                         sink(json!({"kind": "reload_session"}));
                     }
                     return;

@@ -1,8 +1,12 @@
-//! The sessions that have a live worker: the one open in the window, and those that run on in the background. A
+//! The sessions that have a live worker: the ones open in windows, and those that run on in the background. A
 //! session runs in the background when it is a thread another session started (see [`leeway_core::thread`]), when
-//! a thread's report wakes the session that started it, and when the person opens another session while its turn
-//! is still running. A background worker ends once its session is idle; opening such a session in the window while
-//! it still runs shows the same worker, with its approval prompt if one waits.
+//! a thread's report wakes the session that started it, and when the person opens another session, or closes the
+//! window, while its turn is still running. A background worker ends once its session is idle; opening such a
+//! session in a window while it still runs shows the same worker, with its approval prompt if one waits.
+//!
+//! Each window has its own open session: a program that serves several (the app daemon, with a desktop app and web
+//! tabs connected) names the window a request comes from with [`with_view`], and the commands that act on "the open
+//! session" act on that window's. A session open in two windows has one worker, which both show.
 
 use crate::backend::{BaseRegistry, Sink, Use};
 use crate::worker::{self, AppGate, AppHook, Cmd, RegistryFn, Shared, Start, UiEvent};
@@ -11,11 +15,42 @@ use leeway_core::session::Session;
 use leeway_core::thread::ThreadHost;
 use leeway_core::Config;
 use serde_json::{json, Value};
+use std::cell::RefCell;
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU64, AtomicU8, Ordering};
 use std::sync::mpsc::Sender;
 use std::sync::{Arc, Mutex, Weak};
+
+thread_local! {
+    /// The window this thread's request came from (see [`with_view`]).
+    static VIEW: RefCell<String> = const { RefCell::new(String::new()) };
+}
+
+/// Run `f` as a request from window `view`: the open session it reads and changes is that window's. A program with
+/// one window leaves it empty.
+pub fn with_view<T>(view: &str, f: impl FnOnce() -> T) -> T {
+    let before = VIEW.with(|v| std::mem::replace(&mut *v.borrow_mut(), view.to_string()));
+    let out = f();
+    VIEW.with(|v| *v.borrow_mut() = before);
+    out
+}
+
+/// The window the request on this thread came from: empty for a program with one window.
+pub fn current_view() -> String {
+    VIEW.with(|v| v.borrow().clone())
+}
+
+/// This program's name for itself among the clients of a host, new each time it starts: the windows it names on a
+/// host start with it, so they can't be taken for another program's.
+pub fn instance() -> &'static str {
+    static ID: std::sync::OnceLock<String> = std::sync::OnceLock::new();
+    ID.get_or_init(|| {
+        let nanos =
+            std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_nanos()).unwrap_or(0);
+        format!("{:x}-{:x}", std::process::id(), nanos)
+    })
+}
 
 /// A session's live worker.
 pub(crate) struct Open {
@@ -43,11 +78,26 @@ impl Open {
     }
 }
 
+/// The session open in this request's window (see [`Pool::open`]), while the windows' list is locked.
+pub(crate) struct OpenSlot<'a> {
+    views: std::sync::MutexGuard<'a, HashMap<String, Arc<Open>>>,
+    view: String,
+}
+
+impl OpenSlot<'_> {
+    pub fn as_ref(&self) -> Option<&Open> {
+        self.views.get(&self.view).map(|o| &**o)
+    }
+}
+
 pub(crate) struct Pool {
-    /// The session open in the window. Lock it before [`Pool::bg`] when both are needed.
-    pub open: Mutex<Option<Open>>,
+    /// The session open in each window, by the window's view (see [`with_view`]). Lock it before [`Pool::bg`] when
+    /// both are needed.
+    views: Mutex<HashMap<String, Arc<Open>>>,
     /// Sessions running in the background, by session id.
-    pub bg: Mutex<HashMap<String, Open>>,
+    pub bg: Mutex<HashMap<String, Arc<Open>>>,
+    /// How many connections use each window.
+    users: Mutex<HashMap<String, usize>>,
     pub next_id: AtomicU64,
     pub approve: Arc<AtomicU8>,
     pub suggest: Arc<AtomicBool>,
@@ -73,8 +123,9 @@ impl Pool {
         titles: Arc<AtomicBool>,
     ) -> Arc<Pool> {
         Arc::new_cyclic(|me| Pool {
-            open: Mutex::new(None),
+            views: Mutex::new(HashMap::new()),
             bg: Mutex::new(HashMap::new()),
+            users: Mutex::new(HashMap::new()),
             next_id: AtomicU64::new(0),
             approve,
             suggest,
@@ -172,24 +223,62 @@ impl Pool {
         Arc::new(Host { pool: self.me.clone() })
     }
 
-    /// Show `new` in the window. The session open before keeps running in the background while a turn runs or a
-    /// tool call waits for the person; otherwise its worker ends.
-    pub fn show(&self, new: Open) {
-        self.put(Some(new));
+    /// The session open in this request's window.
+    pub fn open(&self) -> OpenSlot<'_> {
+        OpenSlot { views: self.views.lock().unwrap_or_else(|e| e.into_inner()), view: current_view() }
     }
 
-    /// Show no session of this process in the window (one on an SSH host is open instead); a running one goes on in
-    /// the background, as when another is shown.
+    /// Show `new` in this request's window. The session open there before keeps running in the background while a
+    /// turn runs or a tool call waits for the person (or while another window shows it); otherwise its worker ends.
+    pub fn show(&self, new: Arc<Open>) {
+        self.put(&current_view(), Some(new));
+    }
+
+    /// Show no session of this process in this request's window (one on an SSH host is open instead); a running one
+    /// goes on in the background, as when another is shown.
     pub fn hide(&self) {
-        self.put(None);
+        self.put(&current_view(), None);
     }
 
-    fn put(&self, new: Option<Open>) {
-        let mut open = self.open.lock().unwrap_or_else(|e| e.into_inner());
+    /// Window `view` closed: its open session goes on in the background while a turn runs, as when another is shown.
+    pub fn forget_view(&self, view: &str) {
+        self.put(view, None);
+    }
+
+    /// A connection started using window `view` (see [`crate::relay::serve_lines`]).
+    pub fn use_view(&self, view: &str) {
+        *self.users.lock().unwrap_or_else(|e| e.into_inner()).entry(view.to_string()).or_default() += 1;
+    }
+
+    /// A connection stopped using window `view`; how many still use it.
+    pub fn leave_view(&self, view: &str) -> usize {
+        let mut users = self.users.lock().unwrap_or_else(|e| e.into_inner());
+        let n = users.get(view).copied().unwrap_or(0).saturating_sub(1);
+        if n == 0 {
+            users.remove(view);
+        } else {
+            users.insert(view.to_string(), n);
+        }
+        n
+    }
+
+    /// How many connections use window `view`.
+    pub fn view_users(&self, view: &str) -> usize {
+        self.users.lock().unwrap_or_else(|e| e.into_inner()).get(view).copied().unwrap_or(0)
+    }
+
+    fn put(&self, view: &str, new: Option<Arc<Open>>) {
+        let mut views = self.views.lock().unwrap_or_else(|e| e.into_inner());
+        let old = views.remove(view);
+        let new_sid = new.as_ref().and_then(|n| n.session_id());
+        if let Some(n) = new {
+            views.insert(view.to_string(), n);
+        }
         let mut moved = false;
-        if let Some(old) = open.take() {
+        // A worker another window (or this one, again) still shows stays as it is.
+        if let Some(old) = old.filter(|o| !views.values().any(|v| Arc::ptr_eq(v, o))) {
             match old.session_id() {
-                Some(sid) if old.busy() && new.as_ref().is_none_or(|n| old.session_id() != n.session_id()) => {
+                Some(sid) if old.busy() && new_sid.as_deref() != Some(sid.as_str()) => {
                     self.bg.lock().unwrap_or_else(|e| e.into_inner()).insert(sid, old);
                     moved = true;
                 }
@@ -200,18 +289,26 @@ impl Pool {
                 }
             }
         }
-        *open = new;
-        drop(open);
+        drop(views);
         if moved {
             self.changed();
         }
     }
 
+    /// The worker another window shows for `session`, to show it in this request's window too.
+    pub fn shown_elsewhere(&self, session: &str) -> Option<Arc<Open>> {
+        let here = current_view();
+        let views = self.views.lock().unwrap_or_else(|e| e.into_inner());
+        views.iter().find(|(v, o)| **v != here && o.session_id().as_deref() == Some(session)).map(|(_, o)| o.clone())
+    }
+
     /// Every worker of this program, open or in the background.
     fn all_shared(&self) -> Vec<Arc<Shared>> {
         let mut all: Vec<Arc<Shared>> = Vec::new();
-        if let Some(o) = self.open.lock().unwrap_or_else(|e| e.into_inner()).as_ref() {
-            all.push(o.shared.clone());
+        for o in self.views.lock().unwrap_or_else(|e| e.into_inner()).values() {
+            if !all.iter().any(|s| Arc::ptr_eq(s, &o.shared)) {
+                all.push(o.shared.clone());
+            }
         }
         all.extend(self.bg.lock().unwrap_or_else(|e| e.into_inner()).values().map(|o| o.shared.clone()));
         all
@@ -238,17 +335,15 @@ impl Pool {
 
     /// Take `session`'s background worker out of the pool, to show it in the window. Only a worker that is running
     /// a turn is worth taking; an idle one ends.
-    pub fn take_bg(&self, session: &str) -> Option<Open> {
+    pub fn take_bg(&self, session: &str) -> Option<Arc<Open>> {
         let o = self.bg.lock().unwrap_or_else(|e| e.into_inner()).remove(session)?;
         o.busy().then_some(o)
     }
 
     /// The live worker of `session`, open or in the background: its command channel and state.
     pub fn live(&self, session: &str) -> Option<(Sender<Cmd>, Arc<Shared>)> {
-        if let Some(o) = self.open.lock().unwrap_or_else(|e| e.into_inner()).as_ref() {
-            if o.session_id().as_deref() == Some(session) {
-                return Some((o.tx.clone(), o.shared.clone()));
-            }
+        if let Some(o) = shown(&self.views.lock().unwrap_or_else(|e| e.into_inner()), session) {
+            return Some((o.tx.clone(), o.shared.clone()));
         }
         self.bg.lock().unwrap_or_else(|e| e.into_inner()).get(session).map(|o| (o.tx.clone(), o.shared.clone()))
     }
@@ -257,16 +352,16 @@ impl Pool {
     /// turn is running joins that turn. False when the session is running elsewhere (another window or the CLI).
     pub fn deliver(&self, session: &str, cmd: Cmd) -> anyhow::Result<bool> {
         // Held across the check and the send, so an idle background worker isn't let go in between.
-        let open = self.open.lock().unwrap_or_else(|e| e.into_inner());
+        let views = self.views.lock().unwrap_or_else(|e| e.into_inner());
         let mut bg = self.bg.lock().unwrap_or_else(|e| e.into_inner());
-        let live = match open.as_ref().filter(|o| o.session_id().as_deref() == Some(session)) {
+        let live = match shown(&views, session) {
             Some(o) => Some((o.tx.clone(), o.shared.clone(), true)),
             None => bg.get(session).map(|o| (o.tx.clone(), o.shared.clone(), false)),
         };
         if let Some((tx, shared, shown)) = live {
             // The window shows this session: what was sent from elsewhere shows there as the person's message.
             if let (true, Cmd::Send(text) | Cmd::Say(text)) = (shown, &cmd) {
-                (shared.emit)(UiEvent::Sent { text: text.clone() });
+                (shared.emit)(UiEvent::Sent { text: text.clone(), from: None });
             }
             if shared.busy.swap(true, Ordering::SeqCst) {
                 // A turn is running: a message joins it; a wake isn't needed, the turn takes the inbox in.
@@ -290,13 +385,13 @@ impl Pool {
         }
         // A mode picked for it in the side panel, or for a thread the one the session that started it picked.
         let picked = self.picked.lock().unwrap_or_else(|e| e.into_inner()).remove(session);
-        let mode = picked.or_else(|| self.parent_mode(&found, open.as_ref(), &bg));
+        let mode = picked.or_else(|| self.parent_mode(&found, &views, &bg));
         let o = self.start(found, mode)?;
         o.shared.busy.store(true, Ordering::SeqCst);
         o.tx.send(cmd).map_err(|_| anyhow::anyhow!("the session's worker has stopped"))?;
-        bg.insert(session.to_string(), o);
+        bg.insert(session.to_string(), Arc::new(o));
         drop(bg);
-        drop(open);
+        drop(views);
         self.changed();
         Ok(true)
     }
@@ -306,9 +401,9 @@ impl Pool {
     /// mode is on. False when the session is running elsewhere.
     #[cfg_attr(not(feature = "voice"), allow(dead_code))]
     pub fn voice(&self, session: &str, cmd: worker::VoiceCmd) -> anyhow::Result<bool> {
-        let open = self.open.lock().unwrap_or_else(|e| e.into_inner());
+        let views = self.views.lock().unwrap_or_else(|e| e.into_inner());
         let mut bg = self.bg.lock().unwrap_or_else(|e| e.into_inner());
-        let live = match open.as_ref().filter(|o| o.session_id().as_deref() == Some(session)) {
+        let live = match shown(&views, session) {
             Some(o) => Some((o.tx.clone(), o.shared.clone())),
             None => bg.get(session).map(|o| (o.tx.clone(), o.shared.clone())),
         };
@@ -330,22 +425,27 @@ impl Pool {
             return Ok(false);
         }
         let picked = self.picked.lock().unwrap_or_else(|e| e.into_inner()).remove(session);
-        let mode = picked.or_else(|| self.parent_mode(&found, open.as_ref(), &bg));
+        let mode = picked.or_else(|| self.parent_mode(&found, &views, &bg));
         let o = self.start(found, mode)?;
         o.shared.voice.store(true, Ordering::SeqCst);
         o.tx.send(Cmd::Voice(cmd)).map_err(|_| anyhow::anyhow!("the session's worker has stopped"))?;
-        bg.insert(session.to_string(), o);
+        bg.insert(session.to_string(), Arc::new(o));
         drop(bg);
-        drop(open);
+        drop(views);
         self.changed();
         Ok(true)
     }
 
     /// The permission mode the session that started thread `found` picked, while it has a worker here.
-    fn parent_mode(&self, found: &Session, open: Option<&Open>, bg: &HashMap<String, Open>) -> Option<Mode> {
+    fn parent_mode(
+        &self,
+        found: &Session,
+        views: &HashMap<String, Arc<Open>>,
+        bg: &HashMap<String, Arc<Open>>,
+    ) -> Option<Mode> {
         let parent = found.load_meta().ok()?.thread_of?;
-        let pick = |o: &Open| *o.shared.mode.lock().unwrap_or_else(|e| e.into_inner());
-        match open.filter(|o| o.session_id().as_deref() == Some(parent.as_str())) {
+        let pick = |o: &Arc<Open>| *o.shared.mode.lock().unwrap_or_else(|e| e.into_inner());
+        match shown(views, &parent) {
             Some(o) => pick(o),
             None => bg.get(&parent).and_then(pick),
         }
@@ -360,10 +460,10 @@ impl Pool {
         if let Some(m) = self.picked.lock().unwrap_or_else(|e| e.into_inner()).get(session) {
             return *m;
         }
-        let open = self.open.lock().unwrap_or_else(|e| e.into_inner());
+        let views = self.views.lock().unwrap_or_else(|e| e.into_inner());
         let bg = self.bg.lock().unwrap_or_else(|e| e.into_inner());
         Session::find_exact(&Session::root(), session)
-            .and_then(|f| self.parent_mode(&f, open.as_ref(), &bg))
+            .and_then(|f| self.parent_mode(&f, &views, &bg))
             .unwrap_or_else(|| Mode::from_u8(self.approve.load(Ordering::SeqCst)))
     }
 
@@ -374,10 +474,8 @@ impl Pool {
                 *o.shared.mode.lock().unwrap_or_else(|e| e.into_inner()) = Some(mode);
             }
         };
-        if let Some(o) = self.open.lock().unwrap_or_else(|e| e.into_inner()).as_ref() {
-            set(o);
-        }
-        self.bg.lock().unwrap_or_else(|e| e.into_inner()).values().for_each(set);
+        self.views.lock().unwrap_or_else(|e| e.into_inner()).values().for_each(|o| set(o));
+        self.bg.lock().unwrap_or_else(|e| e.into_inner()).values().for_each(|o| set(o));
     }
 
     /// Pick session `session`'s permission mode from its next tool call on: on its worker, or kept for the next one.
@@ -442,22 +540,24 @@ impl Pool {
     /// let go before whose threads are still ending. Returns them all, for the caller to wait until each has ended;
     /// an error, with nothing let go, when a turn is running in one.
     pub fn let_go(&self, session: &str) -> Result<Vec<Arc<Shared>>, String> {
-        let mut open = self.open.lock().unwrap_or_else(|e| e.into_inner());
+        let mut views = self.views.lock().unwrap_or_else(|e| e.into_inner());
         let mut bg = self.bg.lock().unwrap_or_else(|e| e.into_inner());
-        let shown = open.as_ref().filter(|o| o.session_id().as_deref() == Some(session));
-        if shown.is_some_and(Open::busy) || bg.get(session).is_some_and(Open::busy) {
+        let shown = shown(&views, session).cloned();
+        if shown.as_deref().is_some_and(Open::busy) || bg.get(session).is_some_and(|o| o.busy()) {
             return Err("a turn is still running; stop it before deleting the session".into());
         }
         let mut out: Vec<Arc<Shared>> = Vec::new();
-        let was_shown = shown.is_some();
-        for o in [if was_shown { open.take() } else { None }, bg.remove(session)].into_iter().flatten() {
+        if let Some(o) = &shown {
+            views.retain(|_, v| !Arc::ptr_eq(v, o));
+        }
+        let in_bg = bg.contains_key(session);
+        for o in [shown, bg.remove(session)].into_iter().flatten() {
             o.shared.interrupt();
             o.shared.answer(false);
             out.push(o.shared.clone());
         }
-        let in_bg = out.len() > usize::from(was_shown);
         drop(bg);
-        drop(open);
+        drop(views);
         self.picked.lock().unwrap_or_else(|e| e.into_inner()).remove(session);
         let mut list = self.closing.lock().unwrap_or_else(|e| e.into_inner());
         list.retain(|s| !s.ended.load(Ordering::SeqCst));
@@ -479,6 +579,11 @@ impl Pool {
     pub fn changed(&self) {
         (self.sink)(json!({"kind": "threads"}));
     }
+}
+
+/// The worker a window shows for `session`.
+fn shown<'a>(views: &'a HashMap<String, Arc<Open>>, session: &str) -> Option<&'a Arc<Open>> {
+    views.values().find(|o| o.session_id().as_deref() == Some(session))
 }
 
 /// How the sessions of the app start threads and wake the sessions that started them (see [`ThreadHost`]).

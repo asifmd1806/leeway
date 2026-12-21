@@ -82,3 +82,54 @@ fn a_daemon_another_build_took_over_from_ends_once_idle() {
     eventually("the old daemon to end", || !at.file().exists());
     assert!(at.lock().unwrap().is_some());
 }
+
+fn roots(c: &Client) -> String {
+    c.call("files", json!({"action": "roots"})).map(|v| v.to_string()).unwrap_or_default()
+}
+
+#[test]
+fn each_app_has_its_own_open_session() {
+    let run = home().join("run-c");
+    let at = Endpoint::at(&run, "daemon-c");
+    let started = Arc::new(AtomicU64::new(0));
+    let (a_dir, b_dir) = (home().join("work-alpha"), home().join("work-beta"));
+    std::fs::create_dir_all(&a_dir).unwrap();
+    std::fs::create_dir_all(&b_dir).unwrap();
+    let (sink, _) = collect();
+    let a = Client::new(at.clone(), launcher(&at, "c", started.clone()), sink);
+    let (sink, _) = collect();
+    let b = Client::new(at.clone(), launcher(&at, "c", started.clone()), sink);
+    a.call("new_session", json!({"workdir": a_dir.display().to_string()})).unwrap();
+    b.call("new_session", json!({"workdir": b_dir.display().to_string()})).unwrap();
+    // Opening a session in one app leaves the other's as it was.
+    assert!(roots(&a).contains("work-alpha") && !roots(&a).contains("work-beta"), "{}", roots(&a));
+    assert!(roots(&b).contains("work-beta") && !roots(&b).contains("work-alpha"), "{}", roots(&b));
+    // One app quits; the other's session stays open, and a new app starts with none.
+    drop(a);
+    assert!(roots(&b).contains("work-beta"));
+    let (sink, _) = collect();
+    let c = Client::new(at.clone(), launcher(&at, "c", started.clone()), sink);
+    assert!(c.call("files", json!({"action": "roots"})).is_err());
+    assert_eq!(started.load(Ordering::SeqCst), 1);
+}
+
+#[test]
+fn windows_carried_over_one_connection_each_have_their_own_session() {
+    use leeway_app::pool::with_view;
+    let run = home().join("run-d");
+    let at = Endpoint::at(&run, "daemon-d");
+    let (sink, _) = collect();
+    let app = Client::new(at.clone(), launcher(&at, "d", Arc::new(AtomicU64::new(0))), sink);
+    let (one, two) = (home().join("work-one"), home().join("work-two"));
+    std::fs::create_dir_all(&one).unwrap();
+    std::fs::create_dir_all(&two).unwrap();
+    // A web server, say, carrying two tabs: each request names its tab.
+    with_view("tab-1", || app.call("new_session", json!({"workdir": one.display().to_string()}))).unwrap();
+    with_view("tab-2", || app.call("new_session", json!({"workdir": two.display().to_string()}))).unwrap();
+    assert!(with_view("tab-1", || roots(&app)).contains("work-one"));
+    assert!(with_view("tab-2", || roots(&app)).contains("work-two"));
+    // A tab that closes says so; the other keeps its session.
+    app.call("view_closed", json!({"view": "tab-1"})).unwrap();
+    assert!(with_view("tab-1", || app.call("files", json!({"action": "roots"}))).is_err());
+    assert!(with_view("tab-2", || roots(&app)).contains("work-two"));
+}

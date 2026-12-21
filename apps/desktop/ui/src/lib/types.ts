@@ -977,7 +977,7 @@ export type BackendEvent =
       | { kind: "model_call"; turn: number | string }
       | { kind: "delta"; text: string; reasoning?: boolean }
       | { kind: "assistant"; text: string }
-      | { kind: "sent"; text: string }
+      | { kind: "sent"; text: string; from?: string }
       | { kind: "tool_start"; name: string; args: unknown }
       | { kind: "tool_end"; name: string; ok: boolean; output: string }
       | {

@@ -11,7 +11,10 @@
 //!   "linux", "arch": "x86_64", "daemon_id": "..."}}`. `daemon_id` comes from the host daemon ([`crate::hostd`]),
 //!   which on Linux and macOS runs the backend while `leeway relay` is only a bridge to it.
 //! * A request: `{"id": 7, "cmd": "list_sessions", "args": {...}}`. Each runs on its own thread, so a slow one never
-//!   holds up the others.
+//!   holds up the others. Each connection to a daemon is a window with its own open session; a client that carries
+//!   several windows over one connection (a web server's tabs, or the app daemon's windows reaching a host) adds
+//!   `"view": "..."` to name the window a request comes from, and `view_closed {"view": "..."}` when one goes (see
+//!   [`view_of`]).
 //! * Its answer: `{"id": 7, "ok": ...}` or `{"id": 7, "error": "..."}`, in whatever order they finish.
 //! * An event from the backend, at any time: `{"event": {...}}`.
 //!
@@ -262,7 +265,7 @@ fn alive(_pid: u32) -> bool {
 pub fn serve_with(backend: Arc<Backend>, input: Box<dyn BufRead + Send>, out: Out) {
     forget_kept_routines();
     send(&out, &hello());
-    serve_lines(backend, input, out, None);
+    serve_lines(backend, input, out, "", None);
 }
 
 /// A daemon's own handling of a request, before the backend's: `Some` answers it, `None` leaves it to the backend.
@@ -276,11 +279,48 @@ pub enum Handled {
     Later(Box<dyn FnOnce() -> Result<Value, String> + Send>),
 }
 
+/// The window a request on connection `conn` comes from: the connection itself, or the request's `view` when it names
+/// one (a client that carries several windows over one connection, such as a web server's tabs, or that keeps its
+/// windows through a dropped connection, such as an app daemon's on a host). A program with one connection names it
+/// with an empty `conn`. A client names its windows so that they can't be taken for another client's.
+pub fn view_of(conn: &str, view: Option<&str>) -> String {
+    match view.filter(|v| !v.is_empty()) {
+        Some(v) => v.to_string(),
+        None => conn.to_string(),
+    }
+}
+
+/// How long a window a client named waits, once no connection uses it, before its open session is let go (as when
+/// it closes): a connection that drops and comes back finds it as it was.
+pub const VIEW_KEPT: Duration = Duration::from_secs(600);
+
+/// No connection uses window `view` any more: let it go now when it was the connection's own, else after
+/// [`VIEW_KEPT`] unless a connection uses it again meanwhile.
+fn view_left(backend: &Arc<Backend>, view: String, now: bool) {
+    if backend.leave_view(&view) > 0 {
+        return;
+    }
+    if now {
+        backend.forget_view(&view);
+        return;
+    }
+    let b = backend.clone();
+    let _ = std::thread::Builder::new().name("leeway-view".into()).spawn(move || {
+        std::thread::sleep(VIEW_KEPT);
+        if b.view_users(&view) == 0 {
+            b.forget_view(&view);
+        }
+    });
+}
+
 /// Run each request read from `input` and write its answer to `out`, until `input` ends; returns once each request
-/// has been answered. The host daemon ([`crate::hostd`]) runs this for each app connected to it, with `hook` for the
-/// requests it answers itself.
-pub fn serve_lines(backend: Arc<Backend>, input: Box<dyn BufRead + Send>, out: Out, hook: Option<Hook>) {
+/// has been answered. The daemons ([`crate::hostd`], [`crate::daemon`]) run this for each app connected to them,
+/// named `conn`, with `hook` for the requests they answer themselves. Each request runs as one from its window (see
+/// [`view_of`] and [`crate::pool::with_view`]); `view_closed {view}` says a window the client named went. When the
+/// connection ends, so do its windows (see [`view_left`]).
+pub fn serve_lines(backend: Arc<Backend>, input: Box<dyn BufRead + Send>, out: Out, conn: &str, hook: Option<Hook>) {
     let mut running: Vec<std::thread::JoinHandle<()>> = Vec::new();
+    let mut used: Vec<String> = Vec::new();
     for line in input.lines() {
         running.retain(|h| !h.is_finished());
         let Ok(line) = line else { break };
@@ -300,8 +340,18 @@ pub fn serve_lines(backend: Arc<Backend>, input: Box<dyn BufRead + Send>, out: O
             continue;
         };
         let args = req.get("args").cloned().unwrap_or(Value::Null);
+        let view = view_of(conn, req.get("view").and_then(Value::as_str));
+        if cmd == "view_closed" {
+            backend.forget_view(&view_of(conn, args.get("view").and_then(Value::as_str)));
+            send(&out, &json!({"id": id, "ok": null}));
+            continue;
+        }
+        if !used.contains(&view) {
+            backend.use_view(&view);
+            used.push(view.clone());
+        }
         let mut own = None;
-        match hook.and_then(|h| h(&cmd, &args)) {
+        match hook.and_then(|h| crate::pool::with_view(&view, || h(&cmd, &args))) {
             Some(Handled::Now(answer)) => {
                 match answer {
                     Ok(v) => send(&out, &json!({"id": id, "ok": v})),
@@ -314,7 +364,7 @@ pub fn serve_lines(backend: Arc<Backend>, input: Box<dyn BufRead + Send>, out: O
         }
         let (b, o) = (backend.clone(), out.clone());
         let spawned = std::thread::Builder::new().name("leeway-relay".into()).spawn(move || {
-            let answer = match own {
+            let answer = crate::pool::with_view(&view, || match own {
                 Some(f) => f(),
                 None => match cmd.as_str() {
                     "ping" => Ok(json!("pong")),
@@ -325,7 +375,7 @@ pub fn serve_lines(backend: Arc<Backend>, input: Box<dyn BufRead + Send>, out: O
                     }
                     _ => b.call(&cmd, args),
                 },
-            };
+            });
             match answer {
                 Ok(v) => send(&o, &json!({"id": id, "ok": v})),
                 Err(e) => send(&o, &json!({"id": id, "error": e})),
@@ -338,6 +388,10 @@ pub fn serve_lines(backend: Arc<Backend>, input: Box<dyn BufRead + Send>, out: O
     // Answer what was asked before the input ended.
     for h in running {
         let _ = h.join();
+    }
+    for view in used {
+        let now = view == conn;
+        view_left(&backend, view, now);
     }
 }
 

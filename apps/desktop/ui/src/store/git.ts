@@ -26,6 +26,8 @@ export interface GitStatus {
   ahead: number;
   behind: number;
   files: GitEntry[];
+  // A merge, rebase, cherry-pick or revert that stopped on a conflict.
+  underway?: { kind: "merge" | "rebase" | "cherry-pick" | "revert"; what?: string };
 }
 
 interface Committed {
@@ -243,3 +245,79 @@ export function toggleLine(f: FileChange, l: DiffLine, range: boolean, all: Diff
   last = { path: f.path, line: l };
   void lineAction(f, action, pick);
 }
+
+// ---- branches and the remote -------------------------------------------------------------------------------------
+
+const err = (e: unknown) => String(e).replace(/^Error: /, "");
+
+export async function switchBranch(name: string) {
+  if (await run("Switching…", "switch", { name }, "all")) toast(`On ${name.replace(/^[^/]+\//, "")}`);
+}
+
+// Make a branch where HEAD is and check it out. Resolves to whether it was made.
+export const createBranch = (name: string) => run("Making the branch…", "create_branch", { name }, "all");
+
+export const renameBranch = (name: string, to: string) => run("Renaming…", "rename_branch", { name, to }, "all");
+
+// Delete a branch, after asking; when its commits are nowhere else, ask again before deleting them too.
+export async function deleteBranch(name: string) {
+  if (!(await ask(`Delete ${name}?`, "The branch goes; its commits stay where other branches have them.", "Delete")))
+    return;
+  if (get().busy) return;
+  set({ busy: "Deleting…" });
+  let refused = "";
+  try {
+    await call("delete_branch", { name, force: false });
+  } catch (e) {
+    refused = err(e);
+  } finally {
+    set({ busy: null });
+  }
+  if (refused && /not fully merged/.test(refused)) {
+    const ok = await ask(
+      `${name} has commits no other branch has`,
+      "Deleting it loses those commits. This can't be undone.",
+      "Delete anyway",
+    );
+    if (ok) await run("Deleting…", "delete_branch", { name, force: true }, "all");
+    return;
+  }
+  if (refused) toast(refused, 6000);
+  await startReview(useReview.getState().folder || undefined);
+  await refreshStatus();
+}
+
+export async function fetchAll() {
+  if (await run("Fetching…", "fetch", {}, "all")) toast("Fetched");
+}
+
+export type PullHow = "ff" | "rebase" | "merge";
+export async function pull(how: PullHow = "ff") {
+  if (await run("Pulling…", "pull", { how }, "all")) toast("Pulled");
+}
+
+// Merge a branch into the checked-out one, or rebase onto it. A conflict leaves it underway, and the view shows it.
+export async function mergeBranch(name: string) {
+  if (await run("Merging…", "merge", { name }, "all")) toast(`Merged ${name}`);
+}
+
+export async function rebaseOnto(name: string) {
+  if (await run("Rebasing…", "rebase", { name }, "all")) toast(`Rebased onto ${name}`);
+}
+
+export const continueUnderway = () => run("Continuing…", "continue", {}, "all");
+
+export async function abortUnderway() {
+  const u = get().status?.underway;
+  if (!u) return;
+  const ok = await ask(
+    `Stop the ${u.kind}?`,
+    `Everything goes back to how it was before the ${u.kind} started, including the conflicts you settled.`,
+    "Stop",
+  );
+  if (ok) await run("Stopping…", "abort", {}, "all");
+}
+
+// Settle conflicted files by keeping one side whole.
+export const takeSide = (paths: string[], side: "ours" | "theirs") =>
+  run("Settling…", "take_side", { paths, side }, "compare");

@@ -47,6 +47,9 @@ pub struct Status {
     pub ahead: u32,
     pub behind: u32,
     pub files: Vec<Entry>,
+    /// A merge, rebase, cherry-pick or revert that stopped on a conflict.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub underway: Option<super::Underway>,
 }
 
 /// What a commit made.
@@ -86,7 +89,9 @@ impl Repo<'_> {
     /// The branch, its upstream and every changed file with how much of it is staged.
     pub fn status(&self) -> anyhow::Result<Status> {
         let out = self.git(&["status", "--porcelain=v2", "-z", "--branch", "--untracked-files=all"])?;
-        Ok(parse_status(&out))
+        let mut st = parse_status(&out);
+        st.underway = self.underway();
+        Ok(st)
     }
 
     /// Stage these files whole: changes, new files and deletions.

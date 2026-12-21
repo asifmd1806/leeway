@@ -32,6 +32,11 @@
 //!   ([`leeway_core::git::LineStates`]).
 //! * `stage_lines`, `unstage_lines`, `discard_lines {path, old_path, adds, dels}`: the same for picked lines, added
 //!   ones by their number in the working tree and removed ones by their number in the last commit.
+//! * `switch {name}`, `create_branch {name, from}`, `rename_branch {name, to}`, `delete_branch {name, force}`:
+//!   branches ([`leeway_core::git::branches`]).
+//! * `fetch`, `pull {how}` (`ff`, `rebase` or `merge`), `merge {name}`, `rebase {name}`.
+//! * `continue`, `abort`: a merge, rebase, cherry-pick or revert that stopped on a conflict (`status` says which).
+//! * `take_side {paths, side}`: settle conflicted files with `ours` or `theirs`, and stage them.
 
 use crate::backend::{Backend, Res};
 use leeway_core::git::{self, Repo};
@@ -60,6 +65,12 @@ struct Args {
     push: bool,
     adds: Vec<u32>,
     dels: Vec<u32>,
+    name: String,
+    from: Option<String>,
+    to: String,
+    force: bool,
+    how: String,
+    side: String,
 }
 
 fn e(err: anyhow::Error) -> String {
@@ -136,6 +147,31 @@ pub fn run(backend: &Backend, action: &str, args: &Value) -> Res<Value> {
         "last_message" => repo.last_message().map(Value::String).map_err(e),
         "commit" => to(serde_json::to_value(repo.commit(&a.message, a.amend, a.push).map_err(e)?)),
         "push" => repo.push().map(|()| Value::Null).map_err(e),
+        "switch" => repo.switch(&a.name).map(|()| Value::Null).map_err(e),
+        "create_branch" => repo.create_branch(&a.name, a.from.as_deref()).map(|()| Value::Null).map_err(e),
+        "rename_branch" => repo.rename_branch(&a.name, &a.to).map(|()| Value::Null).map_err(e),
+        "delete_branch" => repo.delete_branch(&a.name, a.force).map(|()| Value::Null).map_err(e),
+        "fetch" => repo.fetch().map(|()| Value::Null).map_err(e),
+        "pull" => {
+            let how = match a.how.as_str() {
+                "rebase" => git::Pull::Rebase,
+                "merge" => git::Pull::Merge,
+                _ => git::Pull::FastForward,
+            };
+            repo.pull(how).map(|()| Value::Null).map_err(e)
+        }
+        "merge" => repo.merge(&a.name).map(|()| Value::Null).map_err(e),
+        "rebase" => repo.rebase(&a.name).map(|()| Value::Null).map_err(e),
+        "continue" => repo.continue_underway().map(|()| Value::Null).map_err(e),
+        "abort" => repo.abort_underway().map(|()| Value::Null).map_err(e),
+        "take_side" => {
+            let side = match a.side.as_str() {
+                "ours" => git::branches::Side::Ours,
+                "theirs" => git::branches::Side::Theirs,
+                other => return Err(format!("no side {other:?}")),
+            };
+            repo.take_side(&a.paths, side).map(|()| Value::Null).map_err(e)
+        }
         "line_states" => to(serde_json::to_value(repo.line_states(&a.path, a.old_path.as_deref()).map_err(e)?)),
         "stage_lines" | "unstage_lines" | "discard_lines" => {
             let picked = git::lines::Picked { adds: a.adds.clone(), dels: a.dels.clone() };

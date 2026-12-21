@@ -83,6 +83,7 @@ import {
   type Staged,
 } from "@/store/git";
 import type { DiffLine, Hunk } from "@/store/compare";
+import { UnderwayBar } from "./Branches";
 import { CommitBox, StageBox, StageMenu, toggleStaged } from "./Commit";
 import type { ReviewContext } from "./addons";
 import { useReviewAddons } from "./addons";
@@ -603,6 +604,7 @@ export function ChangesView() {
           }}
         />
       )}
+      {working && <UnderwayBar />}
       {s.compared?.note && (
         <p className="m-0 shrink-0 border-b border-border px-3 py-1.5 text-[12px] text-text-3">{s.compared.note}</p>
       )}
@@ -859,6 +861,7 @@ function FileRow({
 }) {
   const name = baseName(f.path);
   const dir = dirName(f.path);
+  const conflicted = useGit((g) => !!staged && !!g.status?.files.find((e) => e.path === f.path)?.conflicted);
   const pad = 8 + depth * 12 + (flat ? 0 : 4);
   const body = (
     <>
@@ -874,6 +877,7 @@ function FileRow({
         >
           {name}
         </span>
+        {conflicted && <span className="shrink-0 text-[11px] font-semibold text-text-2">conflict</span>}
         {flat && dir && (
           <span className="tail-cut min-w-0 text-[11px] text-text-3">
             <bdi>{dir}</bdi>

@@ -19,9 +19,11 @@
 use serde::Serialize;
 use std::process::{Command, Output, Stdio};
 
+pub mod branches;
 pub mod lines;
 pub mod work;
 
+pub use branches::{Pull, Underway};
 pub use lines::LineStates;
 pub use work::{Committed, Entry, Staged, Status};
 

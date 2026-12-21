@@ -66,6 +66,17 @@ export const CAN_OPEN_FOLDERS = !WEB;
 // browser's sign-in cookie only works from Leeway's own page.
 const REQUEST_HEADER = { "X-Leeway-Request": "1" };
 
+// This tab's name for itself: each tab is a window of its own, with its own open chat, kept through a reload.
+function tabView(): string {
+  if (typeof sessionStorage === "undefined") return "";
+  let v = sessionStorage.getItem("leeway-view");
+  if (!v) {
+    v = Array.from(crypto.getRandomValues(new Uint8Array(8)), (b) => b.toString(16).padStart(2, "0")).join("");
+    sessionStorage.setItem("leeway-view", v);
+  }
+  return v;
+}
+
 // Whether this browser is signed in to `leeway serve`. An address with the key after #token= (what `leeway serve`
 // prints) signs it in first, and the key is taken out of the address bar.
 export async function webSignedIn(): Promise<boolean> {
@@ -115,7 +126,11 @@ export function onUnauthorized(fn: () => void) {
 }
 
 function webTransport() {
-  const headers = { "Content-Type": "application/json", ...REQUEST_HEADER };
+  const headers = { "Content-Type": "application/json", "X-Leeway-View": tabView(), ...REQUEST_HEADER };
+  // A tab that closes lets its window go, so its chat isn't kept open for nobody.
+  addEventListener("pagehide", (e) => {
+    if (!e.persisted) void fetch("/api/view_closed", { method: "POST", headers, body: "{}", keepalive: true });
+  });
   return {
     async invoke<T>(cmd: string, args?: Args): Promise<T> {
       if (cmd === "pick_folder") {
@@ -206,10 +221,10 @@ export function listen(cb: (ev: BackendEvent) => void): Promise<void> {
 
 // The address of one of a session's artifacts, for an image, a player or a frame. The desktop app serves them through
 // its own `leeway-media` scheme (Windows' webview spells it as an http host); the web app's server serves them under
-// /media/, to the signed-in browser's cookie.
+// /media/, to the signed-in browser's cookie, for this tab's window.
 export function mediaUrl(session: string, id: string): string {
   const path = `${encodeURIComponent(session)}/${encodeURIComponent(id)}`;
-  if (WEB) return `/media/${path}`;
+  if (WEB) return `/media/${path}?view=${tabView()}`;
   return IS_WINDOWS ? `http://leeway-media.localhost/${path}` : `leeway-media://localhost/${path}`;
 }
 
@@ -223,6 +238,6 @@ export function projectMediaUrl(project: string, path: string, v?: string): stri
 
 export function fileMediaUrl(root: number | string, path: string, v?: string): string {
   const tail = `file/${root}/${encodeURIComponent(path)}${v ? `?v=${encodeURIComponent(v)}` : ""}`;
-  if (WEB) return `/media/${tail}`;
+  if (WEB) return `/media/${tail}${v ? "&" : "?"}view=${tabView()}`;
   return IS_WINDOWS ? `http://leeway-media.localhost/${tail}` : `leeway-media://localhost/${tail}`;
 }

@@ -100,6 +100,22 @@ export function resize(id: number, cols: number, rows: number) {
   );
 }
 
+// ---- folders -------------------------------------------------------------------------------------------------------
+
+// The folder each terminal's shell last said it is in (OSC 7), for a new terminal to open in.
+const folders = new Map<number, string>();
+
+export function setFolder(id: number, folder: string) {
+  folders.set(id, folder);
+}
+
+/** Where a new terminal for `project` opens: the folder the terminal in front is in, when it is the same project's. */
+export function folderForNew(project: string | null, s: TermState = useTerm.getState()): string | null {
+  const front = s.list.find((t) => t.id === s.active);
+  if (!front || front.exited !== undefined || (front.project ?? null) !== (project || null)) return null;
+  return folders.get(front.id) ?? null;
+}
+
 // ---- opening and closing -------------------------------------------------------------------------------------------
 
 /** The terminals the backend already has, after a reload. */
@@ -125,6 +141,7 @@ export async function openTerminal(project?: string | null, size?: { cols: numbe
     const look = currentLook();
     const t = await invoke<TerminalInfo>("terminal_open", {
       project: project || null,
+      folder: folderForNew(project ?? null),
       cols: size?.cols ?? 100,
       rows: size?.rows ?? 24,
       scrollback: look.terminal_scrollback,
@@ -140,6 +157,7 @@ export async function openTerminal(project?: string | null, size?: { cols: numbe
 
 export async function closeTerminal(id: number) {
   await invoke("terminal_close", { id }).catch(() => {});
+  folders.delete(id);
   set((s) => {
     const i = s.list.findIndex((t) => t.id === id);
     const list = s.list.filter((t) => t.id !== id);

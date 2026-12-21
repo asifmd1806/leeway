@@ -215,3 +215,18 @@ export class Charset {
     return this.decoder ? this.decoder.decode(bytes, { stream: true }) : bytes;
   }
 }
+
+/**
+ * The folder in a shell's OSC 7 report (`file://host/path`, the path percent-encoded), or null when it isn't one. The
+ * path is on the computer the shell runs on, whatever host it names.
+ */
+export function folderOf(report: string): string | null {
+  const m = /^file:\/\/[^/]*(\/.*)$/i.exec(report.trim());
+  if (!m) return null;
+  try {
+    const path = decodeURIComponent(m[1]);
+    return path.includes("\0") ? null : path;
+  } catch {
+    return null;
+  }
+}

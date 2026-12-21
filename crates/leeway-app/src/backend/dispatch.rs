@@ -238,6 +238,8 @@ impl Backend {
         struct TermOpen {
             #[serde(default)]
             project: Option<String>,
+            #[serde(default)]
+            folder: Option<String>,
             #[serde(default = "cols80")]
             cols: u16,
             #[serde(default = "rows24")]
@@ -800,7 +802,14 @@ impl Backend {
             "mcp_retry" => out(self.mcp_retry(&arg::<Server>(&args)?.server)?),
             "terminal_open" => {
                 let a: TermOpen = arg(&args)?;
-                out(self.terminal_open(a.project.as_deref(), a.cols, a.rows, a.scrollback, a.charset.as_deref())?)
+                out(self.terminal_open(
+                    a.project.as_deref(),
+                    a.folder.as_deref(),
+                    a.cols,
+                    a.rows,
+                    a.scrollback,
+                    a.charset.as_deref(),
+                )?)
             }
             "terminal_write" => {
                 let a: TermWrite = arg(&args)?;

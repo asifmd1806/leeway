@@ -476,6 +476,15 @@ anywhere in the session, with a first shell when there is none, and pressed on a
 - **Looks:** like the computer's own terminal app, on the window's light or dark background. The colors your shell
   and its programs pick are drawn as picked; only Increase contrast adjusts the ones that would be hard to read. See
   [Appearance](#appearance) for the Terminal settings.
+- **Links:** addresses a program prints, and the links it marks as links (OSC 8), open with Cmd+click on a Mac and
+  Ctrl+click elsewhere, in Leeway's browser when the project's browser is on, else in your own browser.
+- **Find:** Cmd+F on a Mac, Ctrl+Shift+F elsewhere, searches the screen and its scrollback. Enter finds the next match
+  up, Shift+Enter the next one down, Escape closes it.
+- **Copying from programs:** a program can copy to the clipboard the way vim, tmux and programs over SSH do (OSC 52).
+  Programs can't read the clipboard.
+- **Pictures:** pictures programs print as sixel or iTerm's inline images show in the terminal.
+- **New terminals:** + > New terminal opens in the folder the terminal in front is in, when its shell says where it is
+  (OSC 7; zsh with oh-my-zsh, fish and macOS's shells do); otherwise in the project's folder.
 - **Prompts and icons:** box lines, blocks and Powerline separators are drawn to fill their cells, emoji take two
   cells, and the Nerd Font icons that prompt themes print (oh-my-zsh, powerlevel10k, starship) come from the bundled
   Symbols Nerd Font when the terminal's font lacks them, so these prompts need no font installed. A Nerd Font picked

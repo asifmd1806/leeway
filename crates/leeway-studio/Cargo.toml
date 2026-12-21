@@ -30,11 +30,9 @@ cutlass-render = { path = "../../vendor/cutlass/crates/render" }
 cutlass-renderer-software = { path = "../../vendor/cutlass/crates/renderer-software" }
 cutlass-session = { path = "../../vendor/cutlass/crates/session" }
 cutlass-settings = { path = "../../vendor/cutlass/crates/settings" }
-cutlass-speech = { path = "../../vendor/cutlass/crates/speech" }
 cutlass-store = { path = "../../vendor/cutlass/crates/store" }
 cutlass-transcription = { path = "../../vendor/cutlass/crates/transcription" }
 cutlass-vision = { path = "../../vendor/cutlass/crates/vision" }
-cutlass-voice = { path = "../../vendor/cutlass/crates/voice" }
 
 # Every codec and container, so Studio reads and writes every format Cutlass does.
 cutlass-aac = { path = "../../vendor/cutlass/crates/codecs/aac" }

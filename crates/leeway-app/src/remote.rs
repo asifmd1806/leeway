@@ -22,7 +22,7 @@ use serde::Serialize;
 use serde_json::{json, Value};
 use std::collections::{BTreeMap, HashMap};
 use std::io::{BufRead, BufReader, Read, Write};
-use std::process::{Child, ChildStdin, Command, Stdio};
+use std::process::{Child, Command, Stdio};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::mpsc;
 use std::sync::{Arc, Condvar, Mutex, Weak};
@@ -90,10 +90,14 @@ pub struct HostStatus {
 
 type Pending = Arc<Mutex<HashMap<u64, mpsc::Sender<Result<Value, String>>>>>;
 
-/// A running relay on another computer, spoken to over its `ssh` connection.
+/// A running relay on another computer, spoken to over its `ssh` connection, or a daemon on this computer spoken to
+/// over its socket ([`Relay::over`]).
 pub struct Relay {
-    child: Mutex<Child>,
-    stdin: Mutex<ChildStdin>,
+    /// The `ssh` program, for a relay on another computer.
+    child: Mutex<Option<Child>>,
+    stdin: Mutex<Box<dyn Write + Send>>,
+    /// Ends a connection that has no `ssh` program to end.
+    close: Option<Box<dyn Fn() + Send + Sync>>,
     pending: Pending,
     next: AtomicU64,
     alive: Arc<AtomicBool>,
@@ -109,6 +113,70 @@ pub struct Relay {
 }
 
 static SERIALS: AtomicU64 = AtomicU64::new(1);
+
+/// The thread that reads a relay's lines: its hello, answers to the requests waiting in `pending`, and events.
+struct Reader {
+    pending: Pending,
+    alive: Arc<AtomicBool>,
+    done: mpsc::Receiver<()>,
+}
+
+impl Reader {
+    fn start(
+        input: Box<dyn Read + Send>,
+        on_event: impl Fn(Value) + Send + 'static,
+        seen: Arc<AtomicU64>,
+    ) -> Result<(Reader, mpsc::Receiver<Value>), String> {
+        let pending: Pending = Arc::new(Mutex::new(HashMap::new()));
+        let alive = Arc::new(AtomicBool::new(true));
+        let (hello_tx, hello_rx) = mpsc::channel::<Value>();
+        let (done_tx, done_rx) = mpsc::channel::<()>();
+        {
+            let (pending, alive) = (pending.clone(), alive.clone());
+            std::thread::Builder::new()
+                .name("leeway-relay-client".into())
+                .spawn(move || {
+                    let mut hello_tx = Some(hello_tx);
+                    for line in BufReader::new(input).lines().map_while(Result::ok) {
+                        let Ok(msg) = serde_json::from_str::<Value>(&line) else {
+                            continue;
+                        };
+                        if let Some(h) = msg.get("hello") {
+                            if let Some(tx) = hello_tx.take() {
+                                let _ = tx.send(h.clone());
+                            }
+                        } else if let Some(ev) = msg.get("event") {
+                            if let Some(q) = msg.get("seq").and_then(Value::as_u64) {
+                                if q <= seen.load(Ordering::SeqCst) {
+                                    continue;
+                                }
+                                seen.store(q, Ordering::SeqCst);
+                            }
+                            on_event(ev.clone());
+                        } else if let Some(id) = msg.get("id").and_then(Value::as_u64) {
+                            let tx = pending.lock().ok().and_then(|mut p| p.remove(&id));
+                            if let Some(tx) = tx {
+                                let answer = match msg.get("error") {
+                                    Some(e) => Err(e.as_str().map(str::to_string).unwrap_or_else(|| e.to_string())),
+                                    None => Ok(msg.get("ok").cloned().unwrap_or(Value::Null)),
+                                };
+                                let _ = tx.send(answer);
+                            }
+                        }
+                    }
+                    alive.store(false, Ordering::SeqCst);
+                    if let Ok(mut p) = pending.lock() {
+                        for (_, tx) in p.drain() {
+                            let _ = tx.send(Err("the connection to the host closed".into()));
+                        }
+                    }
+                    let _ = done_tx.send(());
+                })
+                .map_err(|e| e.to_string())?;
+        }
+        Ok((Reader { pending, alive, done: done_rx }, hello_rx))
+    }
+}
 
 /// How long a relay may take to say hello: a backend starting on a slow computer.
 pub const HELLO_TIMEOUT: Duration = Duration::from_secs(60);
@@ -156,53 +224,7 @@ impl Relay {
                 }
             });
         }
-        let pending: Pending = Arc::new(Mutex::new(HashMap::new()));
-        let alive = Arc::new(AtomicBool::new(true));
-        let (hello_tx, hello_rx) = mpsc::channel::<Value>();
-        let (done_tx, done_rx) = mpsc::channel::<()>();
-        {
-            let (pending, alive) = (pending.clone(), alive.clone());
-            std::thread::Builder::new()
-                .name("leeway-relay-client".into())
-                .spawn(move || {
-                    let mut hello_tx = Some(hello_tx);
-                    for line in BufReader::new(stdout).lines().map_while(Result::ok) {
-                        let Ok(msg) = serde_json::from_str::<Value>(&line) else {
-                            continue;
-                        };
-                        if let Some(h) = msg.get("hello") {
-                            if let Some(tx) = hello_tx.take() {
-                                let _ = tx.send(h.clone());
-                            }
-                        } else if let Some(ev) = msg.get("event") {
-                            if let Some(q) = msg.get("seq").and_then(Value::as_u64) {
-                                if q <= seen.load(Ordering::SeqCst) {
-                                    continue;
-                                }
-                                seen.store(q, Ordering::SeqCst);
-                            }
-                            on_event(ev.clone());
-                        } else if let Some(id) = msg.get("id").and_then(Value::as_u64) {
-                            let tx = pending.lock().ok().and_then(|mut p| p.remove(&id));
-                            if let Some(tx) = tx {
-                                let answer = match msg.get("error") {
-                                    Some(e) => Err(e.as_str().map(str::to_string).unwrap_or_else(|| e.to_string())),
-                                    None => Ok(msg.get("ok").cloned().unwrap_or(Value::Null)),
-                                };
-                                let _ = tx.send(answer);
-                            }
-                        }
-                    }
-                    alive.store(false, Ordering::SeqCst);
-                    if let Ok(mut p) = pending.lock() {
-                        for (_, tx) in p.drain() {
-                            let _ = tx.send(Err("the connection to the host closed".into()));
-                        }
-                    }
-                    let _ = done_tx.send(());
-                })
-                .map_err(|e| (None, e.to_string()))?;
-        }
+        let (reader, hello_rx) = Reader::start(Box::new(stdout), on_event, seen).map_err(|e| (None, e))?;
         let hello = match hello_rx.recv_timeout(timeout) {
             Ok(h) => h,
             Err(e) => {
@@ -228,18 +250,50 @@ impl Relay {
                 ));
             }
         };
-        Ok(Relay {
+        Ok(Relay::made(reader, hello, Box::new(stdin), Some(child), None, stderr))
+    }
+
+    /// A daemon on this computer, spoken to over a connection already made: `input` is what it sends, `output` where
+    /// requests go, and `close` ends the connection. Waits up to `timeout` for its hello.
+    pub fn over(
+        input: Box<dyn Read + Send>,
+        output: Box<dyn Write + Send>,
+        close: Box<dyn Fn() + Send + Sync>,
+        on_event: impl Fn(Value) + Send + 'static,
+        timeout: Duration,
+        seen: Arc<AtomicU64>,
+    ) -> Result<Relay, String> {
+        let (reader, hello_rx) = Reader::start(input, on_event, seen)?;
+        match hello_rx.recv_timeout(timeout) {
+            Ok(hello) => Ok(Relay::made(reader, hello, output, None, Some(close), Arc::default())),
+            Err(_) => {
+                close();
+                Err("the daemon didn't say hello".into())
+            }
+        }
+    }
+
+    fn made(
+        reader: Reader,
+        hello: Value,
+        stdin: Box<dyn Write + Send>,
+        child: Option<Child>,
+        close: Option<Box<dyn Fn() + Send + Sync>>,
+        stderr: Arc<Mutex<Vec<String>>>,
+    ) -> Relay {
+        Relay {
             child: Mutex::new(child),
             stdin: Mutex::new(stdin),
-            pending,
+            close,
+            pending: reader.pending,
             next: AtomicU64::new(1),
-            alive,
-            done: Mutex::new(done_rx),
+            alive: reader.alive,
+            done: Mutex::new(reader.done),
             stderr,
             daemon: hello.get("daemon_id").and_then(Value::as_str).map(str::to_string),
             hello,
             serial: SERIALS.fetch_add(1, Ordering::Relaxed),
-        })
+        }
     }
 
     /// Which backend on the host this connection reaches: its daemon, which outlives connections, or else this relay.
@@ -290,14 +344,20 @@ impl Relay {
     /// End the connection.
     pub fn stop(&self) {
         if let Ok(mut c) = self.child.lock() {
-            let _ = c.kill();
-            let _ = c.wait();
+            if let Some(c) = c.as_mut() {
+                let _ = c.kill();
+                let _ = c.wait();
+            }
+        }
+        if let Some(close) = &self.close {
+            close();
         }
     }
 
     /// How the connection ended: `ssh`'s exit code (255: the connection failed) and its last lines.
     pub fn ending(&self) -> (Option<i32>, String) {
-        let code = self.child.lock().ok().and_then(|mut c| c.wait().ok()).and_then(|s| s.code());
+        let code =
+            self.child.lock().ok().and_then(|mut c| c.as_mut().and_then(|c| c.wait().ok())).and_then(|s| s.code());
         (code, tail(&self.stderr))
     }
 }

@@ -6,7 +6,10 @@ speak Chat Completions ([below](#services-that-speak-chat-completions)), you can
 ([Your own providers](#your-own-providers)), and a [plugin](extending.md#provider) can add more.
 `leeway providers` lists them all, and `leeway models PROVIDER` shows a provider's models with their context size,
 prices and abilities ([Model lists](#model-lists)). The desktop and web apps show the same under Settings >
-Providers.
+Providers, where each provider is tagged with what its models make (Chat, Speech to text, Video to text, Speech,
+Images, Video, Sound) and with Local, for one at an address on your computer or your network, or Hosted. The chips
+above the list show only the providers with one tag. **Add model** on a provider's page asks what the model does,
+then its ID, a name, and its context size and prices for chat or its price for a media model.
 
 | `provider` | API | Signs in with | Default model |
 |------------|-----|---------------|---------------|
@@ -297,6 +300,10 @@ what it takes in (`input`: `text`, `image`, `audio`, `video`) and what it makes 
 them in Settings > Studio (see [the studio workbench](workbenches.md#the-studio-workbench)). A provider's chat and
 media models are one list, in the same `models` entries and the same cached list, and Settings > Providers shows
 what each model does beside it.
+
+Leeway runs no models of its own. To use a model on your own computer, run it in a server that speaks one of these
+APIs, such as one that answers OpenAI's `/audio/transcriptions` and `/audio/speech`, and add it as a custom endpoint
+with its models: it is tagged Local, and Studio offers its models like any other provider's.
 
 These services make media only, so they have no chat models and the model picker leaves them out:
 

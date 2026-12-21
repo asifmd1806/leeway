@@ -766,6 +766,14 @@ fn base_registry(extra: Vec<String>) -> leeway_app::BaseRegistry {
     })
 }
 
+/// The plugins the app's Settings lists.
+fn plugin_infos() -> Vec<leeway_app::PluginInfo> {
+    catalog()
+        .iter()
+        .map(|p| leeway_app::PluginInfo { name: p.name().into(), description: p.description().into() })
+        .collect()
+}
+
 /// `leeway serve`'s port when none is given.
 const SERVE_PORT: u16 = 4870;
 
@@ -778,7 +786,7 @@ struct ServeOptions {
     new_key: bool,
 }
 
-fn serve(opts: &ServeOptions, extra: Vec<String>) -> anyhow::Result<i32> {
+fn serve(opts: &ServeOptions) -> anyhow::Result<i32> {
     use leeway_app::web::access;
     let interfaces = access::interfaces();
     let mut ips = Vec::new();
@@ -801,14 +809,11 @@ fn serve(opts: &ServeOptions, extra: Vec<String>) -> anyhow::Result<i32> {
         leeway_app::web::devices::remove(&home, None).map_err(|e| anyhow::anyhow!(e))?;
         println!("Made a new key and signed out every browser.");
     }
-    let registry = base_registry(extra);
-    let plugins: Vec<leeway_app::PluginInfo> = catalog()
-        .iter()
-        .map(|p| leeway_app::PluginInfo { name: p.name().into(), description: p.description().into() })
-        .collect();
     let where_ = ips.iter().map(|ip| ip.to_string()).collect::<Vec<_>>().join(", ");
+    // The sessions run in Leeway's daemon, the desktop app's when it runs (see leeway_app::web::engine), so they are
+    // the desktop app's too and keep running when this stops.
     let bind = |port: u16| {
-        leeway_app::web::Server::bind_on(&ips, port, &names, token.clone(), registry.clone(), plugins.clone())
+        leeway_app::web::Server::bind_daemon(&ips, port, &names, token.clone())
             .map_err(|e| anyhow::anyhow!("could not listen on {where_} port {port}: {e}"))
     };
     let server = match opts.port {
@@ -944,6 +949,10 @@ fn main() {
     // Inside a sandboxed command's own network, this program carries its connections to the proxy (see leeway-sandbox).
     leeway_core::sandbox::sb::net::relay_if_asked();
     leeway_app::secrets::askpass_if_asked();
+    // Started by `leeway serve` as Leeway's daemon, when the desktop app's isn't running, or as the daemon's terminal
+    // keeper (see leeway_app::daemon, leeway_app::keeper): serve and exit.
+    leeway_app::keeper::run_if_asked();
+    leeway_app::daemon::run_if_asked(|| (base_registry(Vec::new()), plugin_infos()));
     let cli = Cli::parse();
     if cli.debug_hooks {
         // Read where the hooks run (the agent and the session's log), here and in any process this one starts.
@@ -1244,7 +1253,7 @@ fn run(cli: Cli) -> anyhow::Result<i32> {
                 allow_host: allow_host.clone(),
                 new_key: *new_key,
             };
-            return serve(&opts, cli.plugins.clone());
+            return serve(&opts);
         }
         Some(Cmd::Relay) => return relay(cli.plugins.clone()),
         Some(Cmd::Hostd) => return hostd(cli.plugins.clone()),

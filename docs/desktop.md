@@ -591,6 +591,11 @@ The web app is the same window, served by the `leeway` binary, so it needs no we
 without WebKitGTK, over SSH with a forwarded port, or to keep a session open in a browser tab. It shares settings,
 saved keys and sessions with the desktop app.
 
+Its sessions run in Leeway's daemon: the desktop app's when that runs, so a chat open in the app and in a browser is
+one chat, live in both, and it keeps running when `leeway serve` stops. When the desktop app's daemon isn't running,
+`leeway serve` starts one; once the desktop app opens (or is updated), the web app moves to the app's daemon. Each
+browser tab is a window of its own, with its own open chat, kept through a reload.
+
 It runs on port 4870 unless you give `--port`. The browser keeps the web app's own choices (its look, panel widths,
 unsent messages) per address, so a fixed port keeps them between runs. When 4870 is taken, it says so and runs on
 another port, where those choices start fresh; `--port 0` asks for any free port.
@@ -822,7 +827,7 @@ read them. A key already set in the environment works too, and the Settings pane
 | `crates/leeway-app/src/history.rs` | Turns a saved transcript into chat entries when a session is resumed, and finds where to fork at a reply |
 | `crates/leeway-app/src/bookmarks.rs` | `bookmarks.json`: saved replies |
 | `crates/leeway-app/src/settings.rs` | `desktop.json` and `desktop-keys.json` |
-| `crates/leeway-app/src/web/` | The web server behind `leeway serve`, and in `access.rs` the addresses it may listen on, the names it answers to and its key, and in `devices.rs` the signed-in browsers |
+| `crates/leeway-app/src/web/` | The web server behind `leeway serve`, and in `access.rs` the addresses it may listen on, the names it answers to and its key, in `devices.rs` the signed-in browsers, and in `engine.rs` its link to the daemon |
 | `crates/leeway-app/src/daemon.rs` | Leeway's daemon, which runs the desktop app's backend in a process of its own, and the app's connection to it |
 | `crates/leeway-app/src/hub.rs` | The apps connected to a daemon, and the events kept for an app that connects again |
 | `crates/leeway-app/src/endpoint.rs` | The socket (on Windows, the local port and token) a daemon takes connections on |

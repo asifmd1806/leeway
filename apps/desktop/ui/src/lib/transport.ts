@@ -134,10 +134,24 @@ function webTransport() {
   };
 }
 
+// The desktop app's own commands: the rest go to Leeway's daemon, which runs the backend, through `call`.
+const DESKTOP = new Set([
+  "notify",
+  "open_link",
+  "pick_folder",
+  "browser_choose_files",
+  "talk_setup",
+  "talk_shortcut",
+  "talk_start",
+  "island_fit",
+  "island_hide",
+]);
+
 function tauriTransport(t: TauriGlobal) {
   return {
     invoke<T>(cmd: string, args?: Args): Promise<T> {
-      return t.core.invoke<T>(cmd, args);
+      if (DESKTOP.has(cmd)) return t.core.invoke<T>(cmd, args);
+      return t.core.invoke<T>("call", { cmd, args: args ?? {} });
     },
     async listen(cb: (ev: BackendEvent) => void) {
       await t.event.listen("leeway://event", (e) => cb(e.payload as BackendEvent));
@@ -159,12 +173,17 @@ export function listen(cb: (ev: BackendEvent) => void): Promise<void> {
 // its own `leeway-media` scheme (Windows' webview spells it as an http host); the web app's server serves them under
 // /media/, which an image or a player can't send a header to, so the key goes in a cookie only those addresses get.
 let mediaCookie = false;
+function setMediaCookie() {
+  // Over HTTPS (behind `tailscale serve` or a Cloudflare tunnel) the browser sends it over HTTPS only.
+  const secure = location.protocol === "https:" ? "; Secure" : "";
+  document.cookie = `leeway_media=${webToken()}; path=/media; SameSite=Strict${secure}`;
+  mediaCookie = true;
+}
 export function mediaUrl(session: string, id: string): string {
   const path = `${encodeURIComponent(session)}/${encodeURIComponent(id)}`;
   if (WEB) {
     if (!mediaCookie) {
-      document.cookie = `leeway_media=${webToken()}; path=/media; SameSite=Strict`;
-      mediaCookie = true;
+      setMediaCookie();
     }
     return `/media/${path}`;
   }
@@ -183,8 +202,7 @@ export function fileMediaUrl(root: number | string, path: string, v?: string): s
   const tail = `file/${root}/${encodeURIComponent(path)}${v ? `?v=${encodeURIComponent(v)}` : ""}`;
   if (WEB) {
     if (!mediaCookie) {
-      document.cookie = `leeway_media=${webToken()}; path=/media; SameSite=Strict`;
-      mediaCookie = true;
+      setMediaCookie();
     }
     return `/media/${tail}`;
   }

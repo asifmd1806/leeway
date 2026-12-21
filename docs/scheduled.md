@@ -24,14 +24,16 @@ its chat, and reports there.
 
 ## What runs them
 
-Schedules run while something that runs them is open: the desktop app, `leeway serve`, or `leeway scheduler run`.
-They share the file, so only one of them starts a given run. To have schedules run when the app is closed,
-`leeway scheduler install` sets up `leeway scheduler run` to start when you log in (a systemd user service on Linux,
-a launch agent on macOS, a logon task on Windows); `leeway scheduler uninstall` takes it away again.
+Schedules run while something that runs them is running: Leeway's daemon (which the desktop app starts, and which
+keeps running after you quit the app, see [Quitting the app](desktop.md#quitting-the-app)), `leeway serve`, or
+`leeway scheduler run`. They share the file, so only one of them starts a given run. To have schedules run after a
+restart before you open the app, `leeway scheduler install` sets up `leeway scheduler run` to start when you log in (a
+systemd user service on Linux, a launch agent on macOS, a logon task on Windows); `leeway scheduler uninstall` takes it
+away again.
 
 Times are not made up later. When nothing was running schedules at a run's time, that time is skipped and shows in
-the runs as missed; a run up to 10 minutes late still counts as on time. So keep Leeway open, or install the
-scheduler, for runs you rely on.
+the runs as missed; a run up to 10 minutes late still counts as on time. After a restart, nothing runs them until you
+open the app, so install the scheduler for runs you rely on.
 
 A schedule in a project on an [SSH host](hosts.md) runs there, started from this computer: both have to be on at
 its time, and a run due while the host isn't connected shows as missed. Once started, a run keeps going there if the

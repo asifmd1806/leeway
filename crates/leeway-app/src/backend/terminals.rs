@@ -12,7 +12,7 @@ impl Backend {
             let p = store.find(id).map_err(err)?;
             return Ok((p.workdir.place(), p.name.clone(), Some(p.id.clone())));
         }
-        if let Some(open) = self.pool.open.lock().map_err(err)?.as_ref() {
+        if let Some(open) = self.pool.open().as_ref() {
             let place = HostPlace::local(&open.workdir);
             let title = place.name();
             return Ok((place, title, None));
@@ -67,7 +67,7 @@ impl Backend {
     }
 
     /// Run the window's terminals on this computer in the terminal keeper (see [`crate::keeper`]), so they keep
-    /// running when the app quits and come back when it opens again. The desktop app does this once, at start.
+    /// running when the app quits and come back when it opens again. The desktop app's daemon does this once, at start.
     pub fn keep_terminals(&self) {
         let _ = self.keeper.set(crate::keeper::Keeper::standard(self.sink.clone()));
     }

@@ -35,9 +35,12 @@ pub enum UiEvent {
         text: String,
     },
     /// The person's message, sent into the open session from somewhere other than its message box (the voice
-    /// panel, a side panel): the window shows it as theirs.
+    /// panel, a side panel, another window): the window shows it as theirs. `from` is the window it was typed in,
+    /// whose own message box already shows it (see [`crate::pool::with_view`]).
     Sent {
         text: String,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        from: Option<String>,
     },
     ToolStart {
         name: String,
@@ -823,7 +826,7 @@ fn voice(agent: Option<&mut Agent>, shared: &Shared, cmd: VoiceCmd) {
             match a.record_heard(&text) {
                 Ok(()) => {
                     if show {
-                        emit(UiEvent::Sent { text: text.trim().to_string() });
+                        emit(UiEvent::Sent { text: text.trim().to_string(), from: None });
                     }
                     if first {
                         emit(UiEvent::Session {

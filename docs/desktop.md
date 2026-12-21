@@ -488,7 +488,9 @@ anywhere in the session, with a first shell when there is none, and pressed on a
   on this computer, and 16 more on each SSH host.
 - **Room:** drag the panel's left edge to make it wider. Terminals keep running while another tab shows, the panel
   is closed, or you switch sessions or pages. In the web app, a reloaded page finds its terminals again, with their
-  recent output (room for the scrollback lines set in Settings > Appearance > Terminal, 1 to 16 MB).
+  recent output (room for the scrollback lines set in Settings > Appearance > Terminal, 1 to 16 MB). A terminal that
+  has printed more than that comes back as its screen and up to 2,000 lines above it, so a full-screen program such as
+  vim or htop shows as it is, with the keys and mouse it asked for.
 - **Quitting:** in the desktop app, terminals on this computer keep running when you quit (see
   [Quitting the app](#quitting-the-app)), and open again with their recent output when you reopen the app. They end
   when you close their tab, their shell exits, or you log out or restart the computer.

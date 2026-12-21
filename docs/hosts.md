@@ -258,7 +258,11 @@ process.
   every event after `last_seq` is still kept, those come first and the answer says `replayed: true`; otherwise the
   answer says `replayed: false` and the app reads the open session again (`reload_session`) when the daemon is the
   same one. The app (`remote::Hosts`) keeps the last number it got per host, skips any it has already had, and
-  attaches after each connect. The daemon doesn't end when the apps leave: turns go on and approvals wait. It ends
+  attaches after each connect. Each connection is a window with its own open session; a request may name its window
+  with `"view"` (the app names each of its windows after its own run, so a window keeps its session through a
+  dropped connection), and `view_closed {"view"}` lets one go. A named window no connection uses is let go after ten
+  minutes, and a connection's own when it closes; a session it had open runs on in the background while a turn runs.
+  A session open in two windows has one worker. The daemon doesn't end when the apps leave: turns go on and approvals wait. It ends
   only when a newer version has been installed (`~/.leeway/bin/current`), no app is connected and no turn or
   terminal shell runs, checked every 30 s; then it removes its socket and releases the lock. `tests/hostd.rs` covers two bridges sharing
   a daemon that stays after both, replay after a gap, a gap too long to replay, another user's connection, a bridge

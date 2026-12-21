@@ -121,6 +121,13 @@ endpoint and the `mcp` script's folder go away when the session ends.
 
 ## The web app
 
-`leeway serve` listens on `127.0.0.1` only and needs the random key in the address it prints for every request; it
-refuses requests whose `Host` or `Origin` names another site. Anyone with the address can run commands as you, so
-don't share it, and forward the port over SSH rather than exposing it to a network.
+`leeway serve` listens on `127.0.0.1` unless `--listen` names a Tailscale or Cloudflare Mesh address, and refuses
+any other address, since it speaks plain HTTP. Every request needs the key in the address it prints, kept in
+`~/.leeway/web-key` (readable by you only), or the cookie of a browser that signed in with it. The cookie is
+`HttpOnly` and `SameSite=Strict`, sent over HTTPS only when the page came over HTTPS, and works only beside a request
+header that pages of other sites can't send; the server keeps a hash of each browser's secret in
+`~/.leeway/web-devices.json`, never the secret. Wrong keys are slowed down. Settings > Web app signs browsers out, and
+`--new-key` replaces the key and signs out every browser. It refuses requests whose `Host` or `Origin`
+names another site, apart from the names `--allow-host` adds for a proxy such as `tailscale serve` or a Cloudflare
+tunnel. Anyone with the address can run commands as you, so don't share it. A Cloudflare tunnel's name is reachable
+from the internet: put a Cloudflare Access policy in front of it.

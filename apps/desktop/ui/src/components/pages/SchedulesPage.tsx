@@ -45,7 +45,7 @@ import { BackButton, PageHead, PageWrap } from "./common";
 const lastRun = (s: Schedule) => s.runs[s.runs.length - 1];
 const running = (s: Schedule) => s.runs.find((r) => r.status === "running");
 
-// Where schedules run now, in words, when nothing runs them while the app is closed.
+// Where schedules run now, in words, when nothing runs them after a restart.
 function RunnerNote() {
   const runners = useSched((s) => s.runners);
   const always = runners.some((r) => r.kind === "daemon");
@@ -57,8 +57,8 @@ function RunnerNote() {
     );
   return (
     <p className="m-0 text-[12.5px] text-text-3">
-      Schedules run only while Leeway is open, and times it misses are skipped. Keep Leeway open, or run{" "}
-      <code>leeway scheduler install</code> once in a terminal to run them while it's closed too.
+      Schedules run while Leeway is open and after you quit it, until the computer restarts. Times it misses are
+      skipped. Run <code>leeway scheduler install</code> once in a terminal to run them after a restart too.
     </p>
   );
 }

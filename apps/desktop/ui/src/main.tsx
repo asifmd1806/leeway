@@ -11,7 +11,8 @@ import { startWorkbenches } from "./store/workbench";
 import { startArtifacts } from "./store/artifacts";
 import { applyUi } from "./store/ui";
 import { Island } from "./components/talk/Island";
-import { windowLabel } from "./lib/transport";
+import { SignIn } from "./components/shell/SignIn";
+import { WEB, webSignedIn, windowLabel } from "./lib/transport";
 
 // The island (components/talk/Island.tsx) is a window of its own showing only itself: no stores to start.
 if (windowLabel() === "island" || location.hash === "#island") {
@@ -21,7 +22,23 @@ if (windowLabel() === "island" || location.hash === "#island") {
       <Island />
     </StrictMode>,
   );
+} else if (WEB) {
+  // The web app: a browser that hasn't signed in to `leeway serve` sees only the sign-in.
+  void webSignedIn().then((ok) => (ok ? boot() : signIn()));
 } else {
+  boot();
+}
+
+function signIn() {
+  applyUi();
+  createRoot(document.getElementById("root")!, { onUncaughtError: onReactError, onCaughtError: onReactError }).render(
+    <StrictMode>
+      <SignIn />
+    </StrictMode>,
+  );
+}
+
+function boot() {
   // The window's own look and chat width, kept in its storage.
   applyUi();
 

@@ -7,7 +7,7 @@ impl Backend {
     /// The review store of `workdir`'s repository (one of the open session's folders), or of the session's working
     /// folder; with the session's id and project, which a new thread records.
     pub(super) fn reviews(&self, workdir: Option<&str>) -> Res<(Reviews, Option<String>, Option<String>)> {
-        let open = self.pool.open.lock().map_err(err)?;
+        let open = self.pool.open();
         let o = open.as_ref().ok_or("no session is open")?;
         let session = o.shared.session_id.lock().map_err(err)?.clone();
         let activity = o.shared.activity.lock().map_err(err)?.clone().unwrap_or(Value::Null);

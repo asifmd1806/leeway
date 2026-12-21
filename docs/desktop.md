@@ -497,6 +497,10 @@ anywhere in the session, with a first shell when there is none, and pressed on a
 - **Looks:** like the computer's own terminal app, on the window's light or dark background. The colors your shell
   and its programs pick are drawn as picked; only Increase contrast adjusts the ones that would be hard to read. See
   [Appearance](#appearance) for the Terminal settings.
+- **Prompts and icons:** box lines, blocks and Powerline separators are drawn to fill their cells, emoji take two
+  cells, and the Nerd Font icons that prompt themes print (oh-my-zsh, powerlevel10k, starship) come from the bundled
+  Symbols Nerd Font when the terminal's font lacks them, so these prompts need no font installed. A Nerd Font picked
+  in Settings > Appearance > Terminal draws its own icons.
 
 The shell is your own: `$SHELL` on macOS and Linux (or the account's shell when the app has no `$SHELL`; a login
 shell on a Mac), PowerShell on Windows, and your login shell on another computer. It starts the way it does in your
@@ -578,11 +582,43 @@ It runs on port 4870 unless you give `--port`. The browser keeps the web app's o
 unsent messages) per address, so a fixed port keeps them between runs. When 4870 is taken, it says so and runs on
 another port, where those choices start fresh; `--port 0` asks for any free port.
 
-The server listens on `127.0.0.1` only. The address it prints carries a random key, which the page keeps for the
-tab and takes out of the address bar; every request must carry it, and requests whose `Host` or `Origin` is another
-site are refused, so other web pages open in the same browser can't drive the agent. Anyone who has the address can,
-so keep it to yourself. To reach it from another computer, forward the port over SSH
-(`ssh -L 4870:127.0.0.1:4870 host`, then `leeway serve` on the host) rather than exposing it.
+The server listens on `127.0.0.1` unless you tell it otherwise. The address it prints carries a key, which the page
+keeps for the tab and takes out of the address bar; every request must carry it, and requests whose `Host` or `Origin`
+is another site are refused, so other web pages open in the same browser can't drive the agent. Anyone who has the
+address can, so keep it to yourself. The key is kept in `~/.leeway/web-key`, readable by you only, so the address
+stays the same between runs; `leeway serve --new-key` replaces it, and every address printed before stops working.
+
+### Use it from other devices
+
+Over [Tailscale](https://tailscale.com) or [Cloudflare Mesh](https://developers.cloudflare.com/cloudflare-one/), the
+web app opens on your phone, tablet or another computer. Your other device needs the same network and the address
+`leeway serve` prints.
+
+```sh
+leeway serve --listen tailscale --no-browser   # http://100.x.y.z:4870/#token=...
+leeway serve --listen mesh --no-browser        # this computer's Cloudflare Mesh address
+leeway serve --listen tailscale --listen localhost
+```
+
+`--listen` takes `tailscale`, `mesh`, `localhost`, or one of this computer's addresses on those networks. It refuses
+every other address, the local network's included: the server speaks plain HTTP, so it listens only where the
+network keeps the traffic private.
+
+For HTTPS and a name, put a proxy in front and let the web app answer to the proxy's name with `--allow-host`:
+
+```sh
+# Tailscale: https://mybox.tail1234.ts.net on your tailnet
+leeway serve --no-browser --allow-host mybox.tail1234.ts.net
+tailscale serve --bg 4870
+
+# Cloudflare Tunnel: https://leeway.example.com
+leeway serve --no-browser --allow-host leeway.example.com
+cloudflared tunnel run --url http://127.0.0.1:4870 leeway
+```
+
+Then open the name with the key from the printed address, `https://mybox.tail1234.ts.net/#token=...`. A
+Cloudflare tunnel's name can be reached from the whole internet; put a Cloudflare Access policy on it, so only you
+get as far as the page.
 
 Two things differ from the desktop app: the folder button asks for a path instead of showing a picker, and "Sign in
 with ChatGPT" opens the browser on the computer running `leeway serve`.
@@ -768,7 +804,7 @@ read them. A key already set in the environment works too, and the Settings pane
 | `crates/leeway-app/src/history.rs` | Turns a saved transcript into chat entries when a session is resumed, and finds where to fork at a reply |
 | `crates/leeway-app/src/bookmarks.rs` | `bookmarks.json`: saved replies |
 | `crates/leeway-app/src/settings.rs` | `desktop.json` and `desktop-keys.json` |
-| `crates/leeway-app/src/web.rs` | The local web server behind `leeway serve` |
+| `crates/leeway-app/src/web/` | The web server behind `leeway serve`, and in `access.rs` the addresses it may listen on, the names it answers to and its key |
 | `crates/leeway-app/src/daemon.rs` | Leeway's daemon, which runs the desktop app's backend in a process of its own, and the app's connection to it |
 | `crates/leeway-app/src/hub.rs` | The apps connected to a daemon, and the events kept for an app that connects again |
 | `crates/leeway-app/src/endpoint.rs` | The socket (on Windows, the local port and token) a daemon takes connections on |

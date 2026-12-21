@@ -70,6 +70,16 @@
   font-style: normal;
   font-display: swap;
 }
+/* The terminal's icon glyphs (Nerd Font icons and Powerline symbols, in Unicode's private-use areas), for whatever
+   terminal font lacks them; see components/terminal/look.ts. */
+@font-face {
+  font-family: "Leeway Symbols";
+  src: url("/fonts/symbols-nerd-font/symbols-nerd-font-mono.woff2") format("woff2");
+  font-weight: 100 900;
+  font-style: normal;
+  font-display: block;
+  unicode-range: U+23FB-23FE, U+2B58, U+E000-F8FF, U+F0000-F1AFF;
+}
 
 /* ---- tokens ------------------------------------------------------------------------------------------------------ */
 

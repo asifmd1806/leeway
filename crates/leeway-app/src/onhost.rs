@@ -24,10 +24,11 @@ pub const BASE: u64 = 1 << 40;
 
 #[derive(Default)]
 pub struct OnHost {
-    /// The host whose session is open in the window, by key, and which backend there it was opened in
-    /// ([`crate::remote::Relay::tag`]): the host's daemon, which keeps the session's worker through a dropped
-    /// connection, or the relay itself where there is no daemon. Another one has lost the worker.
-    open: Mutex<Option<(String, String)>>,
+    /// For each window (by its view, see [`crate::pool::with_view`]), the host whose session is open there, by key,
+    /// and which backend there it was opened in ([`crate::remote::Relay::tag`]): the host's daemon, which keeps the
+    /// session's worker through a dropped connection, or the relay itself where there is no daemon. Another one has
+    /// lost the worker.
+    open: Mutex<HashMap<String, (String, String)>>,
     /// Sessions seen on a host: session id to host key.
     sessions: Mutex<HashMap<String, String>>,
     /// This computer's project id to (host key, the host's project id).
@@ -79,12 +80,29 @@ impl OnHost {
         Some((key, id % BASE))
     }
 
+    /// Note the host whose session this request's window opened, or that it opened none on a host.
     pub fn set_open(&self, open: Option<(String, String)>) {
-        *self.open.lock().unwrap_or_else(|e| e.into_inner()) = open;
+        let view = crate::pool::current_view();
+        let mut all = self.open.lock().unwrap_or_else(|e| e.into_inner());
+        match open {
+            Some(o) => all.insert(view, o),
+            None => all.remove(&view),
+        };
     }
 
+    /// The host whose session this request's window has open.
     pub fn open(&self) -> Option<(String, String)> {
-        self.open.lock().ok()?.clone()
+        self.open.lock().ok()?.get(&crate::pool::current_view()).cloned()
+    }
+
+    /// Whether any window has a session of host `key` open.
+    pub fn open_anywhere(&self, key: &str) -> bool {
+        self.open.lock().is_ok_and(|all| all.values().any(|(k, _)| k == key))
+    }
+
+    /// Window `view` closed.
+    pub fn forget_view(&self, view: &str) {
+        self.open.lock().unwrap_or_else(|e| e.into_inner()).remove(view);
     }
 
     pub fn note_session(&self, id: &str, key: &str) {

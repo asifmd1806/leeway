@@ -109,7 +109,7 @@ export function onEvent(ev: BackendEvent) {
         patchItem(id, { text: ev.text, streaming: false } as Partial<TextItem>);
       } else addMessage("assistant", ev.text);
       break;
-    // Said in the voice panel or typed in a side panel into this chat: shown as the person's, like one typed here.
+    // Said in the voice panel, or typed in a side panel or another window into this chat: shown as the person's, like one typed here.
     case "sent":
       addMessage("user", ev.text);
       set((st) => ({ scrollDown: st.scrollDown + 1 }));

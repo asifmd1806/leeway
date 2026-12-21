@@ -14,7 +14,7 @@ impl Backend {
 
     /// The open session's folders: its working folder, then its source folders. The review panel reads only these.
     pub(crate) fn session_folders(&self) -> Res<Vec<PathBuf>> {
-        let open = self.pool.open.lock().map_err(err)?;
+        let open = self.pool.open();
         let open = open.as_ref().ok_or("no session is open")?;
         let mut out = vec![open.workdir.clone()];
         out.extend(open.sources.iter().filter(|s| **s != open.workdir).cloned());
@@ -31,7 +31,7 @@ impl Backend {
     /// on whichever computer they are, or the session's working folder and source folders.
     pub(super) fn file_roots(&self) -> Res<Vec<crate::files::Root>> {
         let (workdir, project) = {
-            let open = self.pool.open.lock().map_err(err)?;
+            let open = self.pool.open();
             let open = open.as_ref().ok_or("no session is open")?;
             (open.workdir.clone(), open.project.clone())
         };

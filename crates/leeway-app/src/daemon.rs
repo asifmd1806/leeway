@@ -17,6 +17,9 @@
 //!   `open_artifact` (the file manager), `media` (a file for the window's pictures and players, as
 //!   `{status, headers, body}` with the body in base64) and `browser_choose_files`.
 //! * Several apps may be connected at once, and none need be: a turn waiting for a yes keeps waiting for the next app.
+//!   Each connection is a window with its own open session, or several, each named by a request's `view` (see
+//!   [`crate::relay::view_of`]); a session open in two windows has one worker, whose events both get. A window that
+//!   goes leaves its session running in the background while a turn runs.
 //!   When the last app goes, voice mode ends, and once no turn runs either, its browsers close.
 //! * The app notes its build in `daemon-current` there. A daemon of another build starts no new scheduled runs, and
 //!   ends once no app is connected and its turns and runs have finished; a turn of it that waits for a yes with no app
@@ -284,6 +287,9 @@ pub struct Client {
     seen: Arc<AtomicU64>,
     /// The daemon of the last connection.
     daemon: Mutex<Option<String>>,
+    /// The window this app is to the daemon (see [`crate::relay::view_of`]): a message typed here comes back from the
+    /// daemon for the other windows, and is left out here.
+    view: Arc<Mutex<String>>,
 }
 
 impl Client {
@@ -310,6 +316,7 @@ impl Client {
             link: Mutex::new(None),
             seen: Arc::new(AtomicU64::new(0)),
             daemon: Mutex::new(None),
+            view: Arc::default(),
         })
     }
 
@@ -357,8 +364,15 @@ impl Client {
         let close = Box::new(move || {
             let _ = stream.shutdown(std::net::Shutdown::Both);
         });
-        let sink = self.sink.clone();
-        Relay::over(Box::new(reader), Box::new(writer), close, move |ev| sink(ev), HELLO, self.seen.clone()).ok()
+        let (sink, view) = (self.sink.clone(), self.view.clone());
+        let on_event = move |ev: Value| {
+            let mine = ev["kind"] == "sent"
+                && ev["from"].as_str().is_some_and(|f| view.lock().is_ok_and(|v| !v.is_empty() && *v == f));
+            if !mine {
+                sink(ev);
+            }
+        };
+        Relay::over(Box::new(reader), Box::new(writer), close, on_event, HELLO, self.seen.clone()).ok()
     }
 
     /// Tell the daemon which of its events the window already has, so it sends the ones missed while the connection
@@ -377,7 +391,11 @@ impl Client {
             json!({"client": "desktop", "last_seq": last, "daemon_id": before}),
             Duration::from_secs(30),
         );
-        let replayed = answer.ok().and_then(|a| a.get("replayed").and_then(Value::as_bool)).unwrap_or(false);
+        let answer = answer.unwrap_or_default();
+        let replayed = answer.get("replayed").and_then(Value::as_bool).unwrap_or(false);
+        if let (Some(v), Ok(mut mine)) = (answer.get("view").and_then(Value::as_str), self.view.lock()) {
+            *mine = v.to_string();
+        }
         if before.is_some() && !(before == now && replayed) {
             (self.sink)(json!({"kind": "terminals_reload"}));
             (self.sink)(json!({"kind": "reload_session"}));

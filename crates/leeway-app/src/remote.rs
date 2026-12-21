@@ -114,6 +114,16 @@ pub struct Relay {
 
 static SERIALS: AtomicU64 = AtomicU64::new(1);
 
+/// What a host calls window `view` of this program: the view, after this program's own name (see
+/// [`crate::pool::instance`]), so that it is this program's alone and the same after a reconnect.
+pub fn host_view(view: &str) -> String {
+    if view.is_empty() {
+        crate::pool::instance().to_string()
+    } else {
+        format!("{}/{view}", crate::pool::instance())
+    }
+}
+
 /// The thread that reads a relay's lines: its hello, answers to the requests waiting in `pending`, and events.
 struct Reader {
     pending: Pending,
@@ -305,7 +315,8 @@ impl Relay {
         self.alive.load(Ordering::SeqCst)
     }
 
-    /// Run `cmd` there (any command of [`crate::backend::Backend::call`]) and wait up to `timeout` for its answer.
+    /// Run `cmd` there (any command of [`crate::backend::Backend::call`]) and wait up to `timeout` for its answer. A
+    /// request from a window of a program with several carries the window's view.
     pub fn call(&self, cmd: &str, args: Value, timeout: Duration) -> Result<Value, String> {
         if !self.is_alive() {
             return Err("the connection to the host closed".into());
@@ -313,7 +324,19 @@ impl Relay {
         let id = self.next.fetch_add(1, Ordering::SeqCst);
         let (tx, rx) = mpsc::channel();
         self.pending.lock().map_err(|e| e.to_string())?.insert(id, tx);
-        let line = json!({"id": id, "cmd": cmd, "args": args}).to_string();
+        // The window this request comes from (see crate::pool::with_view): a host keeps each window's open session
+        // apart, and through a dropped connection.
+        let view = crate::pool::current_view();
+        let view = match (self.child_less(), view.is_empty()) {
+            (false, _) => Some(host_view(&view)),
+            (true, true) => None,
+            (true, false) => Some(view),
+        };
+        let line = match view {
+            None => json!({"id": id, "cmd": cmd, "args": args}),
+            Some(v) => json!({"id": id, "cmd": cmd, "args": args, "view": v}),
+        }
+        .to_string();
         let written = self.stdin.lock().map_err(|e| e.to_string()).and_then(|mut w| {
             writeln!(w, "{line}").and_then(|_| w.flush()).map_err(|_| "the connection to the host closed".to_string())
         });
@@ -328,6 +351,11 @@ impl Relay {
                 Err(format!("the host didn't answer {cmd} in time"))
             }
         }
+    }
+
+    /// Whether this is a connection to a daemon on this computer ([`Relay::over`]), not to a host.
+    fn child_less(&self) -> bool {
+        self.close.is_some()
     }
 
     /// Wait until the connection ends, or `timeout` passes (then `false`).

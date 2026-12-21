@@ -122,7 +122,7 @@ impl Backend {
 
     /// The open session's workbenches, with their panels and starters, for the right side of the window.
     pub fn session_workbench_list(&self) -> Res<Vec<WorkbenchInfo>> {
-        let open = self.pool.open.lock().map_err(err)?;
+        let open = self.pool.open();
         let open = open.as_ref().ok_or("no session is open")?;
         Ok(open.workbenches.iter().filter_map(|n| catalog().find(n)?.ok()).map(|w| w.info()).collect())
     }
@@ -130,7 +130,7 @@ impl Backend {
     /// Run one of an open session's workbench panels and return what it prints (JSON for one of the built-in views).
     pub fn workbench_panel(&self, name: &str, panel: &str) -> Res<Value> {
         let (workdir, session) = {
-            let open = self.pool.open.lock().map_err(err)?;
+            let open = self.pool.open();
             let open = open.as_ref().ok_or("no session is open")?;
             if !open.workbenches.iter().any(|n| n == name) {
                 return Err(format!("this session does not use the {name} workbench"));

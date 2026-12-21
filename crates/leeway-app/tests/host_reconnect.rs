@@ -198,7 +198,7 @@ fn a_hosts_work_runs_on_through_a_dropped_connection() {
     assert!(said("Ran after the yes."));
 
     // A terminal in the project runs on the host.
-    let term = backend.terminal_open(Some(project["id"].as_str().unwrap()), 80, 24, None, Some("utf-8")).unwrap();
+    let term = backend.terminal_open(Some(project["id"].as_str().unwrap()), None, 80, 24, None, Some("utf-8")).unwrap();
     assert!(term.remote && term.project.as_deref() == project["id"].as_str());
     let printed = |seen: &Arc<Mutex<Vec<Value>>>, id: u64| -> String {
         let bytes: Vec<u8> = seen

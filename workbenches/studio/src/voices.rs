@@ -3,7 +3,7 @@
 
 use leeway_core::config::Config;
 use leeway_studio::media::Kind;
-use leeway_studio::speech::{Hearing, Speaking};
+use leeway_studio::speech::Use;
 use serde_json::{json, Value};
 
 /// How speech is heard and spoken: by the providers picked in Settings > Studio, reached with `config`'s providers.
@@ -18,13 +18,13 @@ impl<'a> Voices<'a> {
     }
 
     /// How words are heard, with the key the provider needs.
-    pub fn hearing(&self) -> Result<Hearing, String> {
-        Ok(Hearing::Api(crate::media::use_for(self.config, Kind::SpeechToText)?))
+    pub fn hearing(&self) -> Result<Use, String> {
+        crate::media::use_for(self.config, Kind::SpeechToText)
     }
 
     /// How words are spoken, with the key the provider needs.
-    pub fn speaking(&self) -> Result<Speaking, String> {
-        Ok(Speaking::Api(crate::media::use_for(self.config, Kind::TextToSpeech)?))
+    pub fn speaking(&self) -> Result<Use, String> {
+        crate::media::use_for(self.config, Kind::TextToSpeech)
     }
 
     /// What hears, in a few words: `Deepgram (nova-3)`.

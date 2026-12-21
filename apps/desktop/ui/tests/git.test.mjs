@@ -8,6 +8,7 @@ import {
   aiStage,
   commit,
   entryOf,
+  lineAction,
   lineState,
   loadLines,
   pull,
@@ -168,4 +169,13 @@ test("AI help writes the commit message and stages by description", async () => 
   assert.equal(useGit.getState().message, "Write the message");
   assert.ok(await aiStage("the parser fix"));
   assert.deepEqual(argsOf("ai_stage")[0], { folder: "/repo", message: "the parser fix" });
+});
+
+test("lines of a file with a conflict are never staged one by one", async () => {
+  useGit.setState({
+    status: { ...status, files: [{ path: "c.txt", staged: "none", untracked: false, conflicted: true }] },
+  });
+  const f = { path: "c.txt", status: "modified", additions: 3, deletions: 0, binary: false };
+  await lineAction(f, "stage", [{ kind: "add", new: 1, text: "<<<<<<< HEAD" }]);
+  assert.equal(argsOf("stage_lines").length, 0);
 });

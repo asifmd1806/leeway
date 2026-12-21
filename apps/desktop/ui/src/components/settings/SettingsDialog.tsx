@@ -16,6 +16,7 @@ import { applyUi, setUi, useUi } from "@/store/ui";
 import { AppearancePane } from "./AppearancePane";
 import { fromInfo, lookFrom, schema, toSettings, uiFrom, viewFrom, type Form } from "./form";
 import { HostsPane } from "./HostsPane";
+import { WebPane } from "./WebPane";
 import { ModelPane } from "./ModelPane";
 import { PluginsPane } from "./PluginsPane";
 import { ProvidersPane } from "./ProvidersPane";
@@ -249,26 +250,30 @@ function SettingsForm({ info, pane, onClose }: { info: AppInfo; pane: SettingsPa
             {pane === "skills" && <SkillsPane />}
             {pane === "workbenches" && <WorkbenchesPane />}
             {pane === "hosts" && <HostsPane />}
+            {pane === "web" && <WebPane />}
             {bench && <WorkbenchSettingsPane key={bench} name={bench} />}
           </div>
         </div>
-        <footer id="settings-footer" className="flex items-center gap-2 border-t border-border px-8 py-3">
-          {!own && (
-            <>
-              <span className="min-w-0 flex-1 truncate text-[12.5px] text-text-3">
-                {error ? (
-                  <span className="text-text">{error}</span>
-                ) : dirty ? (
-                  "You have changes that aren't saved."
-                ) : null}
-              </span>
-              <Button onClick={onClose}>Cancel</Button>
-              <Button variant="primary" type="submit">
-                Save
-              </Button>
-            </>
-          )}
-        </footer>
+        {/* Settings > Web app acts at once, so it has nothing to save. */}
+        {pane !== "web" && (
+          <footer id="settings-footer" className="flex items-center gap-2 border-t border-border px-8 py-3">
+            {!own && (
+              <>
+                <span className="min-w-0 flex-1 truncate text-[12.5px] text-text-3">
+                  {error ? (
+                    <span className="text-text">{error}</span>
+                  ) : dirty ? (
+                    "You have changes that aren't saved."
+                  ) : null}
+                </span>
+                <Button onClick={onClose}>Cancel</Button>
+                <Button variant="primary" type="submit">
+                  Save
+                </Button>
+              </>
+            )}
+          </footer>
+        )}
       </form>
     </FormProvider>
   );

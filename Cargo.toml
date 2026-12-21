@@ -80,6 +80,7 @@ unicode-width = "0.2"
 regex = "1"
 jiff = "1"
 encoding_rs = "0.8"
+alacritty_terminal = { version = "0.26", default-features = false }
 url = "2"
 flate2 = "1"
 quick-xml = "0.42"
@@ -187,8 +188,4 @@ codegen-units = 1
 [profile.dev.package.cutlass-ml]
 opt-level = 3
 [profile.dev.package.cutlass-simd]
-opt-level = 3
-# The voice model's own loops (its LSTMs, convolutions laid out as rows)
-# run its tests and a debug build's speech in seconds, not minutes.
-[profile.dev.package.cutlass-voice]
 opt-level = 3

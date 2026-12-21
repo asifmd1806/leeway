@@ -7,6 +7,7 @@ import {
   Globe,
   LayoutPanelLeft,
   MessageSquare,
+  MonitorSmartphone,
   Network,
   Palette,
   Puzzle,
@@ -53,6 +54,7 @@ export const SECTIONS: { group: string; items: SectionInfo[] }[] = [
         icon: Palette,
       },
       { id: "hosts", title: "SSH hosts", icon: Network },
+      { id: "web", title: "Web app", icon: MonitorSmartphone },
     ],
   },
   {

@@ -333,6 +333,8 @@ export interface ProviderInfo {
   own_models?: OwnModel[];
   // How many models its API listed last time it was asked.
   model_count?: number | null;
+  // What its models make ("Chat", "Speech to text", "Images"...) and "Local" or "Hosted", to filter the list by.
+  tags?: string[];
 }
 
 export interface OwnModel {
@@ -975,7 +977,7 @@ export type BackendEvent =
       | { kind: "model_call"; turn: number | string }
       | { kind: "delta"; text: string; reasoning?: boolean }
       | { kind: "assistant"; text: string }
-      | { kind: "sent"; text: string }
+      | { kind: "sent"; text: string; from?: string }
       | { kind: "tool_start"; name: string; args: unknown }
       | { kind: "tool_end"; name: string; ok: boolean; output: string }
       | {

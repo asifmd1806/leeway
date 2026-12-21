@@ -16,12 +16,23 @@
 //! In the desktop app, terminals on this computer run in the terminal keeper instead (see [`crate::keeper`]), so they
 //! keep running when the app quits.
 //!
+//! Each terminal also keeps its screen, as a terminal would draw it (see [`Screen`]): once it has printed more than its
+//! kept output holds, a window that opens it again gets its screen and the lines above it instead of the output's tail,
+//! so a full-screen program (vim, htop, less) and the modes it set (the alternate screen, its keys, bracketed paste,
+//! the mouse) come back as they are, not from the middle of what it printed.
+//!
 //! A project kept on an SSH host opens its terminals in Leeway's daemon there, not over `ssh` from here, so they keep
 //! running when this computer goes away. The window knows them by ids from the same count as this computer's;
 //! [`HostTerms`] keeps which host terminal each one is.
 
 use crate::backend::{Res, Sink};
 use crate::util::{b64, err};
+use alacritty_terminal::event::VoidListener;
+use alacritty_terminal::grid::{Dimensions, Row as AlacrittyRow};
+use alacritty_terminal::index::Line;
+use alacritty_terminal::term::cell::{Cell, Flags};
+use alacritty_terminal::term::{Config, Term as Core, TermMode};
+use alacritty_terminal::vte::ansi::{Color, NamedColor, Processor};
 use encoding_rs::{EncoderResult, Encoding, UTF_8};
 use leeway_host::pty::{self, Killer, Resizer, Shell, Size};
 use leeway_host::Place;
@@ -68,10 +79,14 @@ pub struct TerminalInfo {
 /// A terminal's recent output, for a window that opens it again.
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct Buffer {
-    /// Base64 of up to the last megabyte it printed.
+    /// Base64 of what it printed, while the kept output holds all of it; else of its screen (see `screen`).
     pub data: String,
     /// Every byte it has printed so far (as in `terminal_output` events).
     pub end: u64,
+    /// `data` is the terminal's screen as of `end`, with the lines above it, written as UTF-8 escape codes that draw it
+    /// on a terminal that was just reset, rather than the output itself (which may be in another character set).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub screen: bool,
 }
 
 struct Scroll {
@@ -79,6 +94,174 @@ struct Scroll {
     end: u64,
     /// How many bytes `bytes` holds at most.
     keep: usize,
+    screen: Screen,
+}
+
+/// How many lines above the screen a terminal's [`Screen`] keeps at most: a line takes 24 bytes a column.
+const SCREEN_LINES: usize = 2_000;
+
+/// A terminal's screen and the lines above it, kept as a terminal draws them (Alacritty's terminal core), so that a
+/// window opening the terminal again can be given them when the output it printed no longer fits in what is kept.
+pub struct Screen {
+    term: Core<VoidListener>,
+    parser: Processor,
+}
+
+/// A screen's size, as the terminal core takes it.
+struct Grid(Size);
+
+impl Dimensions for Grid {
+    fn total_lines(&self) -> usize {
+        usize::from(self.0.rows)
+    }
+    fn screen_lines(&self) -> usize {
+        usize::from(self.0.rows)
+    }
+    fn columns(&self) -> usize {
+        usize::from(self.0.cols)
+    }
+}
+
+impl Screen {
+    /// A screen of `size`, keeping up to `lines` lines above it (100 to [`SCREEN_LINES`]).
+    pub fn new(size: Size, lines: usize) -> Screen {
+        let config = Config { scrolling_history: lines.clamp(100, SCREEN_LINES), ..Config::default() };
+        Screen { term: Core::new(config, &Grid(size.clamped()), VoidListener), parser: Processor::new() }
+    }
+
+    pub fn print(&mut self, bytes: &[u8]) {
+        self.parser.advance(&mut self.term, bytes);
+    }
+
+    pub fn resize(&mut self, size: Size) {
+        self.term.resize(Grid(size.clamped()));
+    }
+
+    /// Escape codes that draw this screen on a terminal just reset: the lines above it first, so they end up in its
+    /// scrollback, then the screen itself, the cursor and the modes programs set.
+    pub fn draw(&self) -> Vec<u8> {
+        let grid = self.term.grid();
+        let mode = *self.term.mode();
+        let rows = grid.screen_lines();
+        let above = grid.history_size();
+        let mut out = Vec::new();
+        if mode.contains(TermMode::ALT_SCREEN) {
+            // A full-screen program: its screen, on the alternate screen as it was.
+            out.extend_from_slice(b"\x1b[?1049h");
+        } else if above > 0 {
+            // The lines above the screen, oldest first, then up off the screen into the scrollback: from wherever they
+            // end, a line short of a screen's height of new lines moves every one of them up off it.
+            for line in (1..=above).rev() {
+                let row = &grid[Line(-(line as i32))];
+                write_row(row, &mut out);
+                if !wrapped(row) {
+                    out.extend_from_slice(b"\x1b[0m\r\n");
+                }
+            }
+            out.extend_from_slice(b"\x1b[0m");
+            out.extend(std::iter::repeat_n(b'\n', rows.saturating_sub(1)));
+            out.push(b'\r');
+        }
+        // The screen, from its top left corner.
+        out.extend_from_slice(b"\x1b[0m\x1b[H\x1b[2J");
+        for line in 0..rows {
+            let row = &grid[Line(line as i32)];
+            out.extend_from_slice(format!("\x1b[{};1H", line + 1).as_bytes());
+            write_row(row, &mut out);
+        }
+        out.extend_from_slice(b"\x1b[0m");
+        let cursor = grid.cursor.point;
+        out.extend_from_slice(format!("\x1b[{};{}H", cursor.line.0 + 1, cursor.column.0 + 1).as_bytes());
+        // The modes programs set, which decide what keys and the mouse send.
+        for (on, set) in [
+            (mode.contains(TermMode::APP_CURSOR), "\x1b[?1h"),
+            (mode.contains(TermMode::APP_KEYPAD), "\x1b="),
+            (mode.contains(TermMode::BRACKETED_PASTE), "\x1b[?2004h"),
+            (mode.contains(TermMode::MOUSE_REPORT_CLICK), "\x1b[?1000h"),
+            (mode.contains(TermMode::MOUSE_DRAG), "\x1b[?1002h"),
+            (mode.contains(TermMode::MOUSE_MOTION), "\x1b[?1003h"),
+            (mode.contains(TermMode::SGR_MOUSE), "\x1b[?1006h"),
+            (mode.contains(TermMode::FOCUS_IN_OUT), "\x1b[?1004h"),
+            (!mode.contains(TermMode::LINE_WRAP), "\x1b[?7l"),
+            (!mode.contains(TermMode::SHOW_CURSOR), "\x1b[?25l"),
+        ] {
+            if on {
+                out.extend_from_slice(set.as_bytes());
+            }
+        }
+        out
+    }
+}
+
+/// Whether a row goes on onto the next one.
+fn wrapped(row: &AlacrittyRow<Cell>) -> bool {
+    row.last().is_some_and(|c| c.flags.contains(Flags::WRAPLINE))
+}
+
+/// A row's text, with its colors and styles in SGR codes: all of it when it goes on onto the next row, else up to the
+/// last column with something drawn in it or a background color.
+fn write_row(row: &AlacrittyRow<Cell>, out: &mut Vec<u8>) {
+    let blank = |c: &Cell| c.c == ' ' && c.bg == Color::Named(NamedColor::Background) && c.extra.is_none();
+    let cells: Vec<&Cell> = row.into_iter().collect();
+    let end = if wrapped(row) { cells.len() } else { cells.iter().rposition(|c| !blank(c)).map_or(0, |i| i + 1) };
+    let mut style = String::new();
+    for cell in &cells[..end] {
+        if cell.flags.intersects(Flags::WIDE_CHAR_SPACER | Flags::LEADING_WIDE_CHAR_SPACER) {
+            continue;
+        }
+        let next = sgr(cell);
+        if next != style {
+            out.extend_from_slice(next.as_bytes());
+            style = next;
+        }
+        let mut text = [0u8; 4];
+        out.extend_from_slice(cell.c.encode_utf8(&mut text).as_bytes());
+        for c in cell.zerowidth().unwrap_or_default() {
+            out.extend_from_slice(c.encode_utf8(&mut text).as_bytes());
+        }
+    }
+}
+
+/// The SGR codes that set `cell`'s colors and styles from none.
+fn sgr(cell: &Cell) -> String {
+    let mut codes = vec!["0".to_string()];
+    for (flag, code) in [
+        (Flags::BOLD, "1"),
+        (Flags::DIM, "2"),
+        (Flags::ITALIC, "3"),
+        (Flags::UNDERLINE, "4"),
+        (Flags::INVERSE, "7"),
+        (Flags::HIDDEN, "8"),
+        (Flags::STRIKEOUT, "9"),
+    ] {
+        if cell.flags.contains(flag) {
+            codes.push(code.into());
+        }
+    }
+    for (color, base) in [(cell.fg, 30u16), (cell.bg, 40u16)] {
+        let index = match color {
+            Color::Named(n) if (n as usize) < 16 => Some(n as usize),
+            // The dim colors are the plain ones, drawn dim.
+            Color::Named(n)
+                if (NamedColor::DimBlack as usize..=NamedColor::DimWhite as usize).contains(&(n as usize)) =>
+            {
+                Some(n as usize - NamedColor::DimBlack as usize)
+            }
+            Color::Named(_) => None,
+            Color::Indexed(i) => Some(usize::from(i)),
+            Color::Spec(rgb) => {
+                codes.push(format!("{};2;{};{};{}", base + 8, rgb.r, rgb.g, rgb.b));
+                None
+            }
+        };
+        match index {
+            Some(i) if i < 8 => codes.push((base as usize + i).to_string()),
+            Some(i) if i < 16 => codes.push((base as usize + 60 + i - 8).to_string()),
+            Some(i) => codes.push(format!("{};5;{i}", base + 8)),
+            None => {}
+        }
+    }
+    format!("\x1b[{}m", codes.join(";"))
 }
 
 struct Term {
@@ -168,7 +351,12 @@ impl Terminals {
             writer: Mutex::new(Some(writer)),
             resizer: Mutex::new(Some(resizer)),
             killer: Mutex::new(process.killer()),
-            scroll: Mutex::new(Scroll { bytes: VecDeque::new(), end: 0, keep: keep.max(1) }),
+            scroll: Mutex::new(Scroll {
+                bytes: VecDeque::new(),
+                end: 0,
+                keep: keep.max(1),
+                screen: Screen::new(size, keep / 160),
+            }),
         });
         self.list.lock().map_err(err)?.insert(id, term.clone());
 
@@ -189,6 +377,7 @@ impl Terminals {
                     let over = s.bytes.len().saturating_sub(s.keep);
                     s.bytes.drain(..over);
                     s.end += n as u64;
+                    s.screen.print(chunk);
                     s.end
                 };
                 sink(json!({"kind": "terminal_output", "terminal": id, "data": b64(chunk), "end": end}));
@@ -231,6 +420,7 @@ impl Terminals {
         if let Some(r) = t.resizer.lock().map_err(err)?.as_ref() {
             r.resize(size).map_err(err)?;
         }
+        t.scroll.lock().map_err(err)?.screen.resize(size);
         let mut i = t.info.lock().map_err(err)?;
         (i.cols, i.rows) = (size.cols, size.rows);
         Ok(())
@@ -259,15 +449,19 @@ impl Terminals {
         Ok(list.values().filter_map(|t| t.info.lock().ok().map(|i| i.clone())).collect())
     }
 
-    /// A terminal's recent output.
+    /// A terminal's recent output: all it printed while that is kept, else its screen (see [`Buffer::screen`]).
     pub fn buffer(&self, id: u64) -> Res<Buffer> {
         let t = self.get(id)?;
         let s = t.scroll.lock().map_err(err)?;
+        if s.end > s.bytes.len() as u64 {
+            let end = s.end;
+            return Ok(Buffer { data: b64(&s.screen.draw()), end, screen: true });
+        }
         let (a, b) = s.bytes.as_slices();
         let mut all = Vec::with_capacity(a.len() + b.len());
         all.extend_from_slice(a);
         all.extend_from_slice(b);
-        Ok(Buffer { data: b64(&all), end: s.end })
+        Ok(Buffer { data: b64(&all), end: s.end, screen: false })
     }
 }
 
@@ -413,6 +607,76 @@ mod tests {
         std::thread::sleep(Duration::from_millis(200));
         terms.close(info.id).unwrap();
         until(&seen, |e| e.iter().any(|v| v["kind"] == "terminal_exit" && v["terminal"] == info.id));
+    }
+
+    /// What `bytes` leave on a fresh screen of `size`: the lines above it, the screen's lines, the cursor, and whether
+    /// it is the alternate screen, colors aside.
+    fn seen(bytes: &[u8], size: Size) -> (Vec<String>, Vec<String>, (i32, usize), bool) {
+        let mut screen = Screen::new(size, 1000);
+        screen.print(bytes);
+        let grid = screen.term.grid();
+        let text = |line: i32| -> String {
+            grid[Line(line)].into_iter().map(|c| c.c).collect::<String>().trim_end().to_string()
+        };
+        let above = (1..=grid.history_size() as i32).rev().map(|l| text(-l)).collect();
+        let shown = (0..grid.screen_lines() as i32).map(text).collect();
+        let cursor = (grid.cursor.point.line.0, grid.cursor.point.column.0);
+        (above, shown, cursor, screen.term.mode().contains(TermMode::ALT_SCREEN))
+    }
+
+    #[test]
+    fn a_screen_is_drawn_again_as_it_was() {
+        let size = Size { cols: 20, rows: 5 };
+        let mut out = Vec::new();
+        for i in 0..40 {
+            out.extend(format!("\x1b[1;3{}mline {i}\x1b[0m ✅\r\n", i % 8).as_bytes());
+        }
+        out.extend(b"a line long enough to wrap onto the next row\r\n$ ls");
+        let mut screen = Screen::new(size, 100);
+        screen.print(&out);
+        let drawn = screen.draw();
+        let before = seen(&out, size);
+        assert_eq!(seen(&drawn, size), before);
+        assert_eq!(before.0[..2], ["line 0 ✅", "line 1 ✅"]);
+        assert_eq!(before.1.last().map(String::as_str), Some("$ ls"));
+
+        // A full-screen program is drawn on the alternate screen, with the keys it asked for.
+        let mut screen = Screen::new(size, 100);
+        let program = b"\x1b[?1049h\x1b[?1h\x1b[?2004h\x1b[2J\x1b[H\x1b[7m htop \x1b[0m\x1b[3;5Hcpu 3%";
+        screen.print(program);
+        let drawn = screen.draw();
+        let again = seen(&drawn, size);
+        assert!(again.3);
+        assert_eq!((again.1, again.2), (seen(program, size).1, seen(program, size).2));
+        let mut check = Screen::new(size, 100);
+        check.print(&drawn);
+        let mode = *check.term.mode();
+        assert!(mode.contains(TermMode::APP_CURSOR) && mode.contains(TermMode::BRACKETED_PASTE));
+    }
+
+    #[test]
+    fn a_window_gets_the_screen_once_the_output_no_longer_fits() {
+        let dir = tempfile::tempdir().unwrap();
+        let (sink, seen_events) = collect();
+        let terms = Terminals::new(sink);
+        let shell = Shell { program: Some("/bin/sh".into()), ..Default::default() };
+        let info = terms.open(&Place::local(dir.path()), "", None, Size { cols: 80, rows: 24 }, &shell, 1024).unwrap();
+        terms.write(info.id, "echo first-$((1+1))\n", None).unwrap();
+        until(&seen_events, |e| output(e, info.id).contains("first-2"));
+        assert!(!terms.buffer(info.id).unwrap().screen, "all of it is still kept");
+        terms
+            .write(info.id, "i=0; while [ $i -lt 300 ]; do echo row-$i; i=$((i+1)); done; echo done-$((40+2))\n", None)
+            .unwrap();
+        until(&seen_events, |e| output(e, info.id).contains("done-42"));
+        let buf = terms.buffer(info.id).unwrap();
+        assert!(buf.screen);
+        let drawn = base64::engine::general_purpose::STANDARD.decode(&buf.data).unwrap();
+        let (above, shown, _, _) = seen(&drawn, Size { cols: 80, rows: 24 });
+        assert!(shown.iter().any(|l| l == "done-42") && shown.iter().any(|l| l == "row-299"), "{shown:?}");
+        // The lines above come too, as many as the screen keeps (100 for this little output).
+        assert_eq!(above.len(), 100);
+        assert!(above.iter().any(|l| l == "row-200") && !above.iter().any(|l| l == "row-0"), "{above:?}");
+        terms.close(info.id).unwrap();
     }
 
     #[test]

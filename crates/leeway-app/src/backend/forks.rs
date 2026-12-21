@@ -70,7 +70,7 @@ impl Backend {
 
     /// A fork is refused while a turn runs in the open session: the transcript is still being written.
     pub(super) fn not_busy(&self) -> Res<()> {
-        if let Some(open) = self.pool.open.lock().map_err(err)?.as_ref() {
+        if let Some(open) = self.pool.open().as_ref() {
             if open.shared.busy.load(Ordering::SeqCst) {
                 return Err("a turn is still running; wait for it or press Stop, then fork".into());
             }

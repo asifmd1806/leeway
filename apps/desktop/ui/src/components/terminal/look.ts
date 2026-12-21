@@ -98,9 +98,29 @@ const TERMINAL_FONT = { mac: MAC_FONT, windows: WINDOWS_FONT, linux: LINUX_FONT 
 /** The system terminal's font by name, for Settings. */
 export const TERMINAL_FONT_NAME = { mac: "SF Mono", windows: "Cascadia Mono", linux: "monospace" }[SYSTEM];
 
+/** The font the terminal draws icon glyphs with (Nerd Font icons, Powerline symbols) when its own font lacks them. */
+export const SYMBOLS_FONT = "Leeway Symbols";
+
+/**
+ * `stack` with the icon font before its closing generic family, so a font named in the stack that has its own icons
+ * (a Nerd Font such as MesloLGS NF) draws them, and any other gets them from the icon font.
+ */
+export function withSymbols(stack: string): string {
+  const fonts = stack
+    .split(",")
+    .map((f) => f.trim())
+    .filter(Boolean);
+  const last = fonts.length && /^(monospace|ui-monospace)$/.test(fonts[fonts.length - 1]) ? fonts.pop() : "monospace";
+  return [...fonts, `"${SYMBOLS_FONT}"`, last].join(", ");
+}
+
 // Settings > Appearance > Terminal > Font: the system terminal's font, the code font, one of the window's monospace
 // fonts or an installed font by name.
 export function terminalFont(choice: string): string {
+  return withSymbols(chosenFont(choice));
+}
+
+function chosenFont(choice: string): string {
   if (!choice || choice === "system") return TERMINAL_FONT;
   if (choice === "code") return cssVar("--font-code") || TERMINAL_FONT;
   const known = FONTS.terminal.find((f) => f.id === choice);
@@ -152,6 +172,10 @@ export function terminalLook(): ITerminalOptions & { theme: ITheme } {
     cursorBlink: !reduce && !IS_MAC,
     cursorInactiveStyle: "outline",
     scrollback: look.terminal_scrollback || 10000,
+    // Box lines, blocks and Powerline separators drawn to fill their cells, and an icon wider than its cell drawn to
+    // fit it, as terminals that draw their own grid do (Ghostty, kitty, WezTerm, iTerm2).
+    customGlyphs: true,
+    rescaleOverlappingGlyphs: true,
   };
 }
 
@@ -189,5 +213,20 @@ export class Charset {
   /** `bytes` as xterm.js should get them. */
   read(bytes: Uint8Array): Uint8Array | string {
     return this.decoder ? this.decoder.decode(bytes, { stream: true }) : bytes;
+  }
+}
+
+/**
+ * The folder in a shell's OSC 7 report (`file://host/path`, the path percent-encoded), or null when it isn't one. The
+ * path is on the computer the shell runs on, whatever host it names.
+ */
+export function folderOf(report: string): string | null {
+  const m = /^file:\/\/[^/]*(\/.*)$/i.exec(report.trim());
+  if (!m) return null;
+  try {
+    const path = decodeURIComponent(m[1]);
+    return path.includes("\0") ? null : path;
+  } catch {
+    return null;
   }
 }

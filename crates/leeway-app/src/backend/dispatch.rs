@@ -238,6 +238,8 @@ impl Backend {
         struct TermOpen {
             #[serde(default)]
             project: Option<String>,
+            #[serde(default)]
+            folder: Option<String>,
             #[serde(default = "cols80")]
             cols: u16,
             #[serde(default = "rows24")]
@@ -278,6 +280,14 @@ impl Backend {
         }
         match cmd {
             "get_app_info" => out(self.app_info()?),
+            // Settings > Web app: the browsers signed in to `leeway serve`, and signing one out (every one when no id
+            // is given).
+            "web_devices" => out(crate::web::devices::list(&leeway_core::config::home())),
+            "web_sign_out" => {
+                let id = args.get("id").and_then(Value::as_str);
+                crate::web::devices::remove(&leeway_core::config::home(), id)?;
+                out(Value::Null)
+            }
             "save_settings" => {
                 let a: Save = arg(&args)?;
                 let info = self.save_settings(a.settings, a.keys)?;
@@ -800,7 +810,14 @@ impl Backend {
             "mcp_retry" => out(self.mcp_retry(&arg::<Server>(&args)?.server)?),
             "terminal_open" => {
                 let a: TermOpen = arg(&args)?;
-                out(self.terminal_open(a.project.as_deref(), a.cols, a.rows, a.scrollback, a.charset.as_deref())?)
+                out(self.terminal_open(
+                    a.project.as_deref(),
+                    a.folder.as_deref(),
+                    a.cols,
+                    a.rows,
+                    a.scrollback,
+                    a.charset.as_deref(),
+                )?)
             }
             "terminal_write" => {
                 let a: TermWrite = arg(&args)?;

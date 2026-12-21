@@ -14,6 +14,10 @@
 //!   app shows, embedded in the binary (see build.rs).
 //! * `POST /api/<command>`: run a command (see [`Backend::call`]); the body is its arguments as JSON.
 //! * `POST /api/events`: the session's events as a stream (`text/event-stream`), one JSON object per `data:` line.
+//! * `POST /api/view_closed`: the tab closed (see [`engine`]).
+//!
+//! The commands run in Leeway's daemon ([`engine`]). Each tab names itself in `X-Leeway-View` (and, for a file, in
+//! the address's `view`), and is a window of its own there.
 //! * `GET /media/<session>/<artifact>`: an artifact's file, for the window's images and players (see
 //!   [`crate::media`]), for a signed-in browser.
 //! * `GET /auth/status`: whether this browser is signed in. `POST /auth/sign-in` with `{"key": …}` signs it in and
@@ -21,6 +25,7 @@
 
 pub mod access;
 pub mod devices;
+pub mod engine;
 
 use crate::backend::{Backend, BaseRegistry, PluginInfo, Sink};
 use access::Hosts;
@@ -108,23 +113,41 @@ enum Caller {
 /// The largest request body accepted.
 const MAX_BODY: usize = 4 << 20;
 
-/// Fans the backend's events out to every open event stream.
+/// Fans the backend's events out to every open event stream, each a tab's (by its window), leaving out a message a
+/// tab sent itself: it shows that one already.
 #[derive(Default)]
 pub struct Hub {
-    subs: Mutex<Vec<Sender<String>>>,
+    subs: Mutex<Vec<(String, Sender<String>)>>,
 }
 
 impl Hub {
     pub fn publish(&self, v: &Value) {
         let line = v.to_string();
-        self.subs.lock().unwrap_or_else(|e| e.into_inner()).retain(|s| s.send(line.clone()).is_ok());
+        let from = (v["kind"] == "sent").then(|| v["from"].as_str()).flatten();
+        self.subs
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .retain(|(view, s)| from == Some(view.as_str()) || s.send(line.clone()).is_ok());
     }
 
-    fn subscribe(&self) -> Receiver<String> {
+    fn subscribe(&self, view: &str) -> Receiver<String> {
         let (tx, rx) = mpsc::channel();
-        self.subs.lock().unwrap_or_else(|e| e.into_inner()).push(tx);
+        self.subs.lock().unwrap_or_else(|e| e.into_inner()).push((view.to_string(), tx));
         rx
     }
+}
+
+/// The window of tab `tab` (`X-Leeway-View`, a few letters and digits the page picked): named after this server, so
+/// a tab can't take another program's window.
+fn tab_view(tab: Option<&str>) -> String {
+    let tab = tab.filter(|t| !t.is_empty() && t.len() <= 32 && t.bytes().all(|b| b.is_ascii_alphanumeric()));
+    format!("web-{}-{}", crate::pool::instance(), tab.unwrap_or("0"))
+}
+
+/// A parameter of an address's query.
+fn query<'a>(path: &'a str, name: &str) -> Option<&'a str> {
+    let q = path.split_once('?')?.1.split('#').next()?;
+    q.split('&').filter_map(|kv| kv.split_once('=')).find(|(k, _)| *k == name).map(|(_, v)| v)
 }
 
 /// A 32-byte random token, hex encoded.
@@ -147,7 +170,7 @@ pub struct Server {
     token: String,
     home: std::path::PathBuf,
     limiter: Mutex<Limiter>,
-    backend: Arc<Backend>,
+    engine: engine::Engine,
     hub: Arc<Hub>,
 }
 
@@ -159,7 +182,8 @@ impl Server {
     }
 
     /// Bind each of `ips` on `port` (0 picks a free port, then the same one on every address), answer to the names
-    /// in `names` too (see [`Hosts`]) and require `token`.
+    /// in `names` too (see [`Hosts`]) and require `token`; the commands run in a backend in this process whose
+    /// sessions use `registry`.
     pub fn bind_on(
         ips: &[IpAddr],
         port: u16,
@@ -167,6 +191,23 @@ impl Server {
         token: String,
         registry: BaseRegistry,
         plugins: Vec<PluginInfo>,
+    ) -> std::io::Result<Server> {
+        Server::bind_with(ips, port, names, token, |sink| {
+            engine::Engine::Local(Arc::new(Backend::new(registry, plugins, sink)))
+        })
+    }
+
+    /// [`Server::bind_on`], with the commands run in Leeway's daemon (see [`engine`]).
+    pub fn bind_daemon(ips: &[IpAddr], port: u16, names: &[String], token: String) -> std::io::Result<Server> {
+        Server::bind_with(ips, port, names, token, |sink| engine::Engine::Daemon(engine::DaemonLink::new(sink)))
+    }
+
+    fn bind_with(
+        ips: &[IpAddr],
+        port: u16,
+        names: &[String],
+        token: String,
+        make: impl FnOnce(Sink) -> engine::Engine,
     ) -> std::io::Result<Server> {
         let mut listeners = Vec::new();
         let mut addrs = Vec::new();
@@ -184,10 +225,10 @@ impl Server {
         let hub = Arc::new(Hub::default());
         let h = hub.clone();
         let sink: Sink = Arc::new(move |v: Value| h.publish(&v));
-        let backend = Arc::new(Backend::new(registry, plugins, sink));
+        let engine = make(sink);
         let hosts = Hosts::new(&addrs, names);
         let home = leeway_core::config::home();
-        Ok(Server { listeners, addrs, hosts, token, home, limiter: Mutex::default(), backend, hub })
+        Ok(Server { listeners, addrs, hosts, token, home, limiter: Mutex::default(), engine, hub })
     }
 
     /// Keep the signed-in browsers in `dir` instead of the Leeway folder.
@@ -221,9 +262,7 @@ impl Server {
 
     /// Serve until the process ends.
     pub fn run(mut self) {
-        // Scheduled sessions run while the server runs.
-        self.backend.start_scheduler("serve");
-        self.backend.start_hosts();
+        self.engine.start();
         let listeners = std::mem::take(&mut self.listeners);
         let shared = Arc::new(self);
         let mut waits = Vec::new();
@@ -274,10 +313,8 @@ impl Server {
                 if self.caller(&req, false).is_none() {
                     return respond(&mut out, 401, "text/plain", b"not signed in");
                 }
-                let r = match p.strip_prefix("/media/file").filter(|r| r.starts_with('/')) {
-                    Some(rest) => self.backend.serve_file(rest, req.header("range")),
-                    None => self.backend.serve_artifact(&p["/media".len()..], req.header("range")),
-                };
+                let view = tab_view(query(&req.path, "view"));
+                let r = self.engine.media(&view, &p["/media".len()..], req.header("range"));
                 send_media(&mut out, &r)
             }
             ("GET", p) => match asset(p) {
@@ -294,8 +331,9 @@ impl Server {
                     );
                 };
                 let cmd = &p["/api/".len()..];
+                let view = tab_view(req.header("x-leeway-view"));
                 if cmd == "events" {
-                    return self.events(&mut out);
+                    return self.events(&mut out, &view);
                 }
                 let args: Value = if req.body.is_empty() {
                     Value::Null
@@ -326,7 +364,11 @@ impl Server {
                     "web_sign_out" => {
                         devices::remove(&self.home, args.get("id").and_then(Value::as_str)).map(|_| Value::Null)
                     }
-                    _ => self.backend.call(cmd, args),
+                    "view_closed" => {
+                        self.engine.close_view(&view);
+                        Ok(Value::Null)
+                    }
+                    _ => self.engine.call(&view, cmd, args),
                 };
                 match result {
                     Ok(v) => respond(&mut out, 200, "application/json", v.to_string().as_bytes()),
@@ -401,8 +443,8 @@ impl Server {
         format!("Set-Cookie: {}={value}; Path=/; Max-Age={max_age}; HttpOnly; SameSite=Strict{secure}", devices::COOKIE)
     }
 
-    fn events(&self, out: &mut TcpStream) -> std::io::Result<()> {
-        let rx = self.hub.subscribe();
+    fn events(&self, out: &mut TcpStream, view: &str) -> std::io::Result<()> {
+        let rx = self.hub.subscribe(view);
         out.write_all(
             b"HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nCache-Control: no-store\r\nX-Content-Type-Options: nosniff\r\nConnection: close\r\n\r\n: ready\n\n",
         )?;
@@ -464,7 +506,7 @@ fn read_request(r: &mut impl BufRead) -> std::io::Result<Option<Request>> {
 }
 
 /// An artifact's file: the media server's own headers, and the page may show it in a frame (a PDF).
-fn send_media(out: &mut TcpStream, r: &crate::media::Reply) -> std::io::Result<()> {
+fn send_media(out: &mut TcpStream, r: &engine::Media) -> std::io::Result<()> {
     let reason = match r.status {
         200 => "OK",
         206 => "Partial Content",
@@ -522,6 +564,30 @@ mod tests {
         assert_eq!(cookie(Some("a=1; leeway_device=abc.def; b=2"), devices::COOKIE), Some("abc.def"));
         assert_eq!(cookie(Some("leeway_devicex=abc"), devices::COOKIE), None);
         assert_eq!(cookie(None, devices::COOKIE), None);
+    }
+
+    #[test]
+    fn a_tab_gets_every_event_but_its_own_message() {
+        let hub = Hub::default();
+        let (a, b) = (hub.subscribe("web-x-a"), hub.subscribe("web-x-b"));
+        hub.publish(&json!({"kind": "sent", "text": "hi", "from": "web-x-a"}));
+        hub.publish(&json!({"kind": "delta", "text": "yo"}));
+        assert!(a.try_recv().unwrap().contains("delta"));
+        assert!(b.try_recv().unwrap().contains("sent"));
+        assert!(b.try_recv().unwrap().contains("delta"));
+        assert!(a.try_recv().is_err());
+    }
+
+    #[test]
+    fn tabs_and_queries() {
+        let me = crate::pool::instance();
+        assert_eq!(tab_view(Some("ab12")), format!("web-{me}-ab12"));
+        assert_eq!(tab_view(Some("../x")), format!("web-{me}-0"));
+        assert_eq!(tab_view(Some(&"a".repeat(33))), format!("web-{me}-0"));
+        assert_eq!(tab_view(None), format!("web-{me}-0"));
+        assert_eq!(query("/media/file/1/x.png?v=3&view=ab", "view"), Some("ab"));
+        assert_eq!(query("/media/s/a?view=cd", "view"), Some("cd"));
+        assert_eq!(query("/media/s/a", "view"), None);
     }
 
     #[test]

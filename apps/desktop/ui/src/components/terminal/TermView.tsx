@@ -136,10 +136,11 @@ export function TermView({ t, visible }: { t: TerminalInfo; visible: boolean }) 
     const fill = (again: boolean) => {
       const was = have;
       have = -1;
-      void invoke<{ data: string; end: number }>("terminal_buffer", { id: t.id })
+      void invoke<{ data: string; end: number; screen?: boolean }>("terminal_buffer", { id: t.id })
         .then((b) => {
           if (again) term.reset();
-          term.write(charset.read(decode(b.data)));
+          // Its screen, drawn in UTF-8 whatever the terminal's character set, or what it printed.
+          term.write(b.screen ? decode(b.data) : charset.read(decode(b.data)));
           have = b.end;
         })
         .catch(() => {

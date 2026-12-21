@@ -1840,19 +1840,6 @@ name = "cutlass-simd"
 version = "0.8.0"
 
 [[package]]
-name = "cutlass-speech"
-version = "0.8.0"
-dependencies = [
- "cutlass-download",
- "cutlass-engine",
- "cutlass-logger",
- "cutlass-model",
- "cutlass-platform-apple",
- "cutlass-session",
- "cutlass-transcription",
-]
-
-[[package]]
 name = "cutlass-still"
 version = "0.8.0"
 dependencies = [
@@ -1928,16 +1915,6 @@ dependencies = [
  "cutlass-store",
  "image",
  "rustfft",
-]
-
-[[package]]
-name = "cutlass-voice"
-version = "0.8.0"
-dependencies = [
- "cutlass-download",
- "cutlass-logger",
- "cutlass-ml",
- "rayon",
 ]
 
 [[package]]
@@ -3965,12 +3942,10 @@ dependencies = [
  "cutlass-riff",
  "cutlass-session",
  "cutlass-settings",
- "cutlass-speech",
  "cutlass-still",
  "cutlass-store",
  "cutlass-transcription",
  "cutlass-vision",
- "cutlass-voice",
  "cutlass-vorbis",
  "cutlass-vp8",
  "cutlass-vp9",

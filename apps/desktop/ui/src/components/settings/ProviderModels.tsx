@@ -2,12 +2,13 @@
 import { LoaderCircle, Plus, X } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
+import { Dialog } from "@/components/ui/dialog";
 import { Select } from "@/components/ui/select";
 import { cn } from "@/lib/cn";
 import type { OwnModel, ProviderInfo } from "@/lib/types";
 import { providerName } from "./ModelPane";
 import { kindNamed, kindOf, MODEL_KINDS, UNITS } from "./modelKinds";
-import { Help } from "./parts";
+import { Help, Setting } from "./parts";
 import { size, parseSize, type useModelCheck, CheckFailed } from "./providerParts";
 
 // config.json's form of a model the person listed: a chat model's context window and prices per million tokens, or
@@ -172,7 +173,8 @@ export function Costs({
   );
 }
 
-// A row to add a model: what it does first, then its ID and what it costs.
+// A row with Add model, which opens a dialog that asks what the model does first, then its ID, name, context size
+// and what it costs.
 export function AddModel({
   lead,
   busy,
@@ -184,45 +186,139 @@ export function AddModel({
   onAdd: (r: ManualRow) => Promise<unknown>;
   className?: string;
 }) {
+  const [open, setOpen] = useState(false);
   const [row, setRow] = useState<ManualRow>(blankRow());
+  const [adding, setAdding] = useState(false);
+  const idField = useRef<HTMLInputElement>(null);
   const id = row.id.trim();
   const set = (r: Partial<ManualRow>) => setRow((x) => ({ ...x, ...r }));
   const add = async () => {
-    if (!id || busy(id)) return;
-    setRow(blankRow(row.kind));
-    await onAdd({ ...row, id });
+    if (!id || busy(id) || adding) return;
+    setAdding(true);
+    try {
+      await onAdd({ ...row, id });
+      setOpen(false);
+      setRow(blankRow(row.kind));
+    } finally {
+      setAdding(false);
+    }
   };
-  const cell = "field min-w-0 py-[5px] text-[12.5px] text-text";
+  const field = "field w-full py-[6px] text-[13px] text-text";
+  const chat = row.kind === "chat";
   return (
-    <div className={cn("flex flex-wrap items-center gap-2 bg-side px-3.5 py-2", className)}>
-      {lead && <span className="shrink-0 text-[12.5px] text-text-3">{lead}</span>}
-      <Select
-        size="sm"
-        label="What the model does"
-        value={row.kind}
-        onChange={(k) => setRow((x) => withKind(x, k))}
-        options={KIND_OPTIONS}
-        className="w-[136px] shrink-0"
-      />
-      <input
-        className={cn(cell, "min-w-[140px] flex-1 font-code text-[12px]")}
-        placeholder="model id, like acme/private-model"
-        aria-label="A model to add"
-        value={row.id}
-        onChange={(e) => set({ id: e.target.value })}
-        onKeyDown={(e) => {
-          if (e.key === "Enter") {
+    <div className={cn("flex items-center gap-2 bg-side px-3.5 py-2", className)}>
+      {lead && <span className="flex-1 text-[12.5px] text-text-3">{lead}</span>}
+      <Button size="sm" className={cn(!lead && "ml-auto")} onClick={() => setOpen(true)}>
+        <Plus /> Add model
+      </Button>
+      <Dialog
+        open={open}
+        onClose={() => setOpen(false)}
+        title="Add a model"
+        initialFocus={idField}
+        footer={
+          <>
+            <Button variant="ghost" onClick={() => setOpen(false)}>
+              Cancel
+            </Button>
+            <Button variant="primary" disabled={!id || adding || busy(id)} onClick={() => void add()}>
+              {adding || busy(id) ? <LoaderCircle className="animate-spin" /> : <Plus />}
+              {adding || busy(id) ? "Checking" : "Add model"}
+            </Button>
+          </>
+        }
+      >
+        <form
+          onSubmit={(e) => {
             e.preventDefault();
             void add();
-          }
-        }}
-        spellCheck={false}
-      />
-      <Costs r={row} set={set} cell={cell} />
-      <Button size="sm" disabled={!id || busy(id)} onClick={() => void add()}>
-        {busy(id) ? <LoaderCircle className="animate-spin" /> : <Plus />}
-        {busy(id) ? "Checking" : "Add model"}
-      </Button>
+          }}
+        >
+          <Setting label="What it does">
+            <Select
+              label="What the model does"
+              value={row.kind}
+              onChange={(k) => setRow((x) => withKind(x, k))}
+              options={KIND_OPTIONS}
+            />
+          </Setting>
+          <Setting label="Model ID" htmlFor="add-model-id">
+            <input
+              id="add-model-id"
+              ref={idField}
+              className={cn(field, "font-code text-[12.5px]")}
+              placeholder="acme/private-model"
+              value={row.id}
+              onChange={(e) => set({ id: e.target.value })}
+              spellCheck={false}
+            />
+          </Setting>
+          <Setting label="Name" htmlFor="add-model-name">
+            <input
+              id="add-model-name"
+              className={field}
+              placeholder="Shown in the picker"
+              value={row.name}
+              onChange={(e) => set({ name: e.target.value })}
+            />
+          </Setting>
+          {chat ? (
+            <>
+              <Setting label="Context window" htmlFor="add-model-context">
+                <input
+                  id="add-model-context"
+                  className={cn(field, "tabular-nums")}
+                  placeholder="200K"
+                  value={row.context}
+                  onChange={(e) => set({ context: e.target.value })}
+                />
+              </Setting>
+              <Setting label="Price per million tokens, in US dollars">
+                <div className="flex gap-2">
+                  <input
+                    className={cn(field, "tabular-nums")}
+                    placeholder="In"
+                    aria-label="Input price per million tokens"
+                    value={row.input}
+                    onChange={(e) => set({ input: e.target.value })}
+                  />
+                  <input
+                    className={cn(field, "tabular-nums")}
+                    placeholder="Out"
+                    aria-label="Output price per million tokens"
+                    value={row.output}
+                    onChange={(e) => set({ output: e.target.value })}
+                  />
+                </div>
+              </Setting>
+            </>
+          ) : (
+            <Setting label="Price, in US dollars">
+              <div className="flex gap-2">
+                <input
+                  className={cn(field, "tabular-nums")}
+                  placeholder="0.04"
+                  aria-label="Price in US dollars"
+                  value={row.price}
+                  onChange={(e) => set({ price: e.target.value })}
+                />
+                <Select
+                  label="What the price is for"
+                  value={row.per}
+                  onChange={(per) => set({ per })}
+                  options={
+                    UNIT_OPTIONS.some((u) => u.value === row.per)
+                      ? UNIT_OPTIONS
+                      : [...UNIT_OPTIONS, { value: row.per, label: `per ${row.per}` }]
+                  }
+                  className="w-[160px] shrink-0"
+                />
+              </div>
+            </Setting>
+          )}
+          <button type="submit" hidden />
+        </form>
+      </Dialog>
     </div>
   );
 }

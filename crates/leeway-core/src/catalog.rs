@@ -598,6 +598,62 @@ struct Cached {
     models: Vec<ModelInfo>,
 }
 
+/// What a provider's models make, as Settings > Providers filters them, in a fixed order.
+pub const TAGS: [&str; 9] =
+    ["Chat", "Speech to text", "Video to text", "Speech", "Images", "Video", "Sound", "Local", "Hosted"];
+
+/// A provider's tags: what `models` make (a chat provider makes chat even before its list is read), and `Local`
+/// when it answers at an address on this computer or its network (`api_base`), else `Hosted`.
+pub fn tags(media_only: bool, models: &[ModelInfo], api_base: Option<&str>, auth: &str) -> Vec<String> {
+    let mut has: Vec<&str> = Vec::new();
+    if !media_only {
+        has.push("Chat");
+    }
+    for m in models {
+        let input = m.input.as_deref().unwrap_or_default();
+        let takes = |x: &str| input.iter().any(|i| i == x);
+        let tag = match m.output.as_deref() {
+            _ if m.is_chat() => "Chat",
+            Some("text") if takes("audio") => "Speech to text",
+            Some("text") if takes("video") => "Video to text",
+            Some("speech") => "Speech",
+            Some("audio") if takes("text") => "Speech",
+            Some("image") => "Images",
+            Some("video") => "Video",
+            Some("sound" | "music") => "Sound",
+            _ => continue,
+        };
+        has.push(tag);
+    }
+    has.push(if is_local(api_base) || auth == "optional-key" { "Local" } else { "Hosted" });
+    TAGS.iter().filter(|t| has.contains(t)).map(|t| (*t).to_string()).collect()
+}
+
+/// Whether `api_base` is on this computer or its own network: localhost, a loopback or private address, or a
+/// `.local` name.
+fn is_local(api_base: Option<&str>) -> bool {
+    let Some(base) = api_base else { return false };
+    let rest = base.split_once("://").map_or(base, |(_, r)| r);
+    let host = rest.split(['/', '?']).next().unwrap_or("");
+    let host = match host.strip_prefix('[') {
+        Some(v6) => v6.split(']').next().unwrap_or(""),
+        None => host
+            .rsplit_once(':')
+            .map_or(host, |(h, port)| if port.chars().all(|c| c.is_ascii_digit()) { h } else { host }),
+    };
+    let host = host.to_ascii_lowercase();
+    if host == "localhost" || host.ends_with(".localhost") || host.ends_with(".local") {
+        return true;
+    }
+    match host.parse::<std::net::IpAddr>() {
+        Ok(std::net::IpAddr::V4(ip)) => {
+            ip.is_loopback() || ip.is_private() || ip.is_unspecified() || ip.is_link_local()
+        }
+        Ok(std::net::IpAddr::V6(ip)) => ip.is_loopback() || ip.is_unspecified(),
+        Err(_) => false,
+    }
+}
+
 /// The cached list and when it was fetched.
 pub fn read_cache(provider: &str) -> Option<(Vec<ModelInfo>, f64)> {
     read_cache_at(&cache_path(provider))
@@ -1137,6 +1193,27 @@ pub fn models_of(
 
 #[cfg(test)]
 mod tests {
+
+    #[test]
+    fn a_provider_is_tagged_by_what_it_makes_and_where_it_runs() {
+        let m = |input: &[&str], output: &str| ModelInfo {
+            id: "m".into(),
+            input: Some(input.iter().map(|s| s.to_string()).collect()),
+            output: Some(output.into()),
+            ..ModelInfo::default()
+        };
+        let media = [m(&["audio"], "text"), m(&["text"], "image"), m(&["image"], "video"), m(&["text"], "speech")];
+        assert_eq!(
+            tags(true, &media, Some("https://api.example.com/v1"), "key"),
+            ["Speech to text", "Speech", "Images", "Video", "Hosted"]
+        );
+        assert_eq!(tags(false, &[], Some("http://localhost:11434/v1"), "key"), ["Chat", "Local"]);
+        assert_eq!(tags(false, &[], Some("http://192.168.1.20:8000"), "key"), ["Chat", "Local"]);
+        assert_eq!(tags(false, &[], Some("http://[::1]:8080/v1"), "key"), ["Chat", "Local"]);
+        assert_eq!(tags(false, &[], None, "optional-key"), ["Chat", "Local"]);
+        assert_eq!(tags(false, &[], None, "cloud"), ["Chat", "Hosted"]);
+    }
+
     use super::*;
 
     fn meta() -> ProviderMeta {

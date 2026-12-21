@@ -333,6 +333,8 @@ export interface ProviderInfo {
   own_models?: OwnModel[];
   // How many models its API listed last time it was asked.
   model_count?: number | null;
+  // What its models make ("Chat", "Speech to text", "Images"...) and "Local" or "Hosted", to filter the list by.
+  tags?: string[];
 }
 
 export interface OwnModel {

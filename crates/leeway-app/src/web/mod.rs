@@ -1,20 +1,26 @@
 //! `leeway serve`: the desktop app's window as a web page, served from this computer.
 //!
 //! The server listens on 127.0.0.1 unless told to listen on a Tailscale or Cloudflare Mesh address as well (see
-//! [`access`]), and every API call needs a random token that is printed with the address, so other people on the
-//! network, and web pages open in the same browser, cannot drive the agent. It also refuses requests whose `Host` or
-//! `Origin` is not this server or a name it was told to answer to, which stops a site from reaching it through DNS
-//! rebinding.
+//! [`access`]). Every API call needs the key printed with the address, or the cookie of a browser that signed in with
+//! it ([`devices`]), so other people on the network, and web pages open in the same browser, cannot drive the agent.
+//! It also refuses requests whose `Host` or `Origin` is not this server or a name it was told to answer to, which stops
+//! a site from reaching it through DNS rebinding.
+//!
+//! A call signed by the cookie must also carry the header `X-Leeway-Request`: a page on another site can't send that
+//! header here without the server first agreeing to it, which it never does, so it can't ride the cookie. Wrong keys
+//! are slowed down ([`Limiter`]).
 //!
 //! * `GET /` and the files beside it (`/assets/…`, `/fonts/…`): the window, the same build of apps/desktop/ui the desktop
 //!   app shows, embedded in the binary (see build.rs).
 //! * `POST /api/<command>`: run a command (see [`Backend::call`]); the body is its arguments as JSON.
 //! * `POST /api/events`: the session's events as a stream (`text/event-stream`), one JSON object per `data:` line.
 //! * `GET /media/<session>/<artifact>`: an artifact's file, for the window's images and players (see
-//!   [`crate::media`]). An image or a player can't send the token in a header, so the page keeps it in a cookie
-//!   ([`MEDIA_COOKIE`]) that only this server's `/media/` addresses get.
+//!   [`crate::media`]), for a signed-in browser.
+//! * `GET /auth/status`: whether this browser is signed in. `POST /auth/sign-in` with `{"key": …}` signs it in and
+//!   sets its cookie; `POST /auth/sign-out` signs it out.
 
 pub mod access;
+pub mod devices;
 
 use crate::backend::{Backend, BaseRegistry, PluginInfo, Sink};
 use access::Hosts;
@@ -51,12 +57,52 @@ fn content_type(path: &str) -> &'static str {
     }
 }
 
-/// The cookie that carries the token to `/media/` addresses.
-pub const MEDIA_COOKIE: &str = "leeway_media";
+/// The value of cookie `name` in a `Cookie` header.
+fn cookie<'a>(header: Option<&'a str>, name: &str) -> Option<&'a str> {
+    header?.split(';').filter_map(|c| c.trim().split_once('=')).find(|(k, _)| *k == name).map(|(_, v)| v)
+}
 
-/// The token from a `Cookie` header, when it holds [`MEDIA_COOKIE`].
-fn media_token(cookie: Option<&str>) -> Option<&str> {
-    cookie?.split(';').filter_map(|c| c.trim().split_once('=')).find(|(k, _)| *k == MEDIA_COOKIE).map(|(_, v)| v)
+/// Wrong keys allowed before each next try has to wait.
+const FREE_TRIES: u32 = 5;
+
+/// The longest wait between tries, in seconds.
+const MAX_WAIT: u64 = 15 * 60;
+
+/// Slows down guessing the key: after [`FREE_TRIES`] wrong keys, each next try waits twice as long as the one before,
+/// up to [`MAX_WAIT`]. One count for the whole server, since behind a proxy every request comes from this computer.
+#[derive(Default)]
+struct Limiter {
+    wrong: u32,
+    until: Option<std::time::Instant>,
+}
+
+impl Limiter {
+    /// Seconds left before a key may be tried again.
+    fn wait(&self) -> Option<u64> {
+        let left = self.until?.checked_duration_since(std::time::Instant::now())?;
+        Some(left.as_secs().max(1))
+    }
+
+    fn failed(&mut self) {
+        self.wrong += 1;
+        if self.wrong >= FREE_TRIES {
+            let secs = 1u64.checked_shl(self.wrong - FREE_TRIES).unwrap_or(MAX_WAIT).min(MAX_WAIT);
+            self.until = Some(std::time::Instant::now() + Duration::from_secs(secs));
+        }
+    }
+
+    fn passed(&mut self) {
+        *self = Limiter::default();
+    }
+}
+
+/// Who a request comes from.
+#[derive(Debug, PartialEq, Eq)]
+enum Caller {
+    /// It carried the key in `X-Leeway-Token`.
+    Key,
+    /// A signed-in browser, by its id.
+    Device(String),
 }
 
 /// The largest request body accepted.
@@ -99,6 +145,8 @@ pub struct Server {
     addrs: Vec<SocketAddr>,
     hosts: Hosts,
     token: String,
+    home: std::path::PathBuf,
+    limiter: Mutex<Limiter>,
     backend: Arc<Backend>,
     hub: Arc<Hub>,
 }
@@ -138,7 +186,14 @@ impl Server {
         let sink: Sink = Arc::new(move |v: Value| h.publish(&v));
         let backend = Arc::new(Backend::new(registry, plugins, sink));
         let hosts = Hosts::new(&addrs, names);
-        Ok(Server { listeners, addrs, hosts, token, backend, hub })
+        let home = leeway_core::config::home();
+        Ok(Server { listeners, addrs, hosts, token, home, limiter: Mutex::default(), backend, hub })
+    }
+
+    /// Keep the signed-in browsers in `dir` instead of the Leeway folder.
+    pub fn with_home(mut self, dir: std::path::PathBuf) -> Server {
+        self.home = dir;
+        self
     }
 
     /// The first address it listens on.
@@ -204,9 +259,20 @@ impl Server {
         }
         let path = req.path.split(['?', '#']).next().unwrap_or("");
         match (req.method.as_str(), path) {
+            ("GET", "/auth/status") => {
+                let signed_in = self.caller(&req, false).is_some();
+                respond(&mut out, 200, "application/json", json!({ "signed_in": signed_in }).to_string().as_bytes())
+            }
+            ("POST", "/auth/sign-in") => self.sign_in(&req, &mut out),
+            ("POST", "/auth/sign-out") => {
+                if let Some(Caller::Device(id)) = self.caller(&req, true) {
+                    let _ = devices::remove(&self.home, Some(&id));
+                }
+                respond_with(&mut out, 200, "application/json", b"{}", &[&self.device_cookie(&req, "", 0)])
+            }
             ("GET", p) if p.starts_with("/media/") => {
-                if !media_token(req.header("cookie")).is_some_and(|t| same(t, &self.token)) {
-                    return respond(&mut out, 401, "text/plain", b"missing or wrong token");
+                if self.caller(&req, false).is_none() {
+                    return respond(&mut out, 401, "text/plain", b"not signed in");
                 }
                 let r = match p.strip_prefix("/media/file").filter(|r| r.starts_with('/')) {
                     Some(rest) => self.backend.serve_file(rest, req.header("range")),
@@ -219,14 +285,14 @@ impl Server {
                 None => respond(&mut out, 404, "text/plain", b"not found"),
             },
             ("POST", p) if p.starts_with("/api/") => {
-                if !req.header("x-leeway-token").is_some_and(|t| same(t, &self.token)) {
+                let Some(caller) = self.caller(&req, true) else {
                     return respond(
                         &mut out,
                         401,
                         "application/json",
-                        br#"{"error":"missing or wrong token; open the address leeway serve printed"}"#,
+                        br#"{"error":"not signed in; open the address leeway serve printed"}"#,
                     );
-                }
+                };
                 let cmd = &p["/api/".len()..];
                 if cmd == "events" {
                     return self.events(&mut out);
@@ -246,9 +312,23 @@ impl Server {
                         }
                     }
                 };
-                let backend = self.backend.clone();
-                let cmd = cmd.to_string();
-                match backend.call(&cmd, args) {
+                let result = match cmd {
+                    // The signed-in browsers, with this one marked, which the backend can't know.
+                    "web_devices" => {
+                        let mut v = json!(devices::list(&self.home));
+                        if let (Caller::Device(id), Some(list)) = (&caller, v.as_array_mut()) {
+                            for d in list.iter_mut().filter(|d| d["id"] == id.as_str()) {
+                                d["current"] = json!(true);
+                            }
+                        }
+                        Ok(v)
+                    }
+                    "web_sign_out" => {
+                        devices::remove(&self.home, args.get("id").and_then(Value::as_str)).map(|_| Value::Null)
+                    }
+                    _ => self.backend.call(cmd, args),
+                };
+                match result {
                     Ok(v) => respond(&mut out, 200, "application/json", v.to_string().as_bytes()),
                     Err(e) => respond(&mut out, 400, "application/json", json!({ "error": e }).to_string().as_bytes()),
                 }
@@ -256,6 +336,69 @@ impl Server {
             ("POST", _) => respond(&mut out, 404, "text/plain", b"not found"),
             _ => respond(&mut out, 405, "text/plain", b"method not allowed"),
         }
+    }
+
+    /// Who sent `req`: the key in its header, or a signed-in browser's cookie. With `calls`, the cookie counts only
+    /// beside `X-Leeway-Request` (see the module's notes); a page's image or player sends none, and only reads.
+    /// A wrong key in the header counts toward the limiter, and none is checked while it says to wait.
+    fn caller(&self, req: &Request, calls: bool) -> Option<Caller> {
+        if let Some(t) = req.header("x-leeway-token") {
+            let mut lim = self.limiter.lock().unwrap_or_else(|e| e.into_inner());
+            if lim.wait().is_some() {
+                return None;
+            }
+            if same(t, &self.token) {
+                lim.passed();
+                return Some(Caller::Key);
+            }
+            lim.failed();
+            return None;
+        }
+        if calls && req.header("x-leeway-request").is_none() {
+            return None;
+        }
+        let value = cookie(req.header("cookie"), devices::COOKIE)?;
+        devices::check(&self.home, value).map(Caller::Device)
+    }
+
+    /// `POST /auth/sign-in`: the key, typed once in this browser, for a cookie that names it.
+    fn sign_in(&self, req: &Request, out: &mut TcpStream) -> std::io::Result<()> {
+        if req.header("x-leeway-request").is_none() {
+            return respond(out, 403, "application/json", br#"{"error":"missing X-Leeway-Request"}"#);
+        }
+        let key = serde_json::from_slice::<Value>(&req.body)
+            .ok()
+            .and_then(|v| v["key"].as_str().map(|k| k.trim().to_ascii_lowercase()))
+            .unwrap_or_default();
+        {
+            let mut lim = self.limiter.lock().unwrap_or_else(|e| e.into_inner());
+            if let Some(secs) = lim.wait() {
+                let msg = format!("Too many wrong keys. Try again in {secs} s.");
+                return respond(out, 429, "application/json", json!({ "error": msg }).to_string().as_bytes());
+            }
+            if !same(&key, &self.token) {
+                lim.failed();
+                return respond(out, 401, "application/json", br#"{"error":"Wrong key."}"#);
+            }
+            lim.passed();
+        }
+        let name = devices::name_from_agent(req.header("user-agent"));
+        match devices::add(&self.home, &name) {
+            Ok(value) => {
+                let set = self.device_cookie(req, &value, devices::COOKIE_MAX_AGE);
+                respond_with(out, 200, "application/json", b"{}", &[&set])
+            }
+            Err(e) => respond(out, 400, "application/json", json!({ "error": e }).to_string().as_bytes()),
+        }
+    }
+
+    /// The `Set-Cookie` header for a signed-in browser: only for this server, never for scripts or other sites, and
+    /// over HTTPS only when the page came over HTTPS (behind `tailscale serve` or a Cloudflare tunnel).
+    fn device_cookie(&self, req: &Request, value: &str, max_age: u64) -> String {
+        let https = req.header("origin").is_some_and(|o| o.starts_with("https://"))
+            || req.header("x-forwarded-proto").is_some_and(|p| p.eq_ignore_ascii_case("https"));
+        let secure = if https { "; Secure" } else { "" };
+        format!("Set-Cookie: {}={value}; Path=/; Max-Age={max_age}; HttpOnly; SameSite=Strict{secure}", devices::COOKIE)
     }
 
     fn events(&self, out: &mut TcpStream) -> std::io::Result<()> {
@@ -343,19 +486,26 @@ fn send_media(out: &mut TcpStream, r: &crate::media::Reply) -> std::io::Result<(
 }
 
 fn respond(out: &mut TcpStream, status: u16, ctype: &str, body: &[u8]) -> std::io::Result<()> {
+    respond_with(out, status, ctype, body, &[])
+}
+
+/// [`respond`] with more header lines (`Name: value`).
+fn respond_with(out: &mut TcpStream, status: u16, ctype: &str, body: &[u8], extra: &[&str]) -> std::io::Result<()> {
     let reason = match status {
         200 => "OK",
         400 => "Bad Request",
         401 => "Unauthorized",
         403 => "Forbidden",
         404 => "Not Found",
+        429 => "Too Many Requests",
         _ => "Method Not Allowed",
     };
+    let extra: String = extra.iter().map(|h| format!("{h}\r\n")).collect();
     let head = format!(
         "HTTP/1.1 {status} {reason}\r\nContent-Type: {ctype}\r\nContent-Length: {}\r\nCache-Control: no-store\r\n\
          X-Content-Type-Options: nosniff\r\nReferrer-Policy: no-referrer\r\nX-Frame-Options: DENY\r\n\
          Content-Security-Policy: default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; frame-ancestors 'none'\r\n\
-         Connection: close\r\n\r\n",
+         {extra}Connection: close\r\n\r\n",
         body.len()
     );
     out.write_all(head.as_bytes())?;
@@ -368,10 +518,30 @@ mod tests {
     use super::*;
 
     #[test]
-    fn finds_the_media_cookie() {
-        assert_eq!(media_token(Some("a=1; leeway_media=abc; b=2")), Some("abc"));
-        assert_eq!(media_token(Some("leeway_mediax=abc")), None);
-        assert_eq!(media_token(None), None);
+    fn finds_a_cookie() {
+        assert_eq!(cookie(Some("a=1; leeway_device=abc.def; b=2"), devices::COOKIE), Some("abc.def"));
+        assert_eq!(cookie(Some("leeway_devicex=abc"), devices::COOKIE), None);
+        assert_eq!(cookie(None, devices::COOKIE), None);
+    }
+
+    #[test]
+    fn wrong_keys_wait_longer_each_time() {
+        let mut l = Limiter::default();
+        for _ in 0..FREE_TRIES - 1 {
+            l.failed();
+            assert_eq!(l.wait(), None);
+        }
+        l.failed();
+        assert_eq!(l.wait(), Some(1));
+        l.failed();
+        l.failed();
+        assert!(l.wait().is_some_and(|s| (3..=4).contains(&s)));
+        for _ in 0..40 {
+            l.failed();
+        }
+        assert!(l.wait().is_some_and(|s| s <= MAX_WAIT));
+        l.passed();
+        assert_eq!(l.wait(), None);
     }
 
     #[test]

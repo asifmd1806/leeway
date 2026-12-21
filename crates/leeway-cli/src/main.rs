@@ -319,7 +319,7 @@ enum Cmd {
         /// Repeat for several.
         #[arg(long, value_name = "NAME")]
         allow_host: Vec<String>,
-        /// Replace the key with a new one, so every address printed before stops working.
+        /// Replace the key with a new one and sign out every browser, so every address printed before stops working.
         #[arg(long)]
         new_key: bool,
     },
@@ -795,7 +795,12 @@ fn serve(opts: &ServeOptions, extra: Vec<String>) -> anyhow::Result<i32> {
         .map(|n| access::check_host_name(n))
         .collect::<Result<_, _>>()
         .map_err(|e| anyhow::anyhow!(e))?;
-    let token = access::lasting_key(&leeway_core::config::home(), opts.new_key).map_err(|e| anyhow::anyhow!(e))?;
+    let home = leeway_core::config::home();
+    let token = access::lasting_key(&home, opts.new_key).map_err(|e| anyhow::anyhow!(e))?;
+    if opts.new_key {
+        leeway_app::web::devices::remove(&home, None).map_err(|e| anyhow::anyhow!(e))?;
+        println!("Made a new key and signed out every browser.");
+    }
     let registry = base_registry(extra);
     let plugins: Vec<leeway_app::PluginInfo> = catalog()
         .iter()
@@ -819,7 +824,10 @@ fn serve(opts: &ServeOptions, extra: Vec<String>) -> anyhow::Result<i32> {
     let port = server.addr().port();
     for n in &names {
         let at = if n.contains(':') { n.clone() } else { format!("{n} (or {n}:{port})") };
-        println!("It also answers to {at}; add #token={} to the address you open.", server.token());
+        println!(
+            "It also answers to {at}; add #token={} to the address you open, or type the key there.",
+            server.token()
+        );
     }
     if ips.iter().all(|ip| ip.is_loopback()) && names.is_empty() {
         println!(

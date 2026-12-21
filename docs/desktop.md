@@ -584,11 +584,16 @@ It runs on port 4870 unless you give `--port`. The browser keeps the web app's o
 unsent messages) per address, so a fixed port keeps them between runs. When 4870 is taken, it says so and runs on
 another port, where those choices start fresh; `--port 0` asks for any free port.
 
-The server listens on `127.0.0.1` unless you tell it otherwise. The address it prints carries a key, which the page
-keeps for the tab and takes out of the address bar; every request must carry it, and requests whose `Host` or `Origin`
-is another site are refused, so other web pages open in the same browser can't drive the agent. Anyone who has the
-address can, so keep it to yourself. The key is kept in `~/.leeway/web-key`, readable by you only, so the address
-stays the same between runs; `leeway serve --new-key` replaces it, and every address printed before stops working.
+The server listens on `127.0.0.1` unless you tell it otherwise. The address it prints carries a key. Opening it
+signs that browser in and takes the key out of the address bar; a browser opened without it asks for the key once.
+After that the browser keeps a cookie and opens straight into the app. Requests whose `Host` or `Origin` is another
+site are refused, so other web pages open in the same browser can't drive the agent. Anyone who has the key can, so
+keep it to yourself. After five wrong keys, each next try waits longer, up to 15 minutes.
+
+The key is kept in `~/.leeway/web-key`, readable by you only, so the address stays the same between runs. Settings >
+Web app, in the web app or the desktop app, lists the signed-in browsers with when each was last used, and signs one
+or all of them out. A browser unused for 90 days is signed out. `leeway serve --new-key` makes a new key and signs out
+every browser.
 
 ### Use it from other devices
 
@@ -657,8 +662,8 @@ Install what Tauri needs on your system first ([full list](https://tauri.app/sta
 While working on the window, `cargo tauri dev` in `apps/desktop` starts Vite's dev server (`npm run dev` in
 `apps/desktop/ui`, on port 5173) and opens the app on it, so changes to the front end show without a rebuild. For the
 web app, run `leeway serve --port 4870 --no-browser` in one terminal and `npm run dev` there in another, then open
-`http://localhost:5173/` with the `#token=...` part of the address `leeway serve` printed. Vite passes `/api` on to
-`leeway serve` (another port: set `LEEWAY_PORT` for `npm run dev`).
+`http://localhost:5173/` with the `#token=...` part of the address `leeway serve` printed. Vite passes `/api`, `/auth`
+and `/media` on to `leeway serve` (another port: set `LEEWAY_PORT` for `npm run dev`).
 
 ## Installers
 
@@ -806,7 +811,7 @@ read them. A key already set in the environment works too, and the Settings pane
 | `crates/leeway-app/src/history.rs` | Turns a saved transcript into chat entries when a session is resumed, and finds where to fork at a reply |
 | `crates/leeway-app/src/bookmarks.rs` | `bookmarks.json`: saved replies |
 | `crates/leeway-app/src/settings.rs` | `desktop.json` and `desktop-keys.json` |
-| `crates/leeway-app/src/web/` | The web server behind `leeway serve`, and in `access.rs` the addresses it may listen on, the names it answers to and its key |
+| `crates/leeway-app/src/web/` | The web server behind `leeway serve`, and in `access.rs` the addresses it may listen on, the names it answers to and its key, and in `devices.rs` the signed-in browsers |
 | `crates/leeway-app/src/daemon.rs` | Leeway's daemon, which runs the desktop app's backend in a process of its own, and the app's connection to it |
 | `crates/leeway-app/src/hub.rs` | The apps connected to a daemon, and the events kept for an app that connects again |
 | `crates/leeway-app/src/endpoint.rs` | The socket (on Windows, the local port and token) a daemon takes connections on |

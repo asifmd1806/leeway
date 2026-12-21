@@ -278,6 +278,14 @@ impl Backend {
         }
         match cmd {
             "get_app_info" => out(self.app_info()?),
+            // Settings > Web app: the browsers signed in to `leeway serve`, and signing one out (every one when no id
+            // is given).
+            "web_devices" => out(crate::web::devices::list(&leeway_core::config::home())),
+            "web_sign_out" => {
+                let id = args.get("id").and_then(Value::as_str);
+                crate::web::devices::remove(&leeway_core::config::home(), id)?;
+                out(Value::Null)
+            }
             "save_settings" => {
                 let a: Save = arg(&args)?;
                 let info = self.save_settings(a.settings, a.keys)?;

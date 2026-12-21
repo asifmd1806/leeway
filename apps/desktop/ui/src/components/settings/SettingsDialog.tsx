@@ -16,6 +16,7 @@ import { applyUi, setUi, useUi } from "@/store/ui";
 import { AppearancePane } from "./AppearancePane";
 import { fromInfo, lookFrom, schema, toSettings, uiFrom, viewFrom, type Form } from "./form";
 import { HostsPane } from "./HostsPane";
+import { WebPane } from "./WebPane";
 import { ModelPane } from "./ModelPane";
 import { PluginsPane } from "./PluginsPane";
 import { ProvidersPane } from "./ProvidersPane";
@@ -249,6 +250,7 @@ function SettingsForm({ info, pane, onClose }: { info: AppInfo; pane: SettingsPa
             {pane === "skills" && <SkillsPane />}
             {pane === "workbenches" && <WorkbenchesPane />}
             {pane === "hosts" && <HostsPane />}
+            {pane === "web" && <WebPane />}
             {bench && <WorkbenchSettingsPane key={bench} name={bench} />}
           </div>
         </div>

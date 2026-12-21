@@ -159,11 +159,7 @@ pub fn serve(at: &Endpoint, build: &str, make: impl FnOnce() -> (BaseRegistry, V
     hub.tell("build", json!(build));
     let backend = Arc::new(Backend::new(registry, plugins, hub.sink()));
     // Turns a daemon was running when it ended (the computer restarted) go on, here, before anything else starts.
-    let running = |name: &str| name != build && endpoint(name).connect().is_some();
-    for file in crate::turns::left_over("app", running) {
-        backend.carry_on_from(&file);
-        crate::turns::done(&file);
-    }
+    backend.carry_on_left_over("app", |name| name != build && endpoint(name).connect().is_some(), false);
     backend.record_turns(crate::turns::file("app", build));
     backend.start_scheduler("app");
     backend.start_hosts();
@@ -176,16 +172,21 @@ pub fn serve(at: &Endpoint, build: &str, make: impl FnOnce() -> (BaseRegistry, V
     loop {
         std::thread::sleep(CHECK);
         if !taken_over(&at.dir, build) {
+            // Turns an older build handed over once it ended go on here.
+            backend.carry_on_left_over("app", |name| name == build || endpoint(name).connect().is_some(), false);
             continue;
         }
+        // Another build took over: its daemon carries on the turns running here once this one ends.
         backend.stop_starting_runs();
-        if hub.connected() == 0 {
-            backend.stop_waiting_turns();
+        let handed = backend.hand_over();
+        if handed > 0 {
+            tracing::info!(target: "daemon", "handing {handed} more turn(s) to the build that took over");
         }
         if hub.close_if(|| busy(&backend) == 0) {
             break;
         }
     }
+    backend.last_record();
     tracing::info!(target: "daemon", "another build took over; ending");
     // An app of this build that connects from here on starts a new daemon.
     let _ = std::fs::remove_file(file);

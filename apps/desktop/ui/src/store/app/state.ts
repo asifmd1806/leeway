@@ -119,6 +119,7 @@ export type SettingsPane =
   | "browser"
   | "hosts"
   | "voice"
+  | "web"
   | `wb:${string}`;
 
 interface Confirm {

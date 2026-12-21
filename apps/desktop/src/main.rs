@@ -519,6 +519,9 @@ through_call!(
     voice_stop,
     voice_poll,
     voice_hush,
+    // Settings > Web app: the browsers signed in to `leeway serve`.
+    web_devices,
+    web_sign_out,
 );
 
 /// Settings > Providers: a provider's models with their details (off the main thread: fetching the list from the
@@ -1132,6 +1135,8 @@ fn main() {
             voice_stop,
             voice_poll,
             voice_hush,
+            web_devices,
+            web_sign_out,
             talk_setup,
             talk_shortcut,
             talk_start,

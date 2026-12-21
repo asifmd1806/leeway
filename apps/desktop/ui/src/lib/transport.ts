@@ -1,6 +1,7 @@
 // The one place the window talks to the backend. In the desktop app that is Tauri's global API (withGlobalTauri); in a
-// browser it is the local server `leeway serve` runs, with the key from the address it printed. Commands go out with
-// `invoke`; the session's events come back through `listen`, which the store feeds into its state.
+// browser it is the server `leeway serve` runs, which this browser signed in to once (see webSignIn): its cookie
+// goes with every request. Commands go out with `invoke`; the session's events come back through `listen`, which the
+// store feeds into its state.
 
 import type { BackendEvent } from "./types";
 
@@ -61,14 +62,47 @@ export function emitTo(target: string, name: string, payload?: unknown): Promise
 // Opening folders in the file manager is the desktop app's: the web app's server may be on another computer.
 export const CAN_OPEN_FOLDERS = !WEB;
 
-// The web app's key: from the address (after #token=), then kept for this tab only and taken out of the address bar.
-function webToken(): string {
+// Every call from the page carries this header, which a page on another site can't send to the server: so the
+// browser's sign-in cookie only works from Leeway's own page.
+const REQUEST_HEADER = { "X-Leeway-Request": "1" };
+
+// Whether this browser is signed in to `leeway serve`. An address with the key after #token= (what `leeway serve`
+// prints) signs it in first, and the key is taken out of the address bar.
+export async function webSignedIn(): Promise<boolean> {
   const m = /[#&]token=([0-9a-f]+)/.exec(location.hash);
   if (m) {
-    sessionStorage.setItem("leeway-token", m[1]);
     history.replaceState(null, "", location.pathname);
+    if ((await webSignIn(m[1])) === null) return true;
   }
-  return sessionStorage.getItem("leeway-token") || "";
+  try {
+    const r = await fetch("/auth/status", { headers: REQUEST_HEADER });
+    const v = (await r.json()) as { signed_in?: boolean };
+    return !!v.signed_in;
+  } catch {
+    return false;
+  }
+}
+
+// Sign this browser in with the key: null when it worked, else what went wrong.
+export async function webSignIn(key: string): Promise<string | null> {
+  try {
+    const r = await fetch("/auth/sign-in", {
+      method: "POST",
+      headers: { ...REQUEST_HEADER, "Content-Type": "application/json" },
+      body: JSON.stringify({ key }),
+    });
+    if (r.ok) return null;
+    const v = (await r.json().catch(() => ({}))) as { error?: string };
+    return v.error || `${r.status} ${r.statusText}`;
+  } catch (e) {
+    return String(e);
+  }
+}
+
+// Sign this browser out; the page then shows the sign-in again.
+export async function webSignOut(): Promise<void> {
+  await fetch("/auth/sign-out", { method: "POST", headers: REQUEST_HEADER }).catch(() => undefined);
+  location.reload();
 }
 
 type Args = Record<string, unknown> | undefined;
@@ -81,7 +115,7 @@ export function onUnauthorized(fn: () => void) {
 }
 
 function webTransport() {
-  const headers = { "Content-Type": "application/json", "X-Leeway-Token": webToken() };
+  const headers = { "Content-Type": "application/json", ...REQUEST_HEADER };
   return {
     async invoke<T>(cmd: string, args?: Args): Promise<T> {
       if (cmd === "pick_folder") {
@@ -91,11 +125,12 @@ function webTransport() {
         return (p?.trim() ? p.trim() : null) as T;
       }
       const r = await fetch(`/api/${cmd}`, { method: "POST", headers, body: JSON.stringify(args ?? {}) });
+      if (r.status === 401) unauthorized?.();
       const v = await r.json().catch(() => ({ error: `${r.status} ${r.statusText}` }));
       if (!r.ok) throw v?.error || `${r.status} ${r.statusText}`;
       return v as T;
     },
-    // Server-sent events over a POST, so the key travels in a header and not in the address.
+    // Server-sent events over a POST, so the request header goes with it.
     listen(cb: (ev: BackendEvent) => void) {
       const run = async () => {
         for (;;) {
@@ -157,22 +192,10 @@ export function listen(cb: (ev: BackendEvent) => void): Promise<void> {
 
 // The address of one of a session's artifacts, for an image, a player or a frame. The desktop app serves them through
 // its own `leeway-media` scheme (Windows' webview spells it as an http host); the web app's server serves them under
-// /media/, which an image or a player can't send a header to, so the key goes in a cookie only those addresses get.
-let mediaCookie = false;
-function setMediaCookie() {
-  // Over HTTPS (behind `tailscale serve` or a Cloudflare tunnel) the browser sends it over HTTPS only.
-  const secure = location.protocol === "https:" ? "; Secure" : "";
-  document.cookie = `leeway_media=${webToken()}; path=/media; SameSite=Strict${secure}`;
-  mediaCookie = true;
-}
+// /media/, to the signed-in browser's cookie.
 export function mediaUrl(session: string, id: string): string {
   const path = `${encodeURIComponent(session)}/${encodeURIComponent(id)}`;
-  if (WEB) {
-    if (!mediaCookie) {
-      setMediaCookie();
-    }
-    return `/media/${path}`;
-  }
+  if (WEB) return `/media/${path}`;
   return IS_WINDOWS ? `http://leeway-media.localhost/${path}` : `leeway-media://localhost/${path}`;
 }
 
@@ -186,11 +209,6 @@ export function projectMediaUrl(project: string, path: string, v?: string): stri
 
 export function fileMediaUrl(root: number | string, path: string, v?: string): string {
   const tail = `file/${root}/${encodeURIComponent(path)}${v ? `?v=${encodeURIComponent(v)}` : ""}`;
-  if (WEB) {
-    if (!mediaCookie) {
-      setMediaCookie();
-    }
-    return `/media/${tail}`;
-  }
+  if (WEB) return `/media/${tail}`;
   return IS_WINDOWS ? `http://leeway-media.localhost/${tail}` : `leeway-media://localhost/${tail}`;
 }

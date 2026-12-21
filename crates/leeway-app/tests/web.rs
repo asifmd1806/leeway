@@ -258,3 +258,78 @@ fn listens_only_where_the_network_is_private() {
     assert!(leeway_app::web::access::listen_addresses("0.0.0.0", &all).is_err());
     assert!(leeway_app::web::access::listen_addresses("localhost", &all).is_ok());
 }
+
+/// The `leeway_device=…` cookie a response sets, as the browser sends it back.
+fn set_cookie(raw: &str) -> Option<String> {
+    let line = raw.lines().find(|l| l.to_ascii_lowercase().starts_with("set-cookie:"))?;
+    Some(line.split_once(':')?.1.trim().split(';').next()?.to_string())
+}
+
+#[test]
+fn a_browser_signs_in_once() {
+    let home = tempfile::tempdir().unwrap();
+    let registry: BaseRegistry = Arc::new(|config, cwd, _| Ok(Registry::core(config, cwd)));
+    let local = std::net::IpAddr::from([127, 0, 0, 1]);
+    let server = Server::bind_on(&[local], 0, &[], "a".repeat(64), registry, vec![])
+        .unwrap()
+        .with_home(home.path().to_path_buf());
+    let addr = server.addr();
+    std::thread::spawn(move || server.run());
+    let host = format!("127.0.0.1:{}", addr.port());
+    let h = host.as_str();
+    let raw = |method: &str, path: &str, headers: &[(&str, &str)], body: &str| {
+        let mut s = request(addr, method, path, headers, body);
+        let mut raw = String::new();
+        s.read_to_string(&mut raw).unwrap();
+        raw
+    };
+    let status = |raw: &str| raw.split_whitespace().nth(1).unwrap().parse::<u16>().unwrap();
+
+    let (_, body) = fetch(addr, "GET", "/auth/status", &[("Host", h)], "");
+    assert_eq!(body, r#"{"signed_in":false}"#);
+    // Signing in needs the request header, and the right key.
+    let req = ("X-Leeway-Request", "1");
+    assert_eq!(fetch(addr, "POST", "/auth/sign-in", &[("Host", h)], r#"{"key":"aaa"}"#).0, 403);
+    assert_eq!(fetch(addr, "POST", "/auth/sign-in", &[("Host", h), req], r#"{"key":"bbb"}"#).0, 401);
+    let key = format!(r#"{{"key":"{}"}}"#, "A".repeat(64));
+    let ua = ("User-Agent", "Mozilla/5.0 (iPhone; CPU iPhone OS 18_1 like Mac OS X) Version/18.1 Mobile Safari/604.1");
+    let signed = raw("POST", "/auth/sign-in", &[("Host", h), req, ua, ("Origin", &format!("http://{h}"))], &key);
+    assert_eq!(status(&signed), 200, "{signed}");
+    assert!(signed.contains("HttpOnly; SameSite=Strict"));
+    assert!(!signed.contains("Secure"));
+    let cookie = set_cookie(&signed).unwrap();
+    assert!(cookie.starts_with("leeway_device="));
+    let c = ("Cookie", cookie.as_str());
+
+    // The cookie works for calls only beside the request header; images and players need only the cookie.
+    let (_, body) = fetch(addr, "GET", "/auth/status", &[("Host", h), c], "");
+    assert_eq!(body, r#"{"signed_in":true}"#);
+    assert_eq!(fetch(addr, "POST", "/api/web_devices", &[("Host", h), c], "").0, 401);
+    let (st, list) = fetch(addr, "POST", "/api/web_devices", &[("Host", h), c, req], "");
+    assert_eq!(st, 200, "{list}");
+    let list: Value = serde_json::from_str(&list).unwrap();
+    assert_eq!(list[0]["name"], "Safari on iPhone");
+    assert_eq!(list[0]["current"], true);
+    assert_ne!(fetch(addr, "GET", "/media/nope/nope", &[("Host", h), c], "").0, 401);
+    assert_eq!(fetch(addr, "GET", "/media/nope/nope", &[("Host", h)], "").0, 401);
+    // A page of another site can't use it.
+    let evil = [("Host", h), c, req, ("Origin", "https://evil.example")];
+    assert_eq!(fetch(addr, "POST", "/api/web_devices", &evil, "").0, 403);
+
+    // Over HTTPS the cookie goes over HTTPS only.
+    let https = raw("POST", "/auth/sign-in", &[("Host", h), req, ("X-Forwarded-Proto", "https")], &key);
+    assert!(https.contains("; Secure"), "{https}");
+
+    // Signing out ends it.
+    let out = raw("POST", "/auth/sign-out", &[("Host", h), c, req], "");
+    assert!(out.contains("Max-Age=0"));
+    assert_eq!(fetch(addr, "POST", "/api/web_devices", &[("Host", h), c, req], "").0, 401);
+
+    // Wrong keys make the next try wait, the right one included.
+    for _ in 0..5 {
+        fetch(addr, "POST", "/auth/sign-in", &[("Host", h), req], r#"{"key":"nope"}"#);
+    }
+    let (st, body) = fetch(addr, "POST", "/auth/sign-in", &[("Host", h), req], &key);
+    assert_eq!(st, 429, "{body}");
+    assert!(body.contains("Try again in"));
+}

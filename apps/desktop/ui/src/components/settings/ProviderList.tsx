@@ -4,6 +4,7 @@ import { useState } from "react";
 import { useFormContext } from "react-hook-form";
 import { Button } from "@/components/ui/button";
 import { Tag } from "@/components/ui/misc";
+import { cn } from "@/lib/cn";
 import type { AppInfo, ProviderInfo, SecretsStatus } from "@/lib/types";
 import { chooseKeyStore } from "@/store/app";
 import { toast } from "@/store/toast";
@@ -16,8 +17,10 @@ import { host, signInText, shortStatus, pickerOf, Footer, BackLink, Dot } from "
 export function ProviderList({ info }: { info: AppInfo }) {
   const { watch } = useFormContext<Form>();
   const current = watch("provider");
-  const listed = info.providers
-    .filter((p) => p.listed)
+  const [tag, setTag] = useState("");
+  const all = info.providers.filter((p) => p.listed);
+  const listed = all
+    .filter((p) => !tag || p.tags?.includes(tag))
     .sort(
       (a, b) =>
         Number(b.name === current) - Number(a.name === current) || providerName(a).localeCompare(providerName(b)),
@@ -36,16 +39,54 @@ export function ProviderList({ info }: { info: AppInfo }) {
           </Button>
         )}
       </div>
+      {all.length > 1 && <TagFilter providers={all} tag={tag} setTag={setTag} />}
       {listed.length ? (
         <div className="flex flex-col overflow-hidden rounded-md border border-border">
           {listed.map((p) => (
             <ProviderRow key={p.name} p={p} info={info} current={p.name === current} />
           ))}
         </div>
+      ) : all.length ? (
+        <p className="m-0 text-[12.5px] text-text-3">No provider has that tag.</p>
       ) : (
         <NoProviders then="like OpenAI, Anthropic or your company's own endpoint" />
       )}
       {info.secrets && <SavedKeys st={info.secrets} />}
+    </div>
+  );
+}
+
+// Chips that narrow a list of providers to those with one tag: what they make, or Local or Hosted.
+function TagFilter({
+  providers,
+  tag,
+  setTag,
+}: {
+  providers: ProviderInfo[];
+  tag: string;
+  setTag: (t: string) => void;
+}) {
+  const order = ["Chat", "Speech to text", "Video to text", "Speech", "Images", "Video", "Sound", "Local", "Hosted"];
+  const tags = order.filter((t) => providers.some((p) => p.tags?.includes(t)));
+  if (tags.length < 2) return null;
+  const chip = (t: string, label: string) => (
+    <button
+      key={t || "all"}
+      type="button"
+      aria-pressed={tag === t}
+      onClick={() => setTag(tag === t ? "" : t)}
+      className={cn(
+        "rounded-full border px-2.5 py-[3px] text-[12px]",
+        tag === t ? "border-invert bg-invert text-invert-text" : "border-border text-text-2 hover:bg-surface",
+      )}
+    >
+      {label}
+    </button>
+  );
+  return (
+    <div className="flex flex-wrap gap-1.5" role="group" aria-label="Show providers that make">
+      {chip("", "All")}
+      {tags.map((t) => chip(t, t))}
     </div>
   );
 }
@@ -123,6 +164,7 @@ export function ProviderRow({ p, info, current }: { p: ProviderInfo; info: AppIn
           {current && <Tag>Default</Tag>}
           {p.custom && <Tag>Custom</Tag>}
         </span>
+        {!!p.tags?.length && <span className="truncate text-[11.5px] text-text-3">{p.tags.join(" · ")}</span>}
       </span>
       <code
         className="truncate font-code text-[12px] text-text-2 [font-variant-ligatures:none] max-sm:hidden"
@@ -144,12 +186,14 @@ export function ProviderRow({ p, info, current }: { p: ProviderInfo; info: AppIn
 
 export function AddProvider({ info }: { info: AppInfo }) {
   const [query, setQuery] = useState("");
+  const [tag, setTag] = useState("");
   // openai-chat with no address of its own is what a custom endpoint makes, so it isn't offered twice.
   const known = info.providers.filter((p) => !p.custom && !p.listed && p.name !== "openai-chat");
   const added = info.providers.filter((p) => !p.custom && p.listed);
   const q = query.trim().toLowerCase();
   const shown = known
     .filter((p) => !q || `${providerName(p)} ${p.name} ${signInText(p)}`.toLowerCase().includes(q))
+    .filter((p) => !tag || p.tags?.includes(tag))
     .sort((a, b) => providerName(a).localeCompare(providerName(b)));
   const pick = (name: string | null) => useProviderPage.setState({ adding: false, form: { name } });
   const names = added.map(providerName);
@@ -192,6 +236,7 @@ export function AddProvider({ info }: { info: AppInfo }) {
         <h4 className="m-0 flex items-baseline gap-2 text-[13px] font-semibold">
           Known services <span className="font-normal text-text-3">{shown.length}</span>
         </h4>
+        <TagFilter providers={known} tag={tag} setTag={setTag} />
         {shown.length ? (
           <div className="grid grid-cols-3 gap-2.5 max-[900px]:grid-cols-2">
             {shown.map((p) => (
@@ -204,12 +249,13 @@ export function AddProvider({ info }: { info: AppInfo }) {
               >
                 <span className="truncate text-[13px] font-semibold">{providerName(p)}</span>
                 <span className="truncate text-[12px] text-text-2">{signInText(p)}</span>
+                {!!p.tags?.length && <span className="truncate text-[11.5px] text-text-3">{p.tags.join(" · ")}</span>}
               </button>
             ))}
           </div>
         ) : (
           <p className="m-0 text-[12.5px] text-text-3">
-            {q ? "No service matches. A custom endpoint takes any address." : "Every known service is added."}
+            {q || tag ? "No service matches. A custom endpoint takes any address." : "Every known service is added."}
           </p>
         )}
         <Help>

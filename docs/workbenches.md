@@ -362,6 +362,22 @@ and removes, and shows its full path on hover. A click shows that file's diff al
 file's diff one after another, scrolled to that file. The choices are kept. Review comments work here as on the
 review page.
 
+With **Uncommitted changes**, the view also stages and commits:
+
+- The box at the end of each file's row stages the whole file, or unstages it when it is all staged. A dash in it
+  means part of the file is staged. A folder's box stages every file under it, and the box over the list stages every
+  change.
+- Right-click a file or a folder for Stage, Unstage, Discard changes… (puts the files back as they are in the last
+  commit and deletes new ones, after asking) and Copy path.
+- The commit box under the list commits what is staged: write the message and press **Commit to** the branch, or
+  Ctrl+Enter (Cmd+Enter on a Mac). Its menu holds **Commit and push**, **Amend last commit** (the box starts from the
+  last commit's message; left empty, the message stays as it was) and **Push**. A branch with no upstream yet is pushed
+  to `origin` (or the repository's only remote) under its own name and tracks it from then on. A failed push leaves
+  the commit made and says why.
+
+In a repository with no commits yet, Uncommitted changes lists every file, and the first commit is made the same way.
+These changes run on the computer the repository is on, over SSH for a project on another computer.
+
 ### `library`
 
 The person's paper library, which the app also draws itself, so a `library` panel has no `command`:

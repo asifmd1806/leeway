@@ -164,7 +164,7 @@ export function ProviderRow({ p, info, current }: { p: ProviderInfo; info: AppIn
           {current && <Tag>Default</Tag>}
           {p.custom && <Tag>Custom</Tag>}
         </span>
-        {!!p.tags?.length && <span className="truncate text-[11.5px] text-text-3">{p.tags.join(" · ")}</span>}
+        {!!p.tags?.length && <span className="text-[11.5px] leading-snug text-text-3">{p.tags.join(" · ")}</span>}
       </span>
       <code
         className="truncate font-code text-[12px] text-text-2 [font-variant-ligatures:none] max-sm:hidden"
@@ -249,7 +249,9 @@ export function AddProvider({ info }: { info: AppInfo }) {
               >
                 <span className="truncate text-[13px] font-semibold">{providerName(p)}</span>
                 <span className="truncate text-[12px] text-text-2">{signInText(p)}</span>
-                {!!p.tags?.length && <span className="truncate text-[11.5px] text-text-3">{p.tags.join(" · ")}</span>}
+                {!!p.tags?.length && (
+                  <span className="text-[11.5px] leading-snug text-text-3">{p.tags.join(" · ")}</span>
+                )}
               </button>
             ))}
           </div>

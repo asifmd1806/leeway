@@ -598,7 +598,6 @@ struct Cached {
     models: Vec<ModelInfo>,
 }
 
-/// The cached list and when it was fetched.
 /// What a provider's models make, as Settings > Providers filters them, in a fixed order.
 pub const TAGS: [&str; 9] =
     ["Chat", "Speech to text", "Video to text", "Speech", "Images", "Video", "Sound", "Local", "Hosted"];
@@ -655,6 +654,7 @@ fn is_local(api_base: Option<&str>) -> bool {
     }
 }
 
+/// The cached list and when it was fetched.
 pub fn read_cache(provider: &str) -> Option<(Vec<ModelInfo>, f64)> {
     read_cache_at(&cache_path(provider))
 }

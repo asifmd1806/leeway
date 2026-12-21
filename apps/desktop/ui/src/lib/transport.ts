@@ -159,12 +159,17 @@ export function listen(cb: (ev: BackendEvent) => void): Promise<void> {
 // its own `leeway-media` scheme (Windows' webview spells it as an http host); the web app's server serves them under
 // /media/, which an image or a player can't send a header to, so the key goes in a cookie only those addresses get.
 let mediaCookie = false;
+function setMediaCookie() {
+  // Over HTTPS (behind `tailscale serve` or a Cloudflare tunnel) the browser sends it over HTTPS only.
+  const secure = location.protocol === "https:" ? "; Secure" : "";
+  document.cookie = `leeway_media=${webToken()}; path=/media; SameSite=Strict${secure}`;
+  mediaCookie = true;
+}
 export function mediaUrl(session: string, id: string): string {
   const path = `${encodeURIComponent(session)}/${encodeURIComponent(id)}`;
   if (WEB) {
     if (!mediaCookie) {
-      document.cookie = `leeway_media=${webToken()}; path=/media; SameSite=Strict`;
-      mediaCookie = true;
+      setMediaCookie();
     }
     return `/media/${path}`;
   }
@@ -183,8 +188,7 @@ export function fileMediaUrl(root: number | string, path: string, v?: string): s
   const tail = `file/${root}/${encodeURIComponent(path)}${v ? `?v=${encodeURIComponent(v)}` : ""}`;
   if (WEB) {
     if (!mediaCookie) {
-      document.cookie = `leeway_media=${webToken()}; path=/media; SameSite=Strict`;
-      mediaCookie = true;
+      setMediaCookie();
     }
     return `/media/${tail}`;
   }

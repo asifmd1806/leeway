@@ -226,3 +226,35 @@ fn serve_a_session_over_http() {
     assert_eq!(st, 200);
     assert_eq!(serde_json::from_str::<Value>(&rows).unwrap().as_array().unwrap().len(), 1);
 }
+
+#[test]
+fn answers_to_the_names_it_was_given() {
+    let registry: BaseRegistry = Arc::new(|config, cwd, _| Ok(Registry::core(config, cwd)));
+    let local = std::net::IpAddr::from([127, 0, 0, 1]);
+    let names = vec!["box.tail1.ts.net".to_string()];
+    let server = Server::bind_on(&[local], 0, &names, "k".repeat(64), registry, vec![]).unwrap();
+    let addr = server.addr();
+    let token = server.token().to_string();
+    std::thread::spawn(move || server.run());
+
+    // Through a proxy such as `tailscale serve`, the browser's name arrives as the Host, and its page as the Origin.
+    let proxied = [("Host", "box.tail1.ts.net"), ("Origin", "https://box.tail1.ts.net"), ("X-Leeway-Token", &token)];
+    assert_eq!(fetch(addr, "GET", "/", &proxied[..1], "").0, 200);
+    let (st, body) = fetch(addr, "POST", "/api/no_such_command", &proxied, "");
+    assert_ne!(st, 403, "{body}");
+    assert_ne!(st, 401, "{body}");
+    assert_eq!(fetch(addr, "POST", "/api/get_app_info", &proxied[..2], "").0, 401);
+    let other = [("Host", "other.tail1.ts.net"), ("X-Leeway-Token", &token)];
+    assert_eq!(fetch(addr, "POST", "/api/get_app_info", &other, "").0, 403);
+    let page = [("Host", "box.tail1.ts.net"), ("Origin", "https://evil.example"), ("X-Leeway-Token", &token)];
+    assert_eq!(fetch(addr, "POST", "/api/get_app_info", &page, "").0, 403);
+}
+
+#[test]
+fn listens_only_where_the_network_is_private() {
+    let all = leeway_app::web::access::interfaces();
+    #[cfg(unix)]
+    assert!(all.iter().any(|(_, ip)| ip.is_loopback()), "{all:?}");
+    assert!(leeway_app::web::access::listen_addresses("0.0.0.0", &all).is_err());
+    assert!(leeway_app::web::access::listen_addresses("localhost", &all).is_ok());
+}

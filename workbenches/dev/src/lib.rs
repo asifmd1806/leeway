@@ -2,7 +2,8 @@
 //! every session's panel.)
 //!
 //! * Panel: Changes (the app's comparison: the uncommitted changes, all the changes against the base branch, or two
-//!   sides picked by hand, with the file list beside the diff).
+//!   sides picked by hand, with the file list beside the diff; with the uncommitted changes it also stages, discards,
+//!   commits and pushes).
 //! * Tool: `run_tests`, which runs the project's tests and reports counts and failing tests. Each run's full output is
 //!   kept in the session's folder (`SESSION/workbench/dev/test-*.log`).
 
@@ -26,9 +27,9 @@ impl Workbench for Dev {
             .summary(
                 "Browse and edit the project's files, use a terminal, run tests, and see what \
                  changed in the repository: the uncommitted changes, a branch's commits and two branches compared, \
-                 beside the chat.",
+                 beside the chat. Stage, commit and push from the same view.",
             )
-            .version("0.6.0")
+            .version("0.7.0")
             .requires(&["git"])
             .starters(&[
                 "Run the tests and fix what fails.",

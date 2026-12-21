@@ -52,10 +52,13 @@ import {
   startReview,
   toggleCollapsed,
   useReview,
+  EMPTY,
   WORKTREE,
   type FileChange,
   type Refs,
 } from "@/store/compare";
+import { refreshStatus, stageAll, together, unstageAll, useGit, type Staged } from "@/store/git";
+import { CommitBox, StageBox, StageMenu, toggleStaged } from "./Commit";
 import type { ReviewContext } from "./addons";
 import { useReviewAddons } from "./addons";
 import { DiffView } from "./DiffView";
@@ -87,7 +90,7 @@ function usePrefs(): [Prefs, (p: Partial<Prefs>) => void] {
 
 // Which of the three comparisons the sides on screen are.
 function modeOf(base: string, target: string, mergeBase: boolean, refs: Refs | null): Mode {
-  if (target === WORKTREE && base === "HEAD" && !mergeBase) return "uncommitted";
+  if (target === WORKTREE && (base === "HEAD" || base === EMPTY) && !mergeBase) return "uncommitted";
   if (target === WORKTREE && mergeBase && refs?.default_base && base === refs.default_base) return "base";
   return "compare";
 }
@@ -216,7 +219,7 @@ export function ChangesView() {
   const setMode = (m: Mode) => {
     lastMode = m;
     setModeState(m);
-    if (m === "uncommitted") setSides({ base: "HEAD", target: WORKTREE, mergeBase: false });
+    if (m === "uncommitted") setSides({ base: refs?.head ? "HEAD" : EMPTY, target: WORKTREE, mergeBase: false });
     else if (m === "base" && refs?.default_base)
       setSides({ base: refs.default_base, target: WORKTREE, mergeBase: true });
     else if (m === "compare") {
@@ -235,6 +238,18 @@ export function ChangesView() {
   };
 
   const files = s.compared?.files || [];
+  // With the uncommitted changes, each file shows how much of it is staged, and the commit box sits under the list.
+  const working = mode === "uncommitted" && s.target === WORKTREE;
+  const git = useGit((g) => g.status);
+  useEffect(() => {
+    if (working && s.compared) void refreshStatus();
+  }, [working, s.compared]);
+  const stagedOf = (path: string): Staged | undefined => {
+    if (!working || !git) return undefined;
+    const e = git.files.find((x) => x.path === path);
+    return e ? e.staged : "none";
+  };
+  const stagedCount = working && git ? git.files.filter((e) => e.staged !== "none").length : 0;
   const lowFind = find.toLowerCase();
   const matched = useMemo(() => {
     if (!lowFind) return null;
@@ -311,6 +326,8 @@ export function ChangesView() {
         setGoing(false);
         setFilter("");
       }}
+      stagedOf={working && git ? stagedOf : undefined}
+      footer={working && git ? <CommitBox staged={stagedCount} /> : undefined}
       className={cn(
         pos === "top" ? "max-h-[38%] border-b" : "w-[clamp(170px,34%,280px)]",
         pos === "left" && "border-r",
@@ -423,7 +440,6 @@ export function ChangesView() {
               value: "uncommitted",
               label: "Uncommitted changes",
               short: tight ? "Uncommitted" : undefined,
-              disabled: !!refs && !refs.head,
             },
             {
               value: "base",
@@ -629,6 +645,8 @@ function FileList({
   filter,
   setFilter,
   onGoDone,
+  stagedOf,
+  footer,
   className,
 }: {
   files: FileChange[];
@@ -644,40 +662,73 @@ function FileList({
   filter: string;
   setFilter: (v: string) => void;
   onGoDone: () => void;
+  stagedOf?: (path: string) => Staged | undefined;
+  footer?: ReactNode;
   className?: string;
 }) {
-  const row = (f: FileChange, depth: number) => (
-    <FileRow
-      key={f.path}
-      f={f}
-      depth={depth}
-      flat={!group}
-      on={on(f.path)}
-      onClick={() => onOne(f.path)}
-      onDoubleClick={() => onAll(f.path)}
-    />
-  );
-  const folder = (d: Folder, depth: number): ReactNode => (
-    <Fragment key={d.path}>
-      <button
-        type="button"
-        aria-expanded={!folded.has(d.path)}
-        onClick={() => onFold(d.path)}
-        title={d.path}
+  const row = (f: FileChange, depth: number) => {
+    const r = (
+      <FileRow
+        key={f.path}
+        f={f}
+        depth={depth}
+        flat={!group}
+        on={on(f.path)}
+        onClick={() => onOne(f.path)}
+        onDoubleClick={() => onAll(f.path)}
+        staged={stagedOf?.(f.path)}
+      />
+    );
+    const st = stagedOf?.(f.path);
+    return st ? (
+      <StageMenu key={f.path} paths={[f.path]} state={st}>
+        {r}
+      </StageMenu>
+    ) : (
+      r
+    );
+  };
+  const filesUnder = (d: Folder): string[] => [...d.files.map((f) => f.path), ...d.folders.flatMap(filesUnder)];
+  const folder = (d: Folder, depth: number): ReactNode => {
+    const paths = stagedOf ? filesUnder(d) : [];
+    const st = stagedOf ? together(paths.map(stagedOf)) : undefined;
+    const head = (
+      <div
         style={{ paddingLeft: 6 + depth * 12 }}
-        className="flex w-full min-w-0 items-center gap-1 py-[3px] pr-2 text-left text-[12px] text-text-2 hover:bg-surface-2 [&_svg]:size-3 [&_svg]:shrink-0"
+        className="flex w-full min-w-0 items-center gap-1 pr-2 text-[12px] text-text-2 hover:bg-surface-2"
       >
-        <ChevronRight className={cn("text-text-3 transition-transform", !folded.has(d.path) && "rotate-90")} />
-        <span className="truncate">{d.name}</span>
-      </button>
-      {!folded.has(d.path) && (
-        <>
-          {d.folders.map((x) => folder(x, depth + 1))}
-          {d.files.map((f) => row(f, depth + 1))}
-        </>
-      )}
-    </Fragment>
-  );
+        <button
+          type="button"
+          aria-expanded={!folded.has(d.path)}
+          onClick={() => onFold(d.path)}
+          title={d.path}
+          className="flex min-w-0 flex-1 items-center gap-1 py-[3px] text-left [&_svg]:size-3 [&_svg]:shrink-0"
+        >
+          <ChevronRight className={cn("text-text-3 transition-transform", !folded.has(d.path) && "rotate-90")} />
+          <span className="truncate">{d.name}</span>
+        </button>
+        {st && <StageBox state={st} label={`Stage ${d.path}`} onToggle={() => toggleStaged(paths, st)} />}
+      </div>
+    );
+    return (
+      <Fragment key={d.path}>
+        {st ? (
+          <StageMenu paths={paths} state={st}>
+            {head}
+          </StageMenu>
+        ) : (
+          head
+        )}
+        {!folded.has(d.path) && (
+          <>
+            {d.folders.map((x) => folder(x, depth + 1))}
+            {d.files.map((f) => row(f, depth + 1))}
+          </>
+        )}
+      </Fragment>
+    );
+  };
+  const all = stagedOf ? together(files.map((f) => stagedOf(f.path))) : undefined;
   const t = group ? tree(files) : null;
   return (
     <nav aria-label="Changed files" className={cn("flex min-h-0 shrink-0 flex-col border-border bg-side", className)}>
@@ -710,6 +761,13 @@ function FileList({
         </div>
       ) : (
         <div className="flex shrink-0 items-center gap-2 px-2.5 pb-1 pt-1.5 text-[11.5px] text-text-3">
+          {all && (
+            <StageBox
+              state={all}
+              label="Stage all files"
+              onToggle={() => void (all === "all" ? unstageAll() : stageAll())}
+            />
+          )}
           <span className="flex-1">
             {total} file{total === 1 ? "" : "s"}
             {compared?.truncated && "+"}
@@ -726,6 +784,7 @@ function FileList({
           files.map((f) => row(f, 0))
         )}
       </div>
+      {footer}
     </nav>
   );
 }
@@ -737,6 +796,8 @@ function FileRow({
   on,
   onClick,
   onDoubleClick,
+  staged,
+  ...rest
 }: {
   f: FileChange;
   depth: number;
@@ -744,22 +805,13 @@ function FileRow({
   on: boolean;
   onClick: () => void;
   onDoubleClick: () => void;
+  staged?: Staged;
 }) {
   const name = baseName(f.path);
   const dir = dirName(f.path);
-  return (
-    <button
-      type="button"
-      onClick={onClick}
-      onDoubleClick={onDoubleClick}
-      title={fullPath(f)}
-      aria-current={on || undefined}
-      style={{ paddingLeft: 8 + depth * 12 + (flat ? 0 : 4) }}
-      className={cn(
-        "flex w-full min-w-0 items-center gap-1.5 py-[4px] pr-2 text-left hover:bg-surface-2",
-        on && "bg-surface-2",
-      )}
-    >
+  const pad = 8 + depth * 12 + (flat ? 0 : 4);
+  const body = (
+    <>
       <Kind status={f.status} />
       <span className="flex min-w-0 flex-1 items-baseline gap-1.5">
         <span
@@ -779,7 +831,36 @@ function FileRow({
         )}
       </span>
       <Counts f={f} />
-    </button>
+    </>
+  );
+  const press = { onClick, onDoubleClick, title: fullPath(f), "aria-current": on || undefined } as const;
+  if (!staged)
+    return (
+      <button
+        {...rest}
+        {...press}
+        type="button"
+        style={{ paddingLeft: pad }}
+        className={cn(
+          "flex w-full min-w-0 items-center gap-1.5 py-[4px] pr-2 text-left hover:bg-surface-2",
+          on && "bg-surface-2",
+        )}
+      >
+        {body}
+      </button>
+    );
+  // With staging, the row holds two controls: the file, and the box that stages it.
+  return (
+    <div
+      {...rest}
+      style={{ paddingLeft: pad }}
+      className={cn("flex w-full min-w-0 items-center gap-1.5 pr-2 hover:bg-surface-2", on && "bg-surface-2")}
+    >
+      <button {...press} type="button" className="flex min-w-0 flex-1 items-center gap-1.5 py-[4px] text-left">
+        {body}
+      </button>
+      <StageBox state={staged} label={`Stage ${f.path}`} onToggle={() => toggleStaged([f.path], staged)} />
+    </div>
   );
 }
 

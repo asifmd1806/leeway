@@ -2,8 +2,9 @@
 //! as numbered lines. The Dev workbench's review panel is built on this (through `leeway-app`'s `review` command).
 //!
 //! Every git command runs through a [`Host`], the computer the folder is on, so the same code reads a repository on
-//! this computer ([`Local`]) or on another one over SSH ([`Ssh`]). Nothing here writes to the repository: git is run
-//! with `GIT_OPTIONAL_LOCKS=0`, so even `git status` leaves the index alone while the agent works.
+//! this computer ([`Local`]) or on another one over SSH ([`Ssh`]). Reading never writes to the repository: git is run
+//! with `GIT_OPTIONAL_LOCKS=0`, so even `git status` leaves the index alone while the agent works. What changes the
+//! repository (staging, committing, pushing) is in [`work`].
 //!
 //! The two sides of a comparison are a `base` (a branch, tag or commit) and a `target`: another revision, the
 //! working tree ([`WORKTREE`]: committed, staged, unstaged and untracked changes) or the index ([`INDEX`]: staged
@@ -17,6 +18,10 @@
 
 use serde::Serialize;
 use std::process::{Command, Output, Stdio};
+
+pub mod work;
+
+pub use work::{Committed, Entry, Staged, Status};
 
 /// The working tree as a side: committed, staged, unstaged and untracked changes.
 pub const WORKTREE: &str = ":worktree";

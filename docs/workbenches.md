@@ -391,6 +391,22 @@ With **Uncommitted changes**, the view also stages and commits:
   file, u unstages it, x discards it and c goes to the commit message.
 
 In a repository with no commits yet, Uncommitted changes lists every file, and the first commit is made the same way.
+
+**History**, the comparison's fourth choice, lists the commits newest first beside the commit graph, each with the
+branches and tags at it (the checked-out branch filled in) and how long ago it was made. More settings › All branches
+(on at first) shows every branch's commits, or only the checked-out one's; Show more at the end reads the next ones.
+A click opens a commit's own changes, as files and diffs, under a header with its whole message, who wrote it and
+when; the arrow goes back to the list. Right-click a commit, or use the header's menu, for:
+
+- **Check out**: the commit by itself, with no branch.
+- **New branch here…** and **New tag…**
+- **Pick onto** the branch: its changes as a new commit on the checked-out branch.
+- **Revert**: a new commit that undoes it.
+- **Move** the branch **here**: Keep the changes staged, Keep the changes unstaged, or Throw the changes away (which
+  asks first, as it can't be undone).
+- **Copy commit id**.
+
+A pick or revert that stops on a conflict shows the same bar as a merge does.
 These changes run on the computer the repository is on, over SSH for a project on another computer.
 
 ### `library`

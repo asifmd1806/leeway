@@ -99,7 +99,12 @@ const pathsOf = (paths: string[]) =>
   });
 
 // Run one change, then read the status (and the comparison, when the files' contents changed).
-async function run(busy: string, action: string, args: Record<string, unknown>, after: "status" | "compare" | "all") {
+export async function run(
+  busy: string,
+  action: string,
+  args: Record<string, unknown>,
+  after: "status" | "compare" | "all",
+) {
   if (get().busy) return false;
   set({ busy });
   try {

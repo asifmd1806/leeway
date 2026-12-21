@@ -83,7 +83,9 @@ import {
   type Staged,
 } from "@/store/git";
 import type { DiffLine, Hunk } from "@/store/compare";
+import { closeCommit, setAll, useHistory } from "@/store/history";
 import { UnderwayBar } from "./Branches";
+import { CommitHead, HistoryList } from "./History";
 import { CommitBox, StageBox, StageMenu, toggleStaged } from "./Commit";
 import type { ReviewContext } from "./addons";
 import { useReviewAddons } from "./addons";
@@ -91,7 +93,7 @@ import { DiffView } from "./DiffView";
 import { RefPicker } from "./RefPicker";
 import { STATUS_WORD, Toolbars, useReviewContext } from "./ReviewPage";
 
-type Mode = "uncommitted" | "base" | "compare";
+type Mode = "uncommitted" | "base" | "compare" | "history";
 type ListPos = "left" | "right" | "auto";
 
 interface Prefs {
@@ -218,7 +220,7 @@ export function ChangesView() {
   useEffect(() => {
     if (!refs) return;
     const m = modeOf(s.base, s.target, s.mergeBase, refs);
-    if (m !== mode && !(mode === "compare" && m !== "uncommitted")) setModeState(m);
+    if (m !== mode && mode !== "history" && !(mode === "compare" && m !== "uncommitted")) setModeState(m);
   }, [s.base, s.target, s.mergeBase, refs]); // eslint-disable-line react-hooks/exhaustive-deps
 
   useLayoutEffect(() => {
@@ -248,6 +250,8 @@ export function ChangesView() {
   const setMode = (m: Mode) => {
     lastMode = m;
     setModeState(m);
+    closeCommit();
+    if (m === "history") return;
     if (m === "uncommitted") setSides({ base: refs?.head ? "HEAD" : EMPTY, target: WORKTREE, mergeBase: false });
     else if (m === "base" && refs?.default_base)
       setSides({ base: refs.default_base, target: WORKTREE, mergeBase: true });
@@ -354,6 +358,8 @@ export function ChangesView() {
   const usable = s.folders.filter((f) => f.root);
   const baseName_ = refs?.default_base || "main";
   const ctx = useReviewContext();
+  const hist = useHistory();
+  const browsing = mode === "history" && !hist.open;
 
   if (s.error && !refs) return <p className="m-3 whitespace-pre-wrap text-[12.5px] text-text-3">{s.error}</p>;
 
@@ -442,6 +448,11 @@ export function ChangesView() {
   const moreItems = (
     <>
       <MenuItem onSelect={() => void startReview(s.folder || undefined)}>Refresh</MenuItem>
+      {mode === "history" && (
+        <MenuCheck checked={hist.all} onSelect={() => setAll(!hist.all)}>
+          All branches
+        </MenuCheck>
+      )}
       <MenuSep />
       <MenuCheck checked={prefs.group} onSelect={() => setPrefs({ group: !prefs.group })}>
         Group files by folder
@@ -497,6 +508,7 @@ export function ChangesView() {
               disabled: !refs?.default_base,
             },
             { value: "compare", label: "Compare…", short: tight ? "Compare" : undefined },
+            { value: "history", label: "History", disabled: !!refs && !refs.head },
           ]}
         />
         {tight ? (
@@ -605,11 +617,14 @@ export function ChangesView() {
         />
       )}
       {working && <UnderwayBar />}
+      {mode === "history" && hist.open && <CommitHead />}
       {s.compared?.note && (
         <p className="m-0 shrink-0 border-b border-border px-3 py-1.5 text-[12px] text-text-3">{s.compared.note}</p>
       )}
       <div className={cn("flex min-h-0 flex-1", pos === "top" ? "flex-col" : "flex-row")}>
-        {s.error ? (
+        {browsing ? (
+          <HistoryList />
+        ) : s.error ? (
           <Note>{s.error}</Note>
         ) : !s.compared ? (
           <Note>{s.loading ? "Reading the repository…" : ""}</Note>

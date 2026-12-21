@@ -1,6 +1,10 @@
 // One file's diff, unified (one column, removed lines above the lines that replace them) or split (the base on the
 // left, the compared side on the right). Lines are numbered on each side and carry their anchor (see addons.ts) as
 // `data-anchor`, so features built on the review can find, mark and annotate a line.
+//
+// With `stage` (the uncommitted changes), each changed line starts with a box that says whether it is staged, and a
+// click on it stages or unstages that line (Shift+click, every changed line from the last one clicked); each hunk's
+// header holds what can be done to the whole hunk.
 
 import { Fragment, useMemo, type ReactNode } from "react";
 import { cn } from "@/lib/cn";
@@ -40,6 +44,14 @@ interface Props {
   words?: boolean;
   // Text searched for in the changes: lines that hold it carry `data-match`.
   find?: string;
+  stage?: StageHooks;
+}
+
+// Staging lines from the diff: whether a changed line is staged, what a click on its box does, and the hunk's actions.
+export interface StageHooks {
+  state: (l: DiffLine) => "staged" | "unstaged" | null;
+  toggle: (l: DiffLine, range: boolean) => void;
+  hunk: (h: Hunk) => ReactNode;
 }
 
 // What a row needs besides its line: the pieces of its changed words, and whether it holds the searched text.
@@ -48,7 +60,7 @@ interface Marks {
   find: string;
 }
 
-export function DiffView({ diff, layout, ctx, whole, onShowAll, nowrap, words, find }: Props) {
+export function DiffView({ diff, layout, ctx, whole, onShowAll, nowrap, words, find, stage }: Props) {
   const addons = useReviewAddons();
   const lang = langOf(diff.path);
   const wordMap = useMemo(() => {
@@ -77,7 +89,7 @@ export function DiffView({ diff, layout, ctx, whole, onShowAll, nowrap, words, f
     );
   const gutter = addons.filter((a) => a.gutter);
   const split = layout === "split";
-  const cols = split ? 4 + (gutter.length ? 2 : 0) : 3 + (gutter.length ? 1 : 0);
+  const cols = (split ? 4 + (gutter.length ? 2 : 0) : 3 + (gutter.length ? 1 : 0)) + (stage ? (split ? 2 : 1) : 0);
   return (
     <div className="review-diff overflow-x-auto">
       <table
@@ -89,9 +101,11 @@ export function DiffView({ diff, layout, ctx, whole, onShowAll, nowrap, words, f
       >
         {split && (
           <colgroup>
+            {stage && <col className="w-[20px]" />}
             <col className="w-[52px]" />
             {!!gutter.length && <col className="w-[22px]" />}
             <col />
+            {stage && <col className="w-[20px]" />}
             <col className="w-[52px]" />
             {!!gutter.length && <col className="w-[22px]" />}
             <col />
@@ -102,10 +116,11 @@ export function DiffView({ diff, layout, ctx, whole, onShowAll, nowrap, words, f
             const hidden = hiddenBefore(h, diff.hunks[i - 1]);
             return (
               <Fragment key={i}>
-                {(hidden > 0 || h.section) && !whole && (
+                {(((hidden > 0 || h.section) && !whole) || stage) && (
                   <tr className="review-hunk">
                     <td colSpan={cols} className="px-3 py-1 font-ui text-[12px] text-text-3">
-                      {hidden > 0 && (
+                      {stage && <span className="float-right flex gap-2">{stage.hunk(h)}</span>}
+                      {hidden > 0 && !whole && (
                         <button
                           type="button"
                           className="mr-3 underline decoration-border-strong underline-offset-2 hover:text-text"
@@ -129,6 +144,7 @@ export function DiffView({ diff, layout, ctx, whole, onShowAll, nowrap, words, f
                     cols={cols}
                     nowrap={nowrap}
                     marks={marks}
+                    stage={stage}
                   />
                 ) : (
                   h.lines.map((l, j) => (
@@ -143,6 +159,7 @@ export function DiffView({ diff, layout, ctx, whole, onShowAll, nowrap, words, f
                       cols={cols}
                       nowrap={nowrap}
                       marks={marks}
+                      stage={stage}
                     />
                   ))
                 )}
@@ -163,6 +180,30 @@ const Note = ({ children }: { children: ReactNode }) => (
 const sign = (k: DiffLine["kind"]) => (k === "add" ? "+" : k === "del" ? "−" : " ");
 const rowTone = (k: DiffLine["kind"] | "empty") =>
   k === "add" ? "review-add" : k === "del" ? "review-del" : k === "empty" ? "review-empty" : "";
+
+// The box before a changed line: filled when the line is staged.
+function StageCell({ l, stage }: { l: DiffLine | null; stage?: StageHooks }) {
+  if (!stage) return null;
+  const st = l && l.kind !== "context" ? stage.state(l) : null;
+  return (
+    <td className="review-stage w-[20px] select-none p-0 text-center align-top">
+      {st && l && (
+        <button
+          type="button"
+          role="checkbox"
+          aria-checked={st === "staged"}
+          aria-label={`${st === "staged" ? "Unstage" : "Stage"} line ${l.kind === "add" ? l.new : l.old}`}
+          title={st === "staged" ? "Unstage this line" : "Stage this line"}
+          onClick={(e) => stage.toggle(l, e.shiftKey)}
+          className={cn(
+            "mt-[4px] inline-block size-[11px] rounded-[2px] border border-text-3 align-top",
+            st === "staged" && "border-invert bg-invert",
+          )}
+        />
+      )}
+    </td>
+  );
+}
 
 function Num({ n }: { n?: number }) {
   return <td className="review-num select-none px-2 text-right align-top text-[0.92em] text-text-3">{n ?? ""}</td>;
@@ -264,11 +305,12 @@ interface RowProps {
   cols: number;
   nowrap?: boolean;
   marks: Marks;
+  stage?: StageHooks;
 }
 
 const matches = (l: DiffLine | null, m: Marks) => (m.find && l?.text.toLowerCase().includes(m.find) ? "" : undefined);
 
-function UnifiedRow({ l, path, lang, ctx, addons, gutter, cols, nowrap, marks }: RowProps) {
+function UnifiedRow({ l, path, lang, ctx, addons, gutter, cols, nowrap, marks, stage }: RowProps) {
   const a = anchorOf(path, l);
   return (
     <>
@@ -277,6 +319,7 @@ function UnifiedRow({ l, path, lang, ctx, addons, gutter, cols, nowrap, marks }:
         data-anchor={anchorKey(a)}
         data-match={matches(l, marks)}
       >
+        <StageCell l={l} stage={stage} />
         <Num n={l.old} />
         <Num n={l.new} />
         <GutterCell a={a} l={l} ctx={ctx} gutter={gutter} />
@@ -325,6 +368,7 @@ function SplitRows({
   cols,
   nowrap,
   marks,
+  stage,
 }: Omit<RowProps, "l"> & { hunk: Hunk }) {
   const wrap = nowrap ? "whitespace-pre" : "whitespace-pre-wrap [overflow-wrap:anywhere]";
   return (
@@ -341,6 +385,7 @@ function SplitRows({
         return (
           <Fragment key={i}>
             <tr className="review-line group/line" data-match={matches(left, marks) ?? matches(right, marks)}>
+              <StageCell l={left} stage={stage} />
               <Num n={left?.old} />
               <GutterCell a={la} l={left} ctx={ctx} gutter={gutter} />
               <td
@@ -349,6 +394,7 @@ function SplitRows({
               >
                 {left && <Code l={left} lang={lang} pieces={marks.words.get(left)} />}
               </td>
+              <StageCell l={right} stage={stage} />
               <Num n={right?.new} />
               <GutterCell a={ra} l={right} ctx={ctx} gutter={gutter} />
               <td

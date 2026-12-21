@@ -24,7 +24,17 @@ import {
   UnfoldVertical,
   X,
 } from "lucide-react";
-import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import {
+  createContext,
+  Fragment,
+  useContext,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  type ReactNode,
+} from "react";
 import { Button } from "@/components/ui/button";
 import {
   Menu,
@@ -57,7 +67,22 @@ import {
   type FileChange,
   type Refs,
 } from "@/store/compare";
-import { refreshStatus, stageAll, together, unstageAll, useGit, type Staged } from "@/store/git";
+import {
+  discard,
+  lineAction,
+  lineState,
+  loadLines,
+  refreshStatus,
+  stage,
+  stageAll,
+  together,
+  toggleLine,
+  unstage,
+  unstageAll,
+  useGit,
+  type Staged,
+} from "@/store/git";
+import type { DiffLine, Hunk } from "@/store/compare";
 import { CommitBox, StageBox, StageMenu, toggleStaged } from "./Commit";
 import type { ReviewContext } from "./addons";
 import { useReviewAddons } from "./addons";
@@ -133,6 +158,9 @@ function Counts({ f }: { f: Pick<FileChange, "additions" | "deletions" | "binary
     </span>
   );
 }
+
+// Set around the diffs while they show the uncommitted changes, so each changed line can be staged on its own.
+const Staging = createContext(false);
 
 const fullPath = (f: FileChange) => (f.old_path ? `${f.old_path} → ${f.path}` : f.path);
 const baseName = (p: string) => p.split("/").pop() || p;
@@ -266,6 +294,26 @@ export function ChangesView() {
   const openOne = (path: string) => {
     selectFile(path);
     setView("one");
+  };
+  // With the uncommitted changes: j and k move between files, s and u stage and unstage the file, x discards it and
+  // c goes to the commit message.
+  const onKey = (e: React.KeyboardEvent) => {
+    if (!working || !git || e.metaKey || e.ctrlKey || e.altKey) return;
+    if ((e.target as HTMLElement).closest("input, textarea, select, [contenteditable='true']")) return;
+    const at = listed.findIndex((f) => f.path === current?.path);
+    const path = current?.path;
+    const keys: Record<string, () => void> = {
+      j: () => listed[at + 1] && openOne(listed[at + 1].path),
+      k: () => at > 0 && openOne(listed[at - 1].path),
+      s: () => path && void stage([path]),
+      u: () => path && void unstage([path]),
+      x: () => path && void discard([path]),
+      c: () => box.current?.querySelector<HTMLTextAreaElement>('textarea[aria-label="Commit message"]')?.focus(),
+    };
+    const act = keys[e.key];
+    if (!act) return;
+    e.preventDefault();
+    act();
   };
   const openAll = (path: string) => {
     selectFile(path);
@@ -415,7 +463,7 @@ export function ChangesView() {
   );
 
   return (
-    <div ref={box} className="flex h-full min-h-0 flex-col bg-bg">
+    <div ref={box} onKeyDown={onKey} className="flex h-full min-h-0 flex-col bg-bg">
       <div className="flex h-10 shrink-0 items-center gap-1 border-b border-border px-1.5">
         <Tip label={prefs.showFiles ? "Hide files" : "Show files"}>
           <Button
@@ -569,19 +617,21 @@ export function ChangesView() {
           <>
             {list}
             <div ref={scroller} className="min-h-0 min-w-0 flex-1 overflow-auto">
-              {ctx &&
-                (view === "one" && current && !find ? (
-                  <OneFile f={current} ctx={ctx} wrap={prefs.wrap} words={prefs.words} />
-                ) : (
-                  <AllFiles
-                    files={matched ? files.filter((f) => matched.has(f.path)) : files}
-                    ctx={ctx}
-                    wrap={prefs.wrap}
-                    words={prefs.words}
-                    find={find}
-                    root={scroller}
-                  />
-                ))}
+              <Staging.Provider value={working && !!git}>
+                {ctx &&
+                  (view === "one" && current && !find ? (
+                    <OneFile f={current} ctx={ctx} wrap={prefs.wrap} words={prefs.words} />
+                  ) : (
+                    <AllFiles
+                      files={matched ? files.filter((f) => matched.has(f.path)) : files}
+                      ctx={ctx}
+                      wrap={prefs.wrap}
+                      words={prefs.words}
+                      find={find}
+                      root={scroller}
+                    />
+                  ))}
+              </Staging.Provider>
             </div>
           </>
         )}
@@ -914,6 +964,20 @@ function Body({
   const state = useReview((s) => s.files[f.path]);
   const layout = useReview((s) => s.layout);
   const addons = useReviewAddons();
+  const staging = useContext(Staging);
+  const g = useGit();
+  useEffect(() => {
+    if (staging) void loadLines(f);
+  }, [staging, f, g.status]);
+  const stageHooks = useMemo(() => {
+    if (!staging || !state?.diff) return undefined;
+    const all = state.diff.hunks.flatMap((h) => h.lines).filter((l) => l.kind !== "context");
+    return {
+      state: (l: DiffLine) => lineState(f.path, l, g),
+      toggle: (l: DiffLine, range: boolean) => toggleLine(f, l, range, all),
+      hunk: (h: Hunk) => <HunkActions f={f} h={h} g={g} />,
+    };
+  }, [staging, state?.diff, f, g]);
   if (state?.error) return <p className="m-0 whitespace-pre-wrap px-3 py-2.5 font-code text-[12px]">{state.error}</p>;
   if (!state?.diff) return <Note>Loading…</Note>;
   return (
@@ -927,11 +991,43 @@ function Body({
         nowrap={!wrap}
         words={words}
         find={find}
+        stage={stageHooks}
       />
       {addons.map((a) => {
         const node = a.afterFile?.(f.path, ctx);
         return node == null || node === false ? null : <div key={a.id}>{node}</div>;
       })}
+    </>
+  );
+}
+
+// What can be done to a whole hunk of the uncommitted changes: stage or unstage its lines, or throw away its unstaged
+// ones.
+function HunkActions({ f, h, g }: { f: FileChange; h: Hunk; g: ReturnType<typeof useGit.getState> }) {
+  const changed = h.lines.filter((l) => l.kind !== "context");
+  const states = changed.map((l) => lineState(f.path, l, g));
+  if (states.some((s) => s === null)) return null;
+  const unstaged = changed.filter((_, i) => states[i] === "unstaged");
+  const link = "underline decoration-border-strong underline-offset-2 hover:text-text disabled:opacity-40";
+  const busy = !!g.busy;
+  const untracked = !!g.status?.files.find((e) => e.path === f.path)?.untracked;
+  return (
+    <>
+      {unstaged.length > 0 && (
+        <button type="button" disabled={busy} className={link} onClick={() => void lineAction(f, "stage", changed)}>
+          Stage hunk
+        </button>
+      )}
+      {unstaged.length < changed.length && (
+        <button type="button" disabled={busy} className={link} onClick={() => void lineAction(f, "unstage", changed)}>
+          Unstage hunk
+        </button>
+      )}
+      {unstaged.length > 0 && !untracked && (
+        <button type="button" disabled={busy} className={link} onClick={() => void lineAction(f, "discard", unstaged)}>
+          Discard
+        </button>
+      )}
     </>
   );
 }

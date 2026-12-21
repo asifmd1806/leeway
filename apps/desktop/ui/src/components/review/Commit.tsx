@@ -8,7 +8,19 @@ import { Button } from "@/components/ui/button";
 import { Menu, MenuCheck, MenuContent, MenuItem, MenuSep, MenuTrigger } from "@/components/ui/menu";
 import { Tip } from "@/components/ui/tip";
 import { cn } from "@/lib/cn";
-import { commit, discard, push, setAmend, setMessage, stage, unstage, useGit, type Staged } from "@/store/git";
+import {
+  commit,
+  discard,
+  push,
+  setAmend,
+  setMessage,
+  stage,
+  takeSide,
+  unstage,
+  useGit,
+  type Staged,
+} from "@/store/git";
+import { BranchRow } from "./Branches";
 
 // The box before a file or folder: ticked when all of it is staged, a dash when some is.
 export function StageBox({
@@ -64,6 +76,7 @@ function Item({ children, onSelect, disabled }: { children: ReactNode; onSelect:
 // A file or folder row's right-click menu.
 export function StageMenu({ paths, state, children }: { paths: string[]; state: Staged; children: ReactNode }) {
   const busy = useGit((s) => !!s.busy);
+  const conflicted = useGit((s) => paths.some((p) => s.status?.files.find((e) => e.path === p)?.conflicted));
   return (
     <ContextMenu.Root>
       <ContextMenu.Trigger asChild>{children}</ContextMenu.Trigger>
@@ -81,6 +94,17 @@ export function StageMenu({ paths, state, children }: { paths: string[]; state: 
             <Item disabled={busy} onSelect={() => void unstage(paths)}>
               Unstage
             </Item>
+          )}
+          {conflicted && (
+            <>
+              <ContextMenu.Separator className="mx-0.5 my-1 h-px bg-border" />
+              <Item disabled={busy} onSelect={() => void takeSide(paths, "ours")}>
+                Keep this branch's version
+              </Item>
+              <Item disabled={busy} onSelect={() => void takeSide(paths, "theirs")}>
+                Keep the incoming version
+              </Item>
+            </>
           )}
           <ContextMenu.Separator className="mx-0.5 my-1 h-px bg-border" />
           <Item disabled={busy} onSelect={() => void discard(paths)}>
@@ -101,6 +125,7 @@ export function CommitBox({ staged }: { staged: number }) {
   const go = (pushToo: boolean) => canCommit && void commit(pushToo);
   return (
     <div className="flex shrink-0 flex-col gap-1.5 border-t border-border p-2">
+      <BranchRow />
       <textarea
         value={g.message}
         onChange={(e) => setMessage(e.target.value)}

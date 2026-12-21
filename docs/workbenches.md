@@ -378,6 +378,15 @@ With **Uncommitted changes**, the view also stages and commits:
 - In the diff, each changed line starts with a box, filled when the line is staged. Click it to stage or unstage that
   line; Shift+click does the same to every changed line from the last one clicked. Each hunk's header holds **Stage
   hunk**, **Unstage hunk** and **Discard**, which throws away the hunk's unstaged lines after asking.
+- Over the commit box, the branch row shows the checked-out branch. Its menu switches to another branch (a remote
+  branch is checked out as a local one that tracks it), and holds New branch…, Rename branch…, Merge into the branch,
+  Rebase onto and Delete branch (which asks again before deleting commits no other branch has). The sync button
+  beside it shows the commits waiting to be pulled (↓) and pushed (↑); its menu holds Pull (fast-forward only), Pull
+  with rebase, Pull with merge, Push and Fetch (every remote, dropping branches they no longer have).
+- A merge, rebase, cherry-pick or revert that stops on a conflict shows a bar over the files: what it is, how many
+  conflicts are left, **Continue** and **Stop** (which puts everything back as it was before it started). Conflicted
+  files say so in the list. Edit them and stage them, or right-click for Keep this branch's version and Keep the
+  incoming version; Continue works once none are left.
 - Keys, when the focus is in the view and not in a text box: j and k go to the next and previous file, s stages the
   file, u unstages it, x discards it and c goes to the commit message.
 

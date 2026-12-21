@@ -25,7 +25,7 @@ impl Backend {
         shared.starting.store(matches!(st, Start::Open { .. }), Ordering::SeqCst);
         let tx = worker::spawn(st, shared.clone(), make);
         self.shown_here();
-        self.pool.show(Open {
+        self.pool.show(Arc::new(Open {
             id,
             tx,
             shared,
@@ -34,7 +34,7 @@ impl Backend {
             workbenches: opened.workbenches.clone(),
             project: opened.project.clone(),
             config,
-        });
+        }));
         Ok(opened)
     }
 
@@ -102,7 +102,7 @@ impl Backend {
             };
             Ok((Start::New { config: Box::new(config), workdir: dir, project }, opened))
         })?;
-        if let Some(open) = self.pool.open.lock().map_err(err)?.as_ref() {
+        if let Some(open) = self.pool.open().as_ref() {
             *open.shared.activity.lock().map_err(err)? = preview;
         }
         Ok(opened)
@@ -154,7 +154,7 @@ impl Backend {
         if let Some(r) = self.open_host_call("session_activity", json!({})) {
             return on_host::typed(r);
         }
-        let shared = self.pool.open.lock().map_err(err)?.as_ref().ok_or("no session is open")?.shared.clone();
+        let shared = self.pool.open().as_ref().ok_or("no session is open")?.shared.clone();
         // A session just opened has its report once its agent has started.
         let until = std::time::Instant::now() + Duration::from_secs(60);
         while shared.starting.load(Ordering::SeqCst) && std::time::Instant::now() < until {
@@ -171,7 +171,7 @@ impl Backend {
         if let Some(r) = self.open_host_call("session_spend", json!({})) {
             return on_host::typed(r);
         }
-        let id = match self.pool.open.lock().map_err(err)?.as_ref() {
+        let id = match self.pool.open().as_ref() {
             Some(open) => open.shared.session_id.lock().map_err(err)?.clone(),
             None => None,
         };
@@ -215,7 +215,7 @@ impl Backend {
                 .ok_or_else(|| "memory is off for this session".to_string())?;
             leeway_core::activity::write_memory_file(Path::new(dir), rel, text)?;
             let files = serde_json::to_value(leeway_core::activity::memory_files(Path::new(dir))).map_err(err)?;
-            if let Some(open) = self.pool.open.lock().map_err(err)?.as_ref() {
+            if let Some(open) = self.pool.open().as_ref() {
                 if let Some(a) = open.shared.activity.lock().map_err(err)?.as_mut() {
                     a["memory"]["files"] = files;
                 }
@@ -258,14 +258,15 @@ impl Backend {
         let store = Projects::load(&project::default_path()).unwrap_or_default();
         // A session still at work (in the background, or open and asked for again) is shown as it runs.
         let sid = session.load_meta().map_err(err)?.session_id;
-        if let Some(o) = self.pool.take_bg(&sid) {
+        // So is one another window shows: both show the same worker.
+        if let Some(o) = self.pool.take_bg(&sid).or_else(|| self.pool.shown_elsewhere(&sid)) {
             let opened = self.live_opened(&session, &o, &store)?;
             self.shown_here();
             self.pool.show(o);
             return Ok(opened);
         }
         {
-            let open = self.pool.open.lock().map_err(err)?;
+            let open = self.pool.open();
             if let Some(o) = open.as_ref().filter(|o| o.session_id().as_deref() == Some(sid.as_str())) {
                 if o.shared.busy.load(Ordering::SeqCst) {
                     return self.live_opened(&session, o, &store);
@@ -388,7 +389,7 @@ impl Backend {
 
     /// Hand `cmd` to the open session, unless a turn is running.
     pub(super) fn command(&self, cmd: Cmd) -> Res<()> {
-        let open = self.pool.open.lock().map_err(err)?;
+        let open = self.pool.open();
         let open = open.as_ref().ok_or("no session is open")?;
         if open.shared.busy.swap(true, Ordering::SeqCst) {
             return Err("a turn is still running; wait for it or press Stop".into());
@@ -411,13 +412,18 @@ impl Backend {
             return Err("the message is empty".into());
         }
         {
-            let open = self.pool.open.lock().map_err(err)?;
+            let open = self.pool.open();
             let open = open.as_ref().ok_or("no session is open")?;
             // Voice mode runs in this chat: the model answers out loud.
             if let Some(sid) = open.session_id() {
                 if self.voice_typed(&sid, text, false) {
                     return Ok(());
                 }
+            }
+            // Other windows showing this session show the message too; the one it was typed in has it already.
+            let view = crate::pool::current_view();
+            if !view.is_empty() {
+                (open.shared.emit)(crate::worker::UiEvent::Sent { text: text.to_string(), from: Some(view) });
             }
             if open.shared.busy.load(Ordering::SeqCst) && open.shared.steer(text) {
                 return Ok(());
@@ -436,7 +442,7 @@ impl Backend {
         }
         let m = leeway_core::permission::Mode::parse(mode)
             .ok_or_else(|| format!("unknown permission mode {mode:?}; use auto, bypass or ask"))?;
-        let open = self.pool.open.lock().map_err(err)?;
+        let open = self.pool.open();
         let open = open.as_ref().ok_or("no session is open")?;
         *open.shared.mode.lock().map_err(err)? = Some(m);
         Ok(open.shared.mode().as_str().to_string())
@@ -449,7 +455,7 @@ impl Backend {
             return on_host::typed(r);
         }
         let (config, workdir) = {
-            let open = self.pool.open.lock().map_err(err)?;
+            let open = self.pool.open();
             let open = open.as_ref().ok_or("no session is open")?;
             (open.config.clone(), open.workdir.clone())
         };
@@ -506,7 +512,7 @@ impl Backend {
         if let Some(r) = self.open_host_call("interrupt", json!({})) {
             return on_host::typed(r);
         }
-        if let Some(open) = self.pool.open.lock().map_err(err)?.as_ref() {
+        if let Some(open) = self.pool.open().as_ref() {
             open.shared.interrupt();
         }
         Ok(())
@@ -517,7 +523,7 @@ impl Backend {
         if let Some((key, w)) = self.on_host.from_window(worker) {
             return on_host::typed(self.host_call(&key, "answer_approval", json!({"worker": w, "allow": allow})));
         }
-        let open = self.pool.open.lock().map_err(err)?;
+        let open = self.pool.open();
         match open.as_ref() {
             Some(o) if o.id == worker => Ok(o.shared.answer(allow)),
             _ => Ok(false),

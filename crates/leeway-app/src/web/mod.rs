@@ -1,8 +1,10 @@
 //! `leeway serve`: the desktop app's window as a web page, served from this computer.
 //!
-//! The server listens on 127.0.0.1 only and every API call needs a random token that is printed with the address,
-//! so other people on the network, and web pages open in the same browser, cannot drive the agent. It also refuses
-//! requests whose `Host` or `Origin` is not this server, which stops a site from reaching it through DNS rebinding.
+//! The server listens on 127.0.0.1 unless told to listen on a Tailscale or Cloudflare Mesh address as well (see
+//! [`access`]), and every API call needs a random token that is printed with the address, so other people on the
+//! network, and web pages open in the same browser, cannot drive the agent. It also refuses requests whose `Host` or
+//! `Origin` is not this server or a name it was told to answer to, which stops a site from reaching it through DNS
+//! rebinding.
 //!
 //! * `GET /` and the files beside it (`/assets/…`, `/fonts/…`): the window, the same build of apps/desktop/ui the desktop
 //!   app shows, embedded in the binary (see build.rs).
@@ -12,10 +14,13 @@
 //!   [`crate::media`]). An image or a player can't send the token in a header, so the page keeps it in a cookie
 //!   ([`MEDIA_COOKIE`]) that only this server's `/media/` addresses get.
 
+pub mod access;
+
 use crate::backend::{Backend, BaseRegistry, PluginInfo, Sink};
+use access::Hosts;
 use serde_json::{json, Value};
 use std::io::{BufRead, BufReader, Write};
-use std::net::{SocketAddr, TcpListener, TcpStream};
+use std::net::{IpAddr, Ipv4Addr, SocketAddr, TcpListener, TcpStream};
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
@@ -90,27 +95,59 @@ fn same(a: &str, b: &str) -> bool {
 }
 
 pub struct Server {
-    listener: TcpListener,
-    addr: SocketAddr,
+    listeners: Vec<TcpListener>,
+    addrs: Vec<SocketAddr>,
+    hosts: Hosts,
     token: String,
     backend: Arc<Backend>,
     hub: Arc<Hub>,
 }
 
 impl Server {
-    /// Bind `127.0.0.1:port` (0 picks a free port) and set up a backend whose sessions use `registry`.
+    /// Bind `127.0.0.1:port` (0 picks a free port) with a new token and set up a backend whose sessions use
+    /// `registry`.
     pub fn bind(port: u16, registry: BaseRegistry, plugins: Vec<PluginInfo>) -> std::io::Result<Server> {
-        let listener = TcpListener::bind(("127.0.0.1", port))?;
-        let addr = listener.local_addr()?;
+        Server::bind_on(&[IpAddr::V4(Ipv4Addr::LOCALHOST)], port, &[], new_token(), registry, plugins)
+    }
+
+    /// Bind each of `ips` on `port` (0 picks a free port, then the same one on every address), answer to the names
+    /// in `names` too (see [`Hosts`]) and require `token`.
+    pub fn bind_on(
+        ips: &[IpAddr],
+        port: u16,
+        names: &[String],
+        token: String,
+        registry: BaseRegistry,
+        plugins: Vec<PluginInfo>,
+    ) -> std::io::Result<Server> {
+        let mut listeners = Vec::new();
+        let mut addrs = Vec::new();
+        let mut port = port;
+        for ip in ips {
+            let l = TcpListener::bind((*ip, port))?;
+            let a = l.local_addr()?;
+            port = a.port();
+            listeners.push(l);
+            addrs.push(a);
+        }
+        if listeners.is_empty() {
+            return Err(std::io::Error::new(std::io::ErrorKind::InvalidInput, "no address to listen on"));
+        }
         let hub = Arc::new(Hub::default());
         let h = hub.clone();
         let sink: Sink = Arc::new(move |v: Value| h.publish(&v));
         let backend = Arc::new(Backend::new(registry, plugins, sink));
-        Ok(Server { listener, addr, token: new_token(), backend, hub })
+        let hosts = Hosts::new(&addrs, names);
+        Ok(Server { listeners, addrs, hosts, token, backend, hub })
     }
 
+    /// The first address it listens on.
     pub fn addr(&self) -> SocketAddr {
-        self.addr
+        self.addrs[0]
+    }
+
+    pub fn addrs(&self) -> &[SocketAddr] {
+        &self.addrs
     }
 
     pub fn token(&self) -> &str {
@@ -119,26 +156,37 @@ impl Server {
 
     /// The address to open: the page, with the token after `#` so it never reaches a server log or a `Referer`.
     pub fn url(&self) -> String {
-        format!("http://{}/#token={}", self.addr, self.token)
+        self.url_for(self.addr())
+    }
+
+    /// The address to open on `addr`, one of the addresses it listens on.
+    pub fn url_for(&self, addr: SocketAddr) -> String {
+        format!("http://{addr}/#token={}", self.token)
     }
 
     /// Serve until the process ends.
-    pub fn run(self) {
+    pub fn run(mut self) {
         // Scheduled sessions run while the server runs.
         self.backend.start_scheduler("serve");
         self.backend.start_hosts();
+        let listeners = std::mem::take(&mut self.listeners);
         let shared = Arc::new(self);
-        for conn in shared.listener.incoming() {
-            let Ok(stream) = conn else { continue };
-            let s = shared.clone();
-            let _ = std::thread::Builder::new().name("leeway-http".into()).spawn(move || {
-                let _ = s.handle(stream);
-            });
+        let mut waits = Vec::new();
+        for listener in listeners {
+            let shared = shared.clone();
+            waits.push(std::thread::spawn(move || {
+                for conn in listener.incoming() {
+                    let Ok(stream) = conn else { continue };
+                    let s = shared.clone();
+                    let _ = std::thread::Builder::new().name("leeway-http".into()).spawn(move || {
+                        let _ = s.handle(stream);
+                    });
+                }
+            }));
         }
-    }
-
-    fn allowed_hosts(&self) -> [String; 2] {
-        [format!("127.0.0.1:{}", self.addr.port()), format!("localhost:{}", self.addr.port())]
+        for w in waits {
+            let _ = w.join();
+        }
     }
 
     fn handle(&self, stream: TcpStream) -> std::io::Result<()> {
@@ -148,14 +196,11 @@ impl Server {
         let Some(req) = read_request(&mut reader)? else {
             return respond(&mut out, 400, "text/plain", b"bad request");
         };
-        let hosts = self.allowed_hosts();
-        if !req.header("host").is_some_and(|h| hosts.iter().any(|a| a == h)) {
+        if !req.header("host").is_some_and(|h| self.hosts.host(h)) {
             return respond(&mut out, 403, "text/plain", b"wrong host");
         }
-        if let Some(o) = req.header("origin") {
-            if !hosts.iter().any(|a| o == format!("http://{a}")) {
-                return respond(&mut out, 403, "text/plain", b"wrong origin");
-            }
+        if req.header("origin").is_some_and(|o| !self.hosts.origin(o)) {
+            return respond(&mut out, 403, "text/plain", b"wrong origin");
         }
         let path = req.path.split(['?', '#']).next().unwrap_or("");
         match (req.method.as_str(), path) {

@@ -192,3 +192,9 @@ pub fn settings_from(home_config: &serde_json::Map<String, Value>) -> Value {
 pub fn shutdown() {
     global().shutdown();
 }
+
+/// Close every tab and every browser: the app daemon does this once no window is connected and no turn runs, so a
+/// browser doesn't stay open after the app quits.
+pub fn close_all() {
+    global().close_all();
+}

@@ -81,7 +81,7 @@ impl Backend {
     }
 
     pub(super) fn open_session_id(&self) -> Option<String> {
-        let open = self.pool.open.lock().ok()?;
+        let open = self.pool.open();
         let id = open.as_ref()?.shared.session_id.lock().ok()?.clone();
         id
     }
@@ -156,6 +156,34 @@ impl Backend {
         let mut ids = Session::running(&Session::root());
         ids.extend(self.host_running());
         ids
+    }
+
+    /// Window `view` closed (see [`crate::pool::with_view`]): what it had open runs on in the background while a turn
+    /// runs there, and the SSH hosts let go of what it had open on them.
+    pub fn forget_view(&self, view: &str) {
+        self.pool.forget_view(view);
+        self.on_host.forget_view(view);
+        for (_, relay) in self.hosts.relays() {
+            let view = crate::remote::host_view(view);
+            std::thread::spawn(move || {
+                let _ = relay.call("view_closed", json!({ "view": view }), Duration::from_secs(10));
+            });
+        }
+    }
+
+    /// A connection started using window `view`.
+    pub fn use_view(&self, view: &str) {
+        self.pool.use_view(view);
+    }
+
+    /// A connection stopped using window `view`; how many still use it.
+    pub fn leave_view(&self, view: &str) -> usize {
+        self.pool.leave_view(view)
+    }
+
+    /// How many connections use window `view`.
+    pub fn view_users(&self, view: &str) -> usize {
+        self.pool.view_users(view)
     }
 
     /// How many sessions have a turn running in this program (not other programs): a relay whose app has gone

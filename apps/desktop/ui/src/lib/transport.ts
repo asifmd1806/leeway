@@ -195,6 +195,9 @@ const DESKTOP = new Set([
   "talk_start",
   "island_fit",
   "island_hide",
+  "update_offered",
+  "update_check",
+  "update_install",
 ]);
 
 function tauriTransport(t: TauriGlobal) {

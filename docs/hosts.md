@@ -75,8 +75,10 @@ running, stopped or failed. The button on the row does the next thing: **Trust**
 yet, **Connect**, **Install** after a failed install, or **Stop**.
 
 **Add host** asks for a name, the host name or address, the user, the port, how to sign in (a key, with its
-identity file, or a password) and a jump host: another computer `ssh` connects through first, for a host that can
-only be reached from inside a network (`ProxyJump` in `~/.ssh/config`). Editing a `~/.ssh/config` host keeps only what you change in Leeway;
+identity file, or a password), a jump host: another computer `ssh` connects through first, for a host that can
+only be reached from inside a network (`ProxyJump` in `~/.ssh/config`), and the **Worktrees folder**: where sessions
+on that host make their git worktrees (see [Worktrees](sessions.md#worktrees)), a path on the host, filled with
+`~/.leeway/worktrees` there. Edit the host to change it; left empty, the host's `~/.leeway/worktrees` is used. Editing a `~/.ssh/config` host keeps only what you change in Leeway;
 the rest still comes from `~/.ssh/config`. Hosts are kept in `~/.leeway/hosts.json`; Leeway also writes
 `~/.leeway/ssh/config` from them and gives it to every `ssh` it runs, with your own `~/.ssh/config` included after
 Leeway's hosts, so a field set in Leeway wins and everything else is as `ssh` would do it without Leeway.

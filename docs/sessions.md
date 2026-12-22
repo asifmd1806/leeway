@@ -142,7 +142,8 @@ repository, or a repository with no commit yet, is used in place.
 
 - The worktree is made with the session's first message, at `WORKTREES/REPOSITORY/SESSION`, on the branch
   `leeway/SESSION`, from the commit the project's folder is on. WORKTREES is **Settings > Session > Worktrees folder**
-  (`~/.leeway/worktrees` when empty). A project folder below the repository's top works in the same folder below the
+  (`~/.leeway/worktrees` when empty). A session on an SSH host uses that host's own Worktrees folder (Settings >
+  SSH hosts). A project folder below the repository's top works in the same folder below the
   worktree's, and source folders in the repository move into the worktree too.
 - The model is told the worktree, its branch and the project's own folder, and to commit on its branch and leave the
   project's folder alone. Changing files outside the worktree asks first, as for any folder outside the session's.

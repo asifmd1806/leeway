@@ -75,7 +75,7 @@ length, and code in its own font.
   with the mode in Settings > Session. The menu's "Default for new sessions…" opens that setting.
 - **Prompt suggestions:** if you turn them on, the message box offers a likely next message after each turn. Tab
   takes it.
-- **Appearance:** light, dark or synced with the computer, a color theme for each, fonts and sizes for chat text,
+- **Appearance:** light, dark or synced with the computer, a color theme for each, an accent color, fonts and sizes for chat text,
   code and the terminal, code colors, line spacing and accessibility, with a live preview. See
   [Appearance](#appearance).
 - **Commands (Ctrl+K, Cmd+K on a Mac):** type to find any action (new session, undo, compact, stop, transcript
@@ -558,7 +558,9 @@ Light and Dark switch shows the other mode without changing the window. It has:
 
 - **Theme:** Mode is Light, Dark or Sync with OS (follows the computer's light or dark mode); the button near the
   bottom of the rail steps through the three. **Light theme** (Leeway Light, Paper, Mist, Solarized Light) and
-  **Dark theme** (Leeway Dark, Graphite, Midnight, Nord, Solarized Dark) pick the colors for each mode.
+  **Dark theme** (Leeway Dark, Graphite, Midnight, Nord, Solarized Dark) pick the colors for each mode. **Accent**
+  (Mono, the default, Blue, Violet, Green, Orange or Rose) colors the main buttons, switches, ticks, links, focus
+  rings, selected text, the Leeway mark and the open chat's line in the sidebar, in a shade for light and for dark.
 - **Text:** the chat font and size, for messages and the box you type in: Inter (the default), IBM Plex Sans,
   Source Serif, the system's sans-serif or serif, or any font installed on the computer, by name, at 13 to 22 px
   (15 by default). Line spacing: Compact, Normal or Relaxed.

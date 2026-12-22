@@ -4,7 +4,8 @@
 //! The model is one of those the providers the person added offer (OpenAI's Realtime models, Google's Gemini Live
 //! models): a bot's own, picked in its settings, else the one picked in Settings > Voice. Starting voice mode switches the bot's session
 //! to that model; the conversation's words, and the tools the model runs, go into the session as in any chat, so they
-//! show there; stopping it switches the session back to the model it used before. One conversation runs at a time.
+//! show there; stopping it switches the session back to the text model it used before (the bot's own, else the one in
+//! the person's settings, when that was a speech model too). One conversation runs at a time.
 //!
 //! The conversation connects the way the provider's other calls do: at its own address (OpenAI's, Google's, Azure
 //! OpenAI's, or a gateway's in front of one of them), with its key or key command and its headers.
@@ -34,6 +35,8 @@ pub(crate) struct VoiceRun {
     pub session: String,
     pub model: String,
     pub live: Arc<leeway_voice::live::Live>,
+    /// Hears once the session has been told the conversation ended.
+    pub ended: std::sync::mpsc::Receiver<()>,
 }
 
 #[cfg(not(feature = "voice"))]
@@ -154,12 +157,19 @@ impl Backend {
                 })
                 .collect(),
         };
+        // Tools, and the chat once the conversation ends, go on a text model, never a speech one.
+        let text = if leeway_voice::is_speech_model(&start.before.model) {
+            crate::worker::text_model(Some(&p)).map_err(err)?
+        } else {
+            start.before
+        };
         let (etx, erx) = std::sync::mpsc::channel();
         let live =
             Arc::new(leeway_voice::live::start(setup, connect, leeway_providers::http::proxy_for(&api_base), etx));
-        self.forward(session.clone(), live.clone(), start.before, auth, erx);
+        let (done, ended) = std::sync::mpsc::channel();
+        self.forward(session.clone(), live.clone(), text, auth, erx, done);
         *self.voice.lock().map_err(err)? =
-            Some(VoiceRun { bot: p.id.clone(), session: session.clone(), model: picked.value.clone(), live });
+            Some(VoiceRun { bot: p.id.clone(), session: session.clone(), model: picked.value.clone(), live, ended });
         Ok(json!({"session": session, "model": picked.value}))
     }
 
@@ -170,7 +180,7 @@ impl Backend {
 
     /// What the conversation hands back goes into the bot's session, in order, on a thread of its own: the person's
     /// words, the model's, and the tools it calls (whose results go back to it). When it ends, the session goes back
-    /// to the model it used before.
+    /// to text model `before`, and `done` hears.
     #[cfg(feature = "voice")]
     fn forward(
         &self,
@@ -179,6 +189,7 @@ impl Backend {
         before: Switch,
         auth: leeway_providers::helper::Auth,
         events: std::sync::mpsc::Receiver<leeway_voice::live::Event>,
+        done: std::sync::mpsc::Sender<()>,
     ) {
         use leeway_voice::live::Event;
         let pool = self.pool.clone();
@@ -217,15 +228,22 @@ impl Backend {
                 }
             }
             let _ = pool.voice(&session, VoiceCmd::End { back: Some(before) });
+            let _ = done.send(());
         });
     }
 
     /// End voice mode: the reply stops, and what was said so far stays in the bot's chat.
     pub fn voice_stop(&self) -> Value {
         #[cfg(feature = "voice")]
-        if let Some(run) = self.voice.lock().unwrap_or_else(|e| e.into_inner()).take() {
-            run.live.stop();
-            return json!({"session": run.session});
+        {
+            let run = self.voice.lock().unwrap_or_else(|e| e.into_inner()).take();
+            if let Some(run) = run {
+                run.live.stop();
+                // The session goes back to its text model before anything else reaches it, a new conversation's
+                // start included.
+                let _ = run.ended.recv_timeout(Duration::from_secs(5));
+                return json!({"session": run.session});
+            }
         }
         Value::Null
     }

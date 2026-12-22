@@ -7,12 +7,13 @@
 //!
 //! There are no report kinds and no template: one report can cover the whole engagement, another one team's
 //! findings, another an interim update. A report can pull in live parts from the engagement and the assessment
-//! files: severity counts, a findings table, one finding's details, the assessments, or the engagement's scope and
-//! rules. A live part is an ordinary block (a facts block, a table or Markdown) with a note in the file of what it
+//! files: severity counts, a findings table, one finding's details, the assessments, the engagement's scope and
+//! rules, or every action the agent took in the project ([`crate::activity`]). A live part is an ordinary block (a facts block, a table or Markdown) with a note in the file of what it
 //! shows; [`refresh`] writes the parts again from the files as they are now, and leaves the hand-written blocks
 //! alone, so two reports that pull the same finding both show a fix to it. A live block someone changes by hand
 //! stops being live.
 
+use crate::activity::{self, Action};
 use crate::assessments::{self as asm, Assessment, Finding};
 use crate::engagement::Engagement;
 use leeway_core::canvas::{self, Page};
@@ -26,9 +27,11 @@ use std::path::{Path, PathBuf};
 /// Who an app change is by.
 pub const YOU: &str = "you";
 /// The live parts a report can pull in.
-pub const PARTS: [&str; 5] = ["counts", "findings", "finding", "assessments", "engagement"];
+pub const PARTS: [&str; 6] = ["counts", "findings", "finding", "assessments", "engagement", "activity"];
 const MAX_TITLE: usize = 200;
 const MAX_FILES: usize = 500;
+/// Most actions an `activity` part lists (a table holds at most 2,000 rows).
+const MAX_ACTIONS: usize = 1_999;
 
 /// What a live block shows.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -36,7 +39,7 @@ const MAX_FILES: usize = 500;
 pub struct Live {
     /// One of [`PARTS`].
     pub part: String,
-    /// For `counts`, `findings` and `assessments`: only this target's. Empty: all.
+    /// For `counts`, `findings`, `assessments` and `activity`: only this target's. Empty: all.
     #[serde(skip_serializing_if = "String::is_empty")]
     pub target: String,
     /// For `finding`: the finding's id.
@@ -115,17 +118,44 @@ fn bid(b: &Value) -> &str {
     b.get("id").and_then(Value::as_str).unwrap_or("")
 }
 
-/// What the live parts are drawn from: the engagement and the assessment files.
+/// What the live parts are drawn from: the engagement, the assessment files and the project's chats.
 #[derive(Clone, Debug, Default)]
 pub struct Sources {
     pub engagement: Option<Engagement>,
     pub assessments: Vec<Assessment>,
     pub findings: Vec<Finding>,
+    /// Leeway's home and the project, to read the chats' actions from when an `activity` part needs them.
+    pub chats: Option<(PathBuf, String)>,
+    activity: std::cell::OnceCell<Vec<Action>>,
 }
 
 impl Sources {
     pub fn read(workdir: &Path, engagement: Option<Engagement>) -> Sources {
-        Sources { engagement, assessments: asm::assessments(workdir), findings: asm::findings(workdir) }
+        Sources {
+            engagement,
+            assessments: asm::assessments(workdir),
+            findings: asm::findings(workdir),
+            ..Default::default()
+        }
+    }
+
+    /// With the actions of project `project`'s chats under Leeway's home `home`.
+    pub fn with_chats(mut self, home: &Path, project: &str) -> Sources {
+        self.chats = Some((home.to_path_buf(), project.to_string()));
+        self
+    }
+
+    /// With these actions (for tests).
+    pub fn with_activity(self, actions: Vec<Action>) -> Sources {
+        let _ = self.activity.set(actions);
+        self
+    }
+
+    fn activity(&self) -> &[Action] {
+        self.activity.get_or_init(|| match &self.chats {
+            Some((home, project)) => activity::of_project(home, project),
+            None => vec![],
+        })
     }
 }
 
@@ -320,6 +350,32 @@ pub fn render(live: &Live, src: &Sources) -> Value {
                 .collect();
             json!({"type": "table", "columns": ["ID", "Target", "Assessed", "Status", "Findings"], "rows": rows})
         }
+        "activity" => {
+            let names: Vec<String> = if live.target.is_empty() {
+                vec![]
+            } else {
+                let n: Vec<String> = crate::scope::names_in(&live.target).iter().map(|n| n.show()).collect();
+                if n.is_empty() {
+                    vec![live.target.trim().to_ascii_lowercase()]
+                } else {
+                    n
+                }
+            };
+            let all: Vec<&Action> = src
+                .activity()
+                .iter()
+                .filter(|a| names.is_empty() || names.iter().any(|n| a.what.to_ascii_lowercase().contains(n)))
+                .collect();
+            if all.is_empty() {
+                return json!({"type": "callout", "tone": "info", "text": "No actions recorded yet."});
+            }
+            let row = |a: &Action| json!([a.when(), a.chat, a.tool, or_dash(&a.what), or_dash(&a.result)]);
+            let mut rows: Vec<Value> = all.iter().take(MAX_ACTIONS).map(|a| row(a)).collect();
+            if all.len() > MAX_ACTIONS {
+                rows.push(json!(["", "", "", format!("{} more actions after these", all.len() - MAX_ACTIONS), ""]));
+            }
+            json!({"type": "table", "columns": ["When", "Chat", "Tool", "What", "Result"], "rows": rows})
+        }
         "engagement" => {
             let Some(e) = &src.engagement else {
                 return json!({"type": "callout", "tone": "warn", "text": "This project has no engagement yet."});
@@ -438,6 +494,7 @@ fn default_title(live: &Live) -> Option<String> {
         "findings" => "Findings",
         "assessments" => "Assessments",
         "engagement" => "Scope and rules",
+        "activity" => "Everything done",
         _ => return None,
     };
     Some(if live.target.is_empty() { base.to_string() } else { format!("{base}: {}", live.target) })
@@ -710,6 +767,34 @@ mod tests {
             text: "What, impact, fix.".into(),
             ..Default::default()
         }
+    }
+
+    #[test]
+    fn the_activity_part_lists_every_action() {
+        let a = |t: f64, what: &str, result: &str| Action {
+            t,
+            chat: "Recon".into(),
+            tool: "bash".into(),
+            what: what.into(),
+            result: result.into(),
+        };
+        let src = Sources::default().with_activity(vec![
+            a(0.0, "nmap -sV app.example.com", "done"),
+            a(60.0, "curl -I https://api.example.com/v1", "failed"),
+        ]);
+        let all = render(&Live { part: "activity".into(), ..Default::default() }, &src);
+        assert_eq!(all["columns"], json!(["When", "Chat", "Tool", "What", "Result"]));
+        assert_eq!(
+            all["rows"][1],
+            json!(["1970-01-01 00:01 UTC", "Recon", "bash", "curl -I https://api.example.com/v1", "failed"])
+        );
+        let api = render(
+            &Live { part: "activity".into(), target: "https://api.example.com".into(), ..Default::default() },
+            &src,
+        );
+        assert_eq!(api["rows"].as_array().unwrap().len(), 1);
+        let none = render(&Live { part: "activity".into(), ..Default::default() }, &Sources::default());
+        assert_eq!(none["type"], json!("callout"));
     }
 
     #[test]

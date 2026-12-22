@@ -26,7 +26,9 @@
 //! * `stage {paths}`, `unstage {paths}`, `stage_all`, `unstage_all`: what the next commit takes.
 //! * `discard {paths}`: puts files back as they are in the last commit; new files are deleted.
 //! * `last_message`: the last commit's message, to amend it.
-//! * `commit {message, amend, push}`: commits what is staged ([`leeway_core::git::Committed`]).
+//! * `commit {message, amend, push}`: commits what is staged ([`leeway_core::git::Committed`]), with the `PreCommit`
+//!   and `PostCommit` hooks around it; a `PreCommit` block is the error, and what the hooks say to the person is
+//!   `hook_messages`.
 //! * `push`: pushes the checked-out branch, setting its upstream the first time.
 //! * `line_states {path, old_path}`: which changed lines of a file are unstaged additions and staged removals
 //!   ([`leeway_core::git::LineStates`]).
@@ -164,10 +166,29 @@ pub fn run(backend: &Backend, action: &str, args: &Value) -> Res<Value> {
         "discard" => repo.discard(&a.paths).map(|()| Value::Null).map_err(e),
         "last_message" => repo.last_message().map(Value::String).map_err(e),
         "commit" => {
+            repo.can_commit(&a.message, a.amend).map_err(e)?;
+            // The commit hooks run around it (see [`leeway_core::git::commit_hooks`]); a PreCommit hook can stop it.
+            let source = git::commit_hooks::FROM_GIT_PANEL;
+            let hooks = backend.open_session_hooks();
+            let mut said: Vec<String> = vec![];
+            if let Some(h) = &hooks {
+                let r = h.fire("PreCommit", source, &repo.pre_commit_fields(source, Some(&a.message), a.amend, a.push));
+                if let Some(why) = r.block.clone().or_else(|| r.stop_turn.clone()) {
+                    return Err(format!("A PreCommit hook stopped the commit: {why}"));
+                }
+                said.extend(r.for_person());
+            }
             let before = repo.place();
             let done = repo.commit(&a.message, a.amend, a.push).map_err(e)?;
+            if let Some(h) = &hooks {
+                let r = h.fire("PostCommit", source, &repo.post_commit_fields(source, a.amend, done.pushed));
+                said.extend(r.for_person());
+            }
             let mut v = to(serde_json::to_value(done))?;
             v["record"] = json!(repo.head_moved(&before, if a.amend { "amend" } else { "commit" }, "soft"));
+            if !said.is_empty() {
+                v["hook_messages"] = json!(said);
+            }
             Ok(v)
         }
         "push" => repo.push().map(|()| Value::Null).map_err(e),

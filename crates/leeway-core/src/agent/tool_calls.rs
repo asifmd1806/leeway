@@ -135,6 +135,19 @@ impl Agent {
             self.observe(Event::ToolEnd { name: name.into(), ok: false, output: out.clone() });
             return out;
         }
+        // A tool that commits goes through the commit hooks, as the git panel's commits do.
+        let commit = self.pending_commit(tool.as_ref(), &args);
+        if let Some(c) = &commit {
+            let r = self.moment("PreCommit", crate::git::commit_hooks::FROM_AGENT, c.fields.clone());
+            if let Some(reason) = r.block.clone().or_else(|| r.stop_turn.clone()) {
+                let out = format!("{name}: not run: a PreCommit hook stopped the commit: {reason}");
+                self.trace.fail("tool_blocked", &reason);
+                self.session.journal("tool_blocked", json!({"tool": name, "reason": reason, "event": "PreCommit"}));
+                self.observe(Event::ToolEnd { name: name.into(), ok: false, output: out.clone() });
+                return out;
+            }
+            context.extend(r.additional_context.iter().map(|c| format!("PreCommit hook additional context:\n{c}")));
+        }
         let memory = self.config.memory_folder();
         let memory_before = memory.as_deref().map(crate::memory::snapshot);
         let t0 = now();
@@ -205,6 +218,11 @@ impl Agent {
             context.push(format!("{event} hook feedback:\n{reason}"));
         }
         context.extend(after.additional_context.iter().map(|c| format!("{event} hook additional context:\n{c}")));
+        if let Some(c) = commit.filter(|c| c.made_one()) {
+            let fields = c.repo(|r| r.post_commit_fields(crate::git::commit_hooks::FROM_AGENT, c.amend, None));
+            let r = self.moment("PostCommit", crate::git::commit_hooks::FROM_AGENT, fields);
+            context.extend(r.additional_context.iter().map(|c| format!("PostCommit hook additional context:\n{c}")));
+        }
         self.session.journal(
             "tool_result",
             json!({"tool": name, "ok": ok, "duration_s": (dur * 10.0).round() / 10.0, "chars": output.chars().count(),
@@ -223,5 +241,58 @@ impl Agent {
             shown.push_str(&format!("\n\n{c}"));
         }
         shown
+    }
+}
+
+/// A `git commit` a bash call is about to make (see [`crate::git::commit_hooks`]).
+pub(super) struct PendingCommit {
+    /// The folder git runs in.
+    dir: PathBuf,
+    /// `HEAD` before the call, to tell whether it made a commit.
+    head: Option<String>,
+    amend: bool,
+    /// `PreCommit`'s input keys.
+    fields: Value,
+}
+
+impl PendingCommit {
+    fn repo<T>(&self, f: impl FnOnce(&crate::git::Repo<'_>) -> T) -> T {
+        let (host, dir) = crate::git::host_for(&crate::project::Folder::local(&self.dir));
+        f(&crate::git::Repo::new(host.as_ref(), dir))
+    }
+
+    /// Whether `HEAD` moved, so the call made (or amended) a commit.
+    fn made_one(&self) -> bool {
+        let now = self.repo(|r| r.head_commit());
+        now.is_some() && now != self.head
+    }
+}
+
+impl Agent {
+    /// The commit a tool call makes, when the tool commits (see [`crate::tool::Tool::commits`]) in a repository and a hook
+    /// listens for commits.
+    fn pending_commit(&self, tool: &dyn crate::tool::Tool, args: &Value) -> Option<PendingCommit> {
+        let call = tool.commits(args)?;
+        if !self.registry.hooks().iter().any(|h| h.handles("PreCommit") || h.handles("PostCommit")) {
+            return None;
+        }
+        let dir = match &call.dir {
+            Some(d) => self.workdir.join(d),
+            None => self.workdir.clone(),
+        };
+        let mut pending = PendingCommit { dir, head: None, amend: call.amend, fields: Value::Null };
+        let (head, fields) = pending.repo(|r| {
+            r.root().ok()?;
+            let fields = r.pre_commit_fields(
+                crate::git::commit_hooks::FROM_AGENT,
+                call.message.as_deref(),
+                call.amend,
+                call.push,
+            );
+            Some((r.head_commit(), fields))
+        })?;
+        pending.head = head;
+        pending.fields = fields;
+        Some(pending)
     }
 }

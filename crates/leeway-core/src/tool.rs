@@ -130,6 +130,12 @@ pub trait Tool: Send + Sync {
     fn asks_first(&self, _args: &Value, _workdir: &std::path::Path) -> Option<String> {
         None
     }
+    /// The commit this call makes, for a tool that commits to a git repository (the Dev workbench's git tools): the
+    /// agent runs the `PreCommit` hooks before the call, which can stop it, and the `PostCommit` hooks after it when
+    /// `HEAD` moved (see [`crate::git::commit_hooks`]). None for every other call.
+    fn commits(&self, _args: &Value) -> Option<crate::git::commit_hooks::CommitCall> {
+        None
+    }
     /// Whether the model is offered the tool now. Asked before each request, so a tool the person turned off (the
     /// browser's, Settings > Browser) leaves running chats at their next request; a call to it is refused.
     fn offered(&self) -> bool {

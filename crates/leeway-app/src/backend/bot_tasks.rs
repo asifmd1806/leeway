@@ -62,8 +62,20 @@ impl Backend {
             return on_host::typed(self.host_call(&key, "complete_task", json!({"id": id, "complete": complete})));
         }
         let task = Session::find_exact(&Session::root(), id.trim()).ok_or_else(|| format!("no task {id:?}"))?;
-        if task.load_meta().map_err(err)?.thread_of.is_none() {
+        let meta = task.load_meta().map_err(err)?;
+        if meta.thread_of.is_none() {
             return Err("only a task can be marked complete".into());
+        }
+        if complete && !task.is_running() && !thread::is_complete(&task, &meta) {
+            // A TaskCompleted hook can keep the task open.
+            let (config, workdir) = crate::worker::resume_config(&task).map_err(err)?;
+            if let Some(h) = crate::app_hooks::AppHooks::new(&self.registry, &config, &workdir, Some(task.clone())) {
+                let (source, fields) = thread::hook_fields(&task, &meta);
+                let r = h.fire("TaskCompleted", &source, &fields);
+                if let Some(why) = r.block.or(r.stop_turn) {
+                    return Err(format!("A TaskCompleted hook kept the task open: {why}"));
+                }
+            }
         }
         thread::set_complete(&task, complete).map_err(err)
     }

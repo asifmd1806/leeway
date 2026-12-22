@@ -37,6 +37,8 @@ interface Committed {
   pushed: boolean | null;
   push_error?: string;
   record?: UndoRecord | null;
+  // What the commit hooks said to the person.
+  hook_messages?: string[];
 }
 
 // What a change that moved a branch or HEAD did, enough for the backend to take it back or do it again.
@@ -193,8 +195,9 @@ export async function commit(push: boolean) {
   await startReview(useReview.getState().folder || undefined);
   await refreshStatus();
   const what = done.amend ? `Amended ${done.short}` : `Committed ${done.short}`;
-  if (done.pushed === false) toast(`${what}, but the push failed: ${done.push_error || "unknown error"}`, 8000);
-  else toast(done.pushed ? `${what} and pushed` : what);
+  const said = done.hook_messages?.length ? `\n${done.hook_messages.join("\n")}` : "";
+  if (done.pushed === false) toast(`${what}, but the push failed: ${done.push_error || "unknown error"}${said}`, 8000);
+  else toast(`${done.pushed ? `${what} and pushed` : what}${said}`, said ? 8000 : undefined);
 }
 
 export async function push() {

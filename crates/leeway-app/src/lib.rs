@@ -20,7 +20,9 @@
 //! * [`skill_copy`]: the person's own skills copied to the SSH hosts that run their chats.
 //! * [`notifications`]: what bots tell the person outside their chats: the `notify` tool, priorities and digests.
 //! * [`reveal`]: open one of the session's folders in the file manager (desktop app only).
+//! * [`app_hooks`]: hook events the app runs itself: the git panel's commits and a task marked done.
 
+pub mod app_hooks;
 pub mod backend;
 pub mod bookmarks;
 pub mod browse;

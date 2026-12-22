@@ -263,6 +263,56 @@ impl Agent {
             .collect())
     }
 
+    /// A task's first turn (a thread's, see [`crate::thread`]): tell the `TaskCreated` hooks, whose context goes to the
+    /// model with the task's message. Returns that context, or why a hook stopped the task.
+    pub(super) fn task_created_hooks(&mut self, text: &str) -> Result<Vec<String>, String> {
+        if self.meta.thread_of.is_none() || self.subagent.is_some() || !self.items.is_empty() {
+            return Ok(vec![]);
+        }
+        let (source, mut fields) = crate::thread::hook_fields(&self.session, &self.meta);
+        if !text.trim().is_empty() {
+            fields["task_description"] = json!(text);
+        }
+        let r = self.moment_quiet("TaskCreated", &source, fields);
+        if let Some(why) = r.block.clone().or(r.stop_turn.clone()) {
+            let shown = format!("A TaskCreated hook stopped this task: {why}");
+            self.hooks_said("TaskCreated", &r, Some(shown.clone()));
+            self.hook_stop = None;
+            return Err(shown);
+        }
+        self.hooks_said("TaskCreated", &r, None);
+        Ok(r.additional_context.iter().map(|c| format!("[hook] TaskCreated hook additional context:\n{c}")).collect())
+    }
+
+    /// A `TaskCreated` hook stopped the task before it did any work: keep its message and why, and tell the session
+    /// that started it, as a stopped task.
+    pub(super) fn task_refused(&mut self, text: &str, why: &str) -> anyhow::Result<(RunStatus, String)> {
+        self.begin(text, vec![])?;
+        self.items.push(Item::note(why.to_string()));
+        self.save_transcript(true)?;
+        self.meta.status = RunStatus::StoppedByHook.as_str().into();
+        self.meta.replied = Some(now());
+        self.meta.finish_summary = Some(why.to_string());
+        let woke = crate::thread::report(&self.session, &mut self.meta, crate::thread::State::Stopped, why);
+        self.save_meta();
+        if let (Some(parent), Some(host)) = (woke, self.registry.thread_host()) {
+            host.wake(&parent);
+        }
+        Ok((RunStatus::StoppedByHook, why.to_string()))
+    }
+
+    /// A task's turn ended with a reply, so it waits for the person's review: tell the `TaskReadyForReview` hooks. Like
+    /// `Stop`, a block keeps the task working with the reason as its next instruction.
+    pub(super) fn task_review_hooks(&mut self, reply: &str) -> HookResponse {
+        if self.meta.thread_of.is_none() || self.subagent.is_some() {
+            return HookResponse::default();
+        }
+        let (source, mut fields) = crate::thread::hook_fields(&self.session, &self.meta);
+        fields["last_assistant_message"] = json!(reply);
+        fields["stop_hook_active"] = json!(self.stop_continuations > 0);
+        self.moment_quiet("TaskReadyForReview", &source, fields)
+    }
+
     /// Tell `UserPromptExpansion` hooks the person's `/command args` is about to become a prompt. Returns the context
     /// they add for the model, or why a hook stopped the command.
     pub(super) fn expansion_hooks(&mut self, typed: &str) -> Result<Vec<String>, String> {

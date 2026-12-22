@@ -24,6 +24,7 @@ import {
 } from "@/store/hosts";
 import { toast } from "@/store/toast";
 import { PaneHead } from "./parts";
+import { DEFAULT_WORKTREES } from "@/lib/worktrees";
 
 const WORKING = new Set(["connecting", "installing", "starting"]);
 
@@ -266,7 +267,9 @@ function List() {
   const list = useHosts((s) => s.list);
   const [importing, setImporting] = useState(false);
   const add = () =>
-    useHosts.setState({ form: { original: null, entry: { name: "", auth: "key" }, password_saved: false } });
+    useHosts.setState({
+      form: { original: null, entry: { name: "", auth: "key", worktrees: DEFAULT_WORKTREES }, password_saved: false },
+    });
   return (
     <div className="flex flex-col gap-3">
       <div className="flex items-center gap-2">
@@ -470,6 +473,9 @@ function HostForm({
             placeholder={inherited?.proxy_jump || "me@bastion"}
             {...text("proxy_jump")}
           />
+        </Row>
+        <Row label="Worktrees folder" htmlFor="host-worktrees">
+          <input id="host-worktrees" className={mono} placeholder={DEFAULT_WORKTREES} {...text("worktrees")} />
         </Row>
       </div>
       {error && <p className="m-0 rounded-sm border border-border-strong px-2.5 py-2 text-[12.5px]">{error}</p>}

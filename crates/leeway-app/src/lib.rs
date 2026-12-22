@@ -59,6 +59,7 @@ mod util;
 pub mod web;
 pub mod workbenches;
 pub mod worker;
+pub mod worktrees;
 
 pub use backend::{standard_registry, Backend, BaseRegistry, PluginInfo, Sink, Use};
 

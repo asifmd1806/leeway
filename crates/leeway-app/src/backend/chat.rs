@@ -29,8 +29,8 @@ impl Backend {
             id,
             tx,
             shared,
-            workdir: PathBuf::from(&opened.workdir),
-            sources: opened.source_dirs.iter().map(PathBuf::from).collect(),
+            dir: PathBuf::from(&opened.workdir),
+            dirs: opened.source_dirs.iter().map(PathBuf::from).collect(),
             workbenches: opened.workbenches.clone(),
             project: opened.project.clone(),
             config,
@@ -336,7 +336,7 @@ impl Backend {
             worker: o.id,
             session_id: Some(sid.clone()),
             title: meta.title.clone(),
-            workdir: o.workdir.display().to_string(),
+            workdir: o.workdir().display().to_string(),
             provider: config.provider.clone(),
             model: config.model.clone(),
             history,
@@ -354,8 +354,8 @@ impl Backend {
             archived: store.is_archived(sid),
             view: store.view_of(sid).map(str::to_string),
             workbenches: o.workbenches.clone(),
-            models: self.model_choices(&config.provider, &config.model, &o.workdir),
-            source_dirs: o.sources.iter().map(|d| d.display().to_string()).collect(),
+            models: self.model_choices(&config.provider, &config.model, &o.workdir()),
+            source_dirs: o.sources().iter().map(|d| d.display().to_string()).collect(),
             permission: o.shared.mode().as_str().to_string(),
             forked_from: ForkParent::of(meta.forked_from.as_deref()),
             thread_of: ForkParent::of(meta.thread_of.as_deref()),
@@ -457,7 +457,7 @@ impl Backend {
         let (config, workdir) = {
             let open = self.pool.open();
             let open = open.as_ref().ok_or("no session is open")?;
-            (open.config.clone(), open.workdir.clone())
+            (open.config.clone(), open.workdir())
         };
         let mut out = vec![
             json!({"name": "undo", "description": "Take back the last message and the file changes after it", "kind": "command"}),

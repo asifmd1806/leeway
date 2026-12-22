@@ -54,6 +54,7 @@ pub mod tool;
 pub mod trace;
 pub mod undo;
 pub mod util;
+pub mod worktree;
 
 pub use agent::{Agent, Event, RunStatus};
 pub use config::Config;

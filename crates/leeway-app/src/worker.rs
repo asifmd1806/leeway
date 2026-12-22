@@ -220,6 +220,10 @@ pub struct Shared {
     pub activity: Mutex<Option<Value>>,
     /// The session's id, once it has one (a new session gets it with its first message).
     pub session_id: Mutex<Option<String>>,
+    /// The working folder a new session moved to with its first message, its own worktree (see
+    /// [`crate::worktrees`]), and the folders its panels show then ([`crate::worktrees::folders`]). None: where it
+    /// was opened.
+    pub moved: Mutex<Option<(PathBuf, Vec<PathBuf>)>>,
     /// The tool call waiting for approval, as the window's approval prompt shows it, for a window that opens the
     /// session while it waits.
     pub asking: Mutex<Option<Value>>,
@@ -764,17 +768,34 @@ fn run(start: Start, rx: Receiver<Cmd>, shared: Arc<Shared>, make_registry: Regi
         };
         if agent.is_none() {
             let Some((config, workdir, project)) = pending.as_ref() else { break };
+            let mut config = config.clone();
             let made = (|| {
-                let session = Session::create_with(&Session::root(), workdir, config, true)?;
+                // The session works in a worktree of its own when its folder is in a git repository.
+                let id = leeway_core::util::new_session_id();
+                let dir = crate::worktrees::place(&mut config, workdir, &id)?;
+                let session = match Session::create_as(&Session::root(), &id, &dir, &config, true) {
+                    Ok(s) => s,
+                    Err(e) => {
+                        crate::worktrees::discard(&config);
+                        return Err(e);
+                    }
+                };
                 if project.is_some() {
                     let meta = session.load_meta()?;
                     session.save_meta(&leeway_core::session::Meta { project: project.clone(), ..meta })?;
                 }
-                let started = warm.take().and_then(|h| h.ok()).and_then(|h| h.join().ok()).and_then(Result::ok);
+                // The tools started while the person typed work in the project's folder: started again in the
+                // worktree.
+                let warmed = warm.take().filter(|_| config.worktree.is_none());
+                let started = warmed.and_then(|h| h.ok()).and_then(|h| h.join().ok()).and_then(Result::ok);
                 let registry = match started {
                     Some(r) => r,
-                    None => make_registry(config, workdir)?,
+                    None => make_registry(&config, &dir)?,
                 };
+                if config.worktree.is_some() {
+                    *shared.moved.lock().unwrap_or_else(|e| e.into_inner()) =
+                        Some((dir.clone(), crate::worktrees::folders(&config)));
+                }
                 Agent::new(config.clone(), session, registry)
             })();
             match made {

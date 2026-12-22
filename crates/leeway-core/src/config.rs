@@ -92,6 +92,9 @@ pub struct Config {
     /// told about them, and reads their AGENTS.md when `load_project_files` is on.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub source_dirs: Vec<PathBuf>,
+    /// The session's own git worktree, when it works in one (see [`crate::worktree`]); `workdir` is in it.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub worktree: Option<crate::worktree::Worktree>,
     /// Show the reply as it arrives (providers that cannot stream answer in one piece).
     pub stream: bool,
     /// Snapshot the working directory before every message, so `/undo` can restore files too (needs `git`).
@@ -207,6 +210,7 @@ impl Default for Config {
             workbenches: None,
             load_project_files: true,
             source_dirs: Vec::new(),
+            worktree: None,
             stream: true,
             undo_files: true,
             compaction: None,

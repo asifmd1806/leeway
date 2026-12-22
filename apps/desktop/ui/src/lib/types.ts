@@ -42,6 +42,7 @@ export interface SessionPrefs {
   titles: boolean;
   archive_after_days: number;
   start_at_login?: boolean;
+  worktrees?: string | null;
 }
 
 // Spend limits (Settings › Session): what counts is the backend's spend book, which every session reads.

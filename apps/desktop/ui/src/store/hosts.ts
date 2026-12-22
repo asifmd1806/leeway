@@ -28,6 +28,8 @@ export interface HostEntry {
   identity_file?: string;
   proxy_jump?: string;
   auth?: "key" | "password";
+  /** Where sessions there make their git worktrees, as a path on the host; empty: ~/.leeway/worktrees there. */
+  worktrees?: string;
 }
 
 export interface HostRow {

@@ -32,7 +32,7 @@ impl Backend {
         let store = Projects::load(&project::default_path()).unwrap_or_default();
         let mut found: Vec<_> = Session::list(&Session::root())
             .into_iter()
-            .filter(|(_, m)| want.as_ref().is_none_or(|w| &m.cwd == w))
+            .filter(|(_, m)| want.as_ref().is_none_or(|w| &m.cwd == w || m.worktree_of.as_ref() == Some(w)))
             .filter(|(_, m)| q.project.as_ref().is_none_or(|p| m.project.as_ref() == Some(p)))
             .filter(|(_, m)| q.include_archived || !store.is_archived(&m.session_id))
             .filter(|(_, m)| q.include_threads || m.thread_of.is_none())

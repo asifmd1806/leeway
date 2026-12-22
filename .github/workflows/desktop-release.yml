@@ -26,6 +26,17 @@
 #     APPLE_TEAM_ID               the team ID, the TEAMID in the identity's name
 #   The macos-universal job reports which of the three it managed (adhoc, developer-id, notarized) and the release
 #   notes say so.
+#
+# Updates from inside the app
+#   The app checks the newest release's latest.json for a newer version and installs it (Settings, under the version).
+#   Every update is signed, and the app checks the signature before installing. Releases carry latest.json and the
+#   signed update files when these are set:
+#     TAURI_SIGNING_PRIVATE_KEY           repository secret: the private key from `tauri signer generate`
+#     TAURI_SIGNING_PRIVATE_KEY_PASSWORD  repository secret: its password
+#     LEEWAY_UPDATER_PUBKEY               repository variable: the matching public key (the .pub file's contents)
+#   Make the key once with `npx @tauri-apps/cli signer generate -w ~/.tauri/leeway.key` and keep the private key safe:
+#   installed apps only accept updates signed with it. Without these, releases have no latest.json and apps from them
+#   don't offer updates.
 name: Desktop app build and release
 
 on:
@@ -178,14 +189,28 @@ jobs:
 
       - name: Build installers
         working-directory: apps/desktop
-        run: tauri build ${{ matrix.args }} --config "{\"version\":\"${VERSION}\"}"
+        env:
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+          UPDATER_PUBKEY: ${{ vars.LEEWAY_UPDATER_PUBKEY }}
+        run: |
+          config=$(jq -cn --arg v "$VERSION" '{version: $v}')
+          # With the update key, Tauri signs the installers for in-app updates and the app gets the public key.
+          if [ -n "$TAURI_SIGNING_PRIVATE_KEY" ] && [ -n "$UPDATER_PUBKEY" ]; then
+            config=$(jq -c --arg k "$UPDATER_PUBKEY" \
+              '. + {bundle: {createUpdaterArtifacts: true}, plugins: {updater: {pubkey: $k}}}' <<<"$config")
+          else
+            unset TAURI_SIGNING_PRIVATE_KEY TAURI_SIGNING_PRIVATE_KEY_PASSWORD
+          fi
+          tauri build ${{ matrix.args }} --config "$config"
 
       - name: Collect the installers
         run: |
           mkdir -p dist
           dir="${{ matrix.bundle_dir }}"
           find "$dir" -maxdepth 2 -type f \
-            \( -name '*.deb' -o -name '*.AppImage' -o -name '*.dmg' -o -name '*.msi' -o -name '*-setup.exe' \) \
+            \( -name '*.deb' -o -name '*.AppImage' -o -name '*.dmg' -o -name '*.msi' -o -name '*-setup.exe' \
+               -o -name '*.sig' \) \
             -exec cp {} dist/ \;
           ls -l dist
           if [ -z "$(ls -A dist)" ]; then echo "::error::No installers found under $dir"; exit 1; fi
@@ -364,6 +389,9 @@ jobs:
           APPLE_ID: ${{ secrets.APPLE_ID }}
           APPLE_PASSWORD: ${{ secrets.APPLE_PASSWORD }}
           APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+          UPDATER_PUBKEY: ${{ vars.LEEWAY_UPDATER_PUBKEY }}
         run: |
           # An unset secret arrives as an empty string; Tauri should see no variable at all.
           for v in APPLE_ID APPLE_PASSWORD APPLE_TEAM_ID; do [ -n "${!v}" ] || unset "$v"; done
@@ -372,6 +400,13 @@ jobs:
           fi
           config=$(jq -cn --arg v "$VERSION" --arg id "${SIGNING_IDENTITY:--}" \
             '{version: $v, bundle: {macOS: {signingIdentity: $id}}}')
+          # With the update key, Tauri also makes Leeway.app.tar.gz and its signature, the update for installed apps.
+          if [ -n "$TAURI_SIGNING_PRIVATE_KEY" ] && [ -n "$UPDATER_PUBKEY" ]; then
+            config=$(jq -c --arg k "$UPDATER_PUBKEY" \
+              '. * {bundle: {createUpdaterArtifacts: true}, plugins: {updater: {pubkey: $k}}}' <<<"$config")
+          else
+            unset TAURI_SIGNING_PRIVATE_KEY TAURI_SIGNING_PRIVATE_KEY_PASSWORD
+          fi
           bundle_dir="$GITHUB_WORKSPACE/target/universal-apple-darwin/release/bundle"
           for attempt in 1 2 3; do
             if tauri bundle --target universal-apple-darwin --bundles app,dmg --config "$config"; then
@@ -443,6 +478,11 @@ jobs:
         run: |
           dir=target/universal-apple-darwin/release/bundle
           find "$dir" -maxdepth 2 -type f -name '*.dmg' -exec cp {} dist/ \;
+          # The update for installed apps, named after its version like the other files.
+          if [ -f "$dir/macos/Leeway.app.tar.gz.sig" ]; then
+            cp "$dir/macos/Leeway.app.tar.gz" "dist/Leeway_${VERSION}_universal.app.tar.gz"
+            cp "$dir/macos/Leeway.app.tar.gz.sig" "dist/Leeway_${VERSION}_universal.app.tar.gz.sig"
+          fi
           ls -l dist
           if ! ls dist/*.dmg >/dev/null 2>&1; then echo "::error::No disk image found under $dir"; exit 1; fi
 
@@ -545,11 +585,45 @@ jobs:
             developer-id) mac_note="The macOS app is signed with a Developer ID but not notarized, so macOS asks before the first launch (see docs/desktop.md)." ;;
             *) mac_note="The macOS app is ad-hoc signed and not notarized, so macOS asks before the first launch (see docs/desktop.md)." ;;
           esac
+          # latest.json, which installed apps read to update themselves: each kind of install's file and signature.
+          # The signatures go into it rather than into the release.
+          mkdir -p sigs
+          if ls dist/*.sig >/dev/null 2>&1; then
+            mv dist/*.sig sigs/
+            base="https://github.com/${GITHUB_REPOSITORY}/releases/download/${TAG}"
+            platforms='{}'
+            add() {
+              [ -f "dist/$2" ] && [ -f "sigs/$2.sig" ] || return 0
+              platforms=$(jq -c --arg k "$1" --arg url "$base/$2" --rawfile sig "sigs/$2.sig" \
+                '. + {($k): {url: $url, signature: ($sig | rtrimstr("\n"))}}' <<<"$platforms")
+            }
+            appimage="Leeway_${VERSION}_amd64.AppImage"
+            deb="Leeway_${VERSION}_amd64.deb"
+            nsis="Leeway_${VERSION}_x64-setup.exe"
+            msi="Leeway_${VERSION}_x64_en-US.msi"
+            app="Leeway_${VERSION}_universal.app.tar.gz"
+            add linux-x86_64 "$appimage"
+            add linux-x86_64-appimage "$appimage"
+            add linux-x86_64-deb "$deb"
+            add windows-x86_64 "$nsis"
+            add windows-x86_64-nsis "$nsis"
+            add windows-x86_64-msi "$msi"
+            for arch in aarch64 x86_64; do
+              add "darwin-$arch" "$app"
+              add "darwin-$arch-app" "$app"
+            done
+            jq -n --arg v "$VERSION" --arg date "$(date -u +%Y-%m-%dT%H:%M:%SZ)" --argjson p "$platforms" \
+              '{version: $v, notes: "", pub_date: $date, platforms: $p}' > dist/latest.json
+            cat dist/latest.json
+          fi
           cat > notes.md <<NOTES
           Installers for Linux (.deb, AppImage), macOS (universal .dmg) and Windows (.msi, setup .exe), built from ${GITHUB_SHA::7}. The leeway-*.tar.gz files are the command-line program on its own, which Leeway installs on the computers remote projects live on.
 
           ${mac_note} The Windows installers are unsigned, so SmartScreen may warn before they run.
           NOTES
+          if [ -f dist/latest.json ]; then
+            echo "Apps installed from a release update themselves to this one from Settings (latest.json and the .app.tar.gz are for that)." >> notes.md
+          fi
           gh release create "$TAG" dist/* \
             --repo "$GITHUB_REPOSITORY" \
             --target "$GITHUB_SHA" \

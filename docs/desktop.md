@@ -362,6 +362,11 @@ counts as failed. Scheduled sessions run again on their times.
 
 ## Updating the app
 
+**Settings** shows Leeway's version at the foot of its list of sections. In an app installed from a release, **Check
+for updates** under it looks for a newer release; **Install** downloads it, checks its signature, installs it and opens
+Leeway again. On Linux this works for the AppImage and the `.deb` (which asks for your password to install). An app
+built from source doesn't offer updates.
+
 When you update or rebuild the app, the next one you open starts a daemon of its own build, and the old daemon hands
 its chats over to it. Each turn running in the old daemon finishes the step it is on (a command that runs, say), stops
 before its next model call, and goes on in the new daemon once the old one has ended; a turn waiting for your yes asks

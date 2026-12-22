@@ -4,9 +4,12 @@
 use crate::browser::{global, Owner, LOAD_WAIT};
 use leeway_core::tool::{Tool, ToolContext, ToolSpec};
 use serde_json::{json, Value};
-use std::sync::atomic::Ordering;
-use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{mpsc, Arc};
 use std::time::{Duration, Instant};
+
+/// The longest a browser tool runs. Past it the agent gets its turn back with a message, and the call is told to stop.
+pub const TOOL_LIMIT: Duration = Duration::from_secs(120);
 
 /// The tools for an agent session. While the person has the browser turned off (Settings > Browser), they aren't
 /// offered to the model, running chats included, and a call to one is refused.
@@ -25,7 +28,7 @@ impl Tool for Gated {
         if !crate::sites::current().enabled {
             return Err(crate::system::OFF.into());
         }
-        self.0.call(args, ctx)
+        within(self.0.clone(), args, ctx, TOOL_LIMIT)
     }
     fn runs_commands(&self) -> bool {
         self.0.runs_commands()
@@ -36,6 +39,60 @@ impl Tool for Gated {
     fn offered(&self) -> bool {
         crate::sites::current().enabled
     }
+}
+
+/// Run `tool` on a thread of its own and wait at most `limit` for it, so a browser that stops answering, a page that
+/// never settles or a wait that goes wrong can't hold the turn. Stopping the turn reaches the call as before; at the
+/// limit the call is told to stop too, and the agent hears that it timed out.
+fn within(tool: Arc<dyn Tool>, args: &Value, ctx: &ToolContext<'_>, limit: Duration) -> Result<String, String> {
+    let name = tool.spec().name;
+    let stop = Arc::new(AtomicBool::new(false));
+    let (tx, rx) = mpsc::channel();
+    let (workdir, session_dir, config) = (ctx.workdir.to_path_buf(), ctx.session_dir.to_path_buf(), ctx.config.clone());
+    let (output_path, env, budget, sandbox) =
+        (ctx.output_path.clone(), ctx.env.clone(), ctx.budget.clone(), ctx.sandbox.clone());
+    let (args, cancel) = (args.clone(), stop.clone());
+    std::thread::Builder::new()
+        .name("leeway-browser-tool".into())
+        .spawn(move || {
+            let ctx = ToolContext {
+                workdir: &workdir,
+                session_dir: &session_dir,
+                output_path,
+                config: &config,
+                cancel,
+                env,
+                budget,
+                sandbox,
+            };
+            let _ = tx.send(tool.call(&args, &ctx));
+        })
+        .map_err(|e| format!("{name} couldn't start: {e}"))?;
+    let until = Instant::now() + limit;
+    loop {
+        match rx.recv_timeout(Duration::from_millis(100)) {
+            Ok(result) => return result,
+            Err(mpsc::RecvTimeoutError::Disconnected) => return Err(format!("{name} stopped with no answer.")),
+            Err(mpsc::RecvTimeoutError::Timeout) => {
+                if ctx.cancel.load(Ordering::Relaxed) {
+                    stop.store(true, Ordering::Relaxed);
+                }
+                if Instant::now() >= until {
+                    stop.store(true, Ordering::Relaxed);
+                    return Err(timed_out(&name, limit));
+                }
+            }
+        }
+    }
+}
+
+/// What the agent hears when a browser tool runs past its limit.
+fn timed_out(name: &str, limit: Duration) -> String {
+    format!(
+        "{name} didn't finish within {} s, so Leeway stopped it. The page or the browser may be stuck: read the tab \
+         with browser_snapshot, or open the page again with browser_navigate.",
+        limit.as_secs()
+    )
 }
 
 fn all() -> Vec<Arc<dyn Tool>> {
@@ -1285,7 +1342,9 @@ pub fn before_ask(session: &str, tool: &str, args: &Value, stop: &dyn Fn() -> bo
         return;
     }
     let b = global();
-    while !stop() && b.tab_of(session, args).is_some_and(|t| t.person) {
+    let start = Instant::now();
+    while !stop() && start.elapsed() < crate::browser::CONTROL_WAIT && b.tab_of(session, args).is_some_and(|t| t.person)
+    {
         std::thread::sleep(Duration::from_millis(200));
     }
 }
@@ -1304,6 +1363,69 @@ pub fn after_ask(session: &str, tool: &str, args: &Value, allowed: bool) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A tool that runs until it's told to stop, then says whether it was.
+    struct Hangs(Arc<AtomicBool>);
+
+    impl Tool for Hangs {
+        fn spec(&self) -> ToolSpec {
+            ToolSpec { name: "browser_hangs".into(), description: String::new(), parameters: json!({}) }
+        }
+        fn call(&self, _args: &Value, ctx: &ToolContext<'_>) -> Result<String, String> {
+            while !ctx.cancel.load(Ordering::Relaxed) {
+                std::thread::sleep(Duration::from_millis(10));
+            }
+            self.0.store(true, Ordering::Relaxed);
+            Ok("stopped".into())
+        }
+    }
+
+    #[test]
+    fn a_tool_that_hangs_times_out_and_is_told_to_stop() {
+        let dir = tempfile::tempdir().unwrap();
+        let config = leeway_core::config::Config::default();
+        let ctx = ToolContext {
+            workdir: dir.path(),
+            session_dir: dir.path(),
+            output_path: dir.path().join("out.txt"),
+            config: &config,
+            cancel: Arc::new(AtomicBool::new(false)),
+            env: Default::default(),
+            budget: Default::default(),
+            sandbox: None,
+        };
+        let stopped = Arc::new(AtomicBool::new(false));
+        let start = Instant::now();
+        let r = within(Arc::new(Hangs(stopped.clone())), &json!({}), &ctx, Duration::from_millis(300));
+        assert!(start.elapsed() < Duration::from_secs(2));
+        assert!(r.unwrap_err().starts_with("browser_hangs didn't finish within"));
+        let until = Instant::now() + Duration::from_secs(2);
+        while !stopped.load(Ordering::Relaxed) && Instant::now() < until {
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        assert!(stopped.load(Ordering::Relaxed));
+    }
+
+    #[test]
+    fn stopping_the_turn_reaches_the_tool() {
+        let dir = tempfile::tempdir().unwrap();
+        let config = leeway_core::config::Config::default();
+        let cancel = Arc::new(AtomicBool::new(true));
+        let ctx = ToolContext {
+            workdir: dir.path(),
+            session_dir: dir.path(),
+            output_path: dir.path().join("out.txt"),
+            config: &config,
+            cancel,
+            env: Default::default(),
+            budget: Default::default(),
+            sandbox: None,
+        };
+        let stopped = Arc::new(AtomicBool::new(false));
+        let r = within(Arc::new(Hangs(stopped.clone())), &json!({}), &ctx, Duration::from_secs(30));
+        assert_eq!(r.as_deref(), Ok("stopped"));
+        assert!(stopped.load(Ordering::Relaxed));
+    }
 
     #[test]
     fn png_headers_give_the_size() {

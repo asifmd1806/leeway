@@ -70,6 +70,9 @@ pub fn prefs(downloads: &Path) -> String {
     out
 }
 
+/// How long Firefox gets to say where it listens.
+const START_WAIT: Duration = Duration::from_secs(30);
+
 /// Start Firefox at `exe` on `profile` (in a window if `window`), with downloads going to `downloads`, and connect.
 pub fn launch(
     exe: &Path,
@@ -99,10 +102,16 @@ pub fn launch(
             }
         }
     });
+    let start = std::time::Instant::now();
     let port = loop {
         match rx.recv_timeout(Duration::from_millis(200)) {
             Ok(p) => break p,
             Err(std::sync::mpsc::RecvTimeoutError::Timeout) => {
+                if start.elapsed() > START_WAIT {
+                    let _ = child.kill();
+                    let _ = child.wait();
+                    return Err(anyhow!("Firefox didn't start within {} s", START_WAIT.as_secs()));
+                }
                 if let Ok(Some(status)) = child.try_wait() {
                     return Err(anyhow!(
                         "Firefox stopped as it started ({status}); is this profile open in another Leeway?"

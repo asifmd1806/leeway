@@ -91,7 +91,7 @@ const IS_ON: &str = "function () {
 }";
 
 /// How long the agent waits for the person to hand a tab back before giving up on the action.
-pub const CONTROL_WAIT: Duration = Duration::from_secs(15 * 60);
+pub const CONTROL_WAIT: Duration = Duration::from_secs(90);
 /// How long after the agent's last action the panel still says it's using the tab (it acts in quick runs).
 const BUSY_LINGER: Duration = Duration::from_millis(2500);
 

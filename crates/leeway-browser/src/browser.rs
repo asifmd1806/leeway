@@ -27,7 +27,7 @@ mod files;
 mod logs;
 mod profiles;
 
-pub use act::{Busy, Emulation, Rect};
+pub use act::{Busy, Emulation, Rect, CONTROL_WAIT};
 pub use files::{chat_downloads as files_folder, Download, MAX_DOWNLOAD};
 pub use profiles::{data_size, profile_key};
 

@@ -21,7 +21,7 @@ hosts too (the app hands them its settings).
 
 While the agent works in a tab, a strip under the address bar reads **Leeway is using this tab** with what it is doing,
 and the element it acts on is outlined on the page. Press **Take control**, or click or type in the page, and the strip
-reads **You have control**: the agent's next action in that tab waits (up to 15 minutes, or until you stop the turn)
+reads **You have control**: the agent's next action in that tab waits (up to 90 seconds, or until you stop the turn)
 until you press **Hand back**. Taking control partway through an action (typing a long text, say) stops it there; the
 agent hears what was done and that you took over, once you hand back. A card asking to allow a browser action waits
 until you hand back too.
@@ -166,6 +166,8 @@ In a project's chat the agent has:
 | `browser_screenshot` | A picture of what the tab shows, the whole page or one element, shown to the model with its next call. |
 | `browser_console` | What the tab's pages wrote to the console (only errors and warnings with `problems`). |
 | `browser_network` | The tab's requests, or one in full with its response. Cookies and authorization headers are left out. |
+
+A browser tool that runs past two minutes stops, and the agent hears that it timed out (a browser that stopped answering, or a page that never settles, can't hold the turn).
 
 Presses, keys and typing reach the page as real input at the element's place, so the page can't tell them from yours.
 After acting, a tool returns the page's new outline; refs are good only for the outline that gave them. What a page says

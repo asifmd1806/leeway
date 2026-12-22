@@ -348,9 +348,24 @@ the daemon has its own open session; a chat open in two of them is the same chat
 shows in the other. Voice mode ends when the
 app quits, and the agent's browser closes once no turn is running.
 
-When you update or rebuild the app, the next one you open starts a daemon of its own build. The old daemon starts
-nothing new, finishes the turns and scheduled runs it has, and then ends; a turn of it that waits for a yes is answered
-no.
+## Restarting the computer
+
+While **Settings > Session > Start at login** is on (it is unless you turn it off), the daemon starts when you log in,
+without the app: a launch agent on macOS (`~/Library/LaunchAgents/dev.leeway.daemon.plist`), an autostart entry on
+Linux (`~/.config/autostart/dev.leeway.daemon.desktop`) and a `Leeway` value under
+`HKEY_CURRENT_USER\Software\Microsoft\Windows\CurrentVersion\Run` on Windows. Turning it off removes the entry.
+
+The daemon keeps the chats with a turn running in `~/.leeway/turns`. When the computer restarts (or the daemon is
+ended) in the middle of a turn, the daemon that starts next carries each one on from where it stopped, in the
+background, with the permissions it had: the model is told that Leeway stopped, and a tool call that the stop cut off
+counts as failed. Scheduled sessions run again on their times.
+
+## Updating the app
+
+When you update or rebuild the app, the next one you open starts a daemon of its own build, and the old daemon hands
+its chats over to it. Each turn running in the old daemon finishes the step it is on (a command that runs, say), stops
+before its next model call, and goes on in the new daemon once the old one has ended; a turn waiting for your yes asks
+again in the new one. The old daemon starts nothing new, finishes the scheduled runs it has, and then ends.
 
 The daemon writes to `~/.leeway/logs`, like the app (its lines are marked `daemon`), and what it prints goes to
 `~/.leeway/logs/daemon.log`.
@@ -831,6 +846,8 @@ read them. A key already set in the environment works too, and the Settings pane
 | `crates/leeway-app/src/daemon.rs` | Leeway's daemon, which runs the desktop app's backend in a process of its own, and the app's connection to it |
 | `crates/leeway-app/src/hub.rs` | The apps connected to a daemon, and the events kept for an app that connects again |
 | `crates/leeway-app/src/endpoint.rs` | The socket (on Windows, the local port and token) a daemon takes connections on |
+| `crates/leeway-app/src/turns.rs` | The turns a daemon has running, kept so the next daemon carries them on after a restart |
+| `crates/leeway-app/src/login.rs` | Starting the daemon at login (Settings > Session > Start at login) |
 | `apps/desktop/src/main.rs` | The `call` command that passes the window's commands to the daemon, the commands only the app runs (dialogs, notifications, links, the island), and the plugin `catalog()` |
 | `apps/desktop/src/shellpath.rs` | On macOS, reads `PATH` from the login shell at startup |
 | `apps/desktop/src/talk.rs` | Talking to a bot from anywhere: the menu bar's (tray's) menu of bots, the shortcut for the primary bot, and the island window, placed by its style and place on the screen under the pointer (see [Talking to a bot](bots.md#talking-to-a-bot)) |

@@ -3,6 +3,22 @@
 
 use super::*;
 
+/// How often [`Backend::record_turns`] looks at the turns running.
+const TURNS_LOOK: Duration = Duration::from_secs(3);
+
+/// Write the record of `turns`, or remove it when there are none.
+fn write_turns(file: &Path, turns: &[Value]) -> std::io::Result<()> {
+    if turns.is_empty() {
+        return match std::fs::remove_file(file) {
+            Err(e) if e.kind() != std::io::ErrorKind::NotFound => Err(e),
+            _ => Ok(()),
+        };
+    }
+    let partial = file.with_extension("json.new");
+    std::fs::write(&partial, json!({ "turns": turns }).to_string())?;
+    std::fs::rename(&partial, file)
+}
+
 impl Backend {
     /// Sessions, newest first: those started in `workdir`, or all of them.
     pub fn list_sessions(&self, workdir: Option<String>, limit: Option<usize>) -> Vec<SessionRow> {
@@ -168,6 +184,122 @@ impl Backend {
             std::thread::spawn(move || {
                 let _ = relay.call("view_closed", json!({ "view": view }), Duration::from_secs(10));
             });
+        }
+    }
+
+    /// Keep the sessions with a turn running here in `file`, looking every few seconds, so that the program that
+    /// runs this backend next can carry them on if this one ends before they finish (see [`Backend::carry_on_from`]).
+    /// Turns handed over ([`Backend::hand_over`]) stay in it.
+    pub fn record_turns(self: &Arc<Self>, file: PathBuf) {
+        *self.turns_file.lock().unwrap_or_else(|e| e.into_inner()) = Some(file);
+        let me = Arc::downgrade(self);
+        let _ = std::thread::Builder::new().name("leeway-turns".into()).spawn(move || {
+            let mut last = None;
+            while let Some(b) = me.upgrade() {
+                let turns = b.turns_now();
+                let Some(file) = b.turns_file.lock().unwrap_or_else(|e| e.into_inner()).clone() else { break };
+                if last.as_ref() != Some(&turns) && write_turns(&file, &turns).is_ok() {
+                    last = Some(turns);
+                }
+                drop(b);
+                std::thread::sleep(TURNS_LOOK);
+            }
+        });
+    }
+
+    /// The turns the record holds now: those running, and those handed over.
+    fn turns_now(&self) -> Vec<Value> {
+        let mut turns = self.pool.running_turns();
+        for (s, m) in self.handed.lock().unwrap_or_else(|e| e.into_inner()).iter() {
+            if !turns.iter().any(|(t, _)| t == s) {
+                turns.push((s.clone(), *m));
+            }
+        }
+        turns.sort_by(|a, b| a.0.cmp(&b.0));
+        turns.into_iter().map(|(s, m)| json!({"session": s, "mode": m.as_str()})).collect()
+    }
+
+    /// Stop keeping the record, and write it as it stands: the program is about to end, and the next one takes it.
+    pub fn last_record(&self) {
+        let file = self.turns_file.lock().unwrap_or_else(|e| e.into_inner()).take();
+        if let Some(file) = file {
+            let _ = write_turns(&file, &self.turns_now());
+        }
+    }
+
+    /// Hand every turn running here to the program that takes over: each ends before its next model call (or once
+    /// the person's yes it waits for is given up), and the record keeps it for that program to carry on. Returns how
+    /// many turns were handed that weren't before.
+    pub fn hand_over(&self) -> usize {
+        let turns = self.pool.hand_over();
+        let mut handed = self.handed.lock().unwrap_or_else(|e| e.into_inner());
+        let mut new = 0;
+        for t in turns {
+            if !handed.iter().any(|(s, _)| *s == t.0) {
+                handed.push(t);
+                new += 1;
+            }
+        }
+        new
+    }
+
+    /// Carry on the turns of every record that `kind`'s daemons that no longer run left (see [`crate::turns`]), now
+    /// or, with `after_settings`, once the app's settings and keys have come. `running(name)` says whether the daemon
+    /// named `name` still runs.
+    pub fn carry_on_left_over(&self, kind: &str, running: impl Fn(&str) -> bool, after_settings: bool) {
+        let files = crate::turns::left_over(kind, running);
+        if files.is_empty() {
+            return;
+        }
+        if after_settings {
+            self.carry_on_after_settings(files);
+            return;
+        }
+        for file in files {
+            self.carry_on_from(&file);
+            crate::turns::done(&file);
+        }
+    }
+
+    /// Carry on each turn that `file` says was running when the program before this one ended (see
+    /// [`Backend::record_turns`]), in the background, with the permission mode it had. Returns how many.
+    pub fn carry_on_from(&self, file: &Path) -> usize {
+        let Ok(text) = std::fs::read_to_string(file) else { return 0 };
+        let Ok(v) = serde_json::from_str::<Value>(&text) else { return 0 };
+        let mut n = 0;
+        for t in v["turns"].as_array().into_iter().flatten() {
+            let Some(session) = t["session"].as_str() else { continue };
+            if let Some(mode) = t["mode"].as_str().and_then(leeway_core::permission::Mode::parse) {
+                self.pool.pick_mode(session, mode);
+            }
+            match self.pool.deliver(session, Cmd::CarryOn) {
+                Ok(true) => {
+                    tracing::info!(target: "daemon", session, "carrying on a turn that stopped when Leeway ended or was updated");
+                    n += 1;
+                }
+                Ok(false) => {}
+                Err(e) => tracing::warn!(target: "daemon", session, "couldn't carry on its turn: {e:#}"),
+            }
+        }
+        n
+    }
+
+    /// Carry on the turns `files` recorded once this program has the person's settings and keys (a host daemon gets
+    /// them from the app that connects; see [`crate::hostd`]).
+    pub fn carry_on_after_settings(&self, files: Vec<PathBuf>) {
+        self.carry_on.lock().unwrap_or_else(|e| e.into_inner()).extend(files);
+        if self.settings_seen.load(std::sync::atomic::Ordering::SeqCst) {
+            self.settings_came();
+        }
+    }
+
+    /// The app sent its settings and keys: carry on the turns waiting for them, once.
+    pub(crate) fn settings_came(&self) {
+        self.settings_seen.store(true, std::sync::atomic::Ordering::SeqCst);
+        let files = std::mem::take(&mut *self.carry_on.lock().unwrap_or_else(|e| e.into_inner()));
+        for file in files {
+            self.carry_on_from(&file);
+            crate::turns::done(&file);
         }
     }
 

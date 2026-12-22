@@ -147,8 +147,8 @@ impl Default for ArtifactPrefs {
     }
 }
 
-/// Choices about sessions: whether the app suggests the next message, whether it titles them, and when quiet
-/// sessions are archived. How the chat shows them is the window's own choice, kept in the window.
+/// Choices about sessions: whether the app suggests the next message, whether it titles them, when quiet sessions
+/// are archived, and whether they carry on after a restart. How the chat shows them is the window's own choice, kept in the window.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct SessionPrefs {
@@ -160,11 +160,13 @@ pub struct SessionPrefs {
     pub titles: bool,
     /// Archive sessions with no activity for this many days. 0 never archives.
     pub archive_after_days: u32,
+    /// Start Leeway's daemon at login, so turns a restart stopped carry on and schedules run (see [`crate::login`]).
+    pub start_at_login: bool,
 }
 
 impl Default for SessionPrefs {
     fn default() -> SessionPrefs {
-        SessionPrefs { suggestions: false, titles: true, archive_after_days: 0 }
+        SessionPrefs { suggestions: false, titles: true, archive_after_days: 0, start_at_login: true }
     }
 }
 
@@ -173,6 +175,7 @@ impl SessionPrefs {
         SessionPrefs {
             suggestions: self.suggestions,
             titles: self.titles,
+            start_at_login: self.start_at_login,
             archive_after_days: if matches!(self.archive_after_days, 0 | 7 | 30 | 90) {
                 self.archive_after_days
             } else {
@@ -509,9 +512,11 @@ mod tests {
 
     #[test]
     fn session_choices_are_cleaned() {
-        let p = SessionPrefs { suggestions: true, titles: true, archive_after_days: 12 }.normalized();
+        let p =
+            SessionPrefs { suggestions: true, titles: true, archive_after_days: 12, start_at_login: true }.normalized();
         assert_eq!(p, SessionPrefs { suggestions: true, ..SessionPrefs::default() });
-        let p = SessionPrefs { suggestions: false, titles: false, archive_after_days: 30 }.normalized();
+        let p = SessionPrefs { suggestions: false, titles: false, archive_after_days: 30, start_at_login: false }
+            .normalized();
         assert_eq!(p.archive_after_days, 30);
     }
 

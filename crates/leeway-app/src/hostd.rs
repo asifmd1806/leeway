@@ -183,6 +183,12 @@ pub fn run(registry: BaseRegistry, plugins: Vec<PluginInfo>) -> std::io::Result<
     relay::forget_kept_routines();
     let hub = Hub::new();
     let backend = Arc::new(Backend::new(registry, plugins, hub.sink()));
+    // Turns a daemon was running when it ended (the host restarted) go on once the app sends the settings and keys,
+    // which this daemon doesn't keep.
+    let me = version();
+    let answers = |name: &str| UnixStream::connect(dir.join(format!("hostd-{name}.sock"))).is_ok();
+    backend.carry_on_left_over("host", |name| name != me && answers(name), true);
+    backend.record_turns(crate::turns::file("host", &me));
     {
         let (hub, backend) = (hub.clone(), backend.clone());
         std::thread::spawn(move || accept(listener, hub, backend, uid()));
@@ -190,10 +196,18 @@ pub fn run(registry: BaseRegistry, plugins: Vec<PluginInfo>) -> std::io::Result<
     loop {
         std::thread::sleep(RETIRE_CHECK);
         let replaced = folder.as_ref().is_some_and(|f| f.superseded());
-        if replaced && hub.close_if(|| backend.turns_running_here() == 0 && backend.terminals_running_here() == 0) {
+        if !replaced {
+            // Turns an older version handed over once it ended go on here.
+            backend.carry_on_left_over("host", |name| name == me || answers(name), true);
+            continue;
+        }
+        // A newer version is installed: its daemon carries on the turns running here once this one ends.
+        backend.hand_over();
+        if hub.close_if(|| backend.turns_running_here() == 0 && backend.terminals_running_here() == 0) {
             break;
         }
     }
+    backend.last_record();
     // A bridge of this version that connects from here on starts a new daemon.
     let _ = std::fs::remove_file(&socket);
     drop(lock);

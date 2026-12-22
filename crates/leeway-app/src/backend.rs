@@ -711,6 +711,14 @@ pub struct Backend {
     hosts: crate::remote::Hosts,
     /// Sessions that run on SSH hosts (see [`crate::onhost`]).
     on_host: Arc<crate::onhost::OnHost>,
+    /// The record of turns to carry on once the app's settings come (see [`Backend::carry_on_after_settings`]).
+    carry_on: Mutex<Vec<PathBuf>>,
+    /// The app's settings and keys came, so turns to carry on needn't wait for them.
+    settings_seen: std::sync::atomic::AtomicBool,
+    /// The turns handed to the program that takes over (see [`Backend::hand_over`]), still kept in the record.
+    handed: Mutex<Vec<(String, leeway_core::permission::Mode)>>,
+    /// The record [`Backend::record_turns`] keeps, while it keeps one.
+    turns_file: Mutex<Option<PathBuf>>,
     /// Voice mode's conversation, while one runs (see [`voice`]).
     #[cfg_attr(not(feature = "voice"), allow(dead_code))]
     voice: Mutex<Option<voice::VoiceRun>>,
@@ -956,6 +964,10 @@ impl Backend {
             hosts: crate::remote::Hosts::new(sink.clone()),
             on_host: Arc::new(crate::onhost::OnHost::kept(home().join("host-sessions"))),
             voice: Mutex::new(None),
+            carry_on: Mutex::new(Vec::new()),
+            settings_seen: std::sync::atomic::AtomicBool::new(false),
+            handed: Mutex::new(Vec::new()),
+            turns_file: Mutex::new(None),
             sink,
         };
         // A host's session events reach the window with the host's worker and project ids made the window's.

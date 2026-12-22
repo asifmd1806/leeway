@@ -194,6 +194,10 @@ pub type Emit = Arc<dyn Fn(UiEvent) + Send + Sync>;
 pub struct Shared {
     /// The running agent's cancel flag, once the agent exists.
     pub cancel: Mutex<Option<Arc<AtomicBool>>>,
+    /// The running agent's hand-over flag, once the agent exists (see [`Shared::hand_over`]).
+    pub hand_over: Mutex<Option<Arc<AtomicBool>>>,
+    /// The turn is being handed to another program: a wait for the person's yes ends, to be asked there.
+    pub handing_over: AtomicBool,
     /// The answer channel of a tool call waiting for approval.
     pub pending: Mutex<Option<Sender<bool>>>,
     /// The permission mode in Settings ([`Mode::as_u8`]), followed mid-session too, until the session picks its own.
@@ -239,6 +243,15 @@ impl Shared {
 
     pub fn cancelled(&self) -> bool {
         self.cancel.lock().unwrap_or_else(|e| e.into_inner()).as_ref().is_some_and(|c| c.load(Ordering::SeqCst))
+    }
+
+    /// End the running turn before its next model call, so that the program that takes over carries it on: the
+    /// tools running finish first, and a wait for the person's yes ends.
+    pub fn hand_over(&self) {
+        self.handing_over.store(true, Ordering::SeqCst);
+        if let Some(h) = self.hand_over.lock().unwrap_or_else(|e| e.into_inner()).as_ref() {
+            h.store(true, Ordering::SeqCst);
+        }
     }
 
     pub fn interrupt(&self) {
@@ -337,7 +350,11 @@ impl Gate for AppGate {
         let answer = loop {
             match rx.recv_timeout(Duration::from_millis(200)) {
                 Ok(a) => break Some(a),
-                Err(RecvTimeoutError::Timeout) if !self.shared.cancelled() => continue,
+                Err(RecvTimeoutError::Timeout)
+                    if !self.shared.cancelled() && !self.shared.handing_over.load(Ordering::SeqCst) =>
+                {
+                    continue
+                }
                 Err(_) => break None,
             }
         };
@@ -351,6 +368,11 @@ impl Gate for AppGate {
         match answer {
             Some(true) => None,
             Some(false) => Some("the person declined this tool call in the app".into()),
+            None if self.shared.handing_over.load(Ordering::SeqCst) => Some(
+                "Leeway was updated while this waited for the person's yes; it was not run. Call it again to ask \
+                 again."
+                    .into(),
+            ),
             None => Some("the person interrupted the turn before approving this tool call".into()),
         }
     }
@@ -377,6 +399,8 @@ pub enum Cmd {
     Wake,
     /// Start a bot's chat with its greeting (see [`leeway_core::bot::INTRO`]); nothing once the chat has started.
     Introduce,
+    /// Carry on a turn the program running it stopped in the middle of (see [`leeway_core::Agent::carry_on`]).
+    CarryOn,
     /// Take back the last message: the transcript, and the files the agent changed in that turn.
     Undo,
     /// Send the person's message number `message` (from 0; `text` is the message as the window shows it, see
@@ -566,6 +590,7 @@ fn attach(agent: &mut Agent, shared: &Arc<Shared>) {
     agent.set_spend_book(leeway_core::spend::SpendBook::default_book());
     agent.set_observer(move |ev| emit(UiEvent::from(ev)));
     *shared.cancel.lock().unwrap_or_else(|e| e.into_inner()) = Some(agent.cancel_handle());
+    *shared.hand_over.lock().unwrap_or_else(|e| e.into_inner()) = Some(agent.hand_over_handle());
     *shared.steer.lock().unwrap_or_else(|e| e.into_inner()) = Some(agent.sender());
     (shared.emit)(UiEvent::Spend { spend: agent.spend_report() });
 }
@@ -620,14 +645,21 @@ fn run(start: Start, rx: Receiver<Cmd>, shared: Arc<Shared>, make_registry: Regi
             Cmd::Voice(_) => continue,
             Cmd::Send(text) => (text, false),
             Cmd::Say(text) => (text, true),
-            Cmd::Wake | Cmd::Introduce => {
-                let intro = matches!(cmd, Cmd::Introduce);
+            Cmd::Wake | Cmd::Introduce | Cmd::CarryOn => {
                 if let Some(a) = agent.as_mut() {
                     shared.busy.store(true, Ordering::SeqCst);
-                    match if intro { a.introduce() } else { a.wake() } {
+                    let ran = match cmd {
+                        Cmd::Introduce => a.introduce(),
+                        Cmd::CarryOn => a.carry_on(),
+                        _ => a.wake(),
+                    };
+                    match ran {
                         Ok(Some((status, summary))) => {
+                            let handed = status == leeway_core::RunStatus::HandedOver;
                             ended(a, &shared, status, summary);
-                            follow_up(a, &shared);
+                            if !handed {
+                                follow_up(a, &shared);
+                            }
                         }
                         Ok(None) => {}
                         Err(e) => {
@@ -768,8 +800,11 @@ fn run(start: Start, rx: Receiver<Cmd>, shared: Arc<Shared>, make_registry: Regi
         shared.busy.store(true, Ordering::SeqCst);
         match if spoken { a.submit_spoken(&text) } else { a.submit(&text, vec![]) } {
             Ok((status, summary)) => {
+                let handed = status == leeway_core::RunStatus::HandedOver;
                 ended(a, &shared, status, summary);
-                follow_up(a, &shared);
+                if !handed {
+                    follow_up(a, &shared);
+                }
             }
             Err(e) => {
                 emit(UiEvent::Error { message: format!("{e:#}") });
@@ -900,7 +935,13 @@ fn follow_up(a: &mut Agent, shared: &Shared) {
             a.wake()
         };
         match ran {
-            Ok(Some((status, summary))) => ended(a, shared, status, summary),
+            Ok(Some((status, summary))) => {
+                let handed = status == leeway_core::RunStatus::HandedOver;
+                ended(a, shared, status, summary);
+                if handed {
+                    break;
+                }
+            }
             Ok(None) => {
                 // A message sent just as the last check found none is taken now, not left for the next turn.
                 shared.busy.store(false, Ordering::SeqCst);

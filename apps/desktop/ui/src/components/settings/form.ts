@@ -46,6 +46,7 @@ export const schema = z.object({
   enter: z.enum(["queue", "steer"]),
   perm: z.enum(["auto", "bypass", "ask"]),
   archive: z.enum(["0", "7", "30", "90"]),
+  start_at_login: z.boolean(),
   theme: z.enum(["system", "light", "dark"]),
   light_theme: z.string(),
   dark_theme: z.string(),
@@ -223,6 +224,7 @@ export function fromInfo(info: AppInfo, ui: UiPrefs): Form {
     suggestions: !!p.suggestions,
     perm: settingsPerm(s),
     archive: archive(p.archive_after_days ?? 0),
+    start_at_login: p.start_at_login !== false,
     theme: a.theme as Form["theme"],
     light_theme: a.light_theme,
     dark_theme: a.dark_theme,
@@ -297,6 +299,7 @@ export function sessionFrom(f: Partial<Form>): SessionPrefs {
     suggestions: !!f.suggestions,
     titles: f.titles !== false,
     archive_after_days: parseInt(f.archive || "0", 10) || 0,
+    start_at_login: f.start_at_login !== false,
   };
 }
 

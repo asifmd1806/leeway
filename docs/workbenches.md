@@ -637,8 +637,8 @@ Its views:
 - **Engagement**: the project's engagement on one page (an `engagement` view, which the app draws itself): its name,
   client, dates, type and testing window; the targets, each with its kind (web app, API, host, network, code
   repository or other) and whether it is in scope; the scope in words; the rules of engagement (allowed, not
-  allowed and other rules); the contacts; and the authorisation. **Edit** changes it. Only the person changes it:
-  the agent can read it but has no tool to change it.
+  allowed and other rules); the contacts; and the authorisation. **Edit** changes it. The agent can add targets;
+  only the person changes the rest, and only the person brings a target they listed as out of scope into scope.
 - **Assessments**: the project's assessments (an `assessments` view, which the app draws itself), as a **Table** or
   as **Coverage**. The table has a row for each assessment: its id, what was assessed and on which target, its
   status, and its outcome (its findings, worst first). Search and the target and status filters narrow it. A row
@@ -662,7 +662,7 @@ Its views:
   what each depends on and what uses it.
 
 The engagement is kept in `~/.leeway/projects/<project>/security/engagement.json`, outside the project folder, with a
-version that goes up on each save; a save made from an older version is refused. The agent reaches it with four
+version that goes up on each save; a save made from an older version is refused. The agent reaches it with five
 tools, in a project's chats only:
 
 | Tool | Does |
@@ -670,7 +670,12 @@ tools, in a project's chats only:
 | `engagement_get` | The engagement in full: targets, scope, testing window, rules and contacts. |
 | `target_list` | The targets, all of them or only those in or out of scope. |
 | `scope_check` | Whether each of some targets (host names, URLs, IP addresses or ranges, repositories) is in scope, and why. |
+| `target_add` | Adds targets, in scope unless it says otherwise, with a note; the kind is worked out from the value when left out. One under a target the person listed as out of scope isn't added. |
 | `scope_change_draft` | Drafts a request to the person to add or remove targets, with the reason. Changes nothing. |
+
+`target_add` is approved like any other change, by the chat's permission mode. A call stopped because it names a
+client host or address that isn't a target yet tells the agent to add it when the scope covers it and run the call
+again; one stopped because of a target listed as out of scope tells it not to look for another way.
 
 **Assessments and findings** are Markdown files in the project folder, so chats, the Files panel and Git see them,
 and the person can edit them by hand:
@@ -710,7 +715,7 @@ scope and rules, what was done, each finding's severity, impact and fix, how it 
 wasn't, the evidence and assessments behind it, and a plain summary), not how to lay it out.
 
 A block can be a **live part**, given as `{"type": "live", "part": ...}`, which the workbench turns into an ordinary
-block drawn from the engagement and the assessment files:
+block drawn from the engagement, the assessment files and the project's chats:
 
 | Part | Shows |
 |---|---|
@@ -719,8 +724,9 @@ block drawn from the engagement and the assessment files:
 | `assessments` | A table of assessments: id, target, what was assessed, status, findings. |
 | `finding` | One finding (`finding`: its id) in full: severity, target, verified, CVSS and CVE, the assessments it was found and confirmed in, its text and evidence. |
 | `engagement` | The engagement's name, client, dates, type, testing window, targets in and out of scope, and rules. |
+| `activity` | Every action the agent took in the project's chats, oldest first: when, the chat, the tool, the command, address or arguments, and what came of it (done, failed, stopped and why, declined). Read from each chat's journal, with secrets taken out; reading the engagement, the assessment list and the reports is left out. |
 
-`counts`, `findings` and `assessments` take a `target` to show only that target's. The file notes which blocks are
+`counts`, `findings`, `assessments` and `activity` take a `target` to show only that target's. The file notes which blocks are
 live; a live block someone changes by hand stops being live. When the files change, the live parts that no longer
 match are out of date until they are refreshed (by `report_refresh` or the panel's **Update**), which leaves every
 other block as it is, so two reports that pull in the same finding both show a fix to it.

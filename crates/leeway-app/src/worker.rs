@@ -528,14 +528,31 @@ pub fn resume_config(session: &Session) -> anyhow::Result<(Config, PathBuf)> {
     let own = Config::read_layer(&session.config_path())?;
     let mut config = Config::layered(&[home, own])?;
     let meta = session.load_meta()?;
-    if let Some(id) = meta.project.as_deref() {
-        let store = leeway_core::project::Projects::load(&leeway_core::project::default_path()).unwrap_or_default();
-        if let Some(p) = store.get(id) {
-            p.apply(&mut config);
-        }
+    let store = leeway_core::project::Projects::load(&leeway_core::project::default_path()).unwrap_or_default();
+    let project = meta.project.as_deref().and_then(|id| store.get(id));
+    if let Some(p) = project {
+        p.apply(&mut config);
+    }
+    // A session left on a speech-to-speech model (the app closed while voice mode ran) opens on its text model.
+    if leeway_voice::is_speech_model(&config.model) {
+        config = switched(&config, &text_model(project)?);
     }
     let workdir = config.workdir.clone().unwrap_or(meta.cwd);
     Ok((config, workdir))
+}
+
+/// The model a chat in `project` uses for text: the project's own, else the one in the person's settings.
+pub fn text_model(project: Option<&leeway_core::project::Project>) -> anyhow::Result<Switch> {
+    let own = project.and_then(|p| p.model.as_deref()).and_then(|v| v.split_once('/'));
+    if let Some((provider, model)) = own.map(|(p, m)| (p.trim(), m.trim())) {
+        if !provider.is_empty() && !model.is_empty() && !leeway_voice::is_speech_model(model) {
+            return Ok(Switch { provider: provider.into(), model: model.into(), api_base: None, api_key_env: None });
+        }
+    }
+    let home = leeway_core::config::home();
+    let settings = crate::settings::DesktopSettings::load(&home);
+    let cfg = Config::layered(&[Config::read_layer(&home.join("config.json"))?, settings.layer()])?;
+    Ok(Switch { provider: cfg.provider, model: cfg.model, api_base: cfg.api_base, api_key_env: cfg.api_key_env })
 }
 
 /// Start the agent of a session the window already shows (see [`Start::Open`]): the window hears of a history the

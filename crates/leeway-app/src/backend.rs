@@ -362,10 +362,13 @@ pub struct SessionView {
     pub plan: Option<leeway_core::plan::Plan>,
 }
 
-/// A tool call waiting for the person's approval (see [`Backend::waiting_on_you`]).
+/// Something waiting on the person (see [`Backend::waiting_on_you`]).
 #[derive(Serialize)]
 pub struct WaitingItem {
-    /// The session it waits in.
+    /// `approval` (a tool call waiting for a yes), `question` (a thread whose last reply asks the person something),
+    /// `review` (a thread that finished since the person last opened it) or `failed` (a schedule's latest run failed).
+    pub kind: &'static str,
+    /// The session it waits in; empty for a failed run that never started one.
     pub session: String,
     pub title: Option<String>,
     /// The session that started it, for a thread.
@@ -374,8 +377,10 @@ pub struct WaitingItem {
     pub schedule: Option<String>,
     /// The schedule's id, for a scheduled run.
     pub schedule_id: Option<String>,
+    /// For an approval, the tool.
     pub tool: String,
-    /// The call in a few words: its description or command.
+    /// For an approval, the call in a few words (its description or command); for a question, the question; for a
+    /// review, the start of the reply; for a failed run, why it ended.
     pub what: String,
     pub reason: Option<String>,
     pub since: f64,

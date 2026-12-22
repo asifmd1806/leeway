@@ -585,6 +585,16 @@ fn one_line(text: &str, max: usize) -> String {
     }
 }
 
+/// The question a reply ends with, when its last line asks one: that line's last sentence.
+pub fn question_of(reply: &str) -> Option<String> {
+    let line = reply.lines().map(str::trim).rfind(|l| !l.is_empty())?;
+    let line = line.trim_start_matches(['-', '*', '#', '>', ' ']).trim_end_matches(['*', '_']);
+    let body = line.strip_suffix('?')?;
+    let start = [". ", "! ", "? "].iter().filter_map(|p| body.rfind(p).map(|i| i + 2)).max().unwrap_or(0);
+    let q = body[start..].trim().trim_start_matches(['*', '_']);
+    (!q.is_empty()).then(|| one_line(&format!("{q}?"), 200))
+}
+
 /// What a thread's turn ending sends: its reply as a report, and the start of the reply kept in its meta. `meta` is
 /// the thread's. The report goes to its parent, which it wakes; for a thread another bot asked for, it goes to that
 /// bot's chat instead, which it wakes, and the parent gets it as a note; when that bot is on another computer, it goes
@@ -602,6 +612,7 @@ pub fn report(thread: &Session, meta: &mut Meta, state: State, reply: &str) -> O
         reply.to_string()
     };
     meta.last_reply = Some(text.chars().take(500).collect());
+    meta.asks = question_of(&text);
     let title = meta.title.clone().unwrap_or_default();
     let d = Delivery {
         t: now(),
@@ -1032,6 +1043,18 @@ mod tests {
         Links::update(dir.path(), |l| l.threads.push(Link { id: "a".into(), ..Link::default() })).unwrap();
         assert_eq!(Links::load(dir.path()).threads.len(), 1);
         assert!(dir.path().join(".state/threads.json.broken").exists());
+    }
+
+    #[test]
+    fn a_reply_that_ends_with_a_question_asks_it() {
+        assert_eq!(
+            question_of("Drafted it.\n\nShort and friendly, or formal?").as_deref(),
+            Some("Short and friendly, or formal?")
+        );
+        assert_eq!(question_of("I found 3 errors. **Should I fix them?**").as_deref(), Some("Should I fix them?"));
+        assert_eq!(question_of("Is this right? Done, 4 files changed.\n"), None);
+        assert_eq!(question_of("All done."), None);
+        assert_eq!(question_of(""), None);
     }
 
     #[test]

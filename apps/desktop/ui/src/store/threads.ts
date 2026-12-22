@@ -1,6 +1,6 @@
 // Threads in the window: the open session's threads (the header's threads list), the session that started it when it
-// is a thread, and every tool call waiting on the person (the rail's and the header's "waiting on you" count), with a
-// system notification for each new one. The backend keeps all of it in the sessions' folders (see
+// is a thread, and what waits on the person (the rail's "waiting on you" list: approvals, questions, finished threads
+// to review and failed runs; the header's count is the approvals), with a system notification for each new approval. The backend keeps all of it in the sessions' folders (see
 // Backend::session_threads and Backend::waiting_on_you); this reads it again when the sessions say something changed,
 // and every few seconds for what other windows and scheduled runs do.
 
@@ -13,7 +13,7 @@ import { toast } from "./toast";
 interface Threads {
   threads: ThreadInfo[]; // the open session's threads, oldest first
   of: ForkParent | null; // the session that started the open one, for a thread
-  waiting: WaitingItem[]; // every tool call waiting on the person, oldest first
+  waiting: WaitingItem[]; // everything waiting on the person, oldest first
 }
 
 export const useThreads = create<Threads>(() => ({ threads: [], of: null, waiting: [] }));
@@ -30,7 +30,7 @@ export async function refreshThreads() {
 // The waits already seen, so each new one is notified once.
 const told = new Set<string>();
 let first = true;
-const keyOf = (w: WaitingItem) => `${w.session} ${w.since}`;
+const keyOf = (w: WaitingItem) => `${w.kind} ${w.session} ${w.since}`;
 
 export async function refreshWaiting() {
   const list = await invoke<WaitingItem[]>("waiting_on_you").catch(() => null);
@@ -44,6 +44,7 @@ export async function refreshWaiting() {
     return;
   }
   for (const w of fresh) {
+    if (w.kind !== "approval") continue;
     // The open session's question is on screen while the window has focus.
     const app = useApp.getState();
     if (document.hasFocus() && !app.page && w.session === app.sessionId) continue;
@@ -73,15 +74,17 @@ export function watchWaiting() {
 // Where a wait is, in a few words.
 export function whereOf(w: WaitingItem): string {
   const title = w.title || w.session;
+  if (w.kind === "failed") return w.schedule || title;
   if (w.schedule) return `${w.schedule} (scheduled)`;
   if (w.thread_of)
     return `${title}, a ${useApp.getState().bots.some((b) => b.chat === w.thread_of?.id) ? "task" : "thread"} of ${w.thread_of.title || w.thread_of.id}`;
   return title;
 }
 
-// Go to a wait: its session, or for a scheduled run its schedule's page, where its question is answered.
+// Go to a wait: its session, or for a scheduled run's approval its schedule's page, where it is answered. A failed run
+// opens its session, or the schedule's page when it never started one.
 export function openWaiting(w: WaitingItem) {
-  if (w.schedule_id) return showPage({ kind: "schedule", id: w.schedule_id });
+  if (w.schedule_id && (w.kind === "approval" || !w.session)) return showPage({ kind: "schedule", id: w.schedule_id });
   void resume(w.session).catch(() => {});
 }
 
@@ -112,3 +115,5 @@ export async function notify(title: string, body: string, onClick?: () => void) 
 }
 
 export const waitingCount = (s: Threads = get()) => s.waiting.length;
+
+export const approvalsOf = (list: WaitingItem[]) => list.filter((w) => w.kind === "approval");

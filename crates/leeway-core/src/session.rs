@@ -72,6 +72,9 @@ pub struct Meta {
     /// For a thread: the start of its last reply, its latest report to the session that started it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub last_reply: Option<String>,
+    /// For a thread whose last reply ended with a question for the person: that question.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub asks: Option<String>,
     /// For a subagent run as one of the agents (see [`crate::agents`]): the agent's name.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub agent: Option<String>,
@@ -103,6 +106,7 @@ impl Default for Meta {
             thread_of: None,
             asked_by: None,
             last_reply: None,
+            asks: None,
             agent: None,
             worktree_of: None,
         }
@@ -556,6 +560,7 @@ impl Session {
             // A fork of a thread is a session of its own: it reports to no one.
             thread_of: None,
             last_reply: None,
+            asks: None,
             ..old
         };
         s.save_meta(&meta)?;

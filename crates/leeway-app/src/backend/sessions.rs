@@ -585,33 +585,68 @@ impl Backend {
         })
     }
 
-    /// Every tool call waiting for the person's approval: in sessions and threads (run by this window or another)
-    /// and in scheduled runs. Oldest first.
+    /// What waits on the person, oldest first: tool calls waiting for a yes in sessions, threads (run by this window
+    /// or another) and scheduled runs; threads that finished since the person last opened them, as questions when
+    /// their reply ends with one; and schedules whose latest run failed and wasn't opened since. Finished work and
+    /// failures older than a week are left out.
     pub fn waiting_on_you(&self) -> Res<Vec<WaitingItem>> {
+        let recent = leeway_core::util::now() - RECENT;
+        let store = Projects::load(&project::default_path()).unwrap_or_default();
         let mut out = vec![];
         for (s, m) in Session::list(&Session::root()) {
-            let Some(w) = s.waiting() else { continue };
+            if let Some(w) = s.waiting() {
+                out.push(WaitingItem {
+                    kind: "approval",
+                    session: m.session_id,
+                    title: m.title,
+                    thread_of: ForkParent::of(m.thread_of.as_deref()),
+                    schedule: None,
+                    schedule_id: None,
+                    tool: w.tool,
+                    what: w.what,
+                    reason: w.reason,
+                    since: w.since,
+                });
+                continue;
+            }
+            let Some(parent) = &m.thread_of else { continue };
+            let Some(replied) = m.replied.filter(|r| *r > recent) else { continue };
+            if !s.unseen(&m)
+                || leeway_core::thread::State::of(&s, &m) != leeway_core::thread::State::Done
+                || leeway_core::thread::is_complete(&s, &m)
+                || store.is_archived(&m.session_id)
+                || store.is_archived(parent)
+            {
+                continue;
+            }
+            let (kind, what) = match &m.asks {
+                Some(q) => ("question", q.clone()),
+                None => ("review", m.last_reply.as_deref().map(one_line).unwrap_or_default()),
+            };
             out.push(WaitingItem {
+                kind,
+                thread_of: ForkParent::of(Some(parent)),
                 session: m.session_id,
                 title: m.title,
-                thread_of: ForkParent::of(m.thread_of.as_deref()),
                 schedule: None,
                 schedule_id: None,
-                tool: w.tool,
-                what: w.what,
-                reason: w.reason,
-                since: w.since,
+                tool: String::new(),
+                what,
+                reason: None,
+                since: replied,
             });
         }
         let file = Schedules::load(&sched::default_path()).unwrap_or_default();
+        let title_of = |sid: &str| {
+            Session::find_exact(&Session::root(), sid).and_then(|s| s.load_meta().ok()).and_then(|m| m.title)
+        };
         for sch in &file.schedules {
             for r in sch.runs.iter().filter(|r| r.status == "running") {
                 let (Some(w), Some(sid)) = (&r.waiting, &r.session) else { continue };
-                let title =
-                    Session::find_exact(&Session::root(), sid).and_then(|s| s.load_meta().ok()).and_then(|m| m.title);
                 out.push(WaitingItem {
+                    kind: "approval",
                     session: sid.clone(),
-                    title,
+                    title: title_of(sid),
                     thread_of: None,
                     schedule: Some(sch.name.clone()),
                     schedule_id: Some(sch.id.clone()),
@@ -621,6 +656,28 @@ impl Backend {
                     since: w.since,
                 });
             }
+            // The latest run that ended: a failure shows until its session is opened or a later run goes well.
+            let Some(r) = sch.runs.iter().rev().find(|r| matches!(r.status.as_str(), "done" | "failed" | "stopped"))
+            else {
+                continue;
+            };
+            let Some(ended) = r.finished.filter(|f| *f > recent) else { continue };
+            let opened = r.session.as_deref().and_then(|sid| Session::find_exact(&Session::root(), sid)?.seen());
+            if r.status != "failed" || opened.is_some_and(|o| o >= ended) {
+                continue;
+            }
+            out.push(WaitingItem {
+                kind: "failed",
+                session: r.session.clone().unwrap_or_default(),
+                title: Some(sch.name.clone()),
+                thread_of: None,
+                schedule: Some(sch.name.clone()),
+                schedule_id: Some(sch.id.clone()),
+                tool: String::new(),
+                what: r.summary.as_deref().map(one_line).unwrap_or_else(|| "Failed".into()),
+                reason: None,
+                since: ended,
+            });
         }
         out.sort_by(|a, b| a.since.total_cmp(&b.since));
         Ok(out)
@@ -641,6 +698,14 @@ impl Backend {
             _ => false,
         })
     }
+}
+
+/// How far back finished work and failed runs wait on the person: a week.
+const RECENT: f64 = 7.0 * 24.0 * 3600.0;
+
+/// `text` on one line.
+fn one_line(text: &str) -> String {
+    text.split_whitespace().collect::<Vec<_>>().join(" ")
 }
 
 /// Take away the worktrees of sessions `ids`, just archived, that have nothing to lose (see

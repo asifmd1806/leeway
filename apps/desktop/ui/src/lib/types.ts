@@ -691,15 +691,17 @@ export interface SessionThreads {
   threads: ThreadInfo[];
 }
 
-// A tool call waiting for the person, in any session, thread or scheduled run (Backend::waiting_on_you).
+// Something waiting on the person (Backend::waiting_on_you): a tool call to allow in any session, thread or scheduled
+// run, a thread's question, a finished thread not opened yet, or a schedule whose latest run failed.
 export interface WaitingItem {
-  session: string;
+  kind: "approval" | "question" | "review" | "failed";
+  session: string; // empty for a failed run that never started one
   title?: string | null;
   thread_of?: ForkParent | null;
   schedule?: string | null; // the schedule's name, for a scheduled run
   schedule_id?: string | null;
-  tool: string;
-  what: string;
+  tool: string; // for an approval
+  what: string; // the call, the question, the start of the reply or why the run failed
   reason?: string | null;
   since: number;
 }

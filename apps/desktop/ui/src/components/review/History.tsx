@@ -80,7 +80,7 @@ function RefChip({ name }: { name: string }) {
     <span
       className={cn(
         "shrink-0 rounded-[4px] border px-1 font-code text-[10.5px] leading-[16px]",
-        head ? "border-invert bg-invert text-invert-text" : "border-border-strong text-text-2",
+        head ? "border-accent bg-accent text-accent-text" : "border-border-strong text-text-2",
       )}
       title={tag ? `Tag ${label}` : head ? `${label}, checked out` : label}
     >

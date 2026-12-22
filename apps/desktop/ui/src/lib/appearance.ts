@@ -45,6 +45,17 @@ export const DARK_THEMES = [
   { id: "solarized", label: "Solarized Dark" },
 ];
 
+// The accent: the color of main buttons, switches, ticks, links, focus rings and selected text (index.css,
+// data-accent). Mono keeps them black and white.
+export const ACCENTS = [
+  { id: "mono", label: "Mono" },
+  { id: "blue", label: "Blue" },
+  { id: "violet", label: "Violet" },
+  { id: "green", label: "Green" },
+  { id: "orange", label: "Orange" },
+  { id: "rose", label: "Rose" },
+];
+
 export const paletteOf = (scheme: "light" | "dark", a: Pick<Appearance, "light_theme" | "dark_theme">) => {
   const list = scheme === "dark" ? DARK_THEMES : LIGHT_THEMES;
   const id = scheme === "dark" ? a.dark_theme : a.light_theme;
@@ -61,6 +72,7 @@ export const DEFAULT_LOOK: Appearance = {
   theme: "system",
   light_theme: "leeway",
   dark_theme: "leeway",
+  accent: "mono",
   chat_font: "inter",
   chat_size: 15,
   code_font: "jetbrains-mono",
@@ -186,6 +198,7 @@ export function cleanLook(look?: Partial<Appearance> | null): Appearance {
     theme: a.theme === "light" || a.theme === "dark" ? a.theme : "system",
     light_theme: oneOf(a.light_theme, LIGHT_THEMES, d.light_theme),
     dark_theme: oneOf(a.dark_theme, DARK_THEMES, d.dark_theme),
+    accent: oneOf(a.accent, ACCENTS, d.accent),
     chat_font: font(a.chat_font, d.chat_font),
     chat_size: within(a.chat_size, 12, 22, d.chat_size),
     code_font: font(a.code_font, d.code_font),
@@ -222,6 +235,7 @@ export function applyAppearance(look?: Partial<Appearance> | null) {
   const scheme = resolvedScheme(a.theme);
   root.dataset.scheme = scheme;
   root.dataset.palette = paletteOf(scheme, a);
+  root.dataset.accent = oneOf(a.accent, ACCENTS, "mono");
   root.dataset.code = scheme === "dark" ? a.code_dark : a.code_light;
   root.style.setProperty("--leading", LEADING[a.line_spacing] || LEADING.normal);
   root.classList.toggle("reduce-motion", motionReduced(a));

@@ -197,7 +197,7 @@ function StageCell({ l, stage }: { l: DiffLine | null; stage?: StageHooks }) {
           onClick={(e) => stage.toggle(l, e.shiftKey)}
           className={cn(
             "mt-[4px] inline-block size-[11px] rounded-[2px] border border-text-3 align-top",
-            st === "staged" && "border-invert bg-invert",
+            st === "staged" && "border-accent bg-accent",
           )}
         />
       )}

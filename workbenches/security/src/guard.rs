@@ -5,8 +5,8 @@
 //! (named `SERVER__TOOL`). Everything in their arguments is read for URLs, host names and IPv4 addresses (a
 //! command's text on a best-effort basis); see [`crate::scope`] for what counts as in scope.
 //!
-//! It also stops a command that names the folder Leeway keeps the engagement in, so the agent can read targets and
-//! scope through the workbench's tools but can't change them.
+//! It also stops a command that names the folder Leeway keeps the engagement in, so the agent reads the engagement
+//! and adds targets through the workbench's tools only.
 
 use crate::engagement;
 use crate::scope::Scope;
@@ -19,11 +19,14 @@ pub struct Guard {
     pub home: Option<PathBuf>,
 }
 
-/// What the model is told after the reason, so it doesn't look for another way.
-const AFTER: &str =
-    "Leeway stopped this call before it ran, as it does for every call that names a target outside the \
-                     engagement's scope, whatever the approval mode. Don't try to reach it another way. If the client \
-                     wants it covered, the person adds it as an in-scope target on the Engagement panel.";
+/// What the model is told after the reason for an out-of-scope target, so it doesn't look for another way.
+const OUT: &str = "Leeway stopped this call before it ran, as it does for every call that names a target the person \
+                   listed as out of scope, whatever the approval mode. Don't try to reach it another way. If the client \
+                   may want it covered, offer scope_change_draft.";
+/// What the model is told after the reason for a target that isn't listed yet.
+const UNLISTED: &str =
+    "Leeway stopped this call before it ran. If the scope covers it (or the person asked for it), add \
+                        it with target_add and run the call again; if you're not sure, ask the person.";
 
 /// Whether calls to `tool` can reach a target.
 fn checked(tool: &str) -> bool {
@@ -65,8 +68,8 @@ impl Guard {
                 let rel = format!("projects/{project}/security");
                 if texts.iter().any(|t| t.contains(&rel) || t.contains(&*dir.to_string_lossy())) {
                     return Some(
-                        "the engagement's targets, scope and rules are the person's to change, on the Engagement panel. \
-                         Read them with engagement_get or target_list."
+                        "the engagement is changed through Leeway, not its file: read it with engagement_get or \
+                         target_list, and add targets with target_add."
                             .into(),
                     );
                 }
@@ -80,7 +83,7 @@ impl Guard {
             ))
             }
         };
-        Scope::new(&e).stop(&texts).map(|why| format!("Stopped: {why}. {AFTER}"))
+        Scope::new(&e).stop(&texts).map(|(out, why)| format!("Stopped: {why}. {}", if out { OUT } else { UNLISTED }))
     }
 }
 
@@ -174,7 +177,7 @@ mod tests {
         let (h, g) = setup();
         let path = engagement::dir(h.path(), "p1").unwrap().join("engagement.json");
         let why = g.check("p1", "bash", &json!({"command": format!("echo '{{}}' > {}", path.display())})).unwrap();
-        assert!(why.contains("the person's to change"), "{why}");
+        assert!(why.contains("target_add"), "{why}");
         assert!(g
             .check("p1", "bash", &json!({"command": "cat ~/.leeway/projects/p1/security/engagement.json"}))
             .is_some());

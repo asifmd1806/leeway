@@ -9,14 +9,16 @@ covers (the whole engagement, one team's findings, an interim update) and how it
 A report (`report_write`) needs to include, for whatever it covers:
 
 1. The scope and rules it was done under.
-2. What was done: the assessments behind it.
+2. Everything that was done, in detail: each assessment behind it, and the full list of actions (every command and
+   tool call, on which target, when, and what came of it, including what was stopped or failed). Put the list in
+   as a live `activity` part, and say in words what the main steps showed.
 3. Every finding it covers, with its severity, its impact and a suggested fix.
 4. How each finding was found and how it was confirmed, and how sure we are. If a finding couldn't be confirmed,
    say so and why.
 5. The evidence and the assessments behind each finding.
 6. A summary a non-technical reader can follow.
 
-Facts that live in the engagement or the assessment files (severity counts, a findings table, one finding's
-details, the assessments, the scope and rules) can go in as live parts, so a fix to a finding shows in every report
-that pulls it in; write the rest by hand. Read the findings and assessments first (`finding_list`,
+Facts that live in the engagement, the assessment files or the chats (severity counts, a findings table, one
+finding's details, the assessments, the scope and rules, the list of actions) can go in as live parts, so a fix to
+a finding shows in every report that pulls it in; write the rest by hand. Read the findings and assessments first (`finding_list`,
 `assessment_get`), and don't state anything they don't support.

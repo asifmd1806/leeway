@@ -1,4 +1,4 @@
-//! The tools the agent gets in a security project. They read the engagement (none of them changes it) and keep the
+//! The tools the agent gets in a security project. They read the engagement and add targets to it, and keep the
 //! project's assessments and findings ([`crate::assessments`]) and its reports ([`crate::reports`]), and search and
 //! add to the vulnerability database every security project shares ([`crate::vulndb`]), and import and read SBOMs
 //! ([`crate::sbom`]).
@@ -19,6 +19,7 @@ pub fn all() -> Vec<Arc<dyn Tool>> {
         Arc::new(EngagementGet),
         Arc::new(TargetList),
         Arc::new(ScopeCheck),
+        Arc::new(TargetAdd),
         Arc::new(ScopeChangeDraft),
         Arc::new(AssessmentList),
         Arc::new(AssessmentGet),
@@ -61,7 +62,7 @@ impl Tool for EngagementGet {
             name: "engagement_get".into(),
             description: "Read this project's engagement: client, dates, type, testing window, targets (each in or out of scope), \
                           the scope in the person's words, the rules of engagement and the contacts. Read it before working on \
-                          any target. Only the person can change it, on the Engagement panel."
+                          any target. target_add adds targets; the person changes the rest on the Engagement panel."
                 .into(),
             parameters: json!({"type": "object", "properties": {}}),
         }
@@ -153,13 +154,109 @@ pub fn check_text(e: &Engagement, asked: &[String]) -> String {
                     format!("{name}: OUT OF SCOPE (listed as out of scope: {t}). Leeway stops any call to it.")
                 }
                 Verdict::Unlisted => {
-                    format!("{name}: not an in-scope target. Leeway stops any call to it unless the person adds it.")
+                    format!(
+                        "{name}: not an in-scope target yet. Leeway stops calls to it until it is added (target_add)."
+                    )
                 }
                 Verdict::Other => format!("{name}: not one of the client's targets (not checked by the guardrail)"),
             });
         }
     }
     out.join("\n")
+}
+
+pub struct TargetAdd;
+
+/// The kind of target a value looks like.
+fn kind_of(value: &str) -> &'static str {
+    let v = value.trim();
+    if crate::scope::parse_net(v).is_some_and(|n| n.is_range()) {
+        "network"
+    } else if crate::scope::parse_net(v).is_some() {
+        "host"
+    } else if v.contains("://") {
+        "web"
+    } else if !v.contains('.') && v.contains('/') {
+        "repository"
+    } else {
+        "host"
+    }
+}
+
+/// Add the targets `asked` for to `e`: whether any was added, and a line for each.
+fn add_targets(e: &mut Engagement, asked: &[Value]) -> (bool, Vec<String>) {
+    let mut done = vec![];
+    let mut refused = vec![];
+    let mut changed = false;
+    for a in asked {
+        let s = |k: &str| a.get(k).and_then(Value::as_str).unwrap_or("").trim().to_string();
+        let value = s("value");
+        if value.is_empty() {
+            continue;
+        }
+        let in_scope = a.get("in_scope").and_then(Value::as_bool).unwrap_or(true);
+        if e.targets.iter().any(|t| t.value.eq_ignore_ascii_case(&value) && t.in_scope == in_scope) {
+            done.push(format!("{value}: already listed"));
+            continue;
+        }
+        if in_scope {
+            let out = Scope::new(e).check(&value).into_iter().find_map(|(n, v)| match v {
+                Verdict::Out(t) => Some(format!("{n} falls under {t}, which the person listed as out of scope")),
+                _ => None,
+            });
+            if let Some(why) = out {
+                refused.push(format!("{value}: not added, {why}. Ask the person; only they can bring it into scope."));
+                continue;
+            }
+        }
+        let kind = Some(s("kind")).filter(|k| !k.is_empty()).unwrap_or_else(|| kind_of(&value).to_string());
+        e.targets.push(engagement::Target { value: value.clone(), kind, in_scope, notes: s("notes") });
+        changed = true;
+        done.push(format!("{value}: added{}", if in_scope { "" } else { " as out of scope" }));
+    }
+    done.extend(refused);
+    (changed, done)
+}
+
+impl Tool for TargetAdd {
+    fn spec(&self) -> ToolSpec {
+        ToolSpec {
+            name: "target_add".into(),
+            description: "Add targets to this engagement, in scope unless you say otherwise: what the person asks you to test, \
+                          or what you find that the scope covers (a subdomain, the address a host resolves to, a service, a \
+                          repository). Each shows on the Engagement panel at once. A target the person listed as out of scope \
+                          stays out: ask them."
+                .into(),
+            parameters: json!({
+                "type": "object",
+                "properties": {
+                    "targets": {"type": "array", "items": {"type": "object", "properties": {
+                        "value": {"type": "string", "description": "A URL, host name (*.example.com for every host under it), IPv4 address or range, or repository."},
+                        "kind": {"type": "string", "enum": engagement::KINDS, "description": "Worked out from the value when left out."},
+                        "in_scope": {"type": "boolean", "description": "Default true."},
+                        "notes": {"type": "string", "description": "Where it came from or why, in a few words."}
+                    }, "required": ["value"]}}
+                },
+                "required": ["targets"]
+            }),
+        }
+    }
+
+    fn call(&self, args: &Value, ctx: &ToolContext<'_>) -> Result<String, String> {
+        let project = project_of(ctx.session_dir).map_err(|e| format!("target_add: {e}"))?;
+        let home = leeway_core::config::home();
+        let mut e = engagement::load(&home, &project).map_err(|e| format!("target_add: {e}"))?;
+        let asked = args.get("targets").and_then(Value::as_array).cloned().unwrap_or_default();
+        let (changed, out) = add_targets(&mut e, &asked);
+        if changed {
+            let version = e.version;
+            engagement::save(&home, &project, e, Some(version)).map_err(|e| format!("target_add: {e}"))?;
+        }
+        if out.is_empty() {
+            return Err("target_add: name at least one target".into());
+        }
+        Ok(out.join("\n"))
+    }
 }
 
 pub struct ScopeChangeDraft;
@@ -170,7 +267,7 @@ impl Tool for ScopeChangeDraft {
             name: "scope_change_draft".into(),
             description:
                 "Draft a request to the client to change the scope (add or remove targets), for the person to send. It \
-                          changes nothing: only the person changes targets and scope, on the Engagement panel."
+                          changes nothing. Use it for what the scope doesn't cover or the person listed as out of scope."
                     .into(),
             parameters: json!({
                 "type": "object",
@@ -524,20 +621,22 @@ impl Tool for FindingWrite {
     }
 }
 
-/// What a report's live parts are drawn from: the engagement (when the chat has a project) and the assessment files.
+/// What a report's live parts are drawn from: the engagement and the chats' actions (when the chat has a project), and
+/// the assessment files.
 fn sources(ctx: &ToolContext<'_>) -> Sources {
-    let e = project_of(ctx.session_dir)
-        .ok()
-        .and_then(|p| engagement::load(&leeway_core::config::home(), &p).ok())
-        .filter(|e| !e.is_empty());
-    Sources::read(ctx.workdir, e)
+    let home = leeway_core::config::home();
+    let Ok(project) = project_of(ctx.session_dir) else { return Sources::read(ctx.workdir, None) };
+    let e = engagement::load(&home, &project).ok().filter(|e| !e.is_empty());
+    Sources::read(ctx.workdir, e).with_chats(&home, &project)
 }
 
 const LIVE_HELP: &str = "A block can be a live part, {\"type\": \"live\", \"part\": ...}, which shows what the files say and \
                          is brought up to date by report_refresh and the panel's Update: `counts` (findings by severity), \
-                         `findings` (a table), `assessments` (a table), each optionally for one `target`; `finding` (one \
-                         finding in full, by its id in `finding`); `engagement` (the scope and rules). Give a `title` to \
-                         name a counts, table or engagement part. Write everything else as ordinary canvas blocks.";
+                         `findings` (a table), `assessments` (a table), `activity` (every command and tool call of the \
+                         project's chats, with when, where and what came of it), each optionally for one `target`; \
+                         `finding` (one finding in full, by its id in `finding`); `engagement` (the scope and rules). Give \
+                         a `title` to name a counts, table, activity or engagement part. Write everything else as ordinary \
+                         canvas blocks.";
 
 pub struct ReportList;
 
@@ -1045,14 +1144,15 @@ mod tests {
         let mut names: Vec<&str> = specs.iter().map(|s| s.name.as_str()).collect();
         names.sort();
         names.dedup();
-        assert_eq!(names.len(), 21);
+        assert_eq!(names.len(), 22);
         assert!(specs.iter().all(|s| s.parameters["type"] == "object"));
-        // Only the assessment, finding, report, vulnerability database and SBOM import writers change anything, and none of them
-        // the engagement.
+        // Only target_add and the assessment, finding, report, vulnerability database and SBOM import writers change
+        // anything.
         let writes: Vec<String> = all().iter().filter(|t| !t.reads_only(&json!({}))).map(|t| t.spec().name).collect();
         assert_eq!(
             writes,
             [
+                "target_add",
                 "assessment_write",
                 "finding_add",
                 "finding_update",
@@ -1063,6 +1163,43 @@ mod tests {
                 "sbom_import"
             ]
         );
+    }
+
+    #[test]
+    fn targets_are_added_unless_listed_out_of_scope() {
+        let mut e = Engagement {
+            targets: vec![Target {
+                value: "payments.northwind.example".into(),
+                kind: "web".into(),
+                in_scope: false,
+                notes: String::new(),
+            }],
+            ..Default::default()
+        };
+        let asked = [
+            json!({"value": "https://app.northwind.example", "notes": "the person asked"}),
+            json!({"value": "10.20.0.0/24"}),
+            json!({"value": "northwind/billing"}),
+            json!({"value": "https://payments.northwind.example/api"}),
+            json!({"value": "https://app.northwind.example"}),
+        ];
+        let (changed, lines) = add_targets(&mut e, &asked);
+        assert!(changed);
+        assert_eq!(lines[0], "https://app.northwind.example: added");
+        assert_eq!(lines[3], "https://app.northwind.example: already listed");
+        assert!(lines[4].contains("not added") && lines[4].contains("out of scope"), "{}", lines[4]);
+        let kinds: Vec<(&str, &str)> = e.targets.iter().map(|t| (t.value.as_str(), t.kind.as_str())).collect();
+        assert_eq!(
+            kinds,
+            [
+                ("payments.northwind.example", "web"),
+                ("https://app.northwind.example", "web"),
+                ("10.20.0.0/24", "network"),
+                ("northwind/billing", "repository"),
+            ]
+        );
+        assert!(e.clone().tidy().is_ok());
+        assert_eq!(Scope::new(&e).stop(&["curl https://app.northwind.example/login"]), None);
     }
 
     #[test]

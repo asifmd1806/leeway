@@ -420,7 +420,7 @@ impl Backend {
                     return Err("reports of a project on another computer can't be shown here yet".into());
                 };
                 let e = eng::load(&home, &project).ok().filter(|e| !e.is_empty());
-                let src = rp::Sources::read(dir, e);
+                let src = rp::Sources::read(dir, e).with_chats(&home, &project);
                 let shown = |r: &rp::Report, blocks: bool| {
                     let mut v = serde_json::to_value(r).unwrap_or(Value::Null);
                     v["file"] = r.file().into();

@@ -1,7 +1,7 @@
 //! The Security workbench: a security engagement is a normal Leeway project, and the workbench adds what bounds the
 //! work. This first part keeps the engagement (targets, scope and rules of engagement) in the Engagement panel, gives
-//! the agent tools to read it and check scope, and stops any call that would reach a target outside the scope, in
-//! every approval mode ([`guard`]). Assessments and findings are Markdown files in the project folder
+//! the agent tools to read it, check scope and add targets, and stops any call that would reach a target outside the
+//! scope, in every approval mode ([`guard`]). Assessments and findings are Markdown files in the project folder
 //! ([`assessments`]), listed in the Assessments panel; reports ([`reports`]) pull them in. The vulnerability database
 //! ([`vulndb`]) lists known vulnerabilities and pointers to public exploits by product and version, shared by every
 //! security project. CycloneDX SBOMs are imported into a project ([`sbom`]): their vulnerabilities join the database,
@@ -9,6 +9,7 @@
 //!
 //! It adds no testing, recon, scanning or exploitation tools.
 
+pub mod activity;
 pub mod assessments;
 pub mod engagement;
 pub mod guard;
@@ -94,7 +95,7 @@ mod tests {
         assert_eq!(s.about().name, NAME);
         assert_eq!(s.panels().len(), 4);
         assert!(s.panels().iter().all(|p| p.view.app_drawn()));
-        assert_eq!(s.tools().len(), 21);
+        assert_eq!(s.tools().len(), 22);
         assert!(s.files().iter().any(|(p, _)| *p == "skills/engagement/SKILL.md"));
         assert!(s.files().iter().any(|(p, _)| *p == "skills/assessment/SKILL.md"));
         assert!(s.files().iter().any(|(p, _)| *p == "skills/report/SKILL.md"));

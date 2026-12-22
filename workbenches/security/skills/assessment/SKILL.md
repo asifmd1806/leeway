@@ -10,8 +10,9 @@ An assessment is one piece of work on one in-scope target, kept as a file in `as
 It needs to include:
 
 1. The target and what was assessed (an area, such as access control, exposed services or secrets in code).
-2. What was done and how: the accounts, the approach, which hosts, which code.
-3. What was observed, and the result.
+2. What was done and how, step by step: every command and tool run, as it was run, against which host, URL or code,
+   with the accounts used, and what each one returned.
+3. What was observed, and the result, including what was tried and came to nothing.
 4. Its findings, each added with `finding_add`.
 
 A finding (`finding_add`, `finding_update`) needs to include:

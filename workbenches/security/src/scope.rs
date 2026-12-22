@@ -61,6 +61,10 @@ impl Net {
     fn overlaps(self, other: Net) -> bool {
         other.first() <= self.last() && other.last() >= self.first()
     }
+    /// Whether it is a range rather than one address.
+    pub fn is_range(self) -> bool {
+        self.prefix < 32
+    }
     fn loopback_or_none(self) -> bool {
         (self.first() >> 24) == 127 || self.first() == 0 && self.prefix == 32
     }
@@ -412,9 +416,9 @@ impl Scope {
         inside.into_iter().chain(outside).filter(|s| seen.insert(s.clone())).collect()
     }
 
-    /// Why a call that names these things must stop, or None. The first out-of-scope name wins, then the first
-    /// unlisted one.
-    pub fn stop(&self, texts: &[&str]) -> Option<String> {
+    /// Why a call that names these things must stop, or None, with whether it is because of an out-of-scope target
+    /// (true) or one that isn't listed (false). The first out-of-scope name wins, then the first unlisted one.
+    pub fn stop(&self, texts: &[&str]) -> Option<(bool, String)> {
         let mut unlisted = None;
         for text in texts {
             for n in names_in(text) {
@@ -426,10 +430,11 @@ impl Scope {
                         } else {
                             format!(" (it falls under {t})")
                         };
-                        return Some(format!("{shown} is out of scope for this engagement{under}"));
+                        return Some((true, format!("{shown} is out of scope for this engagement{under}")));
                     }
                     Verdict::Unlisted if unlisted.is_none() => {
-                        unlisted = Some(format!("{} isn't one of this engagement's in-scope targets", n.show()))
+                        unlisted =
+                            Some((false, format!("{} isn't one of this engagement's in-scope targets yet", n.show())))
                     }
                     _ => {}
                 }
@@ -539,10 +544,17 @@ mod tests {
         let s = scope();
         assert_eq!(
             s.stop(&["curl https://payments.northwind.example/login"]).unwrap(),
-            "payments.northwind.example is out of scope for this engagement"
+            (true, "payments.northwind.example is out of scope for this engagement".to_string())
         );
-        assert!(s.stop(&["ping 10.20.0.100", "open https://payments.northwind.example"]).unwrap().contains("payments"));
-        assert_eq!(s.stop(&["ping 172.16.0.1"]).unwrap(), "172.16.0.1 isn't one of this engagement's in-scope targets");
+        assert!(s
+            .stop(&["ping 10.20.0.100", "open https://payments.northwind.example"])
+            .unwrap()
+            .1
+            .contains("payments"));
+        assert_eq!(
+            s.stop(&["ping 172.16.0.1"]).unwrap(),
+            (false, "172.16.0.1 isn't one of this engagement's in-scope targets yet".to_string())
+        );
         assert_eq!(
             s.stop(&["curl https://app.northwind.example", "git clone https://github.com/northwind/billing"]),
             None

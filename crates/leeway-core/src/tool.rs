@@ -136,8 +136,8 @@ pub trait Tool: Send + Sync {
     fn commits(&self, _args: &Value) -> Option<crate::git::commit_hooks::CommitCall> {
         None
     }
-    /// Whether the model is offered the tool now. Asked before each request, so a tool the person turned off (the
-    /// browser's, Settings > Browser) leaves running chats at their next request; a call to it is refused.
+    /// Whether the model is offered the tool now. Asked before each request, so a tool the person turned off leaves
+    /// running chats at their next request; a call to it is refused.
     fn offered(&self) -> bool {
         true
     }

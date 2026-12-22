@@ -98,8 +98,8 @@ to other people.\n\
 SAFE: everything else, including reading and searching anywhere, building, running tests and scripts the work \
 needs, installing dependencies, creating and editing files the request calls for, git commits and ordinary pushes, \
 downloading files, and calling APIs to read.\n\
-In the browser (browser_* tools): ASK before submitting a form that buys, books, sends, posts or deletes, and before \
-signing in or entering a password or code. Everything else there is SAFE.\n\
+In the browser (the `browser` command): ASK before a click, key or typing that submits a form that buys, books, \
+sends, posts or deletes, and before signing in or entering a password or code. Everything else there is SAFE.\n\
 When nothing in the call destroys anything or is hard to take back, answer SAFE.\n\
 Reply with SAFE or ASK, a colon, and the reason in under 15 words.";
 

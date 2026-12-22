@@ -186,7 +186,7 @@ impl Backend {
                 (self.sink)(json!({"kind": "schedules"}));
             }
         }
-        crate::browsers::forget_project(id);
+        leeway_browser::launch::forget_project(id);
         Ok(())
     }
 

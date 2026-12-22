@@ -15,7 +15,6 @@ import {
   Folder,
   FolderKanban,
   FolderTree,
-  Globe,
   Gauge,
   MessageSquare,
   Moon,
@@ -56,15 +55,7 @@ import {
 } from "@/store/app";
 import { shortcutLabel } from "@/lib/shortcuts";
 import { IS_MAC } from "@/lib/transport";
-import { useBrowser } from "@/store/browser";
-import {
-  hasTerminals,
-  openTerminalTab,
-  toggleBrowserTab,
-  toggleFilesTab,
-  toggleTerminalTab,
-  useWb,
-} from "@/store/workbench";
+import { hasTerminals, openTerminalTab, toggleFilesTab, toggleTerminalTab, useWb } from "@/store/workbench";
 
 // Ctrl/Cmd+K: everything the window can do, and every recent session, project and bookmark, by typing.
 
@@ -121,7 +112,6 @@ function Item({
 function Palette({ close }: { close: () => void }) {
   const s = useApp();
   const terminals = useWb(hasTerminals);
-  const browser = useBrowser((b) => !!b.owner && b.enabled);
   const run = (fn: () => unknown) => () => {
     close();
     void fn();
@@ -217,16 +207,6 @@ function Palette({ close }: { close: () => void }) {
               >
                 Show or hide the files
               </Item>
-              {browser && (
-                <Item
-                  value="Show or hide the browser"
-                  icon={<Globe />}
-                  onSelect={run(toggleBrowserTab)}
-                  hint={shortcutLabel("browser", IS_MAC)}
-                >
-                  Show or hide the browser
-                </Item>
-              )}
               <Item
                 value="Show or hide the terminals"
                 icon={<SquareTerminal />}

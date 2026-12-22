@@ -4,7 +4,6 @@ import { asPerm, type Perm } from "@/lib/permissions";
 import { draftOf, dropDraft, flushDraft, keepDraft } from "@/lib/drafts";
 import { invoke } from "../../lib/transport";
 import { toast } from "../toast";
-import { browserChat } from "../browser";
 import { threadsChanged } from "../threads";
 import { refreshNotifications } from "../notifications";
 import { activityLine, toolActivity } from "../../lib/activity";
@@ -63,8 +62,6 @@ export function showOpened(o: Opened) {
     patchItem(stream.openTool, {
       waiting: true,
       reason: o.asking.reason || null,
-      summary: o.asking.summary || null,
-      picture: o.asking.picture || null,
     } as Partial<ToolItem>);
     stream.beforeAsk = toolActivity(o.asking.tool, o.asking.args);
     set({ waiting: "Waiting for your answer" });
@@ -74,7 +71,6 @@ export function showOpened(o: Opened) {
   void refreshActivity();
   void refreshSpend();
   threadsChanged();
-  void browserChat(o.session_id || null, o.worker, o.project || null);
   for (const fn of openListeners) fn(o);
 }
 

@@ -1,19 +1,16 @@
 import { Laptop, Server } from "lucide-react";
 import { useEffect, useState, type ReactNode } from "react";
 import { PicturePicker } from "@/components/bots/PicturePicker";
-import { Button } from "@/components/ui/button";
 import { Select } from "@/components/ui/select";
 import { Switch } from "@/components/ui/switch";
 import { cn } from "@/lib/cn";
 import { invoke } from "@/lib/transport";
 import type { Bot, BotPictureValue, Catalog, ModelChoice, VoiceStatus } from "@/lib/types";
-import { ask, call, refreshProjects } from "@/store/app";
-import { clearBrowserData } from "@/store/browser";
+import { call, refreshProjects } from "@/store/app";
 import { useVoiceReady } from "@/store/talk";
-import { toast } from "@/store/toast";
 
 // A bot's Settings tab, in sections: the bot itself (name, picture, purpose), where it runs (set when it was made),
-// its one permission setting, its model and voice model, and clearing its browser data (Pause and Delete are in the page's header).
+// its one permission setting, and its model and voice model (Pause and Delete are in the page's header).
 // Labels and controls only. On a wide window the sections sit two by two.
 export function BotSettings({ b }: { b: Bot }) {
   const save = async (edit: Record<string, unknown>) => {
@@ -78,28 +75,6 @@ export function BotSettings({ b }: { b: Bot }) {
           <ModelField b={b} save={save} />
         </Row>
         {b.workdir.kind !== "ssh" && <VoiceModelRow b={b} save={save} />}
-      </Section>
-      <Section title="Actions">
-        <Row label="Browser data">
-          <Button
-            size="sm"
-            onClick={async () => {
-              if (
-                !(await ask(
-                  `Clear ${b.name}'s browser data?`,
-                  "Closes its browser tabs and signs it out of every site.",
-                  "Clear",
-                ))
-              )
-                return;
-              clearBrowserData(b.id)
-                .then(() => toast("Browser data cleared."))
-                .catch((e) => toast(String(e), 6000));
-            }}
-          >
-            Clear
-          </Button>
-        </Row>
       </Section>
     </div>
   );

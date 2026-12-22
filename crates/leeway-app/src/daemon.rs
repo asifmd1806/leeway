@@ -15,12 +15,12 @@
 //!   event after `last_seq`, those are sent first ([`crate::hub`]).
 //! * Besides the backend's commands it answers the desktop app's own: `open_folder`, `open_project_folder`,
 //!   `open_artifact` (the file manager), `media` (a file for the window's pictures and players, as
-//!   `{status, headers, body}` with the body in base64) and `browser_choose_files`.
+//!   `{status, headers, body}` with the body in base64).
 //! * Several apps may be connected at once, and none need be: a turn waiting for a yes keeps waiting for the next app.
 //!   Each connection is a window with its own open session, or several, each named by a request's `view` (see
 //!   [`crate::relay::view_of`]); a session open in two windows has one worker, whose events both get. A window that
 //!   goes leaves its session running in the background while a turn runs.
-//!   When the last app goes, voice mode ends, and once no turn runs either, its browsers close.
+//!   When the last app goes, voice mode ends.
 //! * The app notes its build in `daemon-current` there. A daemon of another build starts no new scheduled runs, and
 //!   ends once no app is connected and its turns and runs have finished; a turn of it that waits for a yes with no app
 //!   to answer is answered no.
@@ -190,7 +190,6 @@ pub fn serve(at: &Endpoint, build: &str, make: impl FnOnce() -> (BaseRegistry, V
     tracing::info!(target: "daemon", "another build took over; ending");
     // An app of this build that connects from here on starts a new daemon.
     let _ = std::fs::remove_file(file);
-    crate::browsers::shutdown();
     drop(lock);
     Ok(())
 }
@@ -208,11 +207,8 @@ fn serve_client(hub: &Hub, backend: &Arc<Backend>, stream: Stream) {
     crate::hub::serve(hub, backend, Box::new(BufReader::new(reader)), relay::output(Box::new(writer)), Some(&own));
     let _ = stream.shutdown(std::net::Shutdown::Both);
     if hub.connected() == 0 {
-        // Nobody is at the window: voice mode ends, and the browsers close unless a turn may still use them.
+        // Nobody is at the window: voice mode ends.
         backend.voice_stop();
-        if backend.turns_running_here() == 0 {
-            crate::browsers::close_all();
-        }
     }
 }
 
@@ -240,12 +236,6 @@ struct MediaArg {
     range: Option<String>,
 }
 
-#[derive(Deserialize)]
-struct ChooseFiles {
-    tab: String,
-    files: Option<Vec<String>>,
-}
-
 fn arg<T: serde::de::DeserializeOwned>(v: &Value) -> Res<T> {
     serde_json::from_value(v.clone()).map_err(|e| format!("bad arguments: {e}"))
 }
@@ -267,10 +257,6 @@ fn own(backend: &Arc<Backend>, cmd: &str, args: &Value) -> Option<Handled> {
         "media" => Box::new(move || {
             let a: MediaArg = arg(&args)?;
             Ok(media_reply(&media(&b, &a.path, a.range.as_deref())))
-        }),
-        "browser_choose_files" => Box::new(move || {
-            let a: ChooseFiles = arg(&args)?;
-            crate::browsers::choose_files(&a.tab, a.files).map(|_| Value::Null)
         }),
         _ => return None,
     };

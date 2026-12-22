@@ -45,7 +45,7 @@ older part into a summary, so it stays one conversation.
 
 Opening a bot's chat opens its side panel too, on a tab named after the bot. It lists the bot's **Routines** (+ adds
 one), its **Memory** files (click one to read it, or Edit it) and its **Artifacts** (what its chat, tasks and routine
-runs kept; the list scrolls). Files, Terminal and Browser are in the same panel.
+runs kept; the list scrolls). Files and Terminal are in the same panel.
 
 Every session of a bot, its chat and its threads, is told who the bot is, in a few lines added to its system prompt:
 
@@ -309,7 +309,6 @@ The bot page's **Settings** tab, in sections:
   nothing, as Bypass does. A change applies to its open chats and threads at once. The message box of the bot's chat
   and threads shows the setting by these names, and its picker offers only these two, for that one session.
 - **Model:** the model its new chats and threads start on, or the default model.
-- **Actions:** **Clear** the bot's browser data.
 
 The page's header has **Pause** (then **Resume**) and **Delete** beside **Open chat**, on every tab. A paused bot's
 routines don't run (Run now still works), and it shows a "paused" tag and a dimmed picture. Delete asks first and

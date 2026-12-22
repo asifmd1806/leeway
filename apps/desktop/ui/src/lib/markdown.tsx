@@ -12,7 +12,7 @@ import { copyText } from "./format";
 import { isAbsolute, joinPath, mediaKind, type MediaKind } from "./media";
 import { fileMediaUrl } from "./transport";
 import { toast } from "../store/toast";
-import { openLink } from "../store/browser";
+import { openLink } from "./links";
 
 const KEYWORDS = new Set(
   (

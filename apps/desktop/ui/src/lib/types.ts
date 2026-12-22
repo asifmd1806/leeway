@@ -117,76 +117,6 @@ export interface ArtifactPrefs {
   images: boolean; // artifact_read shows images to the model
 }
 
-// Settings > Browser, as config.json's `browser` keeps it (see the leeway-browser crate).
-export interface BrowserSettings {
-  enabled?: boolean; // false: the browser is turned off (absent: on)
-  sites: { mode: "allow_all" | "block_all"; blocked: string[]; allowed: string[]; local_network: boolean };
-  profiles: "project" | "shared";
-  javascript?: boolean;
-}
-
-// The browser installed on this computer that the browser runs: `problem` says why it can't be used.
-export interface FoundBrowser {
-  name: string; // Chrome, Chromium, Edge, Brave or Firefox
-  path: string;
-  version?: string | null;
-  problem?: string | null;
-}
-
-// Whether the browser is on, and the browser it runs here, as the backend reports it.
-export interface BrowserInfo {
-  enabled?: boolean; // false: the browser is turned off (Settings > Browser)
-  found?: FoundBrowser | null; // null: no browser is installed
-}
-
-// A browser tab in the side panel, as the backend keeps it. `session` is its chat, or `draft:WORKER` for a new chat.
-export interface BrowserTab {
-  id: string;
-  session: string;
-  title: string;
-  url: string;
-  loading: boolean;
-  blocked: string | null;
-  busy?: string | null; // what the agent is doing in the tab, while it works there
-  person?: boolean; // the person took control: the agent waits until they hand it back
-  dialog?: BrowserDialog | null; // a confirm or prompt the page waits on
-  mark?: { x: number; y: number; w: number; h: number; label: string } | null; // the element the agent acts on
-  window?: boolean; // its Chrome shows in a window of its own too
-  chooser?: { multiple: boolean } | null; // a file picker the page opened for the person
-}
-
-// A file a page downloaded; it lands in the chat's own folder.
-export interface BrowserDownload {
-  tab: string;
-  session: string;
-  name: string;
-  state: string; // downloading, done, canceled, too_big, or "failed: why"
-  received: number;
-  total: number;
-  path: string | null;
-}
-
-export interface BrowserDialog {
-  kind: string;
-  message: string;
-  default: string;
-}
-
-// For a browser call that waits on the person: a small picture of the page and the element it acts on, in the
-// page's CSS pixels.
-export interface ApprovalPicture {
-  data: string;
-  width: number;
-  height: number;
-  box: { x: number; y: number; w: number; h: number } | null;
-}
-
-export type BrowserEvent =
-  | { kind: "browser_tab"; tab: BrowserTab; opened?: boolean }
-  | { kind: "browser_closed"; tab: string; session: string }
-  | { kind: "browser_frame"; tab: string; data: string; width: number; height: number }
-  | { kind: "browser_download"; download: BrowserDownload };
-
 export interface Settings {
   provider?: string | null;
   model?: string | null;
@@ -203,7 +133,6 @@ export interface Settings {
   sandbox?: SandboxPolicy | null;
   artifacts?: ArtifactPrefs | null;
   logs?: LogPrefs;
-  browser?: BrowserSettings | null;
   notifications?: NotifyPrefs;
   voice?: VoicePrefs;
   [k: string]: unknown;
@@ -433,7 +362,6 @@ export interface AppInfo {
   chatgpt?: ChatgptAccount;
   mcp?: McpInfo[];
   sandbox?: SandboxInfo;
-  browser?: BrowserInfo;
   // The window's own choices an older version kept in desktop.json, for the window to take into its storage once.
   legacy_ui?: {
     appearance?: Partial<Appearance>;
@@ -712,8 +640,6 @@ export interface Opened {
     tool: string;
     args: unknown;
     reason?: string | null;
-    summary?: string | null;
-    picture?: ApprovalPicture | null;
   } | null; // the tool call waiting for approval
   doing?: Doing | null; // what the running turn is doing now
   plan?: Plan | null; // the steps the model keeps with update_plan, when it keeps them
@@ -967,7 +893,6 @@ export type TerminalEvent =
 
 export type BackendEvent =
   | TerminalEvent
-  | BrowserEvent
   | { kind: "account"; account: ChatgptAccount & { label: string }; error?: string }
   | { kind: "mcp_account"; server: string; error?: string }
   | ({ kind: "mcp_health" } & McpHealth)
@@ -987,8 +912,6 @@ export type BackendEvent =
           tool: string;
           args: unknown;
           reason?: string | null;
-          summary?: string | null;
-          picture?: ApprovalPicture | null;
         }
       | { kind: "approval_done" }
       | { kind: "report"; reports: HistoryEntry[] }

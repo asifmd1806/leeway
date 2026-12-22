@@ -4,7 +4,6 @@ import {
   AudioLines,
   Bell,
   Cpu,
-  Globe,
   LayoutPanelLeft,
   MessageSquare,
   MonitorSmartphone,
@@ -46,7 +45,6 @@ export const SECTIONS: { group: string; items: SectionInfo[] }[] = [
         help: "Which files and network the model's commands can reach.",
         icon: Shield,
       },
-      { id: "browser", title: "Browser", icon: Globe },
       {
         id: "appearance",
         title: "Appearance",

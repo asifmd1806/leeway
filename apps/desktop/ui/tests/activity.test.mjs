@@ -16,8 +16,9 @@ test("a command is named, cut to one short line", () => {
 });
 
 test("pages, skills and Leeway's own tools say what they do", () => {
-  assert.equal(toolActivity("browser_navigate", { url: "https://example.com/a?b=c" }), "Opening example.com");
-  assert.equal(toolActivity("browser_snapshot", {}), "Reading the page");
+  assert.equal(toolActivity("bash", { command: "browser open https://example.com/a?b=c" }), "Opening example.com");
+  assert.equal(toolActivity("bash", { command: "browser open example.com" }), "Opening example.com");
+  assert.equal(toolActivity("bash", { command: "browser snapshot" }), "Reading the page");
   assert.equal(toolActivity("load_skill", { name: "pdf" }), "Loading the pdf skill");
   assert.equal(toolActivity("update_plan", { steps: [] }), "Updating the plan");
   assert.equal(toolActivity("start_thread", { task: "x" }), "Starting a thread");

@@ -54,8 +54,6 @@ import { useUi } from "@/store/ui";
 import { isDirty } from "@/store/files";
 import { openReview } from "@/store/compare";
 import { useTerm } from "@/store/terminal";
-import { useBrowser } from "@/store/browser";
-import { BrowserView, pageName } from "./browser/BrowserView";
 import {
   APP_VIEWS,
   BOT_HEADER_VIEWS,
@@ -137,8 +135,6 @@ function viewIcon(view: string, p: PanelInfo | null): ReactNode {
       return <GitBranch />;
     case "terminal":
       return <SquareTerminal />;
-    case "browser":
-      return <Globe />;
     case "structure":
       return <Atom />;
     case "markdown":
@@ -208,8 +204,6 @@ function tabLook(t: Tab): { icon: ReactNode; label: string; tip: string; dirty?:
     }
     case "artifact":
       return { icon: kindIcon(t.art.kind), label: t.art.title, tip: t.art.title };
-    case "browser":
-      return { icon: <Globe />, label: t.tab ? pageName(t.tab) : "New tab", tip: t.tab?.url || "New tab" };
     case "paper":
       return { icon: <FileText />, label: t.paper.title, tip: t.paper.title };
     case "experiment":
@@ -228,8 +222,6 @@ export function WorkbenchPanel() {
   const session = useWb((s) => s.session);
   const { tabs, active } = usePanelTabs();
   const terms = useTerm((s) => s.list);
-  useBrowser((s) => s.owner); // a project's chat has the browser
-  useBrowser((s) => s.enabled); // unless it is turned off in Settings > Browser
   useApp((s) => s.projectId); // a bot's chat has the bot's own view
   useApp((s) => s.bots);
   // The bot's routines, memory and artifacts open from its chat's header, not from here.
@@ -464,9 +456,7 @@ function NewViewMenu({ kinds }: { kinds: ViewKind[] }) {
             {i > 0 && kinds[i - 1].workbench.name !== k.workbench.name && <MenuSep />}
             <MenuItem onSelect={() => void openView(k, true)}>
               {viewIcon(k.view, k.panel)}
-              <span className="flex-1">
-                {k.view === "terminal" ? "New terminal" : k.view === "browser" ? "New browser tab" : k.title}
-              </span>
+              <span className="flex-1">{k.view === "terminal" ? "New terminal" : k.title}</span>
               {k.view === "terminal" && <span className="text-[11.5px] text-text-3">{TERMINAL_KEY}</span>}
             </MenuItem>
           </div>
@@ -478,9 +468,7 @@ function NewViewMenu({ kinds }: { kinds: ViewKind[] }) {
 
 // A view's tip with its key, for the views that have one: "Files (Ctrl+Shift+E)".
 function keyed(tip: string, view: string): string {
-  return view === "files" || view === "browser" || view === "terminal"
-    ? `${tip} (${shortcutLabel(view, IS_MAC)})`
-    : tip;
+  return view === "files" || view === "terminal" ? `${tip} (${shortcutLabel(view, IS_MAC)})` : tip;
 }
 
 // The strip of icons down the panel's right edge: one per view, each opening its tab (or showing it when it is
@@ -499,19 +487,17 @@ function ViewStrip({ kinds, active }: { kinds: ViewKind[]; active: Tab | null })
             ? active.id === k.id
             : active.kind === "terminal"
               ? k.view === "terminal"
-              : active.kind === "browser"
-                ? k.view === "browser"
-                : active.kind === "diff"
-                  ? k.view === "review"
-                  : active.kind === "artifact"
-                    ? k.view === "artifacts"
-                    : active.kind === "paper"
-                      ? k.view === "library"
-                      : active.kind === "experiment"
-                        ? k.view === "experiments"
-                        : active.kind === "chat"
-                          ? false
-                          : k.view === "files");
+              : active.kind === "diff"
+                ? k.view === "review"
+                : active.kind === "artifact"
+                  ? k.view === "artifacts"
+                  : active.kind === "paper"
+                    ? k.view === "library"
+                    : active.kind === "experiment"
+                      ? k.view === "experiments"
+                      : active.kind === "chat"
+                        ? false
+                        : k.view === "files");
         const newBench = i > 0 && kinds[i - 1].workbench.name !== k.workbench.name;
         const label = k.view === "terminal" ? "Terminal" : k.title;
         return (
@@ -547,13 +533,11 @@ function NoTab({ kinds }: { kinds: ViewKind[] }) {
           )}
           <button
             type="button"
-            onClick={() => void openView(k, k.view === "terminal" || k.view === "browser")}
+            onClick={() => void openView(k, k.view === "terminal")}
             className="flex h-8 items-center gap-2.5 rounded-sm px-2.5 text-left text-[13px] text-text-2 outline-none hover:bg-surface-2 hover:text-text focus-visible:ring-2 focus-visible:ring-text [&>svg]:size-4 [&>svg]:shrink-0"
           >
             {viewIcon(k.view, k.panel)}
-            <span className="truncate">
-              {k.view === "terminal" ? "New terminal" : k.view === "browser" ? "New browser tab" : k.title}
-            </span>
+            <span className="truncate">{k.view === "terminal" ? "New terminal" : k.title}</span>
           </button>
         </div>
       ))}
@@ -575,8 +559,6 @@ function TabBody({ tab }: { tab: Tab }) {
       return null; // drawn by the terminals layer, so each terminal keeps its screen
     case "artifact":
       return <ArtifactView a={tab.art} />;
-    case "browser":
-      return <BrowserView tab={tab.tab} />;
     case "paper":
       return <PaperView paper={tab.paper} />;
     case "experiment":

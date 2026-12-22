@@ -3,14 +3,14 @@
 //!
 //! It looks where each system puts Google Chrome, Chromium, Microsoft Edge, Brave and Firefox, in that order, and
 //! takes the first it can run. Chrome, Chromium, Edge and Brave are driven over the Chrome DevTools Protocol; Firefox
-//! over WebDriver BiDi (see [`crate::bidi`]). Either way the agent's tools and the side panel work the same.
+//! over WebDriver BiDi (see [`crate::driver`]). Either way the `browser` command works the same.
 //!
 //! A browser older than its [`Kind::min_major`], or one installed as a Snap (which can't open a profile folder under
 //! `~/.leeway`), is found but not used. Leeway never starts a browser on the person's own profile: every one gets a
 //! profile folder in `~/.leeway/browsers/profiles/` (see [`crate::chrome`] and [`crate::firefox`]), so the person's
 //! own browser, its sign-ins and its windows are left alone, and one the person has open keeps running beside it.
 //!
-//! When nothing usable is installed, the tools say so and the agent asks the person whether to install a browser
+//! When nothing usable is installed, the `browser` command says so and the agent asks the person whether to install a browser
 //! (the browser skill says how); nothing is installed without their yes. `LEEWAY_BROWSER` (or `LEEWAY_CHROME`)
 //! names a program to run instead of looking.
 
@@ -19,9 +19,6 @@ use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
-
-/// What the browser says while the person has it turned off.
-pub const OFF: &str = "The browser is turned off (Settings > Browser).";
 
 /// The protocol a browser is driven with.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -252,9 +249,6 @@ pub fn named() -> Option<Installed> {
 /// The browser to start: the one `LEEWAY_BROWSER` names, else the one found; none while the browser is turned off,
 /// and none when nothing usable is installed, with an error that says why in words for the agent and the panel.
 pub fn to_use() -> Result<Installed, String> {
-    if !crate::sites::current().enabled {
-        return Err(OFF.into());
-    }
     if let Some(b) = named() {
         return Ok(b);
     }

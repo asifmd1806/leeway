@@ -97,17 +97,11 @@ pub enum UiEvent {
     HookStatus {
         text: Option<String>,
     },
-    /// A tool call waits for the person. `reason` is the Auto mode's check (None in the Ask mode). For a browser
-    /// call, `summary` says what it does in words (names in **bold**) and `picture` shows the page with the element
-    /// it acts on (see `leeway_browser::browser::Browsers::preview`).
+    /// A tool call waits for the person. `reason` is the Auto mode's check (None in the Ask mode).
     Approval {
         tool: String,
         args: Value,
         reason: Option<String>,
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        summary: Option<String>,
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        picture: Option<Value>,
     },
     ApprovalDone {
         allowed: bool,
@@ -335,20 +329,7 @@ impl Gate for AppGate {
                 since: leeway_core::util::now(),
             });
         }
-        let sid = session
-            .as_ref()
-            .and_then(|s| s.dir.file_name())
-            .map(|n| n.to_string_lossy().into_owned())
-            .unwrap_or_default();
-        leeway_browser::tools::before_ask(&sid, tool, args, &|| self.shared.cancelled());
-        let (summary, picture) = crate::browsers::describe(&sid, tool, args);
-        let ev = UiEvent::Approval {
-            tool: tool.to_string(),
-            args: args.clone(),
-            reason: reason.map(str::to_string),
-            summary,
-            picture,
-        };
+        let ev = UiEvent::Approval { tool: tool.to_string(), args: args.clone(), reason: reason.map(str::to_string) };
         *self.shared.asking.lock().unwrap_or_else(|e| e.into_inner()) = serde_json::to_value(&ev).ok();
         (self.shared.emit)(ev);
         let answer = loop {
@@ -367,7 +348,6 @@ impl Gate for AppGate {
         if let Some(s) = &session {
             s.clear_waiting();
         }
-        leeway_browser::tools::after_ask(&sid, tool, args, answer == Some(true));
         (self.shared.emit)(UiEvent::ApprovalDone { allowed: answer == Some(true) });
         match answer {
             Some(true) => None,

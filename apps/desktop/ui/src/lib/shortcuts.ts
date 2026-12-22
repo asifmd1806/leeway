@@ -1,9 +1,8 @@
 // The keys that open the side panel's own views, the ones people know from editors: Ctrl+` the terminal (VS Code's,
-// Ctrl on a Mac too), Ctrl+Shift+E the files (VS Code's Explorer) and Ctrl+Shift+B the browser (Cursor's Open
-// Browser). On a Mac the files and browser keys take Cmd. Nothing here reads the platform, so it can be tested; callers
-// pass IS_MAC.
+// Ctrl on a Mac too) and Ctrl+Shift+E the files (VS Code's Explorer). On a Mac the files key takes Cmd. Nothing here
+// reads the platform, so it can be tested; callers pass IS_MAC.
 
-export type PanelKey = "files" | "browser" | "terminal";
+export type PanelKey = "files" | "terminal";
 
 export interface KeyLike {
   key: string;
@@ -22,7 +21,6 @@ export function panelShortcut(e: KeyLike, mac: boolean): PanelKey | null {
   if (!mod || !e.shiftKey) return null;
   const key = e.key.toLowerCase();
   if (key === "e") return "files";
-  if (key === "b") return "browser";
   return null;
 }
 
@@ -41,7 +39,6 @@ export const SHORTCUTS: Record<Shortcut, string> = {
   sessions: "Mod+B",
   activity: "Mod+Alt+B",
   files: "Mod+Shift+E",
-  browser: "Mod+Shift+B",
   terminal: "Ctrl+`",
   save: "Mod+S",
   commentSave: "Mod+Enter",

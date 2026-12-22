@@ -32,7 +32,6 @@ import {
   type SectionInfo,
 } from "./sections";
 import { SandboxPane } from "./SandboxPane";
-import { BrowserPane } from "./BrowserPane";
 import { NotificationsPane } from "./NotificationsPane";
 import { SessionPane } from "./SessionPane";
 import { SkillsPane } from "./SkillsPane";
@@ -243,7 +242,6 @@ function SettingsForm({ info, pane, onClose }: { info: AppInfo; pane: SettingsPa
             {pane === "session" && <SessionPane />}
             {pane === "notifications" && <NotificationsPane />}
             {pane === "sandbox" && <SandboxPane />}
-            {pane === "browser" && <BrowserPane />}
             {pane === "appearance" && <AppearancePane />}
             {pane === "providers" && <ProvidersPane />}
             {pane === "voice" && <VoicePane />}

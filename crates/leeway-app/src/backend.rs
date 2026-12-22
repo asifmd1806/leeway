@@ -267,8 +267,6 @@ pub struct AppInfo {
     pub mcp: Vec<McpServerInfo>,
     /// Whether the sandbox can start here, and the presets' folder lists.
     pub sandbox: SandboxInfo,
-    /// The browser: whether it's on, and the browser installed here (`found`).
-    pub browser: Value,
 }
 
 #[derive(Serialize)]
@@ -942,7 +940,6 @@ impl Backend {
         let approve = Arc::new(std::sync::atomic::AtomicU8::new(settings.permission_mode().as_u8()));
         let suggest = Arc::new(AtomicBool::new(settings.session.suggestions));
         let titles = Arc::new(AtomicBool::new(settings.session.titles));
-        crate::browsers::connect(&sink);
         let backend = Backend {
             pool: Pool::new(registry.clone(), sink.clone(), approve.clone(), suggest.clone(), titles.clone()),
             approve,
@@ -1044,7 +1041,6 @@ impl Backend {
         let home_config = read_home_config().unwrap_or_default();
         let sandbox_set = home_config.contains_key("sandbox");
         s.sandbox = home_config.get("sandbox").map(|v| serde_json::from_value(v.clone()).unwrap_or_default());
-        s.browser = Some(crate::browsers::settings_from(&home_config));
         let legacy_ui = s.legacy_ui.clone();
         let cwd = s.last_workdir.clone().unwrap_or_else(|| PathBuf::from("."));
         let cfg = self.new_config(&s, &cwd).map_err(err)?;
@@ -1182,7 +1178,6 @@ impl Backend {
                 read_only: leeway_sandbox::Files::read_only(),
                 sites: leeway_sandbox::DEFAULT_SITES.iter().map(|s| s.to_string()).collect(),
             },
-            browser: crate::browsers::info(),
         })
     }
 
@@ -1231,16 +1226,6 @@ impl Backend {
             if c.get("sandbox") != Some(&v) {
                 c.insert("sandbox".into(), v);
                 write_home_config(&c)?;
-            }
-        }
-        // So does the browser's, where the browser reads it before every request a page makes.
-        if let Some(b) = s.browser.take() {
-            let mut c = read_home_config()?;
-            let v = leeway_browser::sites::Settings::from_json(&b).to_json();
-            if c.get("browser") != Some(&v) {
-                c.insert("browser".into(), v);
-                write_home_config(&c)?;
-                crate::browsers::settings_changed();
             }
         }
         s.save(&home()).map_err(err)?;

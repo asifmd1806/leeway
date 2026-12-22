@@ -1,4 +1,4 @@
-//! A tool the person turned off (the browser's, Settings > Browser) leaves the model's tool list at the next request,
+//! A tool the person turned off leaves the model's tool list at the next request,
 //! in a running chat too, and a call to it is refused without running it.
 #![allow(clippy::unwrap_used)]
 

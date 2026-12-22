@@ -12,7 +12,7 @@ Start with [Getting started](getting-started.md), then use the rest as reference
 - [Plans](plan.md): the steps the agent keeps for longer work, shown above the chat and on thread rows
 - [Artifacts](artifacts.md): screenshots, recordings and other files the agent keeps, and the viewer for them
 - [Canvases](canvas.md): plans, reports and notes the agent writes as pages of blocks, shown beside the chat
-- [Browser](browser.md): web pages in the browser installed on your computer, live in the side panel, the site list, the agent's browser tools and skill
+- [Browser](browser.md): web pages in the browser installed on your computer, driven by the agent's `browser` command and skill
 - [Configuration](configuration.md): `config.json` keys, MCP servers, compaction, memory, the shell environment, hooks, skills
 - [Sessions](sessions.md): the session directory, the editable transcript, undo, the meter, results
 - [Scheduled sessions](scheduled.md): tasks that run on a schedule, with their own instructions, time zone and permission set

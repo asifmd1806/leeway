@@ -189,7 +189,6 @@ const DESKTOP = new Set([
   "notify",
   "open_link",
   "pick_folder",
-  "browser_choose_files",
   "talk_setup",
   "talk_shortcut",
   "talk_start",

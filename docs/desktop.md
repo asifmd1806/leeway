@@ -322,8 +322,8 @@ session has one. The panel shows views as tabs in its bar. Open one with **+** i
 the panel's right edge: first the app's **Files** (the session's folders, with a preview or an editor for each file)
 and **Terminal**, then after a line the views of the session's workbench, such as Dev's Changes or Research's
 Library, Experiments and Papers. The keys editors use open the app's views from anywhere in the session, and pressed
-again on the view hide the panel: Ctrl+Shift+E **Files**, Ctrl+Shift+B **Browser** (in a project's chat), and Ctrl+\`
-**Terminal** (Cmd+Shift+E and Cmd+Shift+B on a Mac; the terminal key is ⌃\` there too). The strip's tips and Ctrl+K show
+again on the view hide the panel: Ctrl+Shift+E **Files** and Ctrl+\`
+**Terminal** (Cmd+Shift+E on a Mac; the terminal key is ⌃\` there too). The strip's tips and Ctrl+K show
 them. The maximise button in the panel's bar hides the chat so the panel fills the window. Each file opened from Files, each file diff opened from Git and each terminal gets a tab of its
 own (see [The side panel](workbenches.md#the-side-panel)). Panels refresh when the panel opens, after each tool call
 and when a turn ends. Installing a workbench while a new, empty session in a project that picks it is open restarts
@@ -348,7 +348,7 @@ opens. Quitting the app (or closing its window) leaves the daemon running, so:
 Open the app again and it shows them as they are, with what happened while it was closed. Each window connected to
 the daemon has its own open session; a chat open in two of them is the same chat in both, and a message sent in one
 shows in the other. Voice mode ends when the
-app quits, and the agent's browser closes once no turn is running.
+app quits.
 
 ## Restarting the computer
 
@@ -516,15 +516,15 @@ anywhere in the session, with a first shell when there is none, and pressed on a
 - **Quitting:** in the desktop app, terminals on this computer keep running when you quit (see
   [Quitting the app](#quitting-the-app)), and open again with their recent output when you reopen the app. They end
   when you close their tab, their shell exits, or you log out or restart the computer.
-- **Keys:** everything you type goes to the shell, Ctrl+K and Ctrl+B included; only the side panel's keys (Ctrl+\`, Ctrl+Shift+E,
-  Ctrl+Shift+B) stay the window's. On
+- **Keys:** everything you type goes to the shell, Ctrl+K and Ctrl+B included; only the side panel's keys (Ctrl+\`, Ctrl+Shift+E)
+  stay the window's. On
   Windows and Linux, Ctrl+Shift+C copies the selection, and on Windows Ctrl+C does too while text is selected (as in
   Windows Terminal; with nothing selected it stops the program); pasting is the usual Ctrl+V (Cmd+V on a Mac).
 - **Looks:** like the computer's own terminal app, on the window's light or dark background. The colors your shell
   and its programs pick are drawn as picked; only Increase contrast adjusts the ones that would be hard to read. See
   [Appearance](#appearance) for the Terminal settings.
 - **Links:** addresses a program prints, and the links it marks as links (OSC 8), open with Cmd+click on a Mac and
-  Ctrl+click elsewhere, in Leeway's browser when the project's browser is on, else in your own browser.
+  Ctrl+click elsewhere, in your own browser.
 - **Find:** Cmd+F on a Mac, Ctrl+Shift+F elsewhere, searches the screen and its scrollback. Enter finds the next match
   up, Shift+Enter the next one down, Escape closes it.
 - **Copying from programs:** a program can copy to the clipboard the way vim, tmux and programs over SSH do (OSC 52).

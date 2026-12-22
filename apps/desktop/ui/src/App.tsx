@@ -27,7 +27,7 @@ import { cn } from "@/lib/cn";
 import { cycleDetail, openSettings, toggleActivity, toggleSidebar, useApp } from "@/store/app";
 import { panelShortcut } from "@/lib/shortcuts";
 import { IS_MAC } from "@/lib/transport";
-import { toggleBrowserTab, toggleFilesTab, toggleTerminalTab } from "@/store/workbench";
+import { toggleFilesTab, toggleTerminalTab } from "@/store/workbench";
 
 // Panels and drawers slide in this long, easing out (the same curve as the CSS animations in index.css). With Reduce
 // motion they move in no time at all.
@@ -125,7 +125,7 @@ export function App() {
 
 // The window's keys: Ctrl+K commands, Ctrl+, settings, Ctrl+O transcript view, Ctrl+B sessions, Ctrl+Alt+B the
 // activity panel (Cmd on a Mac), and the side panel's views as editors have them (lib/shortcuts.ts): Ctrl+` the
-// session's terminals, Ctrl+Shift+E its files, Ctrl+Shift+B its browser. In a terminal only the side panel's keys are
+// session's terminals, Ctrl+Shift+E its files. In a terminal only the side panel's keys are
 // the window's: the rest go to the shell.
 function useShortcuts() {
   useEffect(() => {
@@ -144,8 +144,7 @@ function useShortcuts() {
       if (view === "terminal" || (view && !dialog)) {
         e.preventDefault();
         if (view === "terminal") toggleTerminalTab();
-        else if (view === "files") toggleFilesTab();
-        else toggleBrowserTab();
+        else toggleFilesTab();
         return;
       }
       if (e.target instanceof Element && e.target.closest(".xterm")) return;

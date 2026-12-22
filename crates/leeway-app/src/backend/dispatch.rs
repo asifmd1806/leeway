@@ -168,73 +168,6 @@ impl Backend {
             allow: bool,
         }
         #[derive(Deserialize)]
-        struct BrowserSession {
-            session: String,
-        }
-        #[derive(Deserialize)]
-        struct BrowserOpen {
-            #[serde(default)]
-            session: Option<String>,
-            #[serde(default)]
-            key: Option<String>,
-            #[serde(default)]
-            project: Option<String>,
-            #[serde(default)]
-            url: Option<String>,
-        }
-        #[derive(Deserialize)]
-        struct BrowserAdopt {
-            key: String,
-            session: String,
-        }
-        #[derive(Deserialize)]
-        struct BrowserTab {
-            tab: String,
-        }
-        #[derive(Deserialize)]
-        struct BrowserGo {
-            tab: String,
-            action: String,
-            #[serde(default)]
-            url: Option<String>,
-        }
-        #[derive(Deserialize)]
-        struct BrowserShow {
-            tab: String,
-            width: u32,
-            height: u32,
-            #[serde(default)]
-            scale: Option<f64>,
-        }
-        #[derive(Deserialize)]
-        struct BrowserControl {
-            tab: String,
-            take: bool,
-        }
-        #[derive(Deserialize)]
-        struct BrowserDialog {
-            tab: String,
-            accept: bool,
-            #[serde(default)]
-            text: Option<String>,
-        }
-        #[derive(Deserialize)]
-        struct BrowserWindow {
-            tab: String,
-            open: bool,
-        }
-        #[derive(Deserialize)]
-        struct BrowserProject {
-            #[serde(default)]
-            project: Option<String>,
-        }
-        #[derive(Deserialize)]
-        struct BrowserInput {
-            tab: String,
-            kind: String,
-            params: Value,
-        }
-        #[derive(Deserialize)]
         struct TermOpen {
             #[serde(default)]
             project: Option<String>,
@@ -830,53 +763,6 @@ impl Backend {
             "terminal_close" => out(self.terminal_close(arg::<TermId>(&args)?.id)?),
             "terminal_list" => out(self.terminal_list()?),
             "terminal_buffer" => out(self.terminal_buffer(arg::<TermId>(&args)?.id)?),
-            "browser_tabs" => out(crate::browsers::tabs(&arg::<BrowserSession>(&args)?.session)),
-            "browser_open" => {
-                let a: BrowserOpen = arg(&args)?;
-                out(crate::browsers::open(
-                    a.session.as_deref(),
-                    a.key.as_deref(),
-                    a.project.as_deref(),
-                    a.url.as_deref(),
-                )?)
-            }
-            "browser_close" => out(crate::browsers::close(&arg::<BrowserTab>(&args)?.tab)?),
-            "browser_go" => {
-                let a: BrowserGo = arg(&args)?;
-                out(crate::browsers::go(&a.tab, &a.action, a.url.as_deref())?)
-            }
-            "browser_show" => {
-                let a: BrowserShow = arg(&args)?;
-                out(crate::browsers::show(&a.tab, a.width, a.height, a.scale.unwrap_or(1.0))?)
-            }
-            "browser_hide" => out(crate::browsers::hide(&arg::<BrowserTab>(&args)?.tab)?),
-            "browser_input" => {
-                let a: BrowserInput = arg(&args)?;
-                out(crate::browsers::input(&a.tab, &a.kind, a.params)?)
-            }
-            "browser_adopt" => {
-                let a: BrowserAdopt = arg(&args)?;
-                out(crate::browsers::adopt(&a.key, &a.session)?)
-            }
-            "browser_control" => {
-                let a: BrowserControl = arg(&args)?;
-                out(crate::browsers::control(&a.tab, a.take)?)
-            }
-            "browser_dialog" => {
-                let a: BrowserDialog = arg(&args)?;
-                out(crate::browsers::dialog(&a.tab, a.accept, a.text.as_deref())?)
-            }
-            "browser_window" => {
-                let a: BrowserWindow = arg(&args)?;
-                out(crate::browsers::window(&a.tab, a.open)?)
-            }
-            "browser_data" => out(crate::browsers::data(arg::<BrowserProject>(&args)?.project.as_deref())?),
-            "browser_clear" => out(crate::browsers::clear(arg::<BrowserProject>(&args)?.project.as_deref())?),
-            // `leeway serve` can't open a file picker on the person's computer: the page's picker closes empty.
-            "browser_choose_files" => {
-                crate::browsers::choose_files(&arg::<BrowserTab>(&args)?.tab, None)?;
-                Err("Choosing files for a page works in the desktop app.".into())
-            }
             _ => Err(format!("unknown command {cmd:?}")),
         }
     }

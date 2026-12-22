@@ -59,20 +59,6 @@ fn open_link(url: String) -> Res<()> {
     Ok(())
 }
 
-/// The page in a tab opened a file picker: the person picks files on this computer, and they go to the page.
-#[tauri::command]
-async fn browser_choose_files(app: AppHandle, daemon: State<'_, Arc<Client>>, tab: String, multiple: bool) -> Res<()> {
-    use tauri_plugin_dialog::DialogExt;
-    let d = app.dialog().file();
-    let picked: Option<Vec<String>> = if multiple {
-        d.blocking_pick_files()
-            .map(|f| f.into_iter().filter_map(|p| p.into_path().ok()).map(|p| p.display().to_string()).collect())
-    } else {
-        d.blocking_pick_file().and_then(|p| p.into_path().ok()).map(|p| vec![p.display().to_string()])
-    };
-    daemon.call("browser_choose_files", json!({"tab": tab, "files": picked})).map(drop)
-}
-
 /// Show a system notification (a tool call waiting on the person).
 #[tauri::command]
 fn notify(app: AppHandle, title: String, body: String) -> Res<()> {
@@ -99,6 +85,8 @@ fn main() {
     leeway_core::sandbox::sb::net::relay_if_asked();
     // `ssh` runs this program to ask for a host's password (see leeway_app::secrets): answer and exit.
     leeway_app::secrets::askpass_if_asked();
+    // Run as the agent's `browser` command (see leeway_browser::cli): do that and exit.
+    leeway_app::browser::cli::run_if_asked();
     // Started as the terminal keeper, which runs the window's terminals so they outlive the app (see
     // leeway_app::keeper): serve and exit.
     leeway_app::keeper::run_if_asked();
@@ -185,7 +173,6 @@ fn main() {
             notify,
             open_link,
             pick_folder,
-            browser_choose_files,
             talk_setup,
             talk_shortcut,
             talk_start,

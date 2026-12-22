@@ -17,8 +17,8 @@ impl Backend {
             Some(w) => {
                 let dir = check_dir(w)?;
                 let root = review::repo_root(&dir);
-                let ours = std::iter::once(&o.workdir).chain(o.sources.iter()).any(|f| {
-                    let f = f.canonicalize().unwrap_or_else(|_| f.clone());
+                let ours = std::iter::once(o.workdir()).chain(o.sources()).any(|f| {
+                    let f = f.canonicalize().unwrap_or(f);
                     dir.starts_with(&f) || review::repo_root(&f) == root
                 });
                 if !ours {
@@ -26,7 +26,7 @@ impl Backend {
                 }
                 dir
             }
-            None => o.workdir.clone(),
+            None => o.workdir(),
         };
         Ok((Reviews::for_folder(&dir), session, project))
     }

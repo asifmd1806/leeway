@@ -47,6 +47,8 @@ export const schema = z.object({
   perm: z.enum(["auto", "bypass", "ask"]),
   archive: z.enum(["0", "7", "30", "90"]),
   start_at_login: z.boolean(),
+  // Settings > Session > Worktrees folder; empty is ~/.leeway/worktrees.
+  worktrees: z.string(),
   theme: z.enum(["system", "light", "dark"]),
   light_theme: z.string(),
   dark_theme: z.string(),
@@ -225,6 +227,7 @@ export function fromInfo(info: AppInfo, ui: UiPrefs): Form {
     perm: settingsPerm(s),
     archive: archive(p.archive_after_days ?? 0),
     start_at_login: p.start_at_login !== false,
+    worktrees: p.worktrees || "",
     theme: a.theme as Form["theme"],
     light_theme: a.light_theme,
     dark_theme: a.dark_theme,
@@ -300,6 +303,7 @@ export function sessionFrom(f: Partial<Form>): SessionPrefs {
     titles: f.titles !== false,
     archive_after_days: parseInt(f.archive || "0", 10) || 0,
     start_at_login: f.start_at_login !== false,
+    worktrees: (f.worktrees || "").trim() || null,
   };
 }
 

@@ -16,8 +16,9 @@ impl Backend {
     pub(crate) fn session_folders(&self) -> Res<Vec<PathBuf>> {
         let open = self.pool.open();
         let open = open.as_ref().ok_or("no session is open")?;
-        let mut out = vec![open.workdir.clone()];
-        out.extend(open.sources.iter().filter(|s| **s != open.workdir).cloned());
+        let workdir = open.workdir();
+        let mut out = vec![workdir.clone()];
+        out.extend(open.sources().into_iter().filter(|s| *s != workdir));
         Ok(out)
     }
 
@@ -30,13 +31,19 @@ impl Backend {
     /// The open session's folders for the Dev workbench's Files view (see [`crate::files`]): a project's own folders,
     /// on whichever computer they are, or the session's working folder and source folders.
     pub(super) fn file_roots(&self) -> Res<Vec<crate::files::Root>> {
-        let (workdir, project) = {
+        let (workdir, project, sources) = {
             let open = self.pool.open();
             let open = open.as_ref().ok_or("no session is open")?;
-            (open.workdir.clone(), open.project.clone())
+            // A session in a worktree shows it first, then its other folders, the project's checkout among them.
+            let sources = open.in_worktree().then(|| open.sources());
+            (open.workdir(), open.project.clone(), sources)
         };
         let mut folders: Vec<(project::Folder, &str)> = vec![];
-        if let Some(p) = project.and_then(|id| Projects::load(&project::default_path()).ok()?.get(&id).cloned()) {
+        if let Some(sources) = sources {
+            folders.push((project::Folder::local(workdir), "working"));
+            folders.extend(sources.into_iter().map(|d| (project::Folder::local(d), "source")));
+        } else if let Some(p) = project.and_then(|id| Projects::load(&project::default_path()).ok()?.get(&id).cloned())
+        {
             folders.push((p.workdir.clone(), "working"));
             folders.extend(p.sources.iter().map(|f| (f.clone(), "source")));
         } else {

@@ -34,6 +34,7 @@ impl Backend {
              session can't be forked there; fork from a later reply",
         )?;
         let fork = session.fork_at(&root, cut).map_err(err)?;
+        crate::worktrees::fork(&fork).map_err(err)?;
         let id = fork.load_meta().map_err(err)?.session_id;
         self.resume_session(&id)
     }
@@ -52,6 +53,7 @@ impl Backend {
              session can't be forked there; fork from a later message",
         )?;
         let fork = session.fork_at(&root, at).map_err(err)?;
+        crate::worktrees::fork(&fork).map_err(err)?;
         let id = fork.load_meta().map_err(err)?.session_id;
         self.resume_session(&id)
     }
@@ -64,6 +66,7 @@ impl Backend {
         let session = Session::find(&root, session_id.trim()).map_err(err)?;
         let n = session.items().map_err(err)?.len();
         let fork = session.fork_at(&root, n).map_err(err)?;
+        crate::worktrees::fork(&fork).map_err(err)?;
         let id = fork.load_meta().map_err(err)?.session_id;
         self.resume_session(&id)
     }

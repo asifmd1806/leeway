@@ -3,6 +3,11 @@ import { PERMS } from "@/lib/permissions";
 import type { Form } from "./form";
 import { Check, Choices, SegmentedField, Setting } from "./parts";
 import { FormSelect } from "@/components/ui/select";
+import { Folder } from "lucide-react";
+import { Button } from "@/components/ui/button";
+import { Tip } from "@/components/ui/tip";
+import { pickFolder } from "@/components/dialogs/ProjectDialog";
+import { DEFAULT_WORKTREES } from "@/lib/worktrees";
 
 const Mini = ({ children }: { children: React.ReactNode }) => (
   <svg className="mini" viewBox="0 0 160 92" aria-hidden="true">
@@ -129,6 +134,7 @@ export function SessionPane() {
           ]}
         />
       </Setting>
+      <Worktrees />
       <Setting label="Start at login">
         <Check name="start_at_login">Carry on sessions and schedules after a restart</Check>
       </Setting>
@@ -209,6 +215,33 @@ function MaxContext() {
           ...sizes.map((n) => ({ value: String(n), label: `${n / 1000}K tokens` })),
         ]}
       />
+    </Setting>
+  );
+}
+
+// Where each session's own git worktree is made (leeway-core's worktree.rs). Empty is the default folder.
+function Worktrees() {
+  const { register, getValues, setValue } = useFormContext<Form>();
+  const pick = async () => {
+    const dir = await pickFolder("", getValues("worktrees") || "", "Worktrees folder");
+    if (dir) setValue("worktrees", dir, { shouldDirty: true });
+  };
+  return (
+    <Setting label="Worktrees folder" htmlFor="s-worktrees">
+      <div className="flex w-[420px] max-w-full items-center gap-1.5">
+        <input
+          id="s-worktrees"
+          className="field min-w-0 flex-1 text-text"
+          placeholder={DEFAULT_WORKTREES}
+          spellCheck={false}
+          {...register("worktrees")}
+        />
+        <Tip label="Choose a folder">
+          <Button size="icon" aria-label="Choose the worktrees folder" onClick={() => void pick()}>
+            <Folder />
+          </Button>
+        </Tip>
+      </div>
     </Setting>
   );
 }

@@ -222,6 +222,8 @@ Settings > Session has the choices about sessions:
   before its context would pass it, bots, threads, scheduled runs and sessions on SSH hosts included, and the session
   bar and the activity drawer count free space against it. It is kept with the spend limit in
   `~/.leeway/spend/limits.json`. See [Context cap](configuration.md#context-cap).
+- **Worktrees folder:** where each session's own git worktree is made (see [Worktrees](sessions.md#worktrees)).
+  Empty is `~/.leeway/worktrees`. An SSH host keeps its own.
 - **Archive inactive sessions:** Never (the default), or after 7, 30 or 90 days without activity. Sessions are
   checked when the app starts and when you save Settings. The open session is never archived, and archived sessions
   are kept: tick Show archived chats in the sidebar's ⋯ menu, or pick Archived on a project's page, to see them and

@@ -75,6 +75,10 @@ pub struct Meta {
     /// For a subagent run as one of the agents (see [`crate::agents`]): the agent's name.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub agent: Option<String>,
+    /// For a session in a git worktree of its own (see [`crate::worktree`]): the folder it was made from, which it
+    /// is listed under.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub worktree_of: Option<PathBuf>,
 }
 
 impl Default for Meta {
@@ -100,6 +104,7 @@ impl Default for Meta {
             asked_by: None,
             last_reply: None,
             agent: None,
+            worktree_of: None,
         }
     }
 }
@@ -210,7 +215,11 @@ impl Session {
         let note = if interactive { crate::INTERACTIVE_NOTE } else { "" };
         std::fs::write(s.prompt_path(), format!("{}{note}", crate::DEFAULT_PROMPT))?;
         std::fs::write(s.config_path(), serde_json::to_string_pretty(config)?)?;
-        let meta = Meta { session_id: id, cwd: cwd.to_path_buf(), ..Meta::default() };
+        let worktree_of = config.worktree.as_ref().map(|w| match cwd.strip_prefix(&w.checkout) {
+            Ok(rel) => w.repo.join(rel),
+            Err(_) => w.repo.clone(),
+        });
+        let meta = Meta { session_id: id, cwd: cwd.to_path_buf(), worktree_of, ..Meta::default() };
         s.save_meta(&meta)?;
         Ok(s)
     }

@@ -38,7 +38,8 @@ impl Backend {
             crate::scheduler::project_config(&self.registry, Some(&p), p.model.as_deref()).map_err(err)?;
         config.threads = false;
         config.workdir = Some(dir.clone());
-        let task = Session::create_with(&root, &dir, &config, true).map_err(err)?;
+        // Each task works in a worktree of its own when the bot's folder is in a git repository.
+        let task = crate::worktrees::create(&root, None, &dir, &mut config).map_err(err)?;
         let folder = task.dir.clone();
         let title = leeway_core::title::fallback(text);
         let made = thread::adopt(&session.dir, &meta, &task, &title, TitleSource::Task)
@@ -47,6 +48,7 @@ impl Backend {
             Ok(sid) => sid,
             Err(e) => {
                 let _ = std::fs::remove_dir_all(&folder);
+                crate::worktrees::discard(&config);
                 return Err(format!("{e:#}"));
             }
         };

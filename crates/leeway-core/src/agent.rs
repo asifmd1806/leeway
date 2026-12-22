@@ -1898,6 +1898,9 @@ pub fn context_block(config: &Config, workdir: &Path, registry: &Registry) -> St
             env.push_str(&format!("\n  {}", d.display()));
         }
     }
+    if let Some(w) = &config.worktree {
+        env.push_str(&format!("\n{}", w.note()));
+    }
     let memory = config.memory_folder();
     if let Some(dir) = &memory {
         env.push_str(&format!(

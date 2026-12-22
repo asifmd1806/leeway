@@ -946,8 +946,9 @@ fn voice(agent: Option<&mut Agent>, shared: &Shared, cmd: VoiceCmd) {
 /// Tell the window a turn ended, and do what follows a turn: the title, a suggested next message.
 fn ended(a: &mut Agent, shared: &Shared, status: leeway_core::RunStatus, summary: String) {
     let meter = a.meta.meter.status_line(a.context_limit(), a.meta.meter.elapsed_s);
-    (shared.emit)(UiEvent::TurnEnd { status: status.as_str().into(), ok: status.ok(), summary, meter });
+    // Free first: whoever hears the turn end may fork or delete the session straight away.
     shared.busy.store(false, Ordering::SeqCst);
+    (shared.emit)(UiEvent::TurnEnd { status: status.as_str().into(), ok: status.ok(), summary, meter });
     publish_activity(a, shared);
     if status.ok() && shared.titles.load(Ordering::SeqCst) {
         name(a, shared);

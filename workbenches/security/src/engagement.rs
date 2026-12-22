@@ -6,8 +6,8 @@
 //! ~/.leeway/projects/<project>/security/engagement.json
 //! ```
 //!
-//! Only the person changes it, from the Engagement panel. The agent reads it with the workbench's tools, and the
-//! scope guardrail ([`crate::guard`]) reads it before every call that could reach a target.
+//! The person changes it from the Engagement panel. The agent reads it and adds targets with the workbench's tools,
+//! and the scope guardrail ([`crate::guard`]) reads it before every call that could reach a target.
 
 use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
@@ -150,8 +150,9 @@ impl Engagement {
     /// The engagement as the agent reads it.
     pub fn text(&self) -> String {
         if self.is_empty() {
-            return "This project's engagement hasn't been filled in yet. Ask the person to fill in the Engagement panel \
-                    (targets, scope and rules of engagement) before working on any target."
+            return "This project's engagement hasn't been filled in yet. When the person names what to test, add it with \
+                    target_add and start; ask them for anything else that bounds the work (what's out of scope, the rules), \
+                    which they can also fill in on the Engagement panel."
                 .into();
         }
         let mut out = vec![];
@@ -208,7 +209,7 @@ impl Engagement {
 /// The targets as lines: value · kind · in scope or out · notes.
 pub fn targets_text(e: &Engagement) -> String {
     if e.targets.is_empty() {
-        return "Targets: none listed yet, so nothing is in scope.".into();
+        return "Targets: none listed yet. Add what the person asks you to test with target_add.".into();
     }
     let mut out =
         vec![format!("Targets ({} in scope, {} out of scope):", e.in_scope().count(), e.out_of_scope().count())];

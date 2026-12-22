@@ -1,7 +1,7 @@
 // The Security workbench's engagement (the backend's `security` command; docs/workbenches.md#security): the targets,
-// scope and rules of engagement of the open session's project. Only the person changes it, here; the agent reads it
-// and Leeway stops any tool call that names a target outside it. Read when the Engagement view shows and after each
-// save made here.
+// scope and rules of engagement of the open session's project. The person changes it here; the agent reads it, adds
+// targets, and Leeway stops any tool call that names a target outside it. Read when the Engagement view shows and after
+// each save made here.
 import { create } from "zustand";
 import { invoke } from "@/lib/transport";
 import type { CanvasBlock } from "@/components/side/Canvas";

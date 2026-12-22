@@ -1,6 +1,6 @@
 // The Security workbench's Engagement (view "engagement", the app's own; store/security.ts): the project's targets,
-// scope and rules of engagement on one page. Only the person edits it, with Edit; the agent reads it, and Leeway stops
-// any of its tool calls that names a target outside it.
+// scope and rules of engagement on one page. The person edits it with Edit; the agent reads it and adds targets, and
+// Leeway stops any of its tool calls that names a target outside it.
 import { Ban, Check, Clock, Pencil, Plus, X } from "lucide-react";
 import { useEffect, useState, type ReactNode } from "react";
 import { Button } from "@/components/ui/button";

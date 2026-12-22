@@ -24,8 +24,9 @@ pub enum HooksCmd {
     Test {
         /// Any event Leeway runs: SessionStart, UserPromptSubmit, UserPromptExpansion, PreToolUse,
         /// PermissionRequest, PermissionDenied, PostToolUse, PostToolUseFailure, Notification, SubagentStart,
-        /// SubagentStop, Stop, StopFailure, Interrupt, PreCompact, PostCompact, PreModelSwitch, PostModelSwitch or
-        /// SessionEnd (Leeway's own on_session_start, pre_tool, post_tool and post_turn work too).
+        /// SubagentStop, Stop, StopFailure, Interrupt, PreCompact, PostCompact, PreModelSwitch, PostModelSwitch,
+        /// PreCommit, PostCommit, TaskCreated, TaskReadyForReview, TaskCompleted or SessionEnd (Leeway's own
+        /// on_session_start, pre_tool, post_tool and post_turn work too).
         event: String,
         /// The tool, by its hook name (tool events; default Bash).
         #[arg(long)]
@@ -36,7 +37,8 @@ pub enum HooksCmd {
         /// What the event is about: the message (UserPromptSubmit), the /command (UserPromptExpansion), the reply
         /// (Stop, SubagentStop), the reason (SessionEnd, PermissionDenied), the notification type (Notification), the
         /// agent (SubagentStart, SubagentStop), the error type (StopFailure), the source (Interrupt), the trigger
-        /// (PreCompact, PostCompact) or the model switched to (PreModelSwitch, PostModelSwitch).
+        /// (PreCompact, PostCompact), the model switched to (PreModelSwitch, PostModelSwitch), the commit message
+        /// (PreCommit, PostCommit) or the task's first message (TaskCreated, TaskReadyForReview, TaskCompleted).
         #[arg(long)]
         text: Option<String>,
         /// Print JSON.
@@ -76,6 +78,11 @@ const ORDER: &[&str] = &[
     "PostCompact",
     "PreModelSwitch",
     "PostModelSwitch",
+    "PreCommit",
+    "PostCommit",
+    "TaskCreated",
+    "TaskReadyForReview",
+    "TaskCompleted",
     "SessionEnd",
 ];
 
@@ -335,6 +342,32 @@ fn sample(event: &str, text: Option<&str>, tool: &str, args: &Value) -> Option<(
                                 "context_tokens": 0, "prompt_cache_warm": false, "cache_ttl": "5m",
                                 "estimated_cache_write_usd": 0.0, "pricing": "default"});
             (to, fields)
+        }
+        "PreCommit" | "PostCommit" => {
+            let message = t("Fix the parser");
+            let mut fields = json!({"source": "git_client", "repo": "/path/to/repo", "branch": "main",
+                                    "message": message, "amend": false});
+            if event == "PreCommit" {
+                fields["head"] = json!("0000000000000000000000000000000000000000");
+                fields["push"] = json!(false);
+                fields["staged_files"] = json!(["src/parser.rs"]);
+            } else {
+                fields["commit"] = json!("1111111111111111111111111111111111111111");
+                fields["pushed"] = Value::Null;
+                fields["files"] = json!(["src/parser.rs"]);
+            }
+            ("git_client".into(), fields)
+        }
+        "TaskCreated" | "TaskReadyForReview" | "TaskCompleted" => {
+            let mut fields = json!({"task_id": "task-test", "task_subject": "Look over the release notes",
+                                    "task_description": t("Look over the release notes"), "source": "person",
+                                    "project": "Release bot", "bot": "Release bot", "asked_by": null,
+                                    "parent_session_id": "chat-test"});
+            if event == "TaskReadyForReview" {
+                fields["last_assistant_message"] = json!("Done.");
+                fields["stop_hook_active"] = json!(false);
+            }
+            ("person".into(), fields)
         }
         _ => return None,
     };

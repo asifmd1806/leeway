@@ -522,7 +522,38 @@ pub const MOMENTS: &[(&str, &str)] = &[
     ("UserPromptExpansion", "a /command you typed becomes the skill's prompt"),
     ("PreModelSwitch", "before the session's model or provider changes"),
     ("PostModelSwitch", "after the session's model or provider changed"),
+    ("PreCommit", "before a commit from the git panel or an agent's `git commit`"),
+    ("PostCommit", "after a commit from the git panel or an agent's `git commit` went in"),
+    ("TaskCreated", "a task starts, before it does any work"),
+    ("TaskReadyForReview", "a task's turn ends with a reply, and it waits for your review"),
+    ("TaskCompleted", "you mark a task done"),
 ];
+
+/// Run `event` (one of [`MOMENTS`]) on `hooks` where no agent is running it: a commit from the git panel, or a task
+/// the person marks done. The hooks run one after another and their answers are merged; each run goes to
+/// `session`'s hooks log and journal.
+pub fn fire_moment(
+    hooks: &[std::sync::Arc<dyn Hook>],
+    ev: &SessionEvent<'_>,
+    event: &str,
+    subject: &str,
+    fields: &Value,
+    session: Option<&crate::session::Session>,
+) -> HookResponse {
+    let mut out = HookResponse::default();
+    for h in hooks {
+        out.merge(h.moment(ev, event, subject, fields));
+    }
+    if let Some(s) = session {
+        for run in &out.runs {
+            s.log_hook_run(run);
+        }
+        if !out.runs.is_empty() {
+            s.journal("hooks", json!({"event": event, "runs": out.runs, "messages": out.for_person()}));
+        }
+    }
+    out
+}
 
 pub const DEFAULT_TIMEOUT_S: f64 = 15.0;
 pub const MAX_TIMEOUT_S: f64 = 120.0;

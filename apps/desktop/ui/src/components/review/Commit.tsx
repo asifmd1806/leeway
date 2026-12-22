@@ -3,7 +3,7 @@
 
 import { Check, ChevronDown, Minus, Sparkles } from "lucide-react";
 import { ContextMenu } from "radix-ui";
-import { useState, type ReactNode } from "react";
+import { useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { Button } from "@/components/ui/button";
 import { Menu, MenuCheck, MenuContent, MenuItem, MenuSep, MenuSub, MenuTrigger } from "@/components/ui/menu";
 import { Tip } from "@/components/ui/tip";
@@ -133,11 +133,20 @@ export function CommitBox({ staged }: { staged: number }) {
   const canCommit = !g.busy && (g.amend || (staged > 0 && !!g.message.trim()));
   const go = (pushToo: boolean) => canCommit && void commit(pushToo);
   const [picking, setPicking] = useState(false);
+  // The box grows with the message, so a written one shows whole, up to its cap.
+  const box = useRef<HTMLTextAreaElement>(null);
+  useLayoutEffect(() => {
+    const el = box.current;
+    if (!el) return;
+    el.style.height = "auto";
+    el.style.height = `${el.scrollHeight + 2}px`;
+  }, [g.message]);
   return (
     <div className="flex shrink-0 flex-col gap-1.5 border-t border-border p-2">
       <BranchRow />
       <div className="relative">
         <textarea
+          ref={box}
           value={g.message}
           onChange={(e) => setMessage(e.target.value)}
           onKeyDown={(e) => {
@@ -146,10 +155,10 @@ export function CommitBox({ staged }: { staged: number }) {
               go(false);
             }
           }}
-          rows={g.message.includes("\n") ? 4 : 2}
+          rows={2}
           placeholder={g.amend ? "Message (empty keeps the last one)" : "Commit message"}
           aria-label="Commit message"
-          className="min-h-0 w-full resize-none rounded-sm border border-border-strong bg-bg py-1.5 pl-2 pr-7 text-[12.5px] leading-snug outline-none placeholder:text-text-3 focus:border-invert"
+          className="max-h-60 min-h-0 w-full resize-none overflow-y-auto rounded-sm border border-border-strong bg-bg py-1.5 pl-2 pr-7 text-[12.5px] leading-snug outline-none placeholder:text-text-3 focus:border-invert"
         />
         <Tip label="Write the message with AI">
           <Button

@@ -75,8 +75,8 @@ length, and code in its own font.
   with the mode in Settings > Session. The menu's "Default for new sessions…" opens that setting.
 - **Prompt suggestions:** if you turn them on, the message box offers a likely next message after each turn. Tab
   takes it.
-- **Appearance:** light, dark or synced with the computer, a color theme for each, an accent color, fonts and sizes for chat text,
-  code and the terminal, code colors, line spacing and accessibility, with a live preview. See
+- **Appearance:** light, dark or synced with the computer, a color theme for each, an accent color, fonts and sizes
+  for chat text, code and the terminal, code colors, line spacing and accessibility, with a live preview. See
   [Appearance](#appearance).
 - **Commands (Ctrl+K, Cmd+K on a Mac):** type to find any action (new session, undo, compact, stop, transcript
   view, theme, a Settings section, the panels), a recent session, a project, a new chat in a project, or a bookmark.

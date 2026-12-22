@@ -195,6 +195,11 @@ export function onEvent(ev: BackendEvent) {
       if (get().activityOpen) void refreshActivity();
       break;
     }
+    case "worktree":
+      // The session moved into its own worktree: its bar shows the branch, and its panels look there.
+      set({ branch: ev.branch, workdir: ev.workdir });
+      void refreshSessions();
+      break;
     case "title":
       if (ev.id === get().sessionId && !get().renaming) set({ title: ev.title });
       void refreshSessions();

@@ -134,23 +134,22 @@ resumed, and the model is told to re-run them if it still needs them.
 
 ## Worktrees
 
-When a session's folder is in a git repository, the session works in a git worktree of its own: a second checkout of
-the repository, on a branch of its own, sharing its history. Many sessions can then run at once in one project
-without writing over each other, and each one's changes and commits show apart. This holds for chats in the apps, a
-bot's chat, its tasks and the work other bots ask of it, and every scheduled run. A folder that isn't in a git
-repository, or a repository with no commit yet, is used in place.
+Many sessions can run at once in one project. A session in a Dev project works in a git worktree of its own once it
+makes one: a second checkout of the repository, on a branch of its own, sharing its history. The Dev workbench tells
+the agent to make one with its `git_create_worktree` tool before it changes any file, so sessions don't write over
+each other and each one's changes and commits show apart. Until then, and in a folder that isn't in a git
+repository, the session works in the project's folder.
 
-- The worktree is made with the session's first message, at `WORKTREES/REPOSITORY/SESSION`, on the branch
-  `leeway/SESSION`, from the commit the project's folder is on. WORKTREES is **Settings > Session > Worktrees folder**
-  (`~/.leeway/worktrees` when empty). A session on an SSH host uses that host's own Worktrees folder (Settings >
-  SSH hosts). A project folder below the repository's top works in the same folder below the
-  worktree's, and source folders in the repository move into the worktree too.
-- The model is told the worktree, its branch and the project's own folder, and to commit on its branch and leave the
-  project's folder alone. Changing files outside the worktree asks first, as for any folder outside the session's.
-- Threads work in their session's worktree. A fork gets a worktree of its own, made from its session's branch (its
-  commits; files left uncommitted stay in the first one).
+- `git_create_worktree` makes the worktree at `WORKTREES/REPOSITORY/BRANCH` (a `/` in the branch becomes `-`), on the
+  new branch the agent names, from the commit the project's folder is on, and the session works there from its next
+  step on. WORKTREES is **Settings > Session > Worktrees folder** (`~/.leeway/worktrees` when empty). A session on an
+  SSH host uses that host's own Worktrees folder (Settings > SSH hosts). A project folder below the repository's top
+  works in the same folder below the worktree's, and source folders in the repository move into the worktree too.
+- The session's bar shows its branch. Its Files and Git views show the worktree first and the project's own folder
+  beside it.
+- Threads work in their session's folder: its worktree, once it has one. A fork of a session in a worktree gets a
+  worktree of its own, made from that session's branch (its commits; files left uncommitted stay in the first one).
 - Files git ignores, such as dependencies or `.env`, aren't in a new worktree: install or copy them there.
-- The session's bar shows its branch.
 - To take a session's work into your branch, merge its branch from the project's folder in the Git view.
 - Archiving a session removes its worktree and branch when nothing would be lost: no changes left uncommitted and no
   commits that the branch it was made from doesn't have. A session brought back from the archive gets its worktree

@@ -864,6 +864,8 @@ pub fn session_config(registry: &BaseRegistry, s: &DesktopSettings, workdir: &Pa
     plugins.sort();
     plugins.dedup();
     cfg.plugins = plugins;
+    // Where git_create_worktree makes worktrees: Settings > Session > Worktrees folder (an SSH host's own there).
+    cfg.worktrees_folder = s.session.worktrees.clone();
     let picked = s.provider.is_some() || home_layer.get("provider").is_some();
     if !picked {
         // Nobody picked a provider: Leeway's own default stands only when it can be used. Otherwise new sessions

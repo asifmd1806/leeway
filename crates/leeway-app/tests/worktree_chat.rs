@@ -1,11 +1,12 @@
-//! A chat in a git project works in a worktree of its own, and its panels show that worktree and the project's own
-//! folder, also once the app has restarted and the chat is opened again.
+//! A chat in a git project that makes a worktree of its own moves into it, and its panels show that worktree and the
+//! project's own folder, also once the app has restarted and the chat is opened again.
 #![allow(clippy::unwrap_used)]
 
 use leeway_app::{Backend, BaseRegistry, PluginInfo, Sink};
 use leeway_core::plugin::Registry;
 use leeway_core::provider::Provider;
-use leeway_core::testing::{reply, ScriptedProvider};
+use leeway_core::testing::{call as tool_call, reply, ScriptedProvider};
+use leeway_core::tool::{Tool, ToolContext, ToolSpec};
 use serde_json::{json, Value};
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -17,10 +18,32 @@ fn git(dir: &Path, args: &[&str]) -> bool {
     Command::new("git").arg("-C").arg(dir).args(args).output().map(|o| o.status.success()).unwrap_or(false)
 }
 
+/// The Dev workbench's git_create_worktree, as far as this test needs: a worktree on `branch`, which the session
+/// moves into.
+struct MakeWorktree;
+
+impl Tool for MakeWorktree {
+    fn spec(&self) -> ToolSpec {
+        ToolSpec { name: "make_worktree".into(), description: String::new(), parameters: json!({"type": "object"}) }
+    }
+
+    fn call(&self, args: &Value, ctx: &ToolContext<'_>) -> Result<String, String> {
+        let owner = ctx.session_dir.file_name().unwrap().to_string_lossy().into_owned();
+        let root = leeway_core::worktree::root_of(ctx.config.worktrees_folder.as_deref());
+        let branch = args["branch"].as_str().unwrap();
+        let (w, dir) = leeway_core::worktree::make_on(ctx.workdir, &root, &owner, branch, None)
+            .map_err(|e| e.to_string())?
+            .unwrap();
+        leeway_core::worktree::ask_move(ctx.session_dir, &w, &dir).map_err(|e| e.to_string())?;
+        Ok("moved".into())
+    }
+}
+
 fn backend(model: &ScriptedProvider) -> (Backend, mpsc::Receiver<Value>) {
     let m = model.clone();
     let registry: BaseRegistry = Arc::new(move |config, cwd, _| {
         let mut r = Registry::core(config, cwd);
+        r.add_tool(Arc::new(MakeWorktree));
         let m = m.clone();
         r.add_provider(
             "scripted",
@@ -59,7 +82,11 @@ fn a_reopened_chat_shows_its_worktree_and_the_project_folder() {
     assert!(git(&work, &["add", "."]) && git(&work, &["commit", "-qm", "first"]));
     let work = work.canonicalize().unwrap();
 
-    let model = ScriptedProvider::new(vec![reply("Ready.")]);
+    let model = ScriptedProvider::new(vec![
+        tool_call("c1", "make_worktree", json!({"branch": "fix/one"})),
+        tool_call("c2", "bash", json!({"command": "pwd"})),
+        reply("Ready."),
+    ]);
     let (b, rx) = backend(&model);
     b.call(
         "save_settings",
@@ -70,20 +97,23 @@ fn a_reopened_chat_shows_its_worktree_and_the_project_folder() {
     b.call("send_message", json!({"text": "Start."})).unwrap();
     let id = loop {
         let ev = rx.recv_timeout(Duration::from_secs(20)).expect("events");
-        if ev["kind"] == "session" {
-            assert!(ev["branch"].as_str().unwrap().starts_with("leeway/"), "{ev}");
+        if ev["kind"] == "worktree" {
+            assert_eq!(ev["branch"], "fix/one", "{ev}");
         }
         if ev["kind"] == "turn_end" {
             break b.call("list_sessions", json!({})).unwrap()[0]["id"].as_str().unwrap().to_string();
         }
     };
-    let wt = home.join("worktrees").join("work").join(&id);
+    let wt = home.join("worktrees").join("work").join("fix-one");
     assert_eq!(folders(&b), vec![wt.clone(), work.clone()]);
+    // The command after the move ran in the worktree.
+    let pwd = model.requests()[2].iter().map(|m| m.text()).collect::<Vec<_>>().join("\n");
+    assert!(pwd.contains(&wt.canonicalize().unwrap().display().to_string()), "{pwd}");
 
     // The app restarts: a new backend opens the chat from its folder.
     drop(b);
     let (b, _rx) = backend(&model);
     let opened = b.call("resume_session", json!({"id": id})).unwrap();
-    assert_eq!(opened["branch"], format!("leeway/{id}"));
+    assert_eq!(opened["branch"], "fix/one");
     assert_eq!(folders(&b), vec![wt, work]);
 }

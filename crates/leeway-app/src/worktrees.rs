@@ -1,5 +1,6 @@
-//! Where a new session works: a git worktree of its own when its folder is in a git repository (see
-//! [`leeway_core::worktree`]), kept in the folder Settings > Session names.
+//! Sessions' git worktrees, which they make with the Dev workbench's `git_create_worktree` (see
+//! [`leeway_core::worktree`]), kept in the folder Settings > Session names: the folders a session in one shows, its
+//! cleanup when archived, and bringing it back when it opens.
 
 use crate::settings::DesktopSettings;
 use anyhow::Context;
@@ -12,25 +13,6 @@ use std::path::{Path, PathBuf};
 pub fn root() -> PathBuf {
     let s = DesktopSettings::load(&leeway_core::config::home());
     worktree::root_of(s.session.worktrees.as_deref())
-}
-
-/// Put new session `id` in a worktree of its own when `dir` is in a git repository: the config's working folder and
-/// its source folders in that repository move into it. Returns the folder the session works in: its place in the
-/// worktree, or `dir` as it is.
-pub fn place(config: &mut Config, dir: &Path, id: &str) -> anyhow::Result<PathBuf> {
-    place_in(config, dir, id, &root())
-}
-
-fn place_in(config: &mut Config, dir: &Path, id: &str, root: &Path) -> anyhow::Result<PathBuf> {
-    config.worktree = None;
-    let Some((w, workdir)) = worktree::make(dir, root, id, None).context("could not make the session's worktree")?
-    else {
-        return Ok(dir.to_path_buf());
-    };
-    config.source_dirs = config.source_dirs.iter().map(|d| w.map(d)).collect();
-    config.workdir = Some(workdir.clone());
-    config.worktree = Some(w);
-    Ok(workdir)
 }
 
 /// The folders a session's panels show besides its working folder: its source folders and, for a session in a
@@ -86,15 +68,7 @@ pub fn restore(config: &Config) -> anyhow::Result<()> {
     }
 }
 
-/// A new interactive session as [`Session::create_as`] makes it (`id` None: a new id), in a worktree of its own when
-/// `dir` is in a git repository (see [`place`]).
-pub fn create(root: &Path, id: Option<&str>, dir: &Path, config: &mut Config) -> anyhow::Result<Session> {
-    let id = id.map(str::to_string).unwrap_or_else(leeway_core::util::new_session_id);
-    let dir = place(config, dir, &id)?;
-    Session::create_as(root, &id, &dir, config, true).inspect_err(|_| discard(config))
-}
-
-/// Take away the worktree of a session that never started (`config` is the one [`place`] filled in).
+/// Take away the worktree `config` names, whatever is in it.
 pub fn discard(config: &Config) {
     if let Some(w) = &config.worktree {
         if let Err(e) = worktree::discard(w) {
@@ -116,7 +90,8 @@ fn fork_in(session: &Session, root: &Path) -> anyhow::Result<()> {
         return Ok(());
     };
     let mut meta = session.load_meta()?;
-    let Some((w, _)) = worktree::make(&first.repo, root, &meta.session_id, Some(&first.branch))
+    let branch = format!("{}-fork-{}", first.branch, meta.session_id);
+    let Some((w, _)) = worktree::make_on(&first.repo, root, &meta.session_id, &branch, Some(&first.branch))
         .context("could not make the fork's worktree")?
     else {
         return Ok(());
@@ -159,45 +134,36 @@ mod tests {
     }
 
     #[test]
-    fn a_session_moves_into_its_worktree_and_a_fork_into_another() {
+    fn a_fork_gets_its_own_worktree_and_an_archived_one_comes_back() {
         let r = repo();
         let root = tempfile::tempdir().unwrap();
         let sessions = tempfile::tempdir().unwrap();
-        let mut config =
-            Config { source_dirs: vec![r.path().to_path_buf(), PathBuf::from("/other")], ..Config::default() };
-        let dir = place_in(&mut config, r.path(), "20261222-000000-aaaaaa", root.path()).unwrap();
-        let w = config.worktree.clone().unwrap();
-        assert_eq!(dir, w.checkout);
-        assert_eq!(config.workdir.as_deref(), Some(dir.as_path()));
-        assert_eq!(config.source_dirs, vec![w.checkout.clone(), PathBuf::from("/other")]);
+        let id = "20261222-000000-aaaaaa";
+        let (w, dir) = worktree::make_on(r.path(), root.path(), id, "fix/one", None).unwrap().unwrap();
+        let config = Config {
+            source_dirs: vec![w.checkout.clone(), PathBuf::from("/other")],
+            workdir: Some(dir.clone()),
+            worktree: Some(w.clone()),
+            ..Config::default()
+        };
+        assert_eq!(folders(&config), vec![w.checkout.clone(), PathBuf::from("/other"), w.repo.clone()]);
 
-        let s = Session::create_as(sessions.path(), "20261222-000000-aaaaaa", &dir, &config, true).unwrap();
+        let s = Session::create_as(sessions.path(), id, &dir, &config, true).unwrap();
         let fork = s.fork_at(sessions.path(), 0).unwrap();
         fork_in(&fork, root.path()).unwrap();
         let theirs: Config = serde_json::from_slice(&std::fs::read(fork.config_path()).unwrap()).unwrap();
         let fw = theirs.worktree.unwrap();
         assert_ne!(fw.checkout, w.checkout);
-        assert_eq!(fw.from.as_deref(), Some(w.branch.as_str()));
+        assert_eq!(fw.from.as_deref(), Some("fix/one"));
         assert_eq!(fork.load_meta().unwrap().cwd, fw.checkout);
         assert_eq!(theirs.source_dirs, vec![fw.checkout.clone(), PathBuf::from("/other")]);
-
-        // The first session made its worktree; the fork made its own.
-        assert_eq!(of(&s).map(|w| w.branch), Some(w.branch.clone()));
+        // Each owns its own.
+        assert_eq!(of(&s).map(|w| w.branch), Some("fix/one".to_string()));
         assert_eq!(of(&fork).map(|w| w.branch), Some(fw.branch.clone()));
 
         discard(&config);
         assert!(!w.checkout.exists());
-        // Brought back when the session opens again.
         restore(&config).unwrap();
         assert!(w.checkout.is_dir());
-    }
-
-    #[test]
-    fn a_folder_outside_git_stays_as_it_is() {
-        let plain = tempfile::tempdir().unwrap();
-        let root = tempfile::tempdir().unwrap();
-        let mut config = Config::default();
-        assert_eq!(place_in(&mut config, plain.path(), "s1", root.path()).unwrap(), plain.path());
-        assert!(config.worktree.is_none() && config.workdir.is_none());
     }
 }

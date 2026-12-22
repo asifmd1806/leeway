@@ -1,14 +1,14 @@
-//! Worktrees: a checkout of its own for each chat, bot chat, bot request and scheduled run.
+//! Worktrees: a checkout of its own for a session that asks for one.
 //!
-//! Many chats can run at once in one project. When the project's folder is in a git repository, each new one gets a
-//! git worktree (`git worktree add`): a second checkout of the same repository, on a branch of its own, sharing its
-//! history, objects and remotes. Its files, index and checked-out branch are its own, so two chats never write over
-//! each other, and each one's changes show apart. A folder that isn't in a git repository (or a repository with no
-//! commit yet) is used in place.
+//! Many chats can run at once in one project. A session works in the project's folder until it makes a git worktree
+//! (`git worktree add`) with the Dev workbench's `git_create_worktree`: a second checkout of the same repository, on
+//! a branch of its own, sharing its history, objects and remotes. The session then works there for the rest of the
+//! chat ([`ask_move`], which the agent takes in before its next model call), so two chats never write over each
+//! other, and each one's changes show apart.
 //!
-//! A worktree is kept in `<worktrees folder>/<repository name>/<session id>` (the folder is a setting, `~/.leeway/
-//! worktrees` by default), on the branch `leeway/<session id>`, made from the commit the project's checkout is on. A
-//! project folder below the repository's top works in the same folder below the worktree's.
+//! A worktree is kept in `<worktrees folder>/<repository name>/<branch>` (the folder is a setting, `~/.leeway/
+//! worktrees` by default; each SSH host has its own). A project folder below the repository's top works in the same
+//! folder below the worktree's.
 
 use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
@@ -34,6 +34,9 @@ pub struct Worktree {
     /// The branch the repository's checkout was on when it was made, if any.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub from: Option<String>,
+    /// The session that made it (its threads work in it too, but don't own it).
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub owner: String,
 }
 
 impl Worktree {
@@ -83,10 +86,23 @@ fn git(dir: &Path, args: &[&str]) -> anyhow::Result<String> {
     Ok(String::from_utf8_lossy(&out.stdout).trim().to_string())
 }
 
-/// Make session `id` a worktree of the repository `dir` is in, under `root`, from `from` (a branch or commit; None:
-/// the commit the checkout is on). Returns it with the folder the session works in (`dir`'s place in it), or None
-/// when `dir` isn't in a git repository or the repository has no commit yet.
+/// Make session `id` a worktree of the repository `dir` is in, under `root`, on the branch `leeway/<id>` from `from`
+/// (a branch or commit; None: the commit the checkout is on). See [`make_on`].
 pub fn make(dir: &Path, root: &Path, id: &str, from: Option<&str>) -> anyhow::Result<Option<(Worktree, PathBuf)>> {
+    make_on(dir, root, id, &format!("{BRANCH_PREFIX}{id}"), from)
+}
+
+/// Make session `owner` a worktree of the repository `dir` is in, on the new branch `branch`, in
+/// `root/<repository>/<branch, with - for />`, from `from` (a branch or commit; None: the commit the checkout is on).
+/// Returns it with the folder the session works in (`dir`'s place in it), or None when `dir` isn't in a git
+/// repository or the repository has no commit yet.
+pub fn make_on(
+    dir: &Path,
+    root: &Path,
+    owner: &str,
+    branch: &str,
+    from: Option<&str>,
+) -> anyhow::Result<Option<(Worktree, PathBuf)>> {
     let Ok(top) = git(dir, &["rev-parse", "--show-toplevel"]) else {
         return Ok(None);
     };
@@ -108,12 +124,12 @@ pub fn make(dir: &Path, root: &Path, id: &str, from: Option<&str>) -> anyhow::Re
     };
     let top = PathBuf::from(top);
     let name = repo.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_else(|| "repository".into());
-    let checkout = root.join(name).join(id);
+    let checkout = root.join(name).join(branch.replace('/', "-"));
     if checkout.exists() {
         anyhow::bail!("{} is already there", checkout.display());
     }
     std::fs::create_dir_all(checkout.parent().unwrap_or(root))?;
-    let branch = format!("{BRANCH_PREFIX}{id}");
+    let branch = branch.to_string();
     let place = checkout.display().to_string();
     git(&top, &["worktree", "add", "--quiet", "-b", &branch, &place, &base])?;
     let real = dir.canonicalize().unwrap_or_else(|_| dir.to_path_buf());
@@ -121,7 +137,35 @@ pub fn make(dir: &Path, root: &Path, id: &str, from: Option<&str>) -> anyhow::Re
         Ok(rel) if !rel.as_os_str().is_empty() => checkout.join(rel),
         _ => checkout.clone(),
     };
-    Ok(Some((Worktree { repo, checkout, branch, base, from: branch_from }, workdir)))
+    Ok(Some((Worktree { repo, checkout, branch, base, from: branch_from, owner: owner.to_string() }, workdir)))
+}
+
+/// What a session's `git_create_worktree` left for its agent: the worktree it made and the folder to work in there.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Move {
+    pub worktree: Worktree,
+    pub workdir: PathBuf,
+}
+
+fn move_path(session_dir: &Path) -> PathBuf {
+    session_dir.join(".state").join("worktree-move.json")
+}
+
+/// Have the session in `session_dir` move into worktree `w`, working in `workdir` there, before its next model call
+/// (see [`take_move`]).
+pub fn ask_move(session_dir: &Path, w: &Worktree, workdir: &Path) -> anyhow::Result<()> {
+    let m = Move { worktree: w.clone(), workdir: workdir.to_path_buf() };
+    std::fs::create_dir_all(session_dir.join(".state"))?;
+    std::fs::write(move_path(session_dir), serde_json::to_string_pretty(&m)?)?;
+    Ok(())
+}
+
+/// The move [`ask_move`] asked for, if any, taken away so it happens once.
+pub fn take_move(session_dir: &Path) -> Option<Move> {
+    let path = move_path(session_dir);
+    let m = serde_json::from_slice(&std::fs::read(&path).ok()?).ok();
+    let _ = std::fs::remove_file(&path);
+    m
 }
 
 /// What would be lost with a worktree: files changed in it and not committed, and commits on its branch that the
@@ -141,7 +185,7 @@ impl Unsaved {
 impl Worktree {
     /// The session `id` made this worktree (rather than sharing its session's, as a thread does).
     pub fn made_by(&self, id: &str) -> bool {
-        self.branch == format!("{BRANCH_PREFIX}{id}")
+        self.owner == id || (self.owner.is_empty() && self.branch == format!("{BRANCH_PREFIX}{id}"))
     }
 
     /// What would be lost if it were taken away now. A worktree that is gone has no changes; a branch that is gone
@@ -217,7 +261,8 @@ mod tests {
         assert_eq!(w.branch, "leeway/s1");
         assert_eq!(w.from.as_deref(), Some("main"));
         assert_eq!(w.repo, r.path().canonicalize().unwrap());
-        assert!(w.checkout.starts_with(root.path()) && w.checkout.ends_with("s1"));
+        assert!(w.checkout.starts_with(root.path()) && w.checkout.ends_with("leeway-s1"));
+        assert_eq!(w.owner, "s1");
         assert_eq!(dir, w.checkout.join("app"));
         assert_eq!(std::fs::read_to_string(dir.join("a.txt")).unwrap(), "a");
         assert_eq!(w.map(&r.path().join("app")), w.checkout.join("app"));
@@ -261,6 +306,20 @@ mod tests {
         assert!(dir.join("b.txt").is_file());
         discard(&w).unwrap();
         discard(&w).unwrap();
+    }
+
+    #[test]
+    fn a_named_worktree_and_the_move_it_asks_for() {
+        let r = repo();
+        let root = tempfile::tempdir().unwrap();
+        let (w, dir) = make_on(&r.path().join("app"), root.path(), "s9", "fix/login", Some("main")).unwrap().unwrap();
+        assert_eq!(w.branch, "fix/login");
+        assert!(w.checkout.ends_with("fix-login") && w.made_by("s9") && !w.made_by("s1"));
+        let session = tempfile::tempdir().unwrap();
+        assert!(take_move(session.path()).is_none());
+        ask_move(session.path(), &w, &dir).unwrap();
+        assert_eq!(take_move(session.path()), Some(Move { worktree: w, workdir: dir }));
+        assert!(take_move(session.path()).is_none());
     }
 
     #[test]

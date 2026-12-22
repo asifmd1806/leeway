@@ -24,8 +24,8 @@ Leeway ships these workbenches:
 - **Dev**: what changed in the repository (the uncommitted changes, all the changes against the base branch, or two
   sides compared), and a `run_tests` tool for the agent. View: Changes. See [The side panel](#the-side-panel) and
   [Reviewing changes](#reviewing-changes). The agent changes git only with its git tools: `git_commit` (stages the
-  files itself; `files` picks which, `push` pushes after), `git_create_branch`, `git_create_worktree` (a new branch in
-  `~/.leeway/worktrees/<repository>/<branch>`) and `git_push` (never forces). Bash commands that change a repository
+  files itself; `files` picks which, `push` pushes after), `git_create_branch`, `git_create_worktree` (a new branch in a
+  worktree of the session's own, which the session moves into: see [Worktrees](sessions.md#worktrees)) and `git_push` (never forces). Bash commands that change a repository
   are turned away; reading git in bash is fine.
 - **Research**: finding, reading and writing papers, with the [alphaXiv](https://www.alphaxiv.org) MCP server.
   Views: Library, Experiments and Papers (the LaTeX papers in the project folder). See

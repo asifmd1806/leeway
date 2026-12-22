@@ -1003,6 +1003,7 @@ export type BackendEvent =
       | { kind: "meter"; line: string }
       | { kind: "spend"; spend: SpendReport }
       | { kind: "session"; id: string; title?: string; branch?: string | null }
+      | { kind: "worktree"; workdir: string; branch: string }
       | { kind: "title"; id: string; title: string }
       | { kind: "history"; entries: HistoryEntry[] }
       | { kind: "activity"; activity: Activity }

@@ -171,6 +171,13 @@ pub enum Event {
     HookStatus {
         text: Option<String>,
     },
+    /// The session moved into a git worktree of its own (see [`crate::worktree`]) and works in `workdir` from now on.
+    Worktree {
+        workdir: PathBuf,
+        branch: String,
+        /// Its other folders: its source folders, then the repository's own checkout.
+        folders: Vec<PathBuf>,
+    },
 }
 
 /// How many times in a row `Stop` hooks may keep the agent going before it stops anyway. A tool call starts the
@@ -613,6 +620,30 @@ impl Agent {
             std::fs::copy(self.session.transcript_path(), self.session.last_good_path())?;
         }
         Ok(())
+    }
+
+    /// Move into the worktree a tool made for this session (see [`crate::worktree::ask_move`]): its working folder,
+    /// its source folders in the repository and the config it is resumed with are there from now on.
+    fn take_move(&mut self) {
+        let Some(m) = crate::worktree::take_move(&self.session.dir) else { return };
+        let w = m.worktree;
+        self.meta.worktree_of = Some(self.workdir.canonicalize().unwrap_or_else(|_| self.workdir.clone()));
+        self.config.source_dirs = self.config.source_dirs.iter().map(|d| w.map(d)).collect();
+        self.config.workdir = Some(m.workdir.clone());
+        self.config.worktree = Some(w.clone());
+        self.workdir = m.workdir.clone();
+        self.meta.cwd = m.workdir.clone();
+        if let Ok(text) = serde_json::to_string_pretty(&self.config) {
+            let _ = std::fs::write(self.session.config_path(), text);
+        }
+        install_subagent(&mut self.registry, &self.config, &self.workdir);
+        self.save_meta();
+        self.session.journal("worktree", json!({"workdir": m.workdir, "branch": w.branch}));
+        let mut folders = self.config.source_dirs.clone();
+        if !folders.contains(&w.repo) {
+            folders.push(w.repo.clone());
+        }
+        self.observe(Event::Worktree { workdir: m.workdir, branch: w.branch, folders });
     }
 
     fn save_meta(&mut self) {
@@ -1276,6 +1307,7 @@ impl Agent {
         self.docs_before = None;
         self.stop_continuations = 0;
         loop {
+            self.take_move();
             if let Some(why) = self.hook_stop.take() {
                 self.save_transcript(true)?;
                 self.save_meta();

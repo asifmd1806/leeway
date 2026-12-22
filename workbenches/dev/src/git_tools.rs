@@ -2,6 +2,7 @@
 //! turns away bash commands that change a repository, so every change goes through Leeway, which knows the session
 //! and the worktree behind it. They use the same code as the Changes view.
 
+use leeway_core::git::commit_hooks::CommitCall;
 use leeway_core::git::{Local, Repo};
 use leeway_core::hooks::{Hook, ToolEvent};
 use leeway_core::tool::{Tool, ToolContext, ToolSpec};
@@ -64,6 +65,10 @@ impl Tool for Commit {
                 "additionalProperties": false
             }),
         }
+    }
+
+    fn commits(&self, args: &Value) -> Option<CommitCall> {
+        Some(CommitCall { dir: None, message: text(args, "message"), amend: false, push: flag(args, "push") })
     }
 
     fn call(&self, args: &Value, ctx: &ToolContext<'_>) -> Result<String, String> {

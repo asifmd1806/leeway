@@ -37,6 +37,8 @@ interface Committed {
   pushed: boolean | null;
   push_error?: string;
   record?: UndoRecord | null;
+  // What the commit hooks said to the person.
+  hook_messages?: string[];
 }
 
 // What a change that moved a branch or HEAD did, enough for the backend to take it back or do it again.
@@ -193,8 +195,9 @@ export async function commit(push: boolean) {
   await startReview(useReview.getState().folder || undefined);
   await refreshStatus();
   const what = done.amend ? `Amended ${done.short}` : `Committed ${done.short}`;
-  if (done.pushed === false) toast(`${what}, but the push failed: ${done.push_error || "unknown error"}`, 8000);
-  else toast(done.pushed ? `${what} and pushed` : what);
+  const said = done.hook_messages?.length ? `\n${done.hook_messages.join("\n")}` : "";
+  if (done.pushed === false) toast(`${what}, but the push failed: ${done.push_error || "unknown error"}${said}`, 8000);
+  else toast(`${done.pushed ? `${what} and pushed` : what}${said}`, said ? 8000 : undefined);
 }
 
 export async function push() {
@@ -417,4 +420,37 @@ export async function unstash(s: Stash, keep: boolean) {
 export async function dropStash(s: Stash) {
   const ok = await ask("Drop this stash?", `${s.message}. Its changes are thrown away. This can't be undone.`, "Drop");
   if (ok) await run("Dropping…", "drop_stash", { index: s.index }, "status");
+}
+
+// ---- AI help -----------------------------------------------------------------------------------------------------
+
+// Write the commit message from the staged changes, into the commit box.
+export async function aiMessage() {
+  if (get().busy) return;
+  set({ busy: "Writing the message…" });
+  try {
+    const message = await call<string>("ai_message");
+    set({ message });
+  } catch (e) {
+    toast(err(e), 6000);
+  } finally {
+    set({ busy: null });
+  }
+}
+
+// Stage only the unstaged changes that match a description. Resolves to whether it ran.
+export async function aiStage(description: string) {
+  if (get().busy) return false;
+  set({ busy: "Picking the changes…" });
+  let done: { staged: number; of: number } | null = null;
+  try {
+    done = await call<{ staged: number; of: number }>("ai_stage", { message: description });
+  } catch (e) {
+    toast(err(e), 6000);
+  } finally {
+    set({ busy: null });
+  }
+  await refreshStatus();
+  if (done) toast(done.staged ? `Staged ${done.staged} of ${done.of} changes` : "No change matched");
+  return !!done;
 }

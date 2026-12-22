@@ -294,7 +294,7 @@ pub fn default_home(name: &str) -> PathBuf {
 }
 
 /// `~` and `~/...` as the person's home folder; any other path as it is.
-fn expand_home(path: &str) -> PathBuf {
+pub(crate) fn expand_home(path: &str) -> PathBuf {
     let base = || std::env::var_os("HOME").map(PathBuf::from).unwrap_or_else(leeway_host::home_dir);
     match path.strip_prefix('~') {
         Some("") => base(),

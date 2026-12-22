@@ -90,8 +90,8 @@ and all its threads.
 
 ## Folders
 
-Threads work in the parent's folder. The parent is told not to give two threads the same files. (A worktree per thread
-may come later.)
+Threads work in the parent's folder: its own git worktree, when it has one (see [Worktrees](sessions.md#worktrees)).
+The parent is told not to give two threads the same files.
 
 ## Opening another session
 

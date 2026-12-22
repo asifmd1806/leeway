@@ -222,6 +222,8 @@ Settings > Session has the choices about sessions:
   before its context would pass it, bots, threads, scheduled runs and sessions on SSH hosts included, and the session
   bar and the activity drawer count free space against it. It is kept with the spend limit in
   `~/.leeway/spend/limits.json`. See [Context cap](configuration.md#context-cap).
+- **Worktrees folder:** where each session's own git worktree is made (see [Worktrees](sessions.md#worktrees)).
+  Empty is `~/.leeway/worktrees`. Each SSH host has its own, in Settings > SSH hosts.
 - **Archive inactive sessions:** Never (the default), or after 7, 30 or 90 days without activity. Sessions are
   checked when the app starts and when you save Settings. The open session is never archived, and archived sessions
   are kept: tick Show archived chats in the sidebar's ⋯ menu, or pick Archived on a project's page, to see them and
@@ -361,6 +363,11 @@ background, with the permissions it had: the model is told that Leeway stopped, 
 counts as failed. Scheduled sessions run again on their times.
 
 ## Updating the app
+
+**Settings** shows Leeway's version at the foot of its list of sections. In an app installed from a release, **Check
+for updates** under it looks for a newer release; **Install** downloads it, checks its signature, installs it and opens
+Leeway again. On Linux this works for the AppImage and the `.deb` (which asks for your password to install). An app
+built from source doesn't offer updates.
 
 When you update or rebuild the app, the next one you open starts a daemon of its own build, and the old daemon hands
 its chats over to it. Each turn running in the old daemon finishes the step it is on (a command that runs, say), stops

@@ -110,9 +110,23 @@ pub struct Relay {
     pub serial: u64,
     /// The host daemon's id, from the hello ([`crate::hostd`]); none where the relay runs the backend itself.
     pub daemon: Option<String>,
+    /// The SSH host it runs on, as Settings > SSH hosts names it; None: a daemon on this computer.
+    host: Option<String>,
 }
 
 static SERIALS: AtomicU64 = AtomicU64::new(1);
+
+/// `use_settings` arguments with host `entry`'s worktrees folder in place of this computer's (none: the host's
+/// default).
+fn with_worktrees(mut args: Value, entry: Option<hosts::HostEntry>) -> Value {
+    if let Some(session) = args.pointer_mut("/settings/session").and_then(Value::as_object_mut) {
+        match entry.and_then(|e| e.worktrees) {
+            Some(w) => session.insert("worktrees".into(), Value::String(w)),
+            None => session.remove("worktrees"),
+        };
+    }
+    args
+}
 
 /// What a host calls window `view` of this program: the view, after this program's own name (see
 /// [`crate::pool::instance`]), so that it is this program's alone and the same after a reconnect.
@@ -303,7 +317,14 @@ impl Relay {
             daemon: hello.get("daemon_id").and_then(Value::as_str).map(str::to_string),
             hello,
             serial: SERIALS.fetch_add(1, Ordering::Relaxed),
+            host: None,
         }
+    }
+
+    /// The relay runs on SSH host `target`: the settings it is handed carry that host's own worktrees folder.
+    pub fn on_host(mut self, target: &str) -> Relay {
+        self.host = Some(hosts::host_part(target).to_string());
+        self
     }
 
     /// Which backend on the host this connection reaches: its daemon, which outlives connections, or else this relay.
@@ -321,6 +342,13 @@ impl Relay {
         if !self.is_alive() {
             return Err("the connection to the host closed".into());
         }
+        // Settings go to each host with its own worktrees folder (Settings > SSH hosts), not this computer's.
+        let args = match (&self.host, cmd) {
+            (Some(h), "use_settings") => {
+                with_worktrees(args, hosts::HostsFile::load().ok().and_then(|f| f.get(h).cloned()))
+            }
+            _ => args,
+        };
         let id = self.next.fetch_add(1, Ordering::SeqCst);
         let (tx, rx) = mpsc::channel();
         self.pending.lock().map_err(|e| e.to_string())?.insert(id, tx);
@@ -604,7 +632,9 @@ impl Hosts {
                 hook(&k, ev);
             }
         };
-        let relay = Arc::new(Relay::spawn_with(cmd, on_event, HELLO_TIMEOUT, slot.seen.clone()).map_err(|(_, e)| e)?);
+        let relay = Arc::new(
+            Relay::spawn_with(cmd, on_event, HELLO_TIMEOUT, slot.seen.clone()).map_err(|(_, e)| e)?.on_host(target),
+        );
         attach(&self.inner, &slot, &relay);
         if let Ok(mut r) = slot.relay.lock() {
             *r = Some(relay);
@@ -898,7 +928,7 @@ fn attempt(inner: &Arc<Inner>, slot: &Arc<Slot>) -> Outcome {
         }
     };
     let relay = match Relay::spawn_with(cmd, on_event, HELLO_TIMEOUT, slot.seen.clone()) {
-        Ok(r) => Arc::new(r),
+        Ok(r) => Arc::new(r.on_host(&target)),
         Err((Some(255), e)) => return refused(inner, slot, classify(&e)),
         Err((_, e)) => {
             // The relay itself didn't start (a failed download, or the program failed): try again later.
@@ -1063,6 +1093,18 @@ done"#;
         let mut c = Command::new("sh");
         c.arg("-c").arg(script);
         c
+    }
+
+    #[test]
+    fn a_host_is_handed_its_own_worktrees_folder() {
+        let args = json!({"settings": {"session": {"titles": true, "worktrees": "/mine"}}});
+        let entry = |w: Option<&str>| {
+            Some(hosts::HostEntry { name: "gpu".into(), worktrees: w.map(Into::into), ..Default::default() })
+        };
+        let theirs = with_worktrees(args.clone(), entry(Some("/srv/wt")));
+        assert_eq!(theirs["settings"]["session"], json!({"titles": true, "worktrees": "/srv/wt"}));
+        let none = with_worktrees(args, entry(None));
+        assert_eq!(none["settings"]["session"], json!({"titles": true}));
     }
 
     #[test]

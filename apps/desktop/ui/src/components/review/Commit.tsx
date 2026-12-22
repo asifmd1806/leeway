@@ -1,14 +1,16 @@
 // The parts of the Changes view that change the repository, shown with the uncommitted changes: a box before each file
 // (and folder) that stages or unstages it, a right-click menu on a file, and the commit box under the file list.
 
-import { Check, ChevronDown, Minus } from "lucide-react";
+import { Check, ChevronDown, Minus, Sparkles } from "lucide-react";
 import { ContextMenu } from "radix-ui";
-import type { ReactNode } from "react";
+import { useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { Button } from "@/components/ui/button";
 import { Menu, MenuCheck, MenuContent, MenuItem, MenuSep, MenuSub, MenuTrigger } from "@/components/ui/menu";
 import { Tip } from "@/components/ui/tip";
 import { cn } from "@/lib/cn";
 import {
+  aiMessage,
+  aiStage,
   commit,
   discard,
   push,
@@ -23,6 +25,7 @@ import {
   useGit,
   type Staged,
 } from "@/store/git";
+import { Dialog } from "@/components/ui/dialog";
 import { BranchRow } from "./Branches";
 
 // The box before a file or folder: ticked when all of it is staged, a dash when some is.
@@ -129,23 +132,47 @@ export function CommitBox({ staged }: { staged: number }) {
   const branch = g.status?.branch;
   const canCommit = !g.busy && (g.amend || (staged > 0 && !!g.message.trim()));
   const go = (pushToo: boolean) => canCommit && void commit(pushToo);
+  const [picking, setPicking] = useState(false);
+  // The box grows with the message, so a written one shows whole, up to its cap.
+  const box = useRef<HTMLTextAreaElement>(null);
+  useLayoutEffect(() => {
+    const el = box.current;
+    if (!el) return;
+    el.style.height = "auto";
+    el.style.height = `${el.scrollHeight + 2}px`;
+  }, [g.message]);
   return (
     <div className="flex shrink-0 flex-col gap-1.5 border-t border-border p-2">
       <BranchRow />
-      <textarea
-        value={g.message}
-        onChange={(e) => setMessage(e.target.value)}
-        onKeyDown={(e) => {
-          if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) {
-            e.preventDefault();
-            go(false);
-          }
-        }}
-        rows={g.message.includes("\n") ? 4 : 2}
-        placeholder={g.amend ? "Message (empty keeps the last one)" : "Commit message"}
-        aria-label="Commit message"
-        className="min-h-0 w-full resize-none rounded-sm border border-border-strong bg-bg px-2 py-1.5 text-[12.5px] leading-snug outline-none placeholder:text-text-3 focus:border-invert"
-      />
+      <div className="relative">
+        <textarea
+          ref={box}
+          value={g.message}
+          onChange={(e) => setMessage(e.target.value)}
+          onKeyDown={(e) => {
+            if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) {
+              e.preventDefault();
+              go(false);
+            }
+          }}
+          rows={2}
+          placeholder={g.amend ? "Message (empty keeps the last one)" : "Commit message"}
+          aria-label="Commit message"
+          className="max-h-60 min-h-0 w-full resize-none overflow-y-auto rounded-sm border border-border-strong bg-bg py-1.5 pl-2 pr-7 text-[12.5px] leading-snug outline-none placeholder:text-text-3 focus:border-invert"
+        />
+        <Tip label="Write the message with AI">
+          <Button
+            variant="ghost"
+            size="act"
+            aria-label="Write the message with AI"
+            disabled={!!g.busy || !staged}
+            onClick={() => void aiMessage()}
+            className="absolute right-1 top-1"
+          >
+            <Sparkles />
+          </Button>
+        </Tip>
+      </div>
       <div className="flex items-center">
         <Button
           variant="primary"
@@ -184,6 +211,9 @@ export function CommitBox({ staged }: { staged: number }) {
             <MenuItem disabled={!branch} onSelect={() => void push()}>
               Push{g.status?.ahead ? ` ${g.status.ahead} commit${g.status.ahead === 1 ? "" : "s"}` : ""}
             </MenuItem>
+            <MenuItem disabled={!g.status?.files.length} onSelect={() => setPicking(true)}>
+              Stage with AI…
+            </MenuItem>
             <MenuSep />
             <MenuItem disabled={!g.status?.files.length} onSelect={() => void stashChanges()}>
               Stash all changes
@@ -209,6 +239,47 @@ export function CommitBox({ staged }: { staged: number }) {
           </MenuContent>
         </Menu>
       </div>
+      <StageWithAI open={picking} onClose={() => setPicking(false)} />
     </div>
+  );
+}
+
+// Describe the changes to stage; the model picks the hunks and new files that match, and only those are staged.
+function StageWithAI({ open, onClose }: { open: boolean; onClose: () => void }) {
+  const [text, setText] = useState("");
+  const busy = useGit((s) => s.busy);
+  const go = async () => {
+    if (!text.trim() || busy) return;
+    if (await aiStage(text.trim())) {
+      setText("");
+      onClose();
+    }
+  };
+  return (
+    <Dialog
+      open={open}
+      onClose={onClose}
+      title="Stage with AI"
+      className="w-[min(440px,calc(100vw-32px))]"
+      footer={
+        <>
+          <Button onClick={onClose}>Cancel</Button>
+          <Button variant="primary" disabled={!text.trim() || !!busy} onClick={() => void go()}>
+            {busy || "Stage"}
+          </Button>
+        </>
+      }
+    >
+      <textarea
+        autoFocus
+        value={text}
+        onChange={(e) => setText(e.target.value)}
+        onKeyDown={(e) => e.key === "Enter" && (e.metaKey || e.ctrlKey) && void go()}
+        rows={3}
+        placeholder="Which changes, such as the parser fix but not the logging"
+        aria-label="Which changes to stage"
+        className="w-full resize-none rounded-sm border border-border-strong bg-bg px-2.5 py-1.5 text-[13px] outline-none focus:border-invert"
+      />
+    </Dialog>
   );
 }

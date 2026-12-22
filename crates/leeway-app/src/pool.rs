@@ -57,9 +57,10 @@ pub(crate) struct Open {
     pub id: u64,
     pub tx: Sender<Cmd>,
     pub shared: Arc<Shared>,
-    pub workdir: PathBuf,
-    /// The session's source folders, which the review panel may also read.
-    pub sources: Vec<PathBuf>,
+    /// The folder the session was opened in; [`Open::workdir`] is where it works.
+    pub dir: PathBuf,
+    /// The source folders it was opened with; [`Open::sources`] are the ones it works with.
+    pub dirs: Vec<PathBuf>,
     pub workbenches: Vec<String>,
     /// The session's project, by id.
     pub project: Option<String>,
@@ -68,6 +69,28 @@ pub(crate) struct Open {
 }
 
 impl Open {
+    /// The session's working folder: its worktree once its first message made one, else where it was opened.
+    pub fn workdir(&self) -> PathBuf {
+        match self.shared.moved.lock().unwrap_or_else(|e| e.into_inner()).as_ref() {
+            Some((dir, _)) => dir.clone(),
+            None => self.dir.clone(),
+        }
+    }
+
+    /// The session works in a git worktree of its own.
+    pub fn in_worktree(&self) -> bool {
+        self.config.worktree.is_some() || self.shared.moved.lock().unwrap_or_else(|e| e.into_inner()).is_some()
+    }
+
+    /// The session's source folders, and its repository's own checkout when it works in a worktree, which the
+    /// panels may also read.
+    pub fn sources(&self) -> Vec<PathBuf> {
+        match self.shared.moved.lock().unwrap_or_else(|e| e.into_inner()).as_ref() {
+            Some((_, dirs)) => dirs.clone(),
+            None => self.dirs.clone(),
+        }
+    }
+
     pub fn session_id(&self) -> Option<String> {
         self.shared.session_id.lock().unwrap_or_else(|e| e.into_inner()).clone()
     }
@@ -164,6 +187,7 @@ impl Pool {
             ended: AtomicBool::new(false),
             activity: Mutex::new(None),
             session_id: Mutex::new(None),
+            moved: Mutex::new(None),
             asking: Mutex::new(None),
             steer: Mutex::new(None),
             after: Mutex::new(None),
@@ -529,8 +553,8 @@ impl Pool {
         *shared.session_id.lock().unwrap_or_else(|e| e.into_inner()) = Some(agent.meta.session_id.clone());
         let o = Open {
             id,
-            workdir: agent.workdir().to_path_buf(),
-            sources: agent.config.source_dirs.clone(),
+            dir: agent.workdir().to_path_buf(),
+            dirs: crate::worktrees::folders(&agent.config),
             workbenches: crate::workbenches::catalog().active(&agent.config),
             project: agent.meta.project.clone(),
             config: Box::new(agent.config.clone()),

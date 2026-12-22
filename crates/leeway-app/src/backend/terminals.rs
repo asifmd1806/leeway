@@ -13,7 +13,7 @@ impl Backend {
             return Ok((p.workdir.place(), p.name.clone(), Some(p.id.clone())));
         }
         if let Some(open) = self.pool.open().as_ref() {
-            let place = HostPlace::local(&open.workdir);
+            let place = HostPlace::local(open.workdir());
             let title = place.name();
             return Ok((place, title, None));
         }

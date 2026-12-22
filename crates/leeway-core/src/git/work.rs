@@ -157,21 +157,16 @@ impl Repo<'_> {
     /// Commit what is staged. `amend` replaces the last commit (an empty message keeps its message); `push` pushes
     /// the branch afterwards. A failed push leaves the commit made and says why.
     pub fn commit(&self, message: &str, amend: bool, push: bool) -> anyhow::Result<Committed> {
+        self.can_commit(message, amend)?;
         let message = message.trim();
         let mut args = vec!["commit", "-q"];
         if amend {
             args.push("--amend");
         }
         if message.is_empty() {
-            if !amend {
-                anyhow::bail!("write a commit message first");
-            }
             args.push("--no-edit");
         } else {
             args.extend(["-m", message]);
-        }
-        if !amend && !self.has_staged()? {
-            anyhow::bail!("nothing is staged to commit");
         }
         self.git(&args)?;
         let commit = self.git(&["rev-parse", "HEAD"])?.trim().to_string();
@@ -185,6 +180,21 @@ impl Repo<'_> {
             (None, None)
         };
         Ok(Committed { commit, short, amend, pushed, push_error })
+    }
+
+    /// Why [`Repo::commit`] would refuse to commit, before it runs anything: no message for a new commit, or nothing
+    /// staged.
+    pub fn can_commit(&self, message: &str, amend: bool) -> anyhow::Result<()> {
+        if amend {
+            return Ok(());
+        }
+        if message.trim().is_empty() {
+            anyhow::bail!("write a commit message first");
+        }
+        if !self.has_staged()? {
+            anyhow::bail!("nothing is staged to commit");
+        }
+        Ok(())
     }
 
     fn has_staged(&self) -> anyhow::Result<bool> {

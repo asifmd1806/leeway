@@ -136,7 +136,7 @@ impl Backend {
                 return Err(format!("this session does not use the {name} workbench"));
             }
             let id = open.shared.session_id.lock().map_err(err)?.clone();
-            (open.workdir.clone(), id.map(|id| Session::root().join(id)))
+            (open.workdir(), id.map(|id| Session::root().join(id)))
         };
         let w = catalog()
             .find(name)

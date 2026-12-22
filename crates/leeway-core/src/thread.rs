@@ -148,7 +148,7 @@ impl State {
             "new" => State::Starting,
             // A turn that is marked running but holds no lock was cut off when its program stopped.
             "idle" | "done" => State::Done,
-            "interrupted" | "running" | "stopped_max_turns" | "stopped_max_cost" => State::Stopped,
+            "interrupted" | "running" | "stopped_max_turns" | "stopped_max_cost" | "stopped_by_hook" => State::Stopped,
             _ => State::Failed,
         }
     }
@@ -389,6 +389,53 @@ pub struct Info {
     /// The person marked it complete, and it hasn't run since.
     #[serde(default)]
     pub complete: bool,
+}
+
+// How a task (a thread) began, as its hooks are told (`source`), kept in the thread's own session when it is made.
+/// The person added it.
+pub const SOURCE_PERSON: &str = "person";
+/// The session that started it asked for it.
+pub const SOURCE_CHAT: &str = "chat";
+/// A run of a bot's routine.
+pub const SOURCE_ROUTINE: &str = "routine";
+/// Another bot asked for it.
+pub const SOURCE_BOT: &str = "bot";
+
+fn source_path(s: &Session) -> PathBuf {
+    s.state_dir().join("task_source")
+}
+
+/// How the task `s` began (one of the `SOURCE_` names). A thread made before this was kept goes by its meta.
+pub fn task_source(s: &Session, m: &Meta) -> String {
+    match std::fs::read_to_string(source_path(s)) {
+        Ok(t) if !t.trim().is_empty() => t.trim().to_string(),
+        _ if m.asked_by.is_some() => SOURCE_BOT.into(),
+        _ if m.schedule.is_some() => SOURCE_ROUTINE.into(),
+        _ => SOURCE_CHAT.into(),
+    }
+}
+
+/// What the task hooks (`TaskCreated`, `TaskReadyForReview`, `TaskCompleted`) are told about the task `s`, and what
+/// their matcher is tried on (its `source`): its id, title and first message, how it began, its project (the bot, for
+/// a bot's task) and the session that started it.
+pub fn hook_fields(s: &Session, m: &Meta) -> (String, Value) {
+    let source = task_source(s, m);
+    let description = std::fs::read_to_string(s.task_path()).ok().filter(|t| !t.trim().is_empty());
+    let project = m.project.as_deref().and_then(|id| {
+        let store = crate::project::Projects::load(&crate::project::default_path()).ok()?;
+        store.get(id).map(|p| (p.name.clone(), p.is_bot()))
+    });
+    let fields = json!({
+        "task_id": m.session_id,
+        "task_subject": m.title,
+        "task_description": description,
+        "source": source,
+        "project": project.as_ref().map(|(name, _)| name),
+        "bot": project.as_ref().filter(|(_, bot)| *bot).map(|(name, _)| name),
+        "asked_by": m.asked_by.as_ref().map(|a| a.from.clone()),
+        "parent_session_id": m.thread_of,
+    });
+    (source, fields)
 }
 
 /// Where the time the person marked a thread complete is kept, in the thread's own session.
@@ -698,6 +745,13 @@ pub fn adopt(
         std::fs::write(s.prompt_path(), format!("{prompt}{THREAD_NOTE}"))?;
     }
     let meta = s.load_meta()?;
+    let source = match title_by {
+        crate::title::TitleSource::Task => SOURCE_PERSON,
+        crate::title::TitleSource::Model => SOURCE_CHAT,
+        crate::title::TitleSource::Person if meta.asked_by.is_some() => SOURCE_BOT,
+        crate::title::TitleSource::Person if meta.schedule.is_some() => SOURCE_ROUTINE,
+        crate::title::TitleSource::Person => SOURCE_PERSON,
+    };
     let id = meta.session_id.clone();
     s.save_meta(&Meta {
         thread_of: Some(parent.session_id.clone()),
@@ -706,6 +760,8 @@ pub fn adopt(
         title_by,
         ..meta
     })?;
+    std::fs::create_dir_all(s.state_dir())?;
+    std::fs::write(source_path(s), source)?;
     let t = now();
     Links::update(parent_dir, |links| links.threads.push(Link { id, title: title.to_string(), started: t, read: t }))
         .map_err(|e| anyhow::anyhow!("could not record the thread: {e:#}"))?;

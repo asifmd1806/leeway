@@ -132,6 +132,28 @@ one row per hook and event with the runs, total and longest time in milliseconds
 Tool calls left without a result, after an interrupt or a crash, each get an error result when the session is
 resumed, and the model is told to re-run them if it still needs them.
 
+## Worktrees
+
+When a session's folder is in a git repository, the session works in a git worktree of its own: a second checkout of
+the repository, on a branch of its own, sharing its history. Many sessions can then run at once in one project
+without writing over each other, and each one's changes and commits show apart. This holds for chats in the apps, a
+bot's chat, its tasks and the work other bots ask of it, and every scheduled run. A folder that isn't in a git
+repository, or a repository with no commit yet, is used in place.
+
+- The worktree is made with the session's first message, at `WORKTREES/REPOSITORY/SESSION`, on the branch
+  `leeway/SESSION`, from the commit the project's folder is on. WORKTREES is **Settings > Session > Worktrees folder**
+  (`~/.leeway/worktrees` when empty). A session on an SSH host uses that host's own Worktrees folder (Settings >
+  SSH hosts). A project folder below the repository's top works in the same folder below the
+  worktree's, and source folders in the repository move into the worktree too.
+- The model is told the worktree, its branch and the project's own folder, and to commit on its branch and leave the
+  project's folder alone. Changing files outside the worktree asks first, as for any folder outside the session's.
+- Threads work in their session's worktree. A fork gets a worktree of its own, made from its session's branch (its
+  commits; files left uncommitted stay in the first one).
+- Files git ignores, such as dependencies or `.env`, aren't in a new worktree: install or copy them there.
+- To take a session's work into your branch, merge its branch from the project's folder in the Git view.
+- The session's `config.json` keeps the worktree (`worktree`), and `.state/meta.json` the folder it was made from
+  (`worktree_of`), which the session is listed under.
+
 ## Results and evaluation
 
 When a headless run (`leeway -p`) ends, any evaluators registered by plugins score it, and Leeway writes

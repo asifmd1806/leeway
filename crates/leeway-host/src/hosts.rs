@@ -6,7 +6,7 @@
 //! {
 //!   "hosts": [
 //!     {"name": "gpu", "hostname": "10.0.0.5", "user": "me", "port": 2222, "identity_file": "~/.ssh/id_ed25519"},
-//!     {"name": "build", "hostname": "build.example.com", "user": "ci", "auth": "password"}
+//!     {"name": "build", "hostname": "build.example.com", "user": "ci", "auth": "password", "worktrees": "/srv/wt"}
 //!   ],
 //!   "downloads": "https://example.com/leeway/v{version}"
 //! }
@@ -58,6 +58,10 @@ pub struct HostEntry {
     pub proxy_jump: Option<String>,
     #[serde(default, skip_serializing_if = "is_default")]
     pub auth: Auth,
+    /// Where sessions on the host make their git worktrees, as a path there (`~` allowed); None: the host's
+    /// `~/.leeway/worktrees`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub worktrees: Option<String>,
 }
 
 fn is_default(a: &Auth) -> bool {
@@ -328,6 +332,7 @@ pub fn checked(e: &HostEntry) -> Result<HostEntry, String> {
         identity_file: clean("identity file", &e.identity_file)?,
         proxy_jump: plain("jump host", &e.proxy_jump, "@:,[]%")?,
         auth: e.auth,
+        worktrees: clean("worktrees folder", &e.worktrees)?,
     })
 }
 
@@ -376,9 +381,11 @@ mod tests {
             identity_file: Some("~/.ssh/my key".into()),
             proxy_jump: Some("me@jump:22".into()),
             auth: Auth::Key,
+            worktrees: Some(" ~/wt ".into()),
         })
         .unwrap();
         assert_eq!(ok.name, "gpu");
+        assert_eq!(ok.worktrees.as_deref(), Some("~/wt"));
         for bad in [
             HostEntry { name: "".into(), ..Default::default() },
             HostEntry { name: "a b".into(), ..Default::default() },

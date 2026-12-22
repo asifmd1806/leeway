@@ -20,7 +20,9 @@
 //! * [`skill_copy`]: the person's own skills copied to the SSH hosts that run their chats.
 //! * [`notifications`]: what bots tell the person outside their chats: the `notify` tool, priorities and digests.
 //! * [`reveal`]: open one of the session's folders in the file manager (desktop app only).
+//! * [`app_hooks`]: hook events the app runs itself: the git panel's commits and a task marked done.
 
+pub mod app_hooks;
 pub mod backend;
 pub mod bookmarks;
 pub mod browse;
@@ -30,6 +32,7 @@ pub mod bot_messages;
 pub mod bot_post;
 pub mod daemon;
 pub mod endpoint;
+pub mod git_ai;
 pub mod history;
 pub mod host_runs;
 pub mod hostd;
@@ -57,6 +60,7 @@ mod util;
 pub mod web;
 pub mod workbenches;
 pub mod worker;
+pub mod worktrees;
 
 pub use backend::{standard_registry, Backend, BaseRegistry, PluginInfo, Sink, Use};
 

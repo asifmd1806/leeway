@@ -37,6 +37,7 @@ import { NotificationsPane } from "./NotificationsPane";
 import { SessionPane } from "./SessionPane";
 import { SkillsPane } from "./SkillsPane";
 import { VoicePane } from "./VoicePane";
+import { Version } from "./Version";
 import { WorkbenchesPane } from "./WorkbenchesPane";
 import { WorkbenchSettingsPane } from "./WorkbenchSettingsPane";
 
@@ -152,7 +153,7 @@ function Nav({ pane }: { pane: SettingsPane }) {
           </div>
         ))}
       </div>
-      {version && <div className="px-5 pb-4 text-[11.5px] text-text-3 max-[720px]:hidden">Leeway {version}</div>}
+      {version && <Version version={version} />}
     </nav>
   );
 }

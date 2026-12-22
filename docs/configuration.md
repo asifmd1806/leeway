@@ -343,7 +343,8 @@ add context for the model, keep the agent going at the end of a turn or end the 
 [How hooks run](plugins.md#how-hooks-run)). They run in the session's folder with `LEEWAY_PROJECT_DIR` set (and
 `LEEWAY_ENV_FILE` on `SessionStart`); there is no plugin folder, so `PLUGIN_ROOT` and `PLUGIN_DATA` aren't set.
 Every event Leeway has a moment for runs, compaction, subagents, permission prompts, notifications, failed and
-stopped turns, `/commands` and model switches included (the full list is under [Hooks](plugins.md#hooks)). An event
+stopped turns, `/commands`, model switches, commits and tasks included (the full list is under
+[Hooks](plugins.md#hooks)). An event
 name Leeway has no moment for, such as `FileChanged`, is skipped, and `leeway hooks list` lists it under **Not run**
 with the reason.
 

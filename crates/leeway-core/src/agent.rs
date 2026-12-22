@@ -768,11 +768,17 @@ impl Agent {
         if self.items.is_empty() {
             self.start_hooks();
         }
+        // A new task's hooks can stop it before it does any work.
+        let task_context = match self.task_created_hooks(text) {
+            Ok(c) => c,
+            Err(why) => return self.task_refused(text, &why),
+        };
         // A hook can drop the message before the model or the transcript sees it.
         let mut context = match self.prompt_hooks(typed) {
             Ok(c) => c,
             Err(why) => return Ok((RunStatus::StoppedByHook, why)),
         };
+        context.extend(task_context);
         if expanded.is_some() {
             match self.expansion_hooks(typed) {
                 Ok(c) => context.extend(c),
@@ -1473,6 +1479,14 @@ impl Agent {
                 self.hooks_said(stop, &said, None);
                 continue;
             }
+            // A task waits for the person's review once it stops; its hooks can keep it working, as Stop's can.
+            let review = self.task_review_hooks(&reply);
+            let stop = if review.block.is_some() || !review.additional_context.is_empty() {
+                "TaskReadyForReview"
+            } else {
+                stop
+            };
+            said.merge(review);
             let says: Vec<String> = said.additional_context.iter().map(|c| format!("{stop} hook says: {c}")).collect();
             let keep_going = said.stop_turn.is_none() && (said.block.is_some() || !said.additional_context.is_empty());
             if keep_going && self.stop_continuations < STOP_CONTINUATIONS_MAX {
@@ -1897,6 +1911,9 @@ pub fn context_block(config: &Config, workdir: &Path, registry: &Registry) -> St
         for d in &config.source_dirs {
             env.push_str(&format!("\n  {}", d.display()));
         }
+    }
+    if let Some(w) = &config.worktree {
+        env.push_str(&format!("\n{}", w.note()));
     }
     let memory = config.memory_folder();
     if let Some(dir) = &memory {

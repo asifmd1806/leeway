@@ -38,7 +38,8 @@ impl Backend {
             crate::scheduler::project_config(&self.registry, Some(&p), p.model.as_deref()).map_err(err)?;
         config.threads = false;
         config.workdir = Some(dir.clone());
-        let task = Session::create_with(&root, &dir, &config, true).map_err(err)?;
+        // Each task works in a worktree of its own when the bot's folder is in a git repository.
+        let task = crate::worktrees::create(&root, None, &dir, &mut config).map_err(err)?;
         let folder = task.dir.clone();
         let title = leeway_core::title::fallback(text);
         let made = thread::adopt(&session.dir, &meta, &task, &title, TitleSource::Task)
@@ -47,6 +48,7 @@ impl Backend {
             Ok(sid) => sid,
             Err(e) => {
                 let _ = std::fs::remove_dir_all(&folder);
+                crate::worktrees::discard(&config);
                 return Err(format!("{e:#}"));
             }
         };
@@ -62,8 +64,20 @@ impl Backend {
             return on_host::typed(self.host_call(&key, "complete_task", json!({"id": id, "complete": complete})));
         }
         let task = Session::find_exact(&Session::root(), id.trim()).ok_or_else(|| format!("no task {id:?}"))?;
-        if task.load_meta().map_err(err)?.thread_of.is_none() {
+        let meta = task.load_meta().map_err(err)?;
+        if meta.thread_of.is_none() {
             return Err("only a task can be marked complete".into());
+        }
+        if complete && !task.is_running() && !thread::is_complete(&task, &meta) {
+            // A TaskCompleted hook can keep the task open.
+            let (config, workdir) = crate::worker::resume_config(&task).map_err(err)?;
+            if let Some(h) = crate::app_hooks::AppHooks::new(&self.registry, &config, &workdir, Some(task.clone())) {
+                let (source, fields) = thread::hook_fields(&task, &meta);
+                let r = h.fire("TaskCompleted", &source, &fields);
+                if let Some(why) = r.block.or(r.stop_turn) {
+                    return Err(format!("A TaskCompleted hook kept the task open: {why}"));
+                }
+            }
         }
         thread::set_complete(&task, complete).map_err(err)
     }

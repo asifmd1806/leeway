@@ -162,11 +162,14 @@ pub struct SessionPrefs {
     pub archive_after_days: u32,
     /// Start Leeway's daemon at login, so turns a restart stopped carry on and schedules run (see [`crate::login`]).
     pub start_at_login: bool,
+    /// Where sessions' git worktrees are kept (see [`leeway_core::worktree`]); None: `~/.leeway/worktrees`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub worktrees: Option<String>,
 }
 
 impl Default for SessionPrefs {
     fn default() -> SessionPrefs {
-        SessionPrefs { suggestions: false, titles: true, archive_after_days: 0, start_at_login: true }
+        SessionPrefs { suggestions: false, titles: true, archive_after_days: 0, start_at_login: true, worktrees: None }
     }
 }
 
@@ -181,6 +184,7 @@ impl SessionPrefs {
             } else {
                 0
             },
+            worktrees: self.worktrees.map(|w| w.trim().to_string()).filter(|w| !w.is_empty()),
         }
     }
 }
@@ -512,11 +516,17 @@ mod tests {
 
     #[test]
     fn session_choices_are_cleaned() {
-        let p =
-            SessionPrefs { suggestions: true, titles: true, archive_after_days: 12, start_at_login: true }.normalized();
-        assert_eq!(p, SessionPrefs { suggestions: true, ..SessionPrefs::default() });
-        let p = SessionPrefs { suggestions: false, titles: false, archive_after_days: 30, start_at_login: false }
+        let p = SessionPrefs { suggestions: true, titles: true, archive_after_days: 12, ..SessionPrefs::default() }
             .normalized();
+        assert_eq!(p, SessionPrefs { suggestions: true, ..SessionPrefs::default() });
+        let p = SessionPrefs {
+            suggestions: false,
+            titles: false,
+            archive_after_days: 30,
+            start_at_login: false,
+            worktrees: None,
+        }
+        .normalized();
         assert_eq!(p.archive_after_days, 30);
     }
 

@@ -74,6 +74,11 @@ fn map(d: &FileDiff, k: u32, from_new: bool) -> Option<u32> {
     u32::try_from(k + offset).ok()
 }
 
+/// An index line's number in `HEAD`, by the `HEAD`-to-index diff; None for a line the index added.
+pub(super) fn index_to_head(staged: &FileDiff, k: u32) -> Option<u32> {
+    map(staged, k, true)
+}
+
 /// A patch of `d` cut down to the lines `keep` takes. Forward (to apply as it is): a line not kept that the diff adds
 /// is left out, and one it removes stays as context. Reverse (to apply with `--reverse`): the other way round. None
 /// when no change is kept.
@@ -153,12 +158,12 @@ impl Repo<'_> {
     }
 
     /// The index to the working tree.
-    fn unstaged_diff(&self, path: &str) -> anyhow::Result<FileDiff> {
+    pub(super) fn unstaged_diff(&self, path: &str) -> anyhow::Result<FileDiff> {
         self.diff_of(&["-U3"], &[path])
     }
 
     /// `HEAD` to the index (nothing staged in a repository with no commits is read as an empty diff).
-    fn staged_diff(&self, path: &str, old_path: Option<&str>) -> anyhow::Result<FileDiff> {
+    pub(super) fn staged_diff(&self, path: &str, old_path: Option<&str>) -> anyhow::Result<FileDiff> {
         if !self.has_head_commit() {
             return Ok(FileDiff { path: path.into(), old_path: None, binary: false, hunks: vec![], truncated: false });
         }

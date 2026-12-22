@@ -37,6 +37,8 @@ interface History {
   error: string | null;
   open: Logged | null;
   details: Details | null;
+  explanation: { commit: string; text: string } | null;
+  explaining: string | null; // the commit being explained
 }
 
 export const useHistory = create<History>(() => ({
@@ -48,6 +50,8 @@ export const useHistory = create<History>(() => ({
   error: null,
   open: null,
   details: null,
+  explanation: null,
+  explaining: null,
 }));
 
 const get = useHistory.getState;
@@ -91,6 +95,21 @@ export async function openCommit(c: Logged) {
 }
 
 export const closeCommit = () => set({ open: null, details: null });
+
+// What a commit does, in the model's words, shown over its changes.
+export async function explainCommit(c: Logged) {
+  set({ explaining: c.commit, explanation: null });
+  try {
+    const text = await call<string>("ai_explain", { name: c.commit });
+    if (get().explaining === c.commit) set({ explanation: { commit: c.commit, text } });
+  } catch (e) {
+    toast(String(e).replace(/^Error: /, ""), 6000);
+  } finally {
+    if (get().explaining === c.commit) set({ explaining: null });
+  }
+}
+
+export const dismissExplanation = () => set({ explanation: null });
 
 // After something changed the repository: read the history and the status again.
 async function act(busy: string, action: string, args: Record<string, unknown>, done?: string) {

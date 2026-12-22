@@ -466,7 +466,9 @@ pub(crate) fn their_project(on_host: &crate::onhost::OnHost, key: &str, relay: &
 /// workbench settings, which it uses in memory for the sessions it runs (nothing is written there). Paths that only
 /// mean something here are left out.
 pub(crate) fn settings_for_host(keys: &BTreeMap<String, String>) -> Res<Value> {
-    let settings = DesktopSettings::load(&home());
+    let mut settings = DesktopSettings::load(&home());
+    // Where worktrees are kept is each computer's own.
+    settings.session.worktrees = None;
     let mut config = read_home_config()?;
     config.remove("memory_dir");
     let mut keys = keys.clone();

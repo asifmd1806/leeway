@@ -9,6 +9,7 @@
 mod macnotify;
 mod shellpath;
 mod talk;
+mod update;
 
 use leeway_app::daemon::Client;
 use leeway_app::{PluginInfo, Sink};
@@ -18,6 +19,7 @@ use std::path::Path;
 use std::sync::{Arc, OnceLock};
 use talk::{island_fit, island_hide, talk_setup, talk_shortcut, talk_start};
 use tauri::{AppHandle, Emitter, Manager, State};
+use update::{update_check, update_install, update_offered};
 
 /// The event every session update arrives on in the window.
 const EVENT: &str = "leeway://event";
@@ -130,6 +132,9 @@ fn main() {
         .plugin(tauri_plugin_notification::init())
         // The shortcut that starts talking to the primary bot from anywhere (see talk.rs).
         .plugin(tauri_plugin_global_shortcut::Builder::new().build())
+        // Updates from Leeway's releases, in Settings under the version (see update.rs).
+        .plugin(tauri_plugin_updater::Builder::new().build())
+        .manage(update::Found::default())
         .manage(daemon)
         // Artifact files for the window's images and players (see leeway_app::media), read by the daemon off the main
         // thread, a range at a time. The open session's own pictures and videos come the same way, under file/ (see
@@ -185,7 +190,10 @@ fn main() {
             talk_shortcut,
             talk_start,
             island_fit,
-            island_hide
+            island_hide,
+            update_offered,
+            update_check,
+            update_install
         ])
         .run(tauri::generate_context!())
         .expect("error while running the Leeway desktop app");

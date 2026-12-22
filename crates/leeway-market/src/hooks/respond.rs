@@ -47,13 +47,26 @@ pub fn can_block(event: &str) -> bool {
             | "UserPromptExpansion"
             | "PreCompact"
             | "PreModelSwitch"
+            | "PreCommit"
+            | "TaskCreated"
+            | "TaskReadyForReview"
+            | "TaskCompleted"
     )
+}
+
+/// The events whose block keeps the agent working instead of stopping an action: a failing hook there must not
+/// keep it going.
+fn keeps_going(event: &str) -> bool {
+    matches!(event, "Stop" | "SubagentStop" | "TaskReadyForReview")
 }
 
 /// The events whose plain stdout (exit 0, not JSON) goes to the model as context, or for `PreCompact` to the
 /// compaction summary as instructions.
 fn stdout_is_context(event: &str) -> bool {
-    matches!(event, "SessionStart" | "UserPromptSubmit" | "UserPromptExpansion" | "PostModelSwitch" | "PreCompact")
+    matches!(
+        event,
+        "SessionStart" | "UserPromptSubmit" | "UserPromptExpansion" | "PostModelSwitch" | "PreCompact" | "TaskCreated"
+    )
 }
 
 /// The events whose exit code, stderr and output are ignored: a run is logged and nothing else.
@@ -81,6 +94,10 @@ fn takes_context(event: &str) -> bool {
             | "Stop"
             | "SubagentStop"
             | "PostModelSwitch"
+            | "PreCommit"
+            | "PostCommit"
+            | "TaskCreated"
+            | "TaskReadyForReview"
     )
 }
 
@@ -169,7 +186,7 @@ pub fn respond(m: &Moment<'_>, h: &Handler, ran: &Ran) -> HookResponse {
         if run.stderr.is_empty() {
             run.stderr = first(&why, 500);
         }
-        let blocks = (h.on_failure_block && can_block(m.event) && !matches!(m.event, "Stop" | "SubagentStop"))
+        let blocks = (h.on_failure_block && can_block(m.event) && !keeps_going(m.event))
             || (timeout && m.event == "PreModelSwitch");
         if blocks {
             let what = if timeout { "timed out" } else { "failed" };
@@ -211,7 +228,7 @@ pub fn respond(m: &Moment<'_>, h: &Handler, ran: &Ran) -> HookResponse {
     let parsed = read_stdout(&ran.stdout);
     match (code, parsed) {
         (2, parsed) => {
-            let missing = matches!(m.event, "Stop" | "SubagentStop") && ran.stdout.trim().is_empty() && {
+            let missing = keeps_going(m.event) && ran.stdout.trim().is_empty() && {
                 let e = stderr.to_lowercase();
                 e.contains("no such file") || e.contains("can't open")
             };
@@ -407,6 +424,10 @@ fn apply(m: &Moment<'_>, o: &serde_json::Map<String, Value>, r: &mut HookRespons
         | "Stop"
         | "SubagentStop"
         | "PreCompact"
+        | "PreCommit"
+        | "TaskCreated"
+        | "TaskReadyForReview"
+        | "TaskCompleted"
             if decision.as_deref() == Some("block") =>
         {
             r.block = Some(reason.unwrap_or_else(|| "blocked by a hook".into()));

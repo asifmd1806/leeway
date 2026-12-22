@@ -310,7 +310,7 @@ impl Backend {
                 view: store.view_of(sid).map(str::to_string),
                 workbenches: catalog().active(&config),
                 models: self.model_choices(&config.provider, &config.model, &workdir),
-                source_dirs: config.source_dirs.iter().map(|d| d.display().to_string()).collect(),
+                source_dirs: crate::worktrees::folders(&config).iter().map(|d| d.display().to_string()).collect(),
                 permission: String::new(),
                 forked_from: ForkParent::of(meta.forked_from.as_deref()),
                 thread_of: ForkParent::of(meta.thread_of.as_deref()),

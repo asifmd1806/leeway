@@ -41,6 +41,7 @@ impl Worktree {
     pub fn map(&self, path: &Path) -> PathBuf {
         let real = path.canonicalize().unwrap_or_else(|_| path.to_path_buf());
         match real.strip_prefix(&self.repo) {
+            Ok(rel) if rel.as_os_str().is_empty() => self.checkout.clone(),
             Ok(rel) => self.checkout.join(rel),
             Err(_) => path.to_path_buf(),
         }
@@ -117,8 +118,8 @@ pub fn make(dir: &Path, root: &Path, id: &str, from: Option<&str>) -> anyhow::Re
     git(&top, &["worktree", "add", "--quiet", "-b", &branch, &place, &base])?;
     let real = dir.canonicalize().unwrap_or_else(|_| dir.to_path_buf());
     let workdir = match real.strip_prefix(&top) {
-        Ok(rel) => checkout.join(rel),
-        Err(_) => checkout.clone(),
+        Ok(rel) if !rel.as_os_str().is_empty() => checkout.join(rel),
+        _ => checkout.clone(),
     };
     Ok(Some((Worktree { repo, checkout, branch, base, from: branch_from }, workdir)))
 }

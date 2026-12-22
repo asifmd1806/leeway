@@ -289,6 +289,74 @@ fn gemini_makes_pictures_and_video() {
 }
 
 #[test]
+fn gemini_omni_makes_video_from_words_or_a_picture() {
+    let dir = tempfile::tempdir().unwrap();
+    let video = |data: &[u8]| {
+        ok(json!({"id": "i1", "status": "completed", "steps": [
+            {"type": "user_input"},
+            {"type": "model_output", "content": [{"type": "video", "mime_type": "video/mp4", "data": b64(data)}]}]}))
+    };
+    let (base, sent) = serve(vec![
+        video(b"rain"),
+        video(b"cat"),
+        (404, "application/json", br#"{"error": {"message": "models/veo-3.0-generate-001 is not found"}}"#.to_vec()),
+    ]);
+    let u = using(Protocol::Gemini, &base, "gemini-omni-1.1-flash");
+    let ask = Ask { prompt: "Rain".into(), aspect: Some("9:16".into()), ..Ask::default() };
+    assert_eq!(
+        generate(&u, Kind::TextToVideo, &ask, &no()).unwrap(),
+        vec![Made { bytes: b"rain".to_vec(), ext: "mp4".into() }]
+    );
+    let (head, body) = sent.recv().unwrap();
+    assert!(head.starts_with("POST /interactions") && head.contains("x-goog-api-key: k-123"), "{head}");
+    let body: Value = serde_json::from_slice(&body).unwrap();
+    assert_eq!((body["model"].as_str(), body["input"].as_str()), (Some("gemini-omni-1.1-flash"), Some("Rain")));
+    assert_eq!(body["response_format"], json!({"type": "video", "aspect_ratio": "9:16"}));
+
+    let ask = Ask { prompt: "It walks".into(), image: Some(png(dir.path())), ..Ask::default() };
+    assert_eq!(generate(&u, Kind::ImageToVideo, &ask, &no()).unwrap()[0].bytes, b"cat");
+    let body: Value = serde_json::from_slice(&sent.recv().unwrap().1).unwrap();
+    assert_eq!(
+        (body["input"][0]["type"].as_str(), body["input"][0]["mime_type"].as_str()),
+        (Some("image"), Some("image/png"))
+    );
+    assert_eq!(body["input"][1]["text"], "It walks");
+    assert_eq!(body["generation_config"]["video_config"]["task"], "image_to_video");
+
+    let u = using(Protocol::Gemini, &base, "veo-3.0-generate-001");
+    let err = generate(&u, Kind::TextToVideo, &Ask { prompt: "Rain".into(), ..Ask::default() }, &no()).unwrap_err();
+    assert!(err.contains("answered 404") && err.contains("Gemini Omni Flash"), "{err}");
+}
+
+#[test]
+fn gemini_lists_each_model_once_with_its_details() {
+    let list = gemini_list(&json!({"models": [
+        {"name": "models/gemini-2.5-flash", "displayName": "Gemini 2.5 Flash", "inputTokenLimit": 1048576,
+         "outputTokenLimit": 65536, "thinking": true, "supportedGenerationMethods": ["generateContent", "countTokens"]},
+        {"name": "models/gemini-omni-1.1-flash", "displayName": "Gemini Omni 1.1 Flash", "supportedGenerationMethods": ["generateContent"]},
+        {"name": "models/veo-3.0-generate-001", "supportedGenerationMethods": ["predictLongRunning"]},
+        {"name": "models/gemini-nano-banana-2.1", "supportedGenerationMethods": ["generateContent"]},
+        {"name": "models/gemini-embedding-001", "supportedGenerationMethods": ["embedContent"]},
+        {"name": "models/gemini-2.5-flash", "supportedGenerationMethods": ["generateContent"]}]}));
+    let ids: Vec<&str> = list.iter().map(|m| m.id.as_str()).collect();
+    assert_eq!(ids, ["gemini-2.5-flash", "gemini-omni-1.1-flash", "veo-3.0-generate-001", "gemini-nano-banana-2.1"]);
+    let flash = &list[0];
+    assert!(flash.is_chat());
+    assert_eq!(flash.name.as_deref(), Some("Gemini 2.5 Flash"));
+    assert_eq!(
+        (flash.context_window, flash.max_output_tokens, flash.reasoning),
+        (Some(1048576), Some(65536), Some(true))
+    );
+    for m in &list[1..3] {
+        assert_eq!(
+            (m.input.as_deref(), m.output.as_deref()),
+            (Some(&["text".to_string(), "image".to_string()][..]), Some("video"))
+        );
+    }
+    assert_eq!(list[3].output.as_deref(), Some("image"));
+}
+
+#[test]
 fn fal_queues_and_fetches_the_result() {
     let dir = tempfile::tempdir().unwrap();
     let (base, sent) = serve(vec![

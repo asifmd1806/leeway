@@ -39,7 +39,8 @@ const REPLICATE_GROUPS: &[(&str, Kind)] = &[
 
 /// The models `e` lists, with what each does:
 ///
-/// * OpenAI (`GET /models`) and Gemini (`GET /models`) give names only, so the kind is read from the name.
+/// * OpenAI (`GET /models`) gives names only, so the kind is read from the name.
+/// * Gemini (`GET /models`): see [`gemini_list`].
 /// * ElevenLabs (`GET /v1/models`) lists its speech models.
 /// * Deepgram (`GET /v1/models`) lists its speech to text models apart.
 /// * Cohere (`GET /v1/models`) lists every model; its Transcribe models turn speech into text.
@@ -59,22 +60,15 @@ pub fn list_models(e: &Endpoint) -> Result<Vec<ModelInfo>, String> {
     }
     let mut out: Vec<ModelInfo> = vec![];
     match e.protocol {
-        Protocol::OpenAi | Protocol::Gemini => {
-            let v = e.get(&e.url(if e.protocol == Protocol::Gemini { "/models?pageSize=1000" } else { "/models" }))?;
-            let ids = v["data"].as_array().or(v["models"].as_array()).cloned().unwrap_or_default();
-            for m in ids {
-                let id =
-                    m["id"].as_str().or(m["name"].as_str()).unwrap_or("").trim_start_matches("models/").to_string();
-                let long = m["supportedGenerationMethods"]
-                    .as_array()
-                    .is_some_and(|a| a.iter().any(|x| x == "predictLongRunning"));
-                if long {
-                    add(&mut out, &id, Kind::TextToVideo, m["displayName"].as_str());
-                    add(&mut out, &id, Kind::ImageToVideo, None);
-                } else if let Some(t) = tag(e.protocol, &id) {
+        Protocol::OpenAi => {
+            for m in e.get(&e.url("/models"))?["data"].as_array().into_iter().flatten() {
+                if let Some(t) = m["id"].as_str().and_then(|id| tag(e.protocol, id)) {
                     out.push(t);
                 }
             }
+        }
+        Protocol::Gemini => {
+            out = gemini_list(&e.get(&e.url("/models?pageSize=1000"))?).into_iter().filter(|m| !m.is_chat()).collect();
         }
         Protocol::ElevenLabs => {
             for m in e.get(&e.url("/v1/models"))?.as_array().cloned().unwrap_or_default() {
@@ -165,6 +159,44 @@ pub fn list_models(e: &Endpoint) -> Result<Vec<ModelInfo>, String> {
         }
     }
     Ok(out)
+}
+
+/// Gemini's own list of models (`GET /models` on the Gemini API), each once, with its name, what it does and its
+/// limits. Video comes from Gemini Omni and any model that makes video as a long-running job, from text or a
+/// picture; pictures from Imagen and Gemini's image models. Models that only embed text or answer from sources are
+/// left out.
+pub fn gemini_list(v: &Value) -> Vec<ModelInfo> {
+    let mut out: Vec<ModelInfo> = vec![];
+    for m in v["models"].as_array().into_iter().flatten() {
+        let Some(id) = m["name"].as_str().map(|n| n.trim_start_matches("models/")).filter(|n| !n.is_empty()) else {
+            continue;
+        };
+        let methods: Vec<&str> =
+            m["supportedGenerationMethods"].as_array().into_iter().flatten().filter_map(Value::as_str).collect();
+        let video = methods.contains(&"predictLongRunning") || id.contains("gemini-omni");
+        if !video && !methods.iter().any(|x| matches!(*x, "generateContent" | "predict")) {
+            continue;
+        }
+        if out.iter().any(|x| x.id == id) {
+            continue;
+        }
+        let mut info = if video {
+            let mut i = ModelInfo::new(id);
+            i.input = Some(vec!["text".into(), "image".into()]);
+            i.output = Some("video".into());
+            i
+        } else {
+            tag(Protocol::Gemini, id).unwrap_or_else(|| ModelInfo::new(id))
+        };
+        info.sources = vec!["api".into()];
+        info.name = m["displayName"].as_str().map(str::trim).filter(|n| !n.is_empty() && *n != id).map(str::to_string);
+        info.description = m["description"].as_str().map(str::trim).filter(|d| !d.is_empty()).map(str::to_string);
+        info.context_window = m["inputTokenLimit"].as_u64().filter(|n| *n > 0);
+        info.max_output_tokens = m["outputTokenLimit"].as_u64().filter(|n| *n > 0);
+        info.reasoning = m["thinking"].as_bool();
+        out.push(info);
+    }
+    out
 }
 
 /// OpenAI's voices.

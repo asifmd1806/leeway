@@ -317,7 +317,7 @@ These services make media only, so they have no chat models and the model picker
 | `runway` | Runway | `RUNWAYML_API_SECRET` | text to image, text to video, image to video |
 
 `openai-responses` (OpenAI) makes speech to text, text to speech, pictures and video beside its chat models,
-`gemini` makes pictures and video (Veo) and watches video (video to text) through Google's own API, and `groq`
+`gemini` makes pictures and video (Gemini Omni) and watches video (video to text) through Google's own API, and `groq`
 makes speech to text (Whisper).
 
 A provider's media models come from its own list, Leeway's notes on the services above, models.dev, and its
@@ -326,7 +326,7 @@ A provider's media models come from its own list, Leeway's notes on the services
 | Service | Its list | What each model does | Price |
 |---------|----------|----------------------|-------|
 | OpenAI | `GET /models` | from the model's name | set it |
-| Gemini | `GET /models` | from the model's name | set it |
+| Gemini | `GET /models` on the Gemini API (names, token limits, what each model supports) | from what it supports, then its name | set it |
 | ElevenLabs | `GET /v1/models` (speech models) | text to speech | set it |
 | Deepgram | `GET /v1/models` | speech to text | set it |
 | Cohere | `GET /v1/models` (Transcribe models) | speech to text | set it |

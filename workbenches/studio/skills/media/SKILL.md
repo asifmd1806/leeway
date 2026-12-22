@@ -26,7 +26,8 @@ description: Make pictures, video clips and sound effects with the media tools: 
 - A picture or a sound comes back within about a minute with its file's path.
 - A video is a job: `media_generate` answers its job id at once and the provider works on it for minutes. Start
   every clip you need first, one call each, then carry on with other work (writing the script, the titles, the
-  sound) while they are made.
+  sound) while they are made. Gemini Omni is the exception: its call answers with the finished file, after a
+  minute or two.
 - When you need the files, call `media_wait` with the ids. A note also arrives with your next step when a job is
   done. `media_jobs` lists every job and where it stands.
 - When the person changes their mind, `media_cancel` stops a job where the provider can (fal, Replicate, Runway).

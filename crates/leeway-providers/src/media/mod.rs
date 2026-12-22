@@ -171,8 +171,8 @@ impl Kind {
         match self {
             Kind::SpeechToText => &["whisper", "transcri", "stt", "scribe", "nova"],
             Kind::TextToSpeech => &["tts", "speech", "voice"],
-            Kind::TextToImage | Kind::ImageToImage => &["image", "imagen", "dall-e", "flux"],
-            Kind::TextToVideo | Kind::ImageToVideo => &["video", "veo", "sora", "gen4", "kling"],
+            Kind::TextToImage | Kind::ImageToImage => &["image", "imagen", "nano-banana", "dall-e", "flux"],
+            Kind::TextToVideo | Kind::ImageToVideo => &["video", "veo", "gemini-omni", "sora", "gen4", "kling"],
             Kind::TextToSound => &["sound", "audio", "music"],
             // A chat model's name doesn't say whether it watches video: only Leeway's notes and config.json say.
             Kind::VideoToText => &[],

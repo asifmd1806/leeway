@@ -184,7 +184,7 @@ export function onEvent(ev: BackendEvent) {
       break;
     case "session": {
       const before = mainQueueKey(get());
-      set({ sessionId: ev.id, title: ev.title || ev.id });
+      set({ sessionId: ev.id, title: ev.title || ev.id, branch: ev.branch || null });
       moveQueue(before, ev.id);
       void browserAdopt(get().worker, ev.id);
       // A view picked before the first message is kept now that the session exists.
@@ -195,6 +195,11 @@ export function onEvent(ev: BackendEvent) {
       if (get().activityOpen) void refreshActivity();
       break;
     }
+    case "worktree":
+      // The session moved into its own worktree: its bar shows the branch, and its panels look there.
+      set({ branch: ev.branch, workdir: ev.workdir });
+      void refreshSessions();
+      break;
     case "title":
       if (ev.id === get().sessionId && !get().renaming) set({ title: ev.title });
       void refreshSessions();

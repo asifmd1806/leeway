@@ -95,6 +95,9 @@ pub struct Config {
     /// The session's own git worktree, when it works in one (see [`crate::worktree`]); `workdir` is in it.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub worktree: Option<crate::worktree::Worktree>,
+    /// Where worktrees are made (the Worktrees folder setting, `~` allowed); None: `worktrees` in Leeway's folder.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub worktrees_folder: Option<String>,
     /// Show the reply as it arrives (providers that cannot stream answer in one piece).
     pub stream: bool,
     /// Snapshot the working directory before every message, so `/undo` can restore files too (needs `git`).
@@ -211,6 +214,7 @@ impl Default for Config {
             load_project_files: true,
             source_dirs: Vec::new(),
             worktree: None,
+            worktrees_folder: None,
             stream: true,
             undo_files: true,
             compaction: None,

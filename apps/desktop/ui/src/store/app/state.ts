@@ -128,6 +128,8 @@ interface Confirm {
   ok: string;
   // The OK button is red unless the step is a plain one, like switching the primary bot.
   plain?: boolean;
+  // The other button's label; "Cancel" when left out.
+  cancel?: string;
   resolve: (yes: boolean) => void;
 }
 
@@ -140,6 +142,7 @@ export interface AppState {
   workdir: string | null;
   title: string | null;
   parent: ForkParent | null; // the session the open one was forked from
+  branch: string | null; // the branch of its own git worktree, when it works in one
   threadOf: ForkParent | null; // the session that started the open one, when it is a thread
   plan: Plan | null; // the open session's plan (update_plan), shown above the transcript
   pinned: boolean;
@@ -203,6 +206,7 @@ export const useApp = create<AppState>(() => ({
   workdir: null,
   title: null,
   parent: null,
+  branch: null,
   threadOf: null,
   plan: null,
   pinned: false,

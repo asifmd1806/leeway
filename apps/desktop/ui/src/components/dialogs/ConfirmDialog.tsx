@@ -19,7 +19,7 @@ export function ConfirmDialog() {
           </AlertDialog.Description>
           <div className="mt-2 flex justify-end gap-2">
             <AlertDialog.Cancel asChild>
-              <Button>Cancel</Button>
+              <Button>{c?.cancel || "Cancel"}</Button>
             </AlertDialog.Cancel>
             <AlertDialog.Action asChild>
               <Button variant={c?.plain ? "primary" : "danger"} onClick={() => answerConfirm(true)}>

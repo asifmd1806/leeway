@@ -7,7 +7,6 @@ use leeway_core::git::{Local, Repo};
 use leeway_core::hooks::{Hook, ToolEvent};
 use leeway_core::tool::{Tool, ToolContext, ToolSpec};
 use serde_json::{json, Value};
-use std::path::{Path, PathBuf};
 
 /// The git tools, in the order the model is told about them.
 pub fn tools() -> Vec<std::sync::Arc<dyn Tool>> {
@@ -123,23 +122,19 @@ impl Tool for CreateBranch {
 
 pub struct CreateWorktree;
 
-/// Where a repository's worktrees go: `LEEWAY_HOME/worktrees/<repository folder>/<branch>`.
-fn worktree_folder(root: &Path, branch: &str) -> PathBuf {
-    let repo = root.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_else(|| "repo".into());
-    leeway_core::config::home().join("worktrees").join(repo).join(branch.replace('/', "-"))
-}
-
 impl Tool for CreateWorktree {
     fn spec(&self) -> ToolSpec {
         ToolSpec {
             name: "git_create_worktree".into(),
-            description: "Make a worktree of the working folder's repository on a new branch, to work on something \
-                          apart from the checked-out branch. Returns its folder; work there by path."
+            description: "Make this session a git worktree of its own, on a new branch, and move into it: from the \
+                          next step on, the working folder, commands and file tools are there, apart from other \
+                          chats working in the project. Use it before changing files, and make worktrees no other \
+                          way."
                 .into(),
             parameters: json!({
                 "type": "object",
                 "properties": {
-                    "branch": {"type": "string", "description": "The new branch the worktree checks out"},
+                    "branch": {"type": "string", "description": "The new branch, named for the work (fix/login-timeout)"},
                     "from": {"type": "string", "description": "Branch or commit to start from; the checked-out commit when left out"}
                 },
                 "required": ["branch"],
@@ -149,19 +144,31 @@ impl Tool for CreateWorktree {
     }
 
     fn call(&self, args: &Value, ctx: &ToolContext<'_>) -> Result<String, String> {
+        const NAME: &str = "git_create_worktree";
         let branch = text(args, "branch").ok_or("git_create_worktree: give the new branch a name")?;
-        let r = repo(ctx);
-        let root = r.root().map_err(|e| fail("git_create_worktree", e))?;
-        let folder = worktree_folder(Path::new(&root), &branch);
-        if folder.exists() {
-            return Err(format!("git_create_worktree: {} is already there", folder.display()));
+        if let Some(w) = &ctx.config.worktree {
+            return Err(format!(
+                "{NAME}: this session already works in its worktree {} on branch {}",
+                w.checkout.display(),
+                w.branch
+            ));
         }
-        if let Some(parent) = folder.parent() {
-            std::fs::create_dir_all(parent).map_err(|e| format!("git_create_worktree: {e}"))?;
-        }
-        let path = folder.display().to_string();
-        r.add_worktree(&path, &branch, text(args, "from").as_deref()).map_err(|e| fail("git_create_worktree", e))?;
-        Ok(format!("Made a worktree on branch {branch} in {path}."))
+        let owner = ctx.session_dir.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+        let root = leeway_core::worktree::root_of(ctx.config.worktrees_folder.as_deref());
+        let made = leeway_core::worktree::make_on(ctx.workdir, &root, &owner, &branch, text(args, "from").as_deref())
+            .map_err(|e| fail(NAME, e))?;
+        let Some((w, workdir)) = made else {
+            return Err(format!("{NAME}: the working folder isn't in a git repository with a commit"));
+        };
+        leeway_core::worktree::ask_move(ctx.session_dir, &w, &workdir).map_err(|e| fail(NAME, e))?;
+        Ok(format!(
+            "Made a worktree on branch {} in {}. This session works there from now on; the project's own checkout, {}, \
+             is left as it is. Commit your work on {}; the person merges it.",
+            w.branch,
+            workdir.display(),
+            w.repo.display(),
+            w.branch
+        ))
     }
 }
 
@@ -292,6 +299,7 @@ mod tests {
     use super::*;
     use leeway_core::tool::ToolEnv;
     use leeway_core::Config;
+    use std::path::Path;
     use std::process::Command;
     use std::sync::atomic::AtomicBool;
     use std::sync::Arc;
@@ -378,6 +386,13 @@ mod tests {
         let folder = tmp.path().join("home/worktrees/proj/side-one");
         assert!(out.contains(&folder.display().to_string()), "{out}");
         assert!(folder.join("a.txt").is_file());
+        // The session moves there before its next step.
+        let m = leeway_core::worktree::take_move(&session).unwrap();
+        assert_eq!((m.workdir, m.worktree.branch.as_str()), (folder, "side/one"));
         assert!(CreateWorktree.call(&json!({"branch": "side/one"}), &ctx).is_err());
+        // A session already in its worktree makes no second one.
+        let inside = Config { worktree: Some(m.worktree), ..Config::default() };
+        let ctx = ToolContext { config: &inside, ..ctx };
+        assert!(CreateWorktree.call(&json!({"branch": "side/two"}), &ctx).unwrap_err().contains("already works"));
     }
 }

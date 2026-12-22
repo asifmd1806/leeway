@@ -1584,6 +1584,9 @@ fn show(ev: &Event, json_mode: bool, interactive: bool, st: &mut Shown) {
             Event::Plan { plan } => json!({"event": "plan", "plan": plan}),
             Event::Artifacts { added } => json!({"event": "artifacts", "added": added}),
             Event::HookStatus { text } => json!({"event": "hook_status", "text": text}),
+            Event::Worktree { workdir, branch, .. } => {
+                json!({"event": "worktree", "workdir": workdir, "branch": branch})
+            }
             Event::Hook { .. } => return,
         };
         println!("{v}");
@@ -1666,6 +1669,9 @@ fn show(ev: &Event, json_mode: bool, interactive: bool, st: &mut Shown) {
             eprintln!("[the model edited its context: {before} -> {after} items]")
         }
         Event::HookStatus { text: Some(text) } => eprintln!("[{text}]"),
+        Event::Worktree { workdir, branch, .. } => {
+            eprintln!("[working in the worktree {} on branch {branch}]", workdir.display())
+        }
         Event::HookStatus { text: None }
         | Event::Artifacts { .. }
         | Event::Note { .. }

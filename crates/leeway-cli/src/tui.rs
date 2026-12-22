@@ -265,6 +265,9 @@ impl App {
             }
             Event::HookStatus { text: Some(text) } => self.push(Kind::Info, text.clone()),
             Event::HookStatus { text: None } => {}
+            Event::Worktree { workdir, branch, .. } => {
+                self.push(Kind::Info, format!("Working in the worktree {} on branch {branch}", workdir.display()))
+            }
             // Kept files aren't shown in the chat.
             Event::Artifacts { .. }
             | Event::Note { .. }

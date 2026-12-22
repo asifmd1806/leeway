@@ -7,6 +7,7 @@ import {
   Brain,
   CalendarClock,
   Ellipsis,
+  GitBranch,
   GitFork,
   Images,
   PanelRight,
@@ -87,6 +88,7 @@ export function TitleBar() {
             <SessionMenu />
             <SessionBookmarks />
             <ThreadsButton />
+            <Branch />
             <ForkedFrom />
             <ThreadOf />
           </>
@@ -115,6 +117,18 @@ function PageName() {
     );
   });
   return <span className="truncate text-[13px] font-semibold text-text-2">{name}</span>;
+}
+
+// The branch of the session's own git worktree, when it works in one.
+function Branch() {
+  const branch = useApp((s) => s.branch);
+  if (!branch) return null;
+  return (
+    <span className="ml-1 flex min-w-0 max-w-[220px] shrink items-center gap-1 text-[12px] text-text-3" title={branch}>
+      <GitBranch className="size-[13px] shrink-0" />
+      <span className="truncate font-code">{branch}</span>
+    </span>
+  );
 }
 
 // For a fork, the session it came from: a quiet link back to it (that session is unchanged by the fork).

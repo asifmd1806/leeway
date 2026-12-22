@@ -166,8 +166,10 @@ fn start(
     let (mut config, dir) = crate::scheduler::project_config(registry, Some(to), to.model.as_deref())?;
     config.threads = false;
     config.workdir = Some(dir.clone());
-    // Each request works in a worktree of its own when the bot's folder is in a git repository.
-    let session = crate::worktrees::create(root, id, &dir, &mut config)?;
+    let session = match id {
+        Some(id) => Session::create_as(root, id, &dir, &config, true)?,
+        None => Session::create_with(root, &dir, &config, true)?,
+    };
     let folder = session.dir.clone();
     let made = (|| {
         let title = format!("{}: {title}", asked.from);
@@ -180,7 +182,6 @@ fn start(
     })();
     if made.is_err() {
         let _ = std::fs::remove_dir_all(&folder);
-        crate::worktrees::discard(&config);
     }
     made
 }

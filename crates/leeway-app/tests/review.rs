@@ -43,12 +43,21 @@ fn comments_are_placed_sent_and_answered_by_the_agent() {
     assert!(git(&work, &["config", "user.email", "t@example.com"]) && git(&work, &["config", "user.name", "T"]));
     std::fs::write(work.join("a.txt"), "one\ntwo\n").unwrap();
     assert!(git(&work, &["add", "."]) && git(&work, &["commit", "-qm", "first"]));
+    std::fs::write(work.join("a.txt"), "zero\none\ntwo\n").unwrap();
 
     let anchor = |start: u32, line: &str| -> Value {
         json!({"path": "a.txt", "side": "new", "start": start, "end": start, "lines": [line], "diff": {"base": "HEAD", "head": null}})
     };
 
-    let model = ScriptedProvider::new(vec![reply("Ready.")]);
+    // A thread made before the session, on the line "one" (line 2 of the working tree).
+    let first: Anchor = serde_json::from_value(anchor(2, "one")).unwrap();
+    let t1 = Reviews::for_folder(&work).add(first, "Why one?", None, None).unwrap();
+
+    let model = ScriptedProvider::new(vec![
+        tool_call("c1", "review_comments", json!({"action": "reply", "thread": t1.id, "body": "It counts from one."})),
+        tool_call("c2", "review_comments", json!({"action": "resolve", "thread": t1.id})),
+        reply("Answered the review."),
+    ]);
     let m = model.clone();
     let registry: BaseRegistry = Arc::new(move |config, cwd, _| {
         let mut r = Registry::core(config, cwd);
@@ -77,27 +86,6 @@ fn comments_are_placed_sent_and_answered_by_the_agent() {
     )
     .unwrap();
     call("new_session", json!({"workdir": work})).unwrap();
-    // The session's first message puts it in a worktree of its own, where the changes to review are made.
-    call("send_message", json!({"text": "Start."})).unwrap();
-    wait_turn(&rx);
-    let made: Vec<_> = std::fs::read_dir(home.join("worktrees").join("work")).unwrap().flatten().collect();
-    assert_eq!(made.len(), 1);
-    let wt = made[0].path();
-    assert!(git(
-        &wt,
-        &["rev-parse", "--verify", "-q", &format!("refs/heads/leeway/{}", made[0].file_name().to_string_lossy())]
-    ));
-    let work = wt;
-    std::fs::write(work.join("a.txt"), "zero\none\ntwo\n").unwrap();
-
-    // A thread on the line "one" (line 2 of the working tree).
-    let first: Anchor = serde_json::from_value(anchor(2, "one")).unwrap();
-    let t1 = Reviews::for_folder(&work).add(first, "Why one?", None, None).unwrap();
-    model.push(vec![
-        tool_call("c1", "review_comments", json!({"action": "reply", "thread": t1.id, "body": "It counts from one."})),
-        tool_call("c2", "review_comments", json!({"action": "resolve", "thread": t1.id})),
-        reply("Answered the review."),
-    ]);
 
     // The session's own folder (or one inside it) can be named; any other folder is refused.
     let listed = call("review_threads", json!({"workdir": work})).unwrap();
@@ -128,7 +116,7 @@ fn comments_are_placed_sent_and_answered_by_the_agent() {
     // Send to agent: both threads go as one message, and the agent answers the first.
     assert_eq!(call("review_send", json!({"diff": wt})).unwrap(), json!(2));
     wait_turn(&rx);
-    let first_request = model.requests()[1].iter().map(|m| m.text()).collect::<Vec<_>>().join("\n");
+    let first_request = model.requests()[0].iter().map(|m| m.text()).collect::<Vec<_>>().join("\n");
     assert!(
         first_request.contains("Review comments on the diff HEAD → working tree: 2 open threads."),
         "{first_request}"

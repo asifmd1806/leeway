@@ -128,6 +128,8 @@ interface Confirm {
   ok: string;
   // The OK button is red unless the step is a plain one, like switching the primary bot.
   plain?: boolean;
+  // The other button's label; "Cancel" when left out.
+  cancel?: string;
   resolve: (yes: boolean) => void;
 }
 

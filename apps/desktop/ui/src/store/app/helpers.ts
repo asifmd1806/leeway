@@ -20,8 +20,8 @@ export async function call<T = unknown>(cmd: string, args?: Record<string, unkno
 }
 
 // A yes or no in a small dialog (the desktop app's webview has no window.confirm on every system).
-export function ask(title: string, text: string, ok: string, plain = false): Promise<boolean> {
-  return new Promise((resolve) => set({ confirm: { title, text, ok, plain, resolve } }));
+export function ask(title: string, text: string, ok: string, plain = false, cancel?: string): Promise<boolean> {
+  return new Promise((resolve) => set({ confirm: { title, text, ok, plain, cancel, resolve } }));
 }
 
 // Deleting a chat whose own git worktree has work not merged: whether to remove the worktree and its branch too
@@ -39,6 +39,8 @@ export async function removeWorktree(id: string): Promise<boolean> {
     `Remove the worktree of this chat?`,
     `Its branch ${u.branch} has ${parts.join(" and ")}. Keep it to merge them later.`,
     "Remove",
+    false,
+    "Keep worktree",
   );
 }
 

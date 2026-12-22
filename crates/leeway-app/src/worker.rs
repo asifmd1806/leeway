@@ -116,6 +116,9 @@ pub enum UiEvent {
         id: String,
         title: Option<String>,
         dir: String,
+        /// The branch of its own git worktree, when it works in one.
+        #[serde(skip_serializing_if = "Option::is_none")]
+        branch: Option<String>,
     },
     /// The model the session uses now, after a switch from the message box.
     Model {
@@ -223,7 +226,7 @@ pub struct Shared {
     /// The working folder a new session moved to with its first message, its own worktree (see
     /// [`crate::worktrees`]), and the folders its panels show then ([`crate::worktrees::folders`]). None: where it
     /// was opened.
-    pub moved: Mutex<Option<(PathBuf, Vec<PathBuf>)>>,
+    pub moved: Mutex<Option<Moved>>,
     /// The tool call waiting for approval, as the window's approval prompt shows it, for a window that opens the
     /// session while it waits.
     pub asking: Mutex<Option<Value>>,
@@ -234,6 +237,17 @@ pub struct Shared {
     /// background session go then).
     pub after: Mutex<Option<Box<dyn Fn() + Send + Sync>>>,
     pub emit: Emit,
+}
+
+/// Where a new session moved to with its first message (see [`Shared::moved`]).
+#[derive(Clone, Debug)]
+pub struct Moved {
+    /// Its working folder in its worktree.
+    pub dir: PathBuf,
+    /// The folders its panels show besides ([`crate::worktrees::folders`]).
+    pub folders: Vec<PathBuf>,
+    /// The worktree's branch.
+    pub branch: String,
 }
 
 impl Shared {
@@ -494,6 +508,7 @@ pub fn spawn(start: Start, shared: Arc<Shared>, make_registry: RegistryFn) -> Se
 /// Open an existing session as the CLI's `--resume` does: the person's config.json, then the session's own.
 pub fn open_agent(session: Session, make_registry: &RegistryFn) -> anyhow::Result<Agent> {
     let (config, workdir) = resume_config(&session)?;
+    crate::worktrees::restore(&config)?;
     let registry = make_registry(&config, &workdir)?;
     Agent::new(config, session, registry)
 }
@@ -792,9 +807,12 @@ fn run(start: Start, rx: Receiver<Cmd>, shared: Arc<Shared>, make_registry: Regi
                     Some(r) => r,
                     None => make_registry(&config, &dir)?,
                 };
-                if config.worktree.is_some() {
-                    *shared.moved.lock().unwrap_or_else(|e| e.into_inner()) =
-                        Some((dir.clone(), crate::worktrees::folders(&config)));
+                if let Some(w) = &config.worktree {
+                    *shared.moved.lock().unwrap_or_else(|e| e.into_inner()) = Some(Moved {
+                        dir: dir.clone(),
+                        folders: crate::worktrees::folders(&config),
+                        branch: w.branch.clone(),
+                    });
                 }
                 Agent::new(config.clone(), session, registry)
             })();
@@ -806,6 +824,7 @@ fn run(start: Start, rx: Receiver<Cmd>, shared: Arc<Shared>, make_registry: Regi
                         id: a.meta.session_id.clone(),
                         title: Some(leeway_core::title::fallback(&text)),
                         dir: a.session.dir.display().to_string(),
+                        branch: a.config.worktree.as_ref().map(|w| w.branch.clone()),
                     });
                     agent = Some(a);
                 }
@@ -889,6 +908,7 @@ fn voice(agent: Option<&mut Agent>, shared: &Shared, cmd: VoiceCmd) {
                             id: a.meta.session_id.clone(),
                             title: a.meta.title.clone(),
                             dir: a.session.dir.display().to_string(),
+                            branch: a.config.worktree.as_ref().map(|w| w.branch.clone()),
                         });
                     }
                 }

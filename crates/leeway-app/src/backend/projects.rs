@@ -197,10 +197,13 @@ impl Backend {
             .filter(|(_, m)| m.project.as_deref() == Some(id))
             .map(|(_, m)| m.session_id)
             .collect();
-        self.with_projects(|s| {
+        let n = self.with_projects(|s| {
             s.get(id).ok_or_else(|| anyhow::anyhow!("no project {id:?}"))?;
             Ok(s.set_archived(ids.iter().map(String::as_str), true))
-        })
+        })?;
+        let root = Session::root();
+        crate::worktrees::tidy(ids.iter().filter_map(|id| Session::find_exact(&root, id)).collect());
+        Ok(n)
     }
 
     /// The sidebar's sections, in the order they are shown.

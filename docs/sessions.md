@@ -150,7 +150,12 @@ repository, or a repository with no commit yet, is used in place.
 - Threads work in their session's worktree. A fork gets a worktree of its own, made from its session's branch (its
   commits; files left uncommitted stay in the first one).
 - Files git ignores, such as dependencies or `.env`, aren't in a new worktree: install or copy them there.
+- The session's bar shows its branch.
 - To take a session's work into your branch, merge its branch from the project's folder in the Git view.
+- Archiving a session removes its worktree and branch when nothing would be lost: no changes left uncommitted and no
+  commits that the branch it was made from doesn't have. A session brought back from the archive gets its worktree
+  again when it opens, on its branch if that is still there. Deleting a session removes them the same way, and asks
+  first when something would be lost; keeping them leaves the work in the worktree's folder and on its branch.
 - The session's `config.json` keeps the worktree (`worktree`), and `.state/meta.json` the folder it was made from
   (`worktree_of`), which the session is listed under.
 

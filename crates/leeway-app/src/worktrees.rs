@@ -45,6 +45,47 @@ pub fn folders(config: &Config) -> Vec<PathBuf> {
     out
 }
 
+/// The worktree session `session` made, if it made one (a thread working in its session's has none of its own).
+pub fn of(session: &Session) -> Option<Worktree> {
+    let config: Config = serde_json::from_slice(&std::fs::read(session.config_path()).ok()?).ok()?;
+    let id = session.load_meta().ok()?.session_id;
+    config.worktree.filter(|w| w.made_by(&id))
+}
+
+/// Take away the worktrees of archived sessions that have nothing to lose: no changes left uncommitted and no
+/// commits the branch they were made from doesn't have. Others are kept. A session brought back gets its worktree
+/// again when it opens (see [`restore`]).
+pub fn tidy(sessions: Vec<Session>) {
+    if sessions.is_empty() {
+        return;
+    }
+    std::thread::spawn(move || {
+        for s in sessions {
+            if s.is_running() {
+                continue;
+            }
+            let Some(w) = of(&s) else { continue };
+            match w.unsaved() {
+                Ok(u) if u.is_empty() => {
+                    if let Err(e) = worktree::discard(&w) {
+                        tracing::warn!("could not remove the worktree {}: {e:#}", w.checkout.display());
+                    }
+                }
+                Ok(_) => {}
+                Err(e) => tracing::warn!("could not check the worktree {}: {e:#}", w.checkout.display()),
+            }
+        }
+    });
+}
+
+/// Before a session opens: its worktree made again when it was taken away (see [`Worktree::restore`]).
+pub fn restore(config: &Config) -> anyhow::Result<()> {
+    match &config.worktree {
+        Some(w) => w.restore().context("could not bring back the session's worktree"),
+        None => Ok(()),
+    }
+}
+
 /// A new interactive session as [`Session::create_as`] makes it (`id` None: a new id), in a worktree of its own when
 /// `dir` is in a git repository (see [`place`]).
 pub fn create(root: &Path, id: Option<&str>, dir: &Path, config: &mut Config) -> anyhow::Result<Session> {
@@ -140,8 +181,15 @@ mod tests {
         assert_eq!(fork.load_meta().unwrap().cwd, fw.checkout);
         assert_eq!(theirs.source_dirs, vec![fw.checkout.clone(), PathBuf::from("/other")]);
 
+        // The first session made its worktree; the fork made its own.
+        assert_eq!(of(&s).map(|w| w.branch), Some(w.branch.clone()));
+        assert_eq!(of(&fork).map(|w| w.branch), Some(fw.branch.clone()));
+
         discard(&config);
         assert!(!w.checkout.exists());
+        // Brought back when the session opens again.
+        restore(&config).unwrap();
+        assert!(w.checkout.is_dir());
     }
 
     #[test]

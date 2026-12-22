@@ -80,7 +80,11 @@ impl Backend {
             .filter_map(|id| Session::find(&root, id.trim()).ok())
             .filter_map(|s| s.load_meta().ok().map(|m| m.session_id))
             .collect();
-        self.with_projects(|s| Ok(s.set_archived(sids.iter().map(String::as_str), archived)))
+        let n = self.with_projects(|s| Ok(s.set_archived(sids.iter().map(String::as_str), archived)))?;
+        if archived {
+            tidy(&sids);
+        }
+        Ok(n)
     }
 
     /// Delete several sessions for good, one by one as `delete_session` does; a session that can't be deleted (a
@@ -119,7 +123,9 @@ impl Backend {
         if ids.is_empty() {
             return Ok(0);
         }
-        self.with_projects(|s| Ok(s.set_archived(ids.iter().map(String::as_str), true)))
+        let n = self.with_projects(|s| Ok(s.set_archived(ids.iter().map(String::as_str), true)))?;
+        tidy(&ids);
+        Ok(n)
     }
 
     /// Archive a session, or bring it back.
@@ -129,7 +135,27 @@ impl Backend {
         }
         let session = Session::find(&Session::root(), id.trim()).map_err(err)?;
         let sid = session.load_meta().map_err(err)?.session_id;
-        self.with_projects(|s| Ok(s.set_archived([sid.as_str()], archived) > 0))
+        let changed = self.with_projects(|s| Ok(s.set_archived([sid.as_str()], archived) > 0))?;
+        if archived {
+            crate::worktrees::tidy(vec![session]);
+        }
+        Ok(changed)
+    }
+
+    /// What deleting session `id` would lose with its worktree: its branch, the files changed and not committed
+    /// there, and the commits not merged. None: it has no worktree of its own, or nothing would be lost.
+    pub fn worktree_unsaved(&self, id: &str) -> Res<Value> {
+        if let Some(key) = self.session_on_host(id) {
+            return self.host_call(&key, "worktree_unsaved", json!({"id": id}));
+        }
+        let session = Session::find(&Session::root(), id.trim()).map_err(err)?;
+        let Some(w) = crate::worktrees::of(&session) else { return Ok(Value::Null) };
+        let u = w.unsaved().map_err(err)?;
+        Ok(if u.is_empty() {
+            Value::Null
+        } else {
+            json!({"branch": w.branch, "changes": u.changes, "commits": u.commits})
+        })
     }
 
     /// Give a session a title of the person's own. It replaces the stand-in or the model's title and is never
@@ -353,8 +379,14 @@ impl Backend {
     /// files the agent changed in the working folder stay as they are. The open session can be deleted when no turn
     /// is running; it is closed first. The window asks before calling this.
     pub fn delete_session(&self, id: &str) -> Res<()> {
+        self.delete_session_and(id, false)
+    }
+
+    /// Delete a session for good. Its worktree goes with it when nothing would be lost, or when `worktree` says
+    /// so (the person chose to remove it); otherwise it is kept, with its branch.
+    pub fn delete_session_and(&self, id: &str, worktree: bool) -> Res<()> {
         if let Some(key) = self.session_on_host(id) {
-            self.host_call(&key, "delete_session", json!({"id": id}))?;
+            self.host_call(&key, "delete_session", json!({"id": id, "remove_worktree": worktree}))?;
             self.forget_bot_chat(id.trim());
             self.forget_notifications(id.trim());
             return Ok(());
@@ -372,8 +404,16 @@ impl Backend {
                 std::thread::sleep(Duration::from_millis(20));
             }
         }
+        let made = crate::worktrees::of(&session);
         std::fs::remove_dir_all(&session.dir)
             .map_err(|e| format!("could not delete {}: {e}", session.dir.display()))?;
+        if let Some(w) = made {
+            if worktree || w.unsaved().is_ok_and(|u| u.is_empty()) {
+                if let Err(e) = leeway_core::worktree::discard(&w) {
+                    tracing::warn!("could not remove the worktree {}: {e:#}", w.checkout.display());
+                }
+            }
+        }
         self.with_projects(|s| {
             s.forget_session(&sid);
             Ok(())
@@ -601,4 +641,11 @@ impl Backend {
             _ => false,
         })
     }
+}
+
+/// Take away the worktrees of sessions `ids`, just archived, that have nothing to lose (see
+/// [`crate::worktrees::tidy`]).
+fn tidy(ids: &[String]) {
+    let root = Session::root();
+    crate::worktrees::tidy(ids.iter().filter_map(|id| Session::find_exact(&root, id)).collect());
 }

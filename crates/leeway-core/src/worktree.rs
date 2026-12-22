@@ -123,10 +123,70 @@ pub fn make(dir: &Path, root: &Path, id: &str, from: Option<&str>) -> anyhow::Re
     Ok(Some((Worktree { repo, checkout, branch, base, from: branch_from }, workdir)))
 }
 
+/// What would be lost with a worktree: files changed in it and not committed, and commits on its branch that the
+/// branch it was made from doesn't have.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize)]
+pub struct Unsaved {
+    pub changes: usize,
+    pub commits: usize,
+}
+
+impl Unsaved {
+    pub fn is_empty(&self) -> bool {
+        self.changes == 0 && self.commits == 0
+    }
+}
+
+impl Worktree {
+    /// The session `id` made this worktree (rather than sharing its session's, as a thread does).
+    pub fn made_by(&self, id: &str) -> bool {
+        self.branch == format!("{BRANCH_PREFIX}{id}")
+    }
+
+    /// What would be lost if it were taken away now. A worktree that is gone has no changes; a branch that is gone
+    /// has no commits.
+    pub fn unsaved(&self) -> anyhow::Result<Unsaved> {
+        let changes =
+            if self.checkout.is_dir() { git(&self.checkout, &["status", "--porcelain"])?.lines().count() } else { 0 };
+        let into = self.from.as_deref().unwrap_or("HEAD");
+        let commits = match git(&self.repo, &["rev-list", "--count", &format!("{into}..{}", self.branch)]) {
+            Ok(n) => n.parse().unwrap_or(0),
+            Err(_) if git(&self.repo, &["rev-parse", "--verify", "--quiet", &self.branch]).is_err() => 0,
+            Err(e) => return Err(e),
+        };
+        Ok(Unsaved { changes, commits })
+    }
+
+    /// Make the worktree again where it was, after it was taken away: on its branch, or, when that is gone too, on a
+    /// new one of the same name from the repository's checkout. Nothing when it is there.
+    pub fn restore(&self) -> anyhow::Result<()> {
+        if self.checkout.is_dir() {
+            return Ok(());
+        }
+        let _ = git(&self.repo, &["worktree", "prune"]);
+        if let Some(parent) = self.checkout.parent() {
+            std::fs::create_dir_all(parent)?;
+        }
+        let place = self.checkout.display().to_string();
+        if git(&self.repo, &["rev-parse", "--verify", "--quiet", &format!("refs/heads/{}", self.branch)]).is_ok() {
+            git(&self.repo, &["worktree", "add", "--quiet", &place, &self.branch])?;
+        } else {
+            git(&self.repo, &["worktree", "add", "--quiet", "-b", &self.branch, &place, "HEAD"])?;
+        }
+        Ok(())
+    }
+}
+
 /// Take worktree `w` away with its branch, whatever is in it: for a session that never started.
 pub fn discard(w: &Worktree) -> anyhow::Result<()> {
-    git(&w.repo, &["worktree", "remove", "--force", &w.checkout.display().to_string()])?;
-    git(&w.repo, &["branch", "-D", &w.branch])?;
+    if w.checkout.is_dir() {
+        git(&w.repo, &["worktree", "remove", "--force", &w.checkout.display().to_string()])?;
+    } else {
+        let _ = git(&w.repo, &["worktree", "prune"]);
+    }
+    if git(&w.repo, &["rev-parse", "--verify", "--quiet", &format!("refs/heads/{}", w.branch)]).is_ok() {
+        git(&w.repo, &["branch", "-D", &w.branch])?;
+    }
     Ok(())
 }
 
@@ -171,6 +231,35 @@ mod tests {
         discard(&w2).unwrap();
         assert!(!w2.checkout.exists());
         assert!(git(&w.repo, &["rev-parse", "--verify", "--quiet", "leeway/s2"]).is_err());
+    }
+
+    #[test]
+    fn what_a_worktree_would_lose_and_bringing_it_back() {
+        let r = repo();
+        let root = tempfile::tempdir().unwrap();
+        let (w, dir) = make(r.path(), root.path(), "s1", None).unwrap().unwrap();
+        assert!(w.made_by("s1") && !w.made_by("s2"));
+        assert!(w.unsaved().unwrap().is_empty());
+        std::fs::write(dir.join("b.txt"), "b").unwrap();
+        assert_eq!(w.unsaved().unwrap(), Unsaved { changes: 1, commits: 0 });
+        git(&dir, &["add", "."]).unwrap();
+        git(&dir, &["-c", "user.email=a@b.c", "-c", "user.name=A", "commit", "-q", "-m", "b"]).unwrap();
+        assert_eq!(w.unsaved().unwrap(), Unsaved { changes: 0, commits: 1 });
+        // Merged into main: nothing to lose.
+        git(&w.repo, &["merge", "-q", "--ff-only", &w.branch]).unwrap();
+        assert!(w.unsaved().unwrap().is_empty());
+
+        // Taken away, then made again on its branch.
+        git(&w.repo, &["worktree", "remove", &w.checkout.display().to_string()]).unwrap();
+        w.restore().unwrap();
+        assert!(dir.join("b.txt").is_file());
+        // With its branch gone too, on a new one from the checkout.
+        discard(&w).unwrap();
+        assert!(!w.checkout.exists());
+        w.restore().unwrap();
+        assert!(dir.join("b.txt").is_file());
+        discard(&w).unwrap();
+        discard(&w).unwrap();
     }
 
     #[test]

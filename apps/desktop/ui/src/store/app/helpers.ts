@@ -24,6 +24,24 @@ export function ask(title: string, text: string, ok: string, plain = false): Pro
   return new Promise((resolve) => set({ confirm: { title, text, ok, plain, resolve } }));
 }
 
+// Deleting a chat whose own git worktree has work not merged: whether to remove the worktree and its branch too
+// (kept otherwise, with that work in it). True when there is nothing to lose.
+export async function removeWorktree(id: string): Promise<boolean> {
+  const u = await call<{ branch: string; changes: number; commits: number } | null>("worktree_unsaved", { id }).catch(
+    () => null,
+  );
+  if (!u) return true;
+  const parts = [
+    u.changes ? `${u.changes} changed ${u.changes === 1 ? "file" : "files"}` : "",
+    u.commits ? `${u.commits} ${u.commits === 1 ? "commit" : "commits"} not merged` : "",
+  ].filter(Boolean);
+  return ask(
+    `Remove the worktree of this chat?`,
+    `Its branch ${u.branch} has ${parts.join(" and ")}. Keep it to merge them later.`,
+    "Remove",
+  );
+}
+
 export function answerConfirm(yes: boolean) {
   const c = get().confirm;
   set({ confirm: null });

@@ -99,6 +99,7 @@ impl Backend {
                 asking: None,
                 doing: None,
                 plan: None,
+                branch: None,
             };
             Ok((Start::New { config: Box::new(config), workdir: dir, project }, opened))
         })?;
@@ -317,6 +318,7 @@ impl Backend {
                 asking: None,
                 doing: None,
                 plan: leeway_core::plan::Plan::load(&session.dir),
+                branch: config.worktree.as_ref().map(|w| w.branch.clone()),
             };
             Ok((Start::Open { session, config: Box::new(config), shown }, opened))
         })
@@ -363,6 +365,7 @@ impl Backend {
             asking: o.shared.asking.lock().map_err(err)?.clone(),
             doing: session.doing(),
             plan: leeway_core::plan::Plan::load(&session.dir),
+            branch: o.branch(),
         })
     }
 

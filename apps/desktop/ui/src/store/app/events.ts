@@ -184,7 +184,7 @@ export function onEvent(ev: BackendEvent) {
       break;
     case "session": {
       const before = mainQueueKey(get());
-      set({ sessionId: ev.id, title: ev.title || ev.id });
+      set({ sessionId: ev.id, title: ev.title || ev.id, branch: ev.branch || null });
       moveQueue(before, ev.id);
       void browserAdopt(get().worker, ev.id);
       // A view picked before the first message is kept now that the session exists.

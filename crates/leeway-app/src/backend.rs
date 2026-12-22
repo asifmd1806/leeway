@@ -504,6 +504,9 @@ pub struct Opened {
     pub doing: Option<leeway_core::session::Doing>,
     /// The session's plan, when it keeps one (see [`leeway_core::plan`]); later changes arrive as `plan` events.
     pub plan: Option<leeway_core::plan::Plan>,
+    /// The branch of the session's own git worktree, when it works in one (see [`crate::worktrees`]).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub branch: Option<String>,
 }
 
 /// The session a fork was made from, as its header names it.

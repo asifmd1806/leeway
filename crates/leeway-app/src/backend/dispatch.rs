@@ -349,7 +349,17 @@ impl Backend {
                 let a: View = arg(&args)?;
                 out(self.set_session_view(&a.id, a.view.as_deref())?)
             }
-            "delete_session" => out(self.delete_session(&arg::<Id>(&args)?.id)?),
+            "delete_session" => {
+                #[derive(Deserialize)]
+                struct A {
+                    id: String,
+                    #[serde(default)]
+                    remove_worktree: bool,
+                }
+                let a: A = arg(&args)?;
+                out(self.delete_session_and(&a.id, a.remove_worktree)?)
+            }
+            "worktree_unsaved" => out(self.worktree_unsaved(&arg::<Id>(&args)?.id)?),
             "running_sessions" => out(self.running_sessions()),
             "mark_seen" => out(self.mark_seen(&arg::<Id>(&args)?.id)?),
             "session_threads" => out(self.session_threads(&arg::<Id>(&args)?.id)?),

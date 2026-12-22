@@ -183,13 +183,17 @@ export function BotTasks({ b }: { b: Bot }) {
       )}
       {view === "suggested" && (
         <div className="pt-2">
+          {!!ideas.length && (
+            <ul className="m-0 list-none p-0 px-1.5">
+              {ideas.map((r) => (
+                <SuggestedRow key={routineKey(r)} b={b} r={r} />
+              ))}
+            </ul>
+          )}
+          {suggested && !ideas.length && (
+            <p className="m-0 px-3 pt-8 text-center text-[12.5px] text-text-3">Nothing suggested.</p>
+          )}
           <AskForIdeas b={b} />
-          <ul className="m-0 list-none p-0 px-1.5">
-            {ideas.map((r) => (
-              <SuggestedRow key={routineKey(r)} b={b} r={r} />
-            ))}
-          </ul>
-          {suggested && !ideas.length && <Empty>Nothing suggested.</Empty>}
         </div>
       )}
       {view === "scheduled" && (
@@ -468,7 +472,7 @@ function AskForIdeas({ b }: { b: Bot }) {
     }
   };
   return (
-    <div className="px-3 pb-1">
+    <div className="flex justify-center px-3 py-4">
       <Button size="sm" onClick={() => void ask()} disabled={busy || b.offline}>
         <Sparkles className="size-3.5" />
         Suggest tasks

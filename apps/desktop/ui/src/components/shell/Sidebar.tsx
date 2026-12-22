@@ -21,11 +21,13 @@ import {
   FolderPlus,
   GitFork,
   Layers,
+  ListChecks,
   Pause,
   Pencil,
   Play,
   Plus,
   Search,
+  Settings,
   Trash2,
 } from "lucide-react";
 import { useState, type ReactNode } from "react";
@@ -64,6 +66,7 @@ import {
   useSched,
   waitingRun,
 } from "@/store/schedules";
+import { openBotTasks } from "@/store/workbench";
 import { usePanelWidth } from "@/store/panelWidth";
 import { LIGHTS_PAD, useLightsBesideRail } from "./WindowButtons";
 import { ChatMenu, InlineName, StatusMark, useRowMenu } from "./SessionRow";
@@ -649,16 +652,34 @@ function ProjectGroup({ p, chats, search }: { p: Project; chats: SessionRow[]; s
   );
 }
 
-// A bot: its picture and name, which open its chat with its tasks on the right.
+// A bot: its picture and name, which open its chat with its tasks on the right. A right-click opens a menu to go
+// to its settings or its tasks.
 function BotGroup({ b }: { b: BotRowType }) {
   const current = useApp((s) => !s.page && s.projectId === b.id);
+  const menu = useRowMenu();
   return (
     <div
+      onContextMenu={menu.onContextMenu}
       className={cn(
-        "flex items-center gap-1.5 rounded-sm py-[5px] pl-1.5 pr-1 hover:bg-surface-2",
-        current && "bg-surface-2",
+        "relative flex items-center gap-1.5 rounded-sm py-[5px] pl-1.5 pr-1 hover:bg-surface-2",
+        (current || menu.open) && "bg-surface-2",
       )}
     >
+      <Menu open={menu.open} onOpenChange={menu.onOpenChange}>
+        <MenuTrigger asChild>
+          <span aria-hidden className="pointer-events-none absolute bottom-0 right-1 size-0" />
+        </MenuTrigger>
+        <MenuContent>
+          <MenuItem onSelect={() => showPage({ kind: "bot", id: b.id, tab: "Settings" })}>
+            <Settings />
+            Settings
+          </MenuItem>
+          <MenuItem onSelect={() => void openBotTasks(b.id)}>
+            <ListChecks />
+            Tasks
+          </MenuItem>
+        </MenuContent>
+      </Menu>
       <span className="w-3 shrink-0" />
       <button
         type="button"

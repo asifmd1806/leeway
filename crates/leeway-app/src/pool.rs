@@ -72,8 +72,16 @@ impl Open {
     /// The session's working folder: its worktree once its first message made one, else where it was opened.
     pub fn workdir(&self) -> PathBuf {
         match self.shared.moved.lock().unwrap_or_else(|e| e.into_inner()).as_ref() {
-            Some((dir, _)) => dir.clone(),
+            Some(m) => m.dir.clone(),
             None => self.dir.clone(),
+        }
+    }
+
+    /// The branch of the session's own worktree, when it works in one.
+    pub fn branch(&self) -> Option<String> {
+        match self.shared.moved.lock().unwrap_or_else(|e| e.into_inner()).as_ref() {
+            Some(m) => Some(m.branch.clone()),
+            None => self.config.worktree.as_ref().map(|w| w.branch.clone()),
         }
     }
 
@@ -86,7 +94,7 @@ impl Open {
     /// panels may also read.
     pub fn sources(&self) -> Vec<PathBuf> {
         match self.shared.moved.lock().unwrap_or_else(|e| e.into_inner()).as_ref() {
-            Some((_, dirs)) => dirs.clone(),
+            Some(m) => m.folders.clone(),
             None => self.dirs.clone(),
         }
     }

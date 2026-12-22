@@ -8,7 +8,7 @@ import { refreshNotifications, sessionRead } from "../notifications";
 import { plural } from "../../lib/format";
 import type { Deleted, SessionRow } from "../../lib/types";
 import { deleteOpenSession, afterDelete } from "./chat";
-import { call, ask } from "./helpers";
+import { call, ask, removeWorktree } from "./helpers";
 import { refreshProjects } from "./projects";
 import { type AppState, useApp } from "./state";
 import { resetStream } from "./transcript";
@@ -162,7 +162,8 @@ export async function deleteRow(r: SessionRow) {
   const text =
     "The chat, its transcript and its undo history are deleted from this computer for good. Files the agent changed stay as they are.";
   if (!(await ask(`Delete “${title}”?`, text, "Delete"))) return;
-  await call("delete_session", { id: r.id });
+  const remove_worktree = await removeWorktree(r.id);
+  await call("delete_session", { id: r.id, remove_worktree });
   dropDraft(r.id);
   if (r.id === get().sessionId) closeDeleted();
   toast(`Deleted “${title}”.`);

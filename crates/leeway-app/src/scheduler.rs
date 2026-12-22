@@ -566,16 +566,7 @@ impl Scheduler {
         if chat.is_some() {
             config.threads = false;
         }
-        // Each run works in a worktree of its own when the folder is in a git repository.
-        let id = leeway_core::util::new_session_id();
-        let dir = crate::worktrees::place(&mut config, &dir, &id)?;
-        let mut registry = match (self.registry)(&config, &dir, Use::Session) {
-            Ok(r) => r,
-            Err(e) => {
-                crate::worktrees::discard(&config);
-                return Err(e);
-            }
-        };
+        let mut registry = (self.registry)(&config, &dir, Use::Session)?;
         if let (Some(_), Some(host)) = (&chat, self.threads.get()) {
             registry.set_thread_host(host.clone());
         }
@@ -592,10 +583,8 @@ impl Scheduler {
         registry.set_gate(gate.clone());
         // The session is made only once its tools and model are found, and taken away if the agent can't start
         // (an unknown provider, say), so a run that never started leaves no empty session behind.
-        let session = Session::create_as(&Session::root(), &id, &dir, &config, true)
-            .inspect_err(|_| crate::worktrees::discard(&config))?;
+        let session = Session::create_with(&Session::root(), &dir, &config, true)?;
         let folder = session.dir.clone();
-        let placed = config.clone();
         let started = (|| {
             let title = format!("{} · {}", s.name, local_label(c.due, &s.tz()));
             session.save_meta(&Meta {
@@ -617,7 +606,6 @@ impl Scheduler {
             Ok(agent) => Ok((agent, prompt_for(s, &c.trigger, c.due), gate)),
             Err(e) => {
                 let _ = std::fs::remove_dir_all(&folder);
-                crate::worktrees::discard(&placed);
                 Err(e)
             }
         }

@@ -643,6 +643,7 @@ export interface Opened {
   } | null; // the tool call waiting for approval
   doing?: Doing | null; // what the running turn is doing now
   plan?: Plan | null; // the steps the model keeps with update_plan, when it keeps them
+  branch?: string | null; // the branch of its own git worktree, when it works in one
 }
 
 // The plan a session keeps with its update_plan tool (leeway_core::plan).
@@ -924,7 +925,8 @@ export type BackendEvent =
       | { kind: "transcript_edit"; before: number; after: number }
       | { kind: "meter"; line: string }
       | { kind: "spend"; spend: SpendReport }
-      | { kind: "session"; id: string; title?: string }
+      | { kind: "session"; id: string; title?: string; branch?: string | null }
+      | { kind: "worktree"; workdir: string; branch: string }
       | { kind: "title"; id: string; title: string }
       | { kind: "history"; entries: HistoryEntry[] }
       | { kind: "activity"; activity: Activity }

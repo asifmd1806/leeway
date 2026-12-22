@@ -9,7 +9,7 @@ import { refreshNotifications } from "../notifications";
 import { activityLine, toolActivity } from "../../lib/activity";
 import type { Opened } from "../../lib/types";
 import { openBot } from "./bots";
-import { call, ask } from "./helpers";
+import { call, ask, removeWorktree } from "./helpers";
 import { showPage, refreshActivity } from "./layout";
 import { byId, refreshProjects } from "./projects";
 import { forkCopy } from "./replies";
@@ -41,6 +41,7 @@ export function showOpened(o: Opened) {
     own: o.view || null,
     title: o.title || o.session_id || "New session",
     parent: o.forked_from || null,
+    branch: o.branch || null,
     threadOf: o.thread_of || null,
     plan: o.plan?.steps.length ? o.plan : null,
     models: o.models || [],
@@ -314,7 +315,8 @@ export async function deleteOpenSession() {
   if (!(await ask(`Delete “${title}”?`, text, "Delete"))) return;
   const id = s.sessionId;
   const bot = botOf(id, s.projectId);
-  await call("delete_session", { id });
+  const remove_worktree = await removeWorktree(id);
+  await call("delete_session", { id, remove_worktree });
   dropDraft(id);
   closeDeleted();
   toast(`Deleted “${title}”.`);

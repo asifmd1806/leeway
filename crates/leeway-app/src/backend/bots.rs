@@ -91,8 +91,7 @@ impl Backend {
         if let Some(m) = p.model.as_deref() {
             self.use_project_model(&mut config, &dir, m);
         }
-        // The bot's chat works in a worktree of its own when the bot's folder is in a git repository.
-        let session = crate::worktrees::create(&Session::root(), None, &dir, &mut config).map_err(err)?;
+        let session = Session::create_with(&Session::root(), &dir, &config, true).map_err(err)?;
         let meta = session.load_meta().map_err(err)?;
         let sid = meta.session_id.clone();
         session

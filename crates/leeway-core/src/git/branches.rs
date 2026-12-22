@@ -75,6 +75,21 @@ impl Repo<'_> {
         self.git(&args).map(drop)
     }
 
+    /// Make a worktree in `path` (a folder that isn't there yet) on a new branch `name`, made at `from` (the
+    /// checked-out commit when None).
+    pub fn add_worktree(&self, path: &str, name: &str, from: Option<&str>) -> anyhow::Result<()> {
+        let name = self.branch_name(name)?;
+        if path.is_empty() || path.starts_with('-') {
+            anyhow::bail!("{path:?} can't be a worktree folder");
+        }
+        let mut args = vec!["worktree", "add", "--quiet", "--no-track", "-b", name, path];
+        let from = from.map(check_rev).transpose()?;
+        if let Some(f) = from {
+            args.push(f);
+        }
+        self.git(&args).map(drop)
+    }
+
     pub fn rename_branch(&self, from: &str, to: &str) -> anyhow::Result<()> {
         let from = check_rev(from)?;
         let to = self.branch_name(to)?;

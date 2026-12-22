@@ -4068,6 +4068,7 @@ dependencies = [
 name = "leeway-workbench-dev"
 version = "0.1.0"
 dependencies = [
+ "anyhow",
  "leeway-core",
  "leeway-workbench",
  "regex",

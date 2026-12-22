@@ -6,13 +6,20 @@
 //!   commits and pushes).
 //! * Tool: `run_tests`, which runs the project's tests and reports counts and failing tests. Each run's full output is
 //!   kept in the session's folder (`SESSION/workbench/dev/test-*.log`).
+//! * Git tools: `git_commit`, `git_create_branch`, `git_create_worktree` and `git_push`. Bash commands that change a
+//!   repository are turned away, so git changes always go through Leeway.
 
+mod git_tools;
 mod tests_tool;
 
+use leeway_core::plugin::Registry;
 use leeway_core::tool::Tool;
-use leeway_workbench::{About, Panel, ViewKind, Workbench};
+use leeway_core::Config;
+use leeway_workbench::{add_files, About, Panel, ViewKind, Workbench};
+use std::path::Path;
 use std::sync::Arc;
 
+pub use git_tools::{changes_git, ShellGit};
 pub use tests_tool::{count, detect, RunTests};
 
 pub const NAME: &str = "dev";
@@ -29,7 +36,7 @@ impl Workbench for Dev {
                  changed in the repository: the uncommitted changes, a branch's commits and two branches compared, \
                  beside the chat. Stage, commit and push from the same view.",
             )
-            .version("0.7.0")
+            .version("0.8.0")
             .requires(&["git"])
             .starters(&[
                 "Run the tests and fix what fails.",
@@ -43,7 +50,18 @@ impl Workbench for Dev {
     }
 
     fn tools(&self) -> Vec<Arc<dyn Tool>> {
-        vec![Arc::new(RunTests)]
+        let mut tools: Vec<Arc<dyn Tool>> = vec![Arc::new(RunTests)];
+        tools.extend(git_tools::tools());
+        tools
+    }
+
+    fn register(&self, registry: &mut Registry, _config: &Config, dir: &Path) -> anyhow::Result<()> {
+        for t in self.tools() {
+            registry.add_tool(t);
+        }
+        registry.add_hook(Arc::new(ShellGit));
+        add_files(registry, NAME, dir);
+        Ok(())
     }
 
     fn files(&self) -> Vec<(&'static str, &'static str)> {

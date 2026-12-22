@@ -12,6 +12,8 @@ export interface Appearance {
   /** The colors while the window is light, and while it is dark (index.css's palettes). */
   light_theme: string;
   dark_theme: string;
+  /** Main buttons, switches, ticks and links: `mono` or a color (index.css's accents). */
+  accent: string;
   chat_font: string;
   chat_size: number;
   code_font: string;

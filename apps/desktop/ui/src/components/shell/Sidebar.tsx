@@ -873,7 +873,7 @@ function ChatRow({
       className={cn(
         "group/c relative flex cursor-pointer items-center gap-1.5 rounded-sm py-[5px] pr-8 text-[13px] text-text-2 hover:bg-surface-2 hover:text-text",
         open &&
-          "bg-surface-2 font-medium text-text before:absolute before:inset-y-1.5 before:left-0 before:w-0.5 before:rounded-sm before:bg-text",
+          "bg-surface-2 font-medium text-text before:absolute before:inset-y-1.5 before:left-0 before:w-0.5 before:rounded-sm before:bg-accent",
         row.archived && "text-text-3",
       )}
       style={{ paddingLeft: pad }}

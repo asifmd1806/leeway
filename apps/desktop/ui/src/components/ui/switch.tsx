@@ -26,13 +26,13 @@ export function Switch({
         onClick={onChange}
         className={cn(
           "relative h-[20px] w-[34px] shrink-0 rounded-full border transition-colors disabled:opacity-50",
-          on ? "border-invert bg-invert" : "border-border-strong bg-surface-2",
+          on ? "border-accent bg-accent" : "border-border-strong bg-surface-2",
         )}
       >
         <span
           className={cn(
             "absolute top-[2px] size-[14px] rounded-full transition-[left]",
-            on ? "left-[16px] bg-invert-text" : "left-[2px] bg-bg shadow-sm",
+            on ? "left-[16px] bg-accent-text" : "left-[2px] bg-bg shadow-sm",
           )}
         />
       </button>

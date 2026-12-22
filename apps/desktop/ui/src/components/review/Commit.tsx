@@ -54,8 +54,8 @@ export function StageBox({
         onToggle();
       }}
       className={cn(
-        "inline-flex size-[14px] shrink-0 items-center justify-center rounded-[3px] border border-border-strong text-invert-text [&_svg]:size-[11px] [&_svg]:stroke-[3]",
-        state !== "none" && "border-invert bg-invert",
+        "inline-flex size-[14px] shrink-0 items-center justify-center rounded-[3px] border border-border-strong text-accent-text [&_svg]:size-[11px] [&_svg]:stroke-[3]",
+        state !== "none" && "border-accent bg-accent",
         busy && "opacity-60",
         className,
       )}

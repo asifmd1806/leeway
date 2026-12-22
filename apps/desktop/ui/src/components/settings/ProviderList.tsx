@@ -77,7 +77,7 @@ function TagFilter({
       onClick={() => setTag(tag === t ? "" : t)}
       className={cn(
         "rounded-full border px-2.5 py-[3px] text-[12px]",
-        tag === t ? "border-invert bg-invert text-invert-text" : "border-border text-text-2 hover:bg-surface",
+        tag === t ? "border-accent bg-accent text-accent-text" : "border-border text-text-2 hover:bg-surface",
       )}
     >
       {label}

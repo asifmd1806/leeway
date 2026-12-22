@@ -1,7 +1,8 @@
 import { useEffect, useState } from "react";
-import { useFormContext } from "react-hook-form";
+import { Controller, useFormContext } from "react-hook-form";
 import { Markdown } from "@/lib/markdown";
 import {
+  ACCENTS,
   CHARSETS,
   CODE_THEMES,
   DARK_THEMES,
@@ -14,6 +15,7 @@ import {
   SIZES,
 } from "@/lib/appearance";
 import { Segmented } from "@/components/ui/misc";
+import { cn } from "@/lib/cn";
 import { terminalFont, TERMINAL_FONT_NAME } from "@/components/terminal/look";
 import type { Form } from "./form";
 import { Check, PaneHead, SegmentedField } from "./parts";
@@ -78,6 +80,41 @@ function Row({ label, htmlFor, children }: { label: string; htmlFor?: string; ch
   );
 }
 
+// One round swatch per accent, drawn in that accent for the theme in use.
+function AccentPick() {
+  const { control, watch } = useFormContext<Form>();
+  const scheme = resolvedScheme(watch("theme"));
+  const look = { light_theme: watch("light_theme"), dark_theme: watch("dark_theme") };
+  return (
+    <Controller
+      control={control}
+      name="accent"
+      render={({ field }) => (
+        <div role="radiogroup" aria-label="Accent" className="flex gap-2.5">
+          {ACCENTS.map((a) => (
+            <button
+              key={a.id}
+              type="button"
+              role="radio"
+              aria-checked={field.value === a.id}
+              aria-label={a.label}
+              title={a.label}
+              onClick={() => field.onChange(a.id)}
+              data-palette={paletteOf(scheme, look)}
+              data-scheme={scheme}
+              data-accent={a.id}
+              className={cn(
+                "size-6 rounded-full border border-border-strong bg-accent",
+                field.value === a.id && "shadow-[0_0_0_2px_var(--bg),0_0_0_4px_var(--accent)]",
+              )}
+            />
+          ))}
+        </div>
+      )}
+    />
+  );
+}
+
 const Pair = ({ children }: { children: React.ReactNode }) => (
   <div className="grid grid-cols-2 gap-x-3">{children}</div>
 );
@@ -104,6 +141,7 @@ function Preview() {
   useEffect(() => setScheme(resolvedScheme(theme)), [theme]);
   const look = { light_theme: watch("light_theme"), dark_theme: watch("dark_theme") };
   const code = scheme === "dark" ? watch("code_dark") : watch("code_light");
+  const accent = watch("accent");
   const termFont = watch("terminal_font");
   const termCustom = watch("terminal_custom");
   const termSize = parseInt(watch("terminal_size"), 10) || 13;
@@ -125,6 +163,7 @@ function Preview() {
         aria-label="Preview"
         data-palette={paletteOf(scheme, look)}
         data-scheme={scheme}
+        data-accent={accent}
         data-code={code}
         className="flex flex-col overflow-hidden rounded-md border border-border-strong bg-bg text-text shadow-pop"
       >
@@ -163,8 +202,13 @@ function Preview() {
           </div>
         </div>
         <div className="border-t border-border bg-side px-3 py-2.5">
-          <div className="rounded-md border border-border-strong bg-bg px-3 py-2 font-ui text-[13px] text-text-3">
-            Ask for a change…
+          <div className="flex items-center rounded-md border border-border-strong bg-bg py-1.5 pl-3 pr-1.5 font-ui text-[13px] text-text-3">
+            <span className="flex-1">Ask for a change…</span>
+            <span className="grid size-6 place-items-center rounded-full bg-accent text-accent-text">
+              <svg viewBox="0 0 16 16" className="size-3" aria-hidden="true">
+                <path d="M8 13V3M3.5 7.5L8 3l4.5 4.5" fill="none" stroke="currentColor" strokeWidth="1.8" />
+              </svg>
+            </span>
           </div>
         </div>
       </div>
@@ -213,6 +257,9 @@ export function AppearancePane() {
               { value: "system", label: "Sync with OS" },
             ]}
           />
+        </Row>
+        <Row label="Accent">
+          <AccentPick />
         </Row>
         <Pair>
           <Row label="Light theme" htmlFor="a-light-theme">

@@ -66,8 +66,8 @@ pub fn policy(config: &Config) -> sb::Policy {
     }
 }
 
-/// What narrows the network a project's commands get, such as a workbench that keeps them to an engagement's
-/// targets. Asked before each command, so a change reaches running sessions.
+/// What narrows the network a project's commands get, such as a workbench that keeps them to some sites. Asked before
+/// each command, so a change reaches running sessions.
 pub trait NetLimit: Send + Sync {
     /// The most `project`'s commands may reach, as allow-list entries (with `!` entries for what must stay out; see
     /// [`sb::Network::allow`]). An error turns the network off: when the limit can't be read, nothing is let out.

@@ -629,16 +629,14 @@ sandbox's network setting applies to the TeX files a first build downloads.
 ## The security workbench
 
 For authorised security testing: web apps and APIs, networks and hosts, and code review (white box). It brings no
-scanning or exploitation tools; the agent works with the tools the session already has, and the workbench keeps it
-inside the engagement the person set up.
+scanning or exploitation tools; the agent works with the tools the session already has. The engagement, the
+assessments and the findings are Markdown files in the project folder that the agent writes with its own file tools,
+as the workbench's skills say, and the person can edit too.
 
 Its views:
 
-- **Engagement**: the project's engagement on one page (an `engagement` view, which the app draws itself): its name,
-  client, dates, type and testing window; the targets, each with its kind (web app, API, host, network, code
-  repository or other) and whether it is in scope; the scope in words; the rules of engagement (allowed, not
-  allowed and other rules); the contacts; and the authorisation. **Edit** changes it. The agent can add targets;
-  only the person changes the rest, and only the person brings a target they listed as out of scope into scope.
+- **Engagement**: the project's `engagement.md` as a page (an `engagement` view, which the app draws itself).
+  **Edit** opens the file; with none yet, **Create engagement.md** starts it from the template.
 - **Assessments**: the project's assessments (an `assessments` view, which the app draws itself), as a **Table** or
   as **Coverage**. The table has a row for each assessment: its id, what was assessed and on which target, its
   status, and its outcome (its findings, worst first). Search and the target and status filters narrow it. A row
@@ -656,57 +654,48 @@ Its views:
   severity, known exploited, public exploit); in a narrow one each entry is a short block. An entry opens to its
   summary, affected versions, fixed version, CISA's word on it, and links to NVD, GitHub's advisory, the other advisories,
   CISA's catalogue, ExploitDB and Metasploit. **Add entry** and **Edit** add or change one by hand. With no search it lists the
-  products with the most entries, under the SBOMs imported into the project. The line above the results says when
-  each source was last read; **Update now** reads them again. **Import SBOM** reads a CycloneDX file (JSON or XML);
-  an import opens to its components with their versions, known vulnerabilities (vulnerable ones first), package URL,
-  what each depends on and what uses it.
+  products with the most entries. The line above the results says when each source was last read; **Update now**
+  reads them again.
 
-The engagement is kept in `~/.leeway/projects/<project>/security/engagement.json`, outside the project folder, with a
-version that goes up on each save; a save made from an older version is refused. The agent reaches it with five
-tools, in a project's chats only:
+**The engagement** is `engagement.md` in the project folder: a title line, a line of facts (client, dates, testing
+window), then `## How we engage`, `## Targets`, `## Out of scope` and `## Rules`. The `engagement` skill gives the
+shape. Leeway reads the bullets under `## Targets` and `## Out of scope`, each written as the target, its kind in
+brackets and notes after a colon:
 
-| Tool | Does |
-|---|---|
-| `engagement_get` | The engagement in full: targets, scope, testing window, rules and contacts. |
-| `target_list` | The targets, all of them or only those in or out of scope. |
-| `scope_check` | Whether each of some targets (host names, URLs, IP addresses or ranges, repositories) is in scope, and why. |
-| `target_add` | Adds targets, in scope unless it says otherwise, with a note; the kind is worked out from the value when left out. One under a target the person listed as out of scope isn't added. |
-| `scope_change_draft` | Drafts a request to the person to add or remove targets, with the reason. Changes nothing. |
+```markdown
+## Targets
 
-`target_add` is approved like any other change, by the chat's permission mode. A call stopped because it names a
-client host or address that isn't a target yet tells the agent to add it when the scope covers it and run the call
-again; one stopped because of a target listed as out of scope tells it not to look for another way.
+- app.northwind.example (web): customer portal, two test accounts
+- 10.20.0.0/24 (network): staging hosts
 
-**Assessments and findings** are Markdown files in the project folder, so chats, the Files panel and Git see them,
-and the person can edit them by hand:
+## Out of scope
+
+- payments.northwind.example
+```
+
+A target is a URL, a host name (`*.example.com` for every host under it), an IPv4 address or range, or a repository.
+Leeway stops any call of the agent's that names something under `## Out of scope` (bash, the browser tools, web
+fetches and MCP servers' tools), before it runs and whatever the approval mode; a range that reaches over an
+out-of-scope address counts. Everything else is left to the agent and the skill. An engagement kept by an earlier
+version (`~/.leeway/projects/<project>/security/engagement.json`) is written out as `engagement.md` the first time
+the project is opened, when it has none.
+
+**Assessments and findings** are Markdown files too:
 
 ```
 assessments/
-  a-04-api-access-control.md       one file per assessment
+  a-01-api-access-control.md       one file per assessment
   findings/
-    f-004-invoice-download-skips-ownership-check.md
+    f-001-invoice-skips-ownership-check.md
 ```
 
-Each file opens with a few `key: value` lines and is free text after them. An assessment carries `id`, `target`,
-`assessed` (what was assessed) and `status` (planned, in progress, done or any other word). A finding carries `id`,
-`title`, `severity` (critical, high, medium, low or info), `target`, `verified` (confirmed, partly or not
-confirmed) and `found_in` (the assessment that found it), and may carry `confirmed_in` (another assessment that
-confirmed it), `cvss`, `cve` and `evidence` (paths, comma-separated). Both carry `by` (the chat that wrote them) and
-`updated`. Other lines are kept. What the text says is up to the person; the workbench's `assessment` skill says what
-an assessment and a finding need to include (what was done and how, the result, how a finding was found and how it
-was confirmed or why it wasn't), not how to write it.
-
-| Tool | Does |
-|---|---|
-| `assessment_list` | The assessments, filtered by target, status or words in them. |
-| `assessment_get` | One assessment in full, with its findings. |
-| `assessment_write` | Starts an assessment or changes one (target, what was assessed, status, text). |
-| `finding_list` | The findings, filtered by severity, target or whether they were confirmed. |
-| `finding_add` | Records a finding. |
-| `finding_update` | Changes a finding, such as marking it confirmed in a later assessment. |
-
-The three that write are approved like any other file change, by the chat's permission mode. An assessment's or
-finding's target must be in scope; one that isn't is refused.
+Each file opens with `key: value` lines between `---` lines, which the panels and reports read, and has the
+`assessment` skill's sections below them. An assessment carries `id`, `target`, `assessed` (what was assessed) and
+`status` (planned, in progress or done), then Goal, What was done (every command and tool, as run, and what it
+returned), What we saw and Findings. A finding carries `id`, `title`, `severity` (critical, high, medium, low or
+info), `target`, `verified` (confirmed, partly or not confirmed) and `found_in` (the assessment that found it), and
+may carry `confirmed_in` (another that confirmed it), `cvss`, `cve` and `evidence` (paths, comma-separated), then What
+it is, Impact, How it was found, How it was confirmed, Evidence and Fix. Other keys are kept and shown as fields.
 
 **Reports** are pages of canvas blocks (the same blocks as a chat's canvas) kept as `reports/<name>.canvas` in the
 project folder. There are no report kinds and no template: one report can cover the whole engagement, another one
@@ -723,7 +712,7 @@ block drawn from the engagement, the assessment files and the project's chats:
 | `findings` | A table of findings: id, title, severity, target, verified, the assessments behind it. |
 | `assessments` | A table of assessments: id, target, what was assessed, status, findings. |
 | `finding` | One finding (`finding`: its id) in full: severity, target, verified, CVSS and CVE, the assessments it was found and confirmed in, its text and evidence. |
-| `engagement` | The engagement's name, client, dates, type, testing window, targets in and out of scope, and rules. |
+| `engagement` | `engagement.md` as written. |
 | `activity` | Every action the agent took in the project's chats, oldest first: when, the chat, the tool, the command, address or arguments, and what came of it (done, failed, stopped and why, declined). Read from each chat's journal, with secrets taken out; reading the engagement, the assessment list and the reports is left out. |
 
 `counts`, `findings`, `assessments` and `activity` take a `target` to show only that target's. The file notes which blocks are
@@ -791,46 +780,13 @@ an assessment.
 
 The two that write are approved like any other change.
 
-**SBOM imports.** A CycloneDX file (JSON or XML) is read for its components (name, group, version,
-package URL, scope; nested components flattened), the dependency graph, and its vulnerabilities (id, severity and
-CVSS, affected components and versions, advisory links, and the analysis state, such as not affected). The import is
-kept per project in `~/.leeway/projects/<project>/security/sboms/<id>.json`, named after the file; importing a file
-of the same name again replaces it. The file's vulnerabilities join the database as entries that say which file they
-came from; a CVE NVD already has is left as it is, and ones the file marks not affected, false positive or resolved
-aren't added. Each component is checked against the whole database again whenever the import is read, so an update
-of the feeds shows up without importing again. A component matches entries for its product name (its group has to
-name the vendor when more than one vendor has that product), and only when the file gives its version. A range from
-GitHub counts only when the component's package URL is for the same registry. The file's GHSA ids join the CVE that
-GitHub lists them under. Removing an
-import leaves its entries in the database. SPDX files aren't read yet.
-
-| Tool | Does |
-|---|---|
-| `sbom_import` | Imports a CycloneDX file from the project folder. Approved like any other change. |
-| `sbom_list` | The project's imports, with how many components have known vulnerabilities. |
-| `sbom_get` | One import checked against the database: a line a component, vulnerable first. |
-
-**The scope check.** Before a shell command (the `browser` command too), an MCP tool or a web fetch runs, Leeway reads the host
-names, URLs, IPv4 addresses and ranges in its arguments and checks them against the engagement. The call is stopped,
-before it runs and with no Allow card, in every permission mode including Approve all, when it names:
-
-- a target marked out of scope, or an address range that overlaps one;
-- an IP address that no in-scope target covers (loopback and `0.0.0.0` aside);
-- a host in one of the client's domains (taken from the in-scope host targets) that isn't an in-scope target.
-
-Other sites, such as public references, pass. A shell command that touches the engagement file is stopped too. The
-chat shows a stopped call as **stopped**, with the reason, and the model is told not to try another way and that the
-person adds targets on the Engagement panel. If the engagement can't be read, every checked call is stopped. The
-testing window and the rules of engagement are given to the agent to follow; Leeway doesn't enforce them. IPv6
-addresses are not checked yet.
-
-**The sandbox's network.** With the sandbox on in Settings, a Security project's commands reach only its in-scope
-targets: host names (and every host under a `*.` target), IPv4 addresses and ranges. Out-of-scope targets are kept
-out, even inside an in-scope range, and repository targets add no sites. The project page's **Network** row shows the
-lists; it can turn the network off, or add sites of its own (a package registry, say) beside the targets, but it
-can't open the network wider or let an out-of-scope target back in. If the engagement can't be read, the network is
-off. Like any allowed-sites network, this covers HTTP and HTTPS through Leeway's proxy; ssh and raw connections reach
-nothing.
+**The scope check.** Before a shell command (the `browser` command too), an MCP tool or a web fetch runs, Leeway
+reads the host names, URLs, IPv4 addresses and ranges in its arguments and checks them against `## Out of scope` in
+`engagement.md`. A call that names an out-of-scope target, or an address range that overlaps one, is stopped before
+it runs and with no Allow card, in every permission mode including Approve all. The chat shows it as **stopped**,
+with the reason, and the model is told not to try another way. Everything else passes, listed as a target or not;
+the testing window and the rules are given to the agent to follow, and Leeway doesn't enforce them. IPv6 addresses
+are not checked yet. A Security project's sandbox network is set like any other project's.
 
 ## The studio workbench
 

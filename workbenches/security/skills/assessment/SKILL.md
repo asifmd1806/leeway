@@ -1,28 +1,79 @@
 ---
 name: assessment
-description: What an assessment and its findings need to include in a security engagement; read it before writing either.
+description: The assessment and finding files and what they need to include; read it before writing either.
 ---
 
-What an assessment and its findings need to include. It doesn't set a format, headings or a writing style: write
-them in whatever shape fits the work.
+An assessment is one piece of work on one target. A finding is one issue; it is a file of its own because one
+assessment can find it and another confirm it. Write both with your file tools, in the project folder:
 
-An assessment is one piece of work on one in-scope target, kept as a file in `assessments/` (`assessment_write`).
-It needs to include:
+```text
+assessments/a-01-api-access-control.md
+assessments/findings/f-001-invoice-skips-ownership-check.md
+```
 
-1. The target and what was assessed (an area, such as access control, exposed services or secrets in code).
-2. What was done and how, step by step: every command and tool run, as it was run, against which host, URL or code,
-   with the accounts used, and what each one returned.
-3. What was observed, and the result, including what was tried and came to nothing.
-4. Its findings, each added with `finding_add`.
+Number them after the highest in use (A-01, A-02 …; F-001, F-002 …) and name the file after the id and a few words
+of what it is. Each file opens with `key: value` lines between `---` lines, which the panels and reports read; the
+sections below them are free text. Keep `status` current, and edit a file rather than starting another for the same
+work.
 
-A finding (`finding_add`, `finding_update`) needs to include:
+An assessment:
 
-1. A title, a severity and the affected target.
-2. Its impact, and a suggested fix.
-3. How it was found, and the assessment it was found in.
-4. How it was confirmed and how sure we are, and the assessment it was confirmed in if that was another one. If it
-   couldn't be confirmed, say why (for example, the rules of engagement don't allow trying it).
-5. Evidence where there is some: paths to files in the project.
+```markdown
+---
+id: A-01
+target: api.northwind.example
+assessed: access control
+status: in progress
+---
 
-Keep the status of each assessment current. One assessment can find a finding and another confirm it, such as a
-missing check found in code review and confirmed on the live API.
+## Goal
+
+## What was done
+
+Step by step: every command and tool run, exactly as run, against which host, URL or code, with the account used,
+and what each one returned. Include what was tried and came to nothing.
+
+## What we saw
+
+## Findings
+
+F-001, F-002
+```
+
+`status` is planned, in progress or done.
+
+A finding:
+
+```markdown
+---
+id: F-001
+title: Invoice download skips the ownership check
+severity: high
+target: api.northwind.example
+verified: confirmed
+found_in: A-01
+confirmed_in: A-02
+cvss: 8.1
+cve:
+evidence: evidence/f-001-request.txt, evidence/f-001-response.txt
+---
+
+## What it is
+
+## Impact
+
+## How it was found
+
+## How it was confirmed
+
+How sure we are. If it couldn't be confirmed, say why (for example, the rules don't allow trying it).
+
+## Evidence
+
+## Fix
+```
+
+`severity` is critical, high, medium, low or info; `verified` is confirmed, partly or not confirmed. `found_in` is
+the assessment that found it, `confirmed_in` another that confirmed it, if any. `cvss`, `cve` and `evidence` (paths
+in the project, comma-separated) can be left out. A target is one of the engagement's, never one it lists as out of
+scope.

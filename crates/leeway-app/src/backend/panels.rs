@@ -353,9 +353,8 @@ impl Backend {
     }
 
     /// The Security workbench's engagement of one project (see `leeway_workbench_security::engagement`). Actions:
-    /// `get {project}` (the engagement, empty when it hasn't been filled in, and the kinds of target) and `save
-    /// {project, engagement, version}` (the person's change; refused when it changed since `version` was read); the
-    /// project's assessments, reports and imported SBOMs are below.
+    /// `get {project}` (its `engagement.md`: the text, empty when there is none yet, and the targets read from it) and
+    /// `create {project}` (start the file from the template); the project's assessments and reports are below.
     pub fn security(&self, action: &str, args: Value) -> Res<Value> {
         use leeway_workbench_security::engagement as eng;
         let home = home();
@@ -366,27 +365,33 @@ impl Backend {
         if project.is_empty() {
             return Err("an engagement belongs to a project".into());
         }
+        // The project's folder, where its engagement, assessments and reports are.
+        let folder = || -> Res<std::path::PathBuf> {
+            let p = Projects::load(&project::default_path())
+                .map_err(err)?
+                .get(&project)
+                .cloned()
+                .ok_or("there's no such project")?;
+            let dir = p.workdir.local_path().ok_or("a project on another computer can't be shown here yet")?;
+            eng::migrate(&home, &project, dir);
+            Ok(dir.to_path_buf())
+        };
         match action {
-            "get" => Ok(json!({"engagement": eng::load(&home, &project)?, "kinds": eng::KINDS})),
-            "save" => {
-                let e: eng::Engagement = serde_json::from_value(args.get("engagement").cloned().unwrap_or(Value::Null))
-                    .map_err(|e| format!("not an engagement: {e}"))?;
-                let version = args.get("version").and_then(Value::as_u64);
-                Ok(json!({"engagement": eng::save(&home, &project, e, version)?}))
+            "get" | "create" => {
+                let dir = folder()?;
+                if action == "create" {
+                    eng::create(&dir)?;
+                }
+                let e = eng::read(&dir);
+                Ok(json!({"text": e.text, "file": eng::FILE, "targets": e.targets}))
             }
             // The project's assessments and findings (files in its folder), with the engagement's targets for the
             // coverage grid.
             "assessments" => {
                 use leeway_workbench_security::assessments as asm;
-                let p = Projects::load(&project::default_path())
-                    .map_err(err)?
-                    .get(&project)
-                    .cloned()
-                    .ok_or("there's no such project")?;
-                let Some(dir) = p.workdir.local_path() else {
-                    return Err("assessments of a project on another computer can't be shown here yet".into());
-                };
-                let targets = eng::load(&home, &project)?.targets;
+                let dir = folder()?;
+                let dir = dir.as_path();
+                let targets = eng::read(dir).targets;
                 // With each file's text, so the panel can show it as it was written.
                 let with_text = |v: Result<Value, serde_json::Error>, text: String| {
                     v.map(|mut v| {
@@ -411,15 +416,9 @@ impl Backend {
             // blocks out of date), and the person's Update of a report's live parts (`report_update {id}`).
             "reports" | "report" | "report_update" => {
                 use leeway_workbench_security::reports as rp;
-                let p = Projects::load(&project::default_path())
-                    .map_err(err)?
-                    .get(&project)
-                    .cloned()
-                    .ok_or("there's no such project")?;
-                let Some(dir) = p.workdir.local_path() else {
-                    return Err("reports of a project on another computer can't be shown here yet".into());
-                };
-                let e = eng::load(&home, &project).ok().filter(|e| !e.is_empty());
+                let dir = folder()?;
+                let dir = dir.as_path();
+                let e = Some(eng::read(dir)).filter(|e| !e.is_empty());
                 let src = rp::Sources::read(dir, e).with_chats(&home, &project);
                 let shown = |r: &rp::Report, blocks: bool| {
                     let mut v = serde_json::to_value(r).unwrap_or(Value::Null);
@@ -448,45 +447,6 @@ impl Backend {
                         let mut v = shown(&r, true);
                         v["changed"] = json!(changed);
                         Ok(v)
-                    }
-                }
-            }
-            // The project's imported SBOMs (`sboms`: each with how many components it lists and how many have known
-            // vulnerabilities), one checked against the database now (`sbom {id}`: its components, worst first), a
-            // CycloneDX file the person picked (`sbom_import {name, text}`), and removing an import (`sbom_remove
-            // {id}`; the database entries it added stay).
-            "sboms" | "sbom" | "sbom_import" | "sbom_remove" => {
-                use leeway_workbench_security::sbom;
-                let brief = |b: &sbom::Sbom, rows: &[sbom::Row]| {
-                    let (n, bad) = sbom::counts(rows);
-                    json!({"id": b.id, "name": b.name(), "file": b.file, "format": b.format, "imported": b.imported, "by": b.by, "components": n, "vulnerable": bad, "vulnerabilities": b.vulnerabilities.len()})
-                };
-                let id = args.get("id").and_then(Value::as_str).unwrap_or("");
-                match action {
-                    "sboms" => Ok(
-                        json!({"sboms": sbom::list(&home, &project).iter().map(|b| brief(b, &sbom::check(&home, b))).collect::<Vec<_>>()}),
-                    ),
-                    "sbom" => {
-                        let b = sbom::get(&home, &project, id)?;
-                        let rows = sbom::check(&home, &b);
-                        Ok(json!({"sbom": brief(&b, &rows), "rows": rows}))
-                    }
-                    "sbom_import" => {
-                        let name = args.get("name").and_then(Value::as_str).unwrap_or("sbom.json");
-                        let text = args.get("text").and_then(Value::as_str).ok_or("pick a file to import")?;
-                        let r = sbom::import(
-                            &home,
-                            &project,
-                            name,
-                            text.as_bytes(),
-                            leeway_workbench_security::vulndb::YOU,
-                        )?;
-                        let rows = sbom::check(&home, &r.sbom);
-                        Ok(json!({"sbom": brief(&r.sbom, &rows), "added": r.added, "known": r.known}))
-                    }
-                    _ => {
-                        sbom::remove(&home, &project, id)?;
-                        Ok(json!({}))
                     }
                 }
             }

@@ -21,8 +21,7 @@ pub enum ViewKind {
     Library,
     /// The project's experiments (the Research workbench's), which the app fills itself.
     Experiments,
-    /// The project's engagement: targets, scope and rules of engagement (the Security workbench's), which the app
-    /// fills itself.
+    /// The project's engagement, its `engagement.md` (the Security workbench's), which the app fills itself.
     Engagement,
     /// The project's assessments and findings, as a table or an area-by-target grid (the Security workbench's), which
     /// the app fills itself from the files in `assessments/`.

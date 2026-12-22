@@ -19,6 +19,6 @@ A report (`report_write`) needs to include, for whatever it covers:
 6. A summary a non-technical reader can follow.
 
 Facts that live in the engagement, the assessment files or the chats (severity counts, a findings table, one
-finding's details, the assessments, the scope and rules, the list of actions) can go in as live parts, so a fix to
-a finding shows in every report that pulls it in; write the rest by hand. Read the findings and assessments first (`finding_list`,
-`assessment_get`), and don't state anything they don't support.
+finding's details, the assessments, the engagement, the list of actions) can go in as live parts, so a fix to a
+finding shows in every report that pulls it in; write the rest by hand. Read the finding and assessment files first,
+and don't state anything they don't support.

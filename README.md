@@ -82,8 +82,8 @@ Besides bots, each project picks a **workbench** with its own panels beside the 
 
 - **Dev:** the agent works in your repository; review its changes side by side and comment on lines.
 - **Research:** search and read papers, track experiments, and write LaTeX papers.
-- **Security:** set the targets and rules of engagement, record findings and write reports. Calls aimed outside the
-  scope are stopped.
+- **Security:** keep the engagement, assessments and findings as Markdown files, and write reports. Calls to targets
+  the engagement lists as out of scope are stopped.
 
 Every chat can hand work to threads, run on a schedule, open pages in your browser, keep artifacts and undo any
 message with its file changes.

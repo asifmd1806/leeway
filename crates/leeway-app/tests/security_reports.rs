@@ -36,20 +36,28 @@ fn the_agent_writes_a_report_whose_live_parts_follow_the_findings() {
     std::fs::create_dir_all(&work).unwrap();
     let work = work.canonicalize().unwrap();
 
+    // The files the agent keeps, as the skills say.
+    std::fs::write(
+        work.join("engagement.md"),
+        "# Northwind Q4 test\n\nClient: Northwind\n\n## Targets\n\n- api.northwind.example (api)\n\n## Out of scope\n\n- payments.northwind.example\n",
+    )
+    .unwrap();
+    std::fs::create_dir_all(work.join("assessments/findings")).unwrap();
+    std::fs::write(
+        work.join("assessments/a-01-access-control.md"),
+        "---\nid: A-01\ntarget: api.northwind.example\nassessed: Access control\nstatus: done\n---\n\nTwo test accounts.\n",
+    )
+    .unwrap();
+    let finding = work.join("assessments/findings/f-001-missing-ownership-check-on-invoices.md");
+    std::fs::write(
+        &finding,
+        "---\nid: F-001\ntitle: Missing ownership check on invoices\nseverity: high\ntarget: api.northwind.example\nverified: confirmed\nfound_in: A-01\n---\n\n## Impact\n\nAny signed-in user can read any invoice.\n\n## Fix\n\nCheck the invoice's owner.\n",
+    )
+    .unwrap();
+
     let model = ScriptedProvider::new(vec![
         tool_call(
             "c1",
-            "assessment_write",
-            json!({"target": "api.northwind.example", "assessed": "Access control", "status": "done", "text": "Two test accounts."}),
-        ),
-        tool_call(
-            "c2",
-            "finding_add",
-            json!({"title": "Missing ownership check on invoices", "severity": "high", "target": "api.northwind.example", "verified": "confirmed",
-                   "found_in": "A-01", "text": "Any signed-in user can read any invoice. Fix: check the invoice's owner."}),
-        ),
-        tool_call(
-            "c3",
             "report_write",
             json!({"title": "Northwind final report", "blocks": [
                 {"type": "markdown", "text": "## Summary\n\nOne serious issue in the billing API."},
@@ -58,9 +66,13 @@ fn the_agent_writes_a_report_whose_live_parts_follow_the_findings() {
                 {"type": "live", "part": "finding", "finding": "F-001"}
             ]}),
         ),
+        tool_call("c2", "report_get", json!({"report": "northwind-final-report"})),
+        tool_call(
+            "c3",
+            "bash",
+            json!({"command": format!("sed -i.bak 's/severity: high/severity: critical/' {} && rm {}.bak", finding.display(), finding.display()), "description": "fix"}),
+        ),
         tool_call("c4", "report_get", json!({"report": "northwind-final-report"})),
-        tool_call("c5", "finding_update", json!({"id": "F-001", "severity": "critical"})),
-        tool_call("c6", "report_get", json!({"report": "northwind-final-report"})),
         reply("Done."),
         reply("\"Report\""),
     ]);
@@ -92,11 +104,6 @@ fn the_agent_writes_a_report_whose_live_parts_follow_the_findings() {
     )
     .unwrap();
     let project = p["id"].as_str().unwrap().to_string();
-    let e = json!({"name": "Northwind Q4 test", "targets": [
-        {"value": "api.northwind.example", "kind": "api", "in_scope": true},
-        {"value": "payments.northwind.example", "kind": "web", "in_scope": false}
-    ]});
-    sec("save", json!({"project": project, "engagement": e, "version": 0})).unwrap();
     assert_eq!(sec("reports", json!({"project": project})).unwrap()["reports"], json!([]));
 
     call("new_session", json!({"workdir": "", "project": project})).unwrap();
@@ -122,11 +129,8 @@ fn the_agent_writes_a_report_whose_live_parts_follow_the_findings() {
     assert!(list["reports"][0].get("blocks").is_none());
     assert_eq!(list["reports"][0]["stale"], json!(["b3", "b4"]));
     let r = sec("report", json!({"project": project, "id": "northwind-final-report"})).unwrap();
-    assert_eq!(r["blocks"][1]["items"][0], json!({"label": "Engagement", "value": "Northwind Q4 test"}));
-    assert_eq!(
-        r["blocks"][1]["items"].as_array().unwrap().iter().find(|i| i["label"] == "Out of scope").unwrap()["value"],
-        "payments.northwind.example"
-    );
+    assert!(r["blocks"][1]["text"].as_str().unwrap().starts_with("### Northwind Q4 test"), "{}", r["blocks"][1]);
+    assert!(r["blocks"][1]["text"].as_str().unwrap().contains("#### Out of scope\n\n- payments.northwind.example"));
     let u = sec("report_update", json!({"project": project, "id": "northwind-final-report"})).unwrap();
     assert_eq!(u["changed"], json!(["b3", "b4"]));
     assert_eq!(u["stale"], json!([]));

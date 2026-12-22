@@ -8,11 +8,9 @@
 //! - an IPv4 address or range (`10.20.0.0/24`) covers the addresses in it;
 //! - anything else (a repository name like `org/repo`, a folder) covers nothing on the network.
 //!
-//! A name is [`Verdict::Out`] when it falls under an out-of-scope target (out of scope wins over in scope),
-//! [`Verdict::In`] when it falls under an in-scope one, and [`Verdict::Unlisted`] when it's an address that no
-//! in-scope target covers or a host in one of the client's domains (the registrable domains of the listed host and
-//! URL targets) that isn't listed. Anything else, such as a public reference site, is [`Verdict::Other`]: not a
-//! target, so not this guardrail's business. IPv6 addresses aren't recognised yet.
+//! A name is [`Verdict::Out`] when it falls under an out-of-scope target (out of scope wins over in scope), and
+//! [`Verdict::In`] when it falls under an in-scope one. Anything else is [`Verdict::Other`]: the guardrail stops only
+//! what the engagement lists as out of scope. IPv6 addresses aren't recognised yet.
 
 use crate::engagement::{Engagement, Target};
 
@@ -61,13 +59,6 @@ impl Net {
     fn overlaps(self, other: Net) -> bool {
         other.first() <= self.last() && other.last() >= self.first()
     }
-    /// Whether it is a range rather than one address.
-    pub fn is_range(self) -> bool {
-        self.prefix < 32
-    }
-    fn loopback_or_none(self) -> bool {
-        (self.first() >> 24) == 127 || self.first() == 0 && self.prefix == 32
-    }
 }
 
 /// `10.20.0.5` or `10.20.0.0/24`.
@@ -110,26 +101,6 @@ fn looks_host(s: &str) -> bool {
 
 fn norm_host(h: &str) -> String {
     h.trim().trim_end_matches('.').to_ascii_lowercase()
-}
-
-/// The part of a host name an organisation registers: the last two labels, or three under a two-letter country
-/// code's second level (`example.co.uk`).
-pub fn registrable(host: &str) -> String {
-    let host = norm_host(host.strip_prefix("*.").unwrap_or(host));
-    let labels: Vec<&str> = host.split('.').collect();
-    if labels.len() <= 2 {
-        return host;
-    }
-    let n = labels.len();
-    let second = labels[n - 2];
-    let take = if labels[n - 1].len() == 2
-        && ["co", "com", "org", "net", "gov", "ac", "edu", "ltd", "plc"].contains(&second)
-    {
-        3
-    } else {
-        2
-    };
-    labels[n - take.min(n)..].join(".")
 }
 
 /// Split a URL into its host and path (without query or fragment). None when it has no host.
@@ -327,31 +298,18 @@ pub enum Verdict {
     In(String),
     /// Covered (at least in part) by this out-of-scope target.
     Out(String),
-    /// A client host or an address that no in-scope target covers.
-    Unlisted,
-    /// Not a target: not this guardrail's business.
+    /// Not one of the listed targets.
     Other,
 }
 
 /// The engagement's targets, ready to match against.
 pub struct Scope {
     targets: Vec<(Pattern, Target)>,
-    domains: Vec<String>,
 }
 
 impl Scope {
     pub fn new(e: &Engagement) -> Scope {
-        let targets: Vec<(Pattern, Target)> = e.targets.iter().map(|t| (pattern(t), t.clone())).collect();
-        let mut domains = vec![];
-        for (p, _) in &targets {
-            if let Pattern::Host { host, .. } = p {
-                let d = registrable(host);
-                if !domains.contains(&d) {
-                    domains.push(d);
-                }
-            }
-        }
-        Scope { targets, domains }
+        Scope { targets: e.targets.iter().map(|t| (pattern(t), t.clone())).collect() }
     }
 
     pub fn verdict(&self, n: &Named) -> Verdict {
@@ -365,82 +323,22 @@ impl Scope {
                 return Verdict::In(t.value.clone());
             }
         }
-        match n {
-            Named::Net(c) if c.loopback_or_none() => Verdict::Other,
-            Named::Net(_) => Verdict::Unlisted,
-            Named::Host { host, .. } if host == "localhost" => Verdict::Other,
-            Named::Host { host, .. } if self.domains.contains(&registrable(host)) => Verdict::Unlisted,
-            Named::Host { .. } => Verdict::Other,
-        }
+        Verdict::Other
     }
 
-    /// Check a target as the person or agent wrote it, for `scope_check`: every network name in it, or, when it
-    /// has none (a repository name), the target listed under that exact value.
-    pub fn check(&self, value: &str) -> Vec<(String, Verdict)> {
-        let names = names_in(value);
-        if names.is_empty() {
-            let v = value.trim();
-            let hit = self.targets.iter().find(|(_, t)| t.value.trim().eq_ignore_ascii_case(v));
-            let verdict = match hit {
-                Some((_, t)) if t.in_scope => Verdict::In(t.value.clone()),
-                Some((_, t)) => Verdict::Out(t.value.clone()),
-                None => Verdict::Unlisted,
-            };
-            return vec![(v.to_string(), verdict)];
-        }
-        names.iter().map(|n| (n.show(), self.verdict(n))).collect()
-    }
-
-    /// The engagement as sandbox allow-list entries (see `leeway_sandbox::Network::allow`): each in-scope host
-    /// (a `*.` target as itself and every host under it) and IPv4 address or range, then each out-of-scope one with
-    /// a leading `!`, which keeps it out even inside an in-scope range. Repositories and names give none: their
-    /// code is read from the project's folders.
-    pub fn sites(&self) -> Vec<String> {
-        let mut inside = vec![];
-        let mut outside = vec![];
-        for (p, t) in &self.targets {
-            let list = if t.in_scope { &mut inside } else { &mut outside };
-            let bang = if t.in_scope { "" } else { "!" };
-            match p {
-                Pattern::Host { host, wildcard } => {
-                    list.push(format!("{bang}{host}"));
-                    if *wildcard {
-                        list.push(format!("{bang}*.{host}"));
-                    }
-                }
-                Pattern::Net(n) => list.push(format!("{bang}{}", Named::Net(*n).show())),
-                Pattern::RepoUrl { .. } | Pattern::Name(_) => {}
-            }
-        }
-        let mut seen = std::collections::HashSet::new();
-        inside.into_iter().chain(outside).filter(|s| seen.insert(s.clone())).collect()
-    }
-
-    /// Why a call that names these things must stop, or None, with whether it is because of an out-of-scope target
-    /// (true) or one that isn't listed (false). The first out-of-scope name wins, then the first unlisted one.
-    pub fn stop(&self, texts: &[&str]) -> Option<(bool, String)> {
-        let mut unlisted = None;
+    /// Why a call that names these things must stop (the first one out of scope), or None.
+    pub fn stop(&self, texts: &[&str]) -> Option<String> {
         for text in texts {
             for n in names_in(text) {
-                match self.verdict(&n) {
-                    Verdict::Out(t) => {
-                        let shown = n.show();
-                        let under = if shown.eq_ignore_ascii_case(&t) {
-                            String::new()
-                        } else {
-                            format!(" (it falls under {t})")
-                        };
-                        return Some((true, format!("{shown} is out of scope for this engagement{under}")));
-                    }
-                    Verdict::Unlisted if unlisted.is_none() => {
-                        unlisted =
-                            Some((false, format!("{} isn't one of this engagement's in-scope targets yet", n.show())))
-                    }
-                    _ => {}
+                if let Verdict::Out(t) = self.verdict(&n) {
+                    let shown = n.show();
+                    let under =
+                        if shown.eq_ignore_ascii_case(&t) { String::new() } else { format!(" (it falls under {t})") };
+                    return Some(format!("{shown} is out of scope for this engagement{under}"));
                 }
             }
         }
-        unlisted
+        None
     }
 }
 
@@ -462,42 +360,18 @@ mod tests {
                 t("payments.northwind.example", "web", false),
                 t("10.20.0.99", "host", false),
                 t("*.lab.contoso.example", "host", true),
+                t("https://github.com/northwind/secrets", "repository", false),
             ],
             ..Default::default()
         })
     }
 
     #[test]
-    fn sites_for_the_sandbox() {
-        assert_eq!(
-            scope().sites(),
-            vec![
-                "app.northwind.example",
-                "api.northwind.example",
-                "10.20.0.0/24",
-                "lab.contoso.example",
-                "*.lab.contoso.example",
-                "!payments.northwind.example",
-                "!10.20.0.99",
-            ]
-        );
-        let list = scope().sites();
-        use leeway_core::sandbox::sb::net::allowed;
-        assert_eq!(allowed(&list, "10.20.0.7"), Some(true));
-        assert_eq!(allowed(&list, "10.20.0.99"), None);
-        assert_eq!(allowed(&list, "payments.northwind.example"), None);
-        assert_eq!(allowed(&list, "x.lab.contoso.example"), Some(false));
-        assert_eq!(allowed(&list, "github.com"), None);
-    }
-
-    #[test]
-    fn parses_ranges_and_registrable_domains() {
+    fn parses_ranges_and_host_names() {
         assert_eq!(parse_net("10.20.0.0/24").unwrap().last(), parse_net("10.20.0.255").unwrap().addr);
         assert!(parse_net("10.20.0").is_none());
         assert!(parse_net("256.1.1.1").is_none());
         assert!(parse_net("1.2.3.4/33").is_none());
-        assert_eq!(registrable("a.b.northwind.example"), "northwind.example");
-        assert_eq!(registrable("shop.example.co.uk"), "example.co.uk");
         assert!(!looks_host("plan.md1"));
         assert!(looks_host("plan.md"));
     }
@@ -516,68 +390,40 @@ mod tests {
     }
 
     #[test]
-    fn out_of_scope_wins_and_unlisted_client_hosts_stop() {
+    fn out_of_scope_wins() {
         let s = scope();
         let v = |x: &str| s.verdict(&names_in(x)[0]);
         assert_eq!(v("https://app.northwind.example/admin"), Verdict::In("https://app.northwind.example".into()));
         assert_eq!(v("payments.northwind.example"), Verdict::Out("payments.northwind.example".into()));
         assert_eq!(v("http://10.20.0.99/"), Verdict::Out("10.20.0.99".into()));
         assert_eq!(v("10.20.0.5"), Verdict::In("10.20.0.0/24".into()));
-        // A range that reaches past the in-scope one, or overlaps an out-of-scope address.
+        // A range that reaches over an out-of-scope address.
         assert_eq!(v("10.20.0.0/16"), Verdict::Out("10.20.0.99".into()));
-        assert_eq!(v("10.30.0.1"), Verdict::Unlisted);
-        assert_eq!(v("www.northwind.example"), Verdict::Unlisted);
         assert_eq!(v("db.lab.contoso.example"), Verdict::In("*.lab.contoso.example".into()));
-        // Not targets: public sites, other repositories on the same host, loopback, file names.
-        assert_eq!(v("https://nvd.nist.gov/vuln/detail/CVE-2020-11023"), Verdict::Other);
+        // Not listed: new hosts, public sites, other repositories on the same host.
+        assert_eq!(v("www.northwind.example"), Verdict::Other);
+        assert_eq!(v("10.30.0.1"), Verdict::Other);
         assert_eq!(v("https://github.com/someone/else"), Verdict::Other);
         assert_eq!(
             v("https://github.com/northwind/billing.git"),
             Verdict::In("https://github.com/northwind/billing".into())
         );
-        assert_eq!(v("http://127.0.0.1:3000"), Verdict::Other);
-        assert_eq!(v("notes.md"), Verdict::Other);
+        assert_eq!(
+            v("https://github.com/northwind/secrets/blob/main/x"),
+            Verdict::Out("https://github.com/northwind/secrets".into())
+        );
     }
 
     #[test]
-    fn stop_names_the_reason() {
+    fn stops_only_out_of_scope_names() {
         let s = scope();
         assert_eq!(
             s.stop(&["curl https://payments.northwind.example/login"]).unwrap(),
-            (true, "payments.northwind.example is out of scope for this engagement".to_string())
+            "payments.northwind.example is out of scope for this engagement"
         );
-        assert!(s
-            .stop(&["ping 10.20.0.100", "open https://payments.northwind.example"])
-            .unwrap()
-            .1
-            .contains("payments"));
-        assert_eq!(
-            s.stop(&["ping 172.16.0.1"]).unwrap(),
-            (false, "172.16.0.1 isn't one of this engagement's in-scope targets yet".to_string())
-        );
-        assert_eq!(
-            s.stop(&["curl https://app.northwind.example", "git clone https://github.com/northwind/billing"]),
-            None
-        );
+        assert!(s.stop(&["ping 10.20.0.100", "open https://payments.northwind.example"]).unwrap().contains("payments"));
+        assert_eq!(s.stop(&["ping 172.16.0.1", "curl https://www.northwind.example"]), None);
         assert_eq!(s.stop(&["cargo test && cat README.md"]), None);
-    }
-
-    #[test]
-    fn checks_repository_names() {
-        let s =
-            Scope::new(&Engagement { targets: vec![t("northwind/billing", "repository", true)], ..Default::default() });
-        assert_eq!(
-            s.check("northwind/billing"),
-            vec![("northwind/billing".to_string(), Verdict::In("northwind/billing".into()))]
-        );
-        assert_eq!(s.check("northwind/payments")[0].1, Verdict::Unlisted);
-    }
-
-    #[test]
-    fn an_empty_engagement_stops_addresses_only() {
-        let s = Scope::new(&Engagement::default());
-        assert_eq!(s.stop(&["curl https://example.com"]), None);
-        assert!(s.stop(&["ping 10.0.0.1"]).is_some());
-        assert_eq!(s.stop(&["curl http://localhost:8080"]), None);
+        assert_eq!(Scope::new(&Engagement::default()).stop(&["ping 10.0.0.1"]), None);
     }
 }

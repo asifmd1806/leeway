@@ -788,18 +788,6 @@ mod tests {
         assert!(!get(h, "CVE-2020-11023").unwrap().summary.contains("appendTo"));
         assert!(get(h, "GHSA-wwww-xxxx-yyyy").is_err());
 
-        // An SBOM's component matches in its own registry only.
-        let ask = |purl: &str| {
-            ("org.apache.logging.log4j".to_string(), "log4j-core".to_string(), "2.14.1".to_string(), purl.to_string())
-        };
-        let found = for_components(
-            h,
-            &[ask("pkg:maven/org.apache.logging.log4j/log4j-core@2.14.1"), ask("pkg:npm/log4j-core@2.14.1"), ask("")],
-        );
-        assert_eq!(found.iter().map(Vec::len).collect::<Vec<_>>(), [1, 0, 1]);
-        let jq = for_components(h, &[(String::new(), "jquery".into(), "3.4.1".into(), "pkg:npm/jquery@3.4.1".into())]);
-        assert!(jq[0].iter().any(|v| v.id == "CVE-2020-11023"));
-
         // A change by hand to GitHub's entry outlives the next reading.
         write(
             h,

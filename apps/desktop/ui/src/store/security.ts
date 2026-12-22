@@ -1,50 +1,30 @@
-// The Security workbench's engagement (the backend's `security` command; docs/workbenches.md#security): the targets,
-// scope and rules of engagement of the open session's project. The person changes it here; the agent reads it, adds
-// targets, and Leeway stops any tool call that names a target outside it. Read when the Engagement view shows and after
-// each save made here.
+// The Security workbench's engagement (the backend's `security` command; docs/workbenches.md#security): the open
+// session's project's engagement.md, which the person and the agent both write, and the targets read from it. Read
+// when the Engagement view shows.
 import { create } from "zustand";
 import { invoke } from "@/lib/transport";
 import type { CanvasBlock } from "@/components/side/Canvas";
 import { useApp } from "@/store/app";
 
-export type TargetKind = "web" | "api" | "host" | "network" | "repository" | "other";
-export const KIND_LABEL: Record<TargetKind, string> = {
+export const KIND_LABEL: Record<string, string> = {
   web: "Web app",
   api: "API",
   host: "Host",
   network: "Network",
   repository: "Code repository",
-  other: "Other",
 };
 
 export interface Target {
   value: string;
-  kind: TargetKind;
+  kind: string;
   in_scope: boolean;
   notes?: string;
 }
 
-export interface Contact {
-  name: string;
-  role?: string;
-}
-
 export interface Engagement {
-  name: string;
-  client: string;
-  starts: string;
-  ends: string;
-  type: string;
-  window: string;
-  scope: string;
+  text: string; // engagement.md as written; empty when there is none yet
+  file: string; // relative to the project folder
   targets: Target[];
-  allowed: string[];
-  not_allowed: string[];
-  rules: string;
-  contacts: Contact[];
-  authorisation: string;
-  version: number;
-  updated: number;
 }
 
 interface Sec {
@@ -67,28 +47,24 @@ export async function loadEngagement() {
   if (!pr) return useSec.setState({ engagement: null, project: "", error: null });
   if (useSec.getState().project !== pr) useSec.setState({ engagement: null, project: pr });
   try {
-    const r = await sec<{ engagement: Engagement }>("get");
-    if (mine === gen) useSec.setState({ engagement: r.engagement, project: pr, error: null });
+    const r = await sec<Engagement>("get");
+    if (mine === gen) useSec.setState({ engagement: r, project: pr, error: null });
   } catch (e) {
     if (mine === gen) useSec.setState({ error: String(e) });
   }
 }
 
-// Saves the engagement as edited from `version`. Throws the backend's words when someone changed it in between.
-export async function saveEngagement(e: Engagement, version: number) {
-  const r = await sec<{ engagement: Engagement }>("save", { engagement: e, version });
+// Starts engagement.md from the template, and returns it.
+export async function createEngagement() {
+  const r = await sec<Engagement>("create");
   gen++;
-  useSec.setState({ engagement: r.engagement, project: project(), error: null });
-  return r.engagement;
+  useSec.setState({ engagement: r, project: project(), error: null });
+  return r;
 }
-
-// Whether nothing has been filled in yet.
-export const blank = (e: Engagement) =>
-  !e.name && !e.client && !e.targets.length && !e.scope && !e.allowed.length && !e.not_allowed.length && !e.rules;
 
 // ---- assessments ----------------------------------------------------------------------------------------------------
 // The project's assessment and finding files (assessments/ and assessments/findings/ in its folder), which the agent
-// writes with its tools and the person may edit by hand. Read when the Assessments view shows.
+// writes with its file tools and the person may edit by hand. Read when the Assessments view shows.
 
 export interface Assessment {
   id: string;
@@ -380,54 +356,3 @@ export async function updateVulns() {
   const r = await sec<{ status: VulnStatus }>("vulns_update");
   useVul.setState({ status: r.status });
 }
-
-// ---- imported SBOMs --------------------------------------------------------------------------------------------------
-// CycloneDX files imported into the project (the backend's `sbom*` actions): their components, versions, package URLs
-// and dependencies, each checked against the database when read. Importing one also adds its vulnerabilities to the
-// database.
-
-export interface SbomBrief {
-  id: string;
-  name: string;
-  file: string;
-  format: string;
-  imported: number;
-  by: string;
-  components: number;
-  vulnerable: number;
-  vulnerabilities: number;
-}
-
-export interface SbomKnown {
-  id: string;
-  severity: string;
-  cvss?: number;
-  known_exploited: boolean;
-  exploit: boolean;
-  fixed: string[];
-  in_file: boolean;
-  state?: string;
-}
-
-export interface SbomRow {
-  ref: string;
-  kind?: string;
-  group?: string;
-  name: string;
-  version?: string;
-  purl?: string;
-  scope?: string;
-  depends_on: string[];
-  used_by: string[];
-  known: SbomKnown[];
-}
-
-// The file's word that a vulnerability doesn't apply.
-export const dismissed = (k: SbomKnown) =>
-  ["not_affected", "false_positive", "resolved", "resolved_with_pedigree"].includes(k.state || "");
-
-export const loadSboms = () => sec<{ sboms: SbomBrief[] }>("sboms").then((r) => r.sboms);
-export const loadSbom = (id: string) => sec<{ sbom: SbomBrief; rows: SbomRow[] }>("sbom", { id });
-export const importSbom = (name: string, text: string) =>
-  sec<{ sbom: SbomBrief; added: number; known: number }>("sbom_import", { name, text });
-export const removeSbom = (id: string) => sec<object>("sbom_remove", { id });

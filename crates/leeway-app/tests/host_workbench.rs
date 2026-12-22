@@ -63,9 +63,9 @@ fn git(dir: &std::path::Path, args: &[&str]) -> bool {
 #[test]
 fn a_host_chats_workbench_is_the_hosts() {
     let tmp = tempfile::tempdir().unwrap();
-    let (here, there, work, audit) =
+    let (here, there, work, audit_dir) =
         (tmp.path().join("here"), tmp.path().join("there"), tmp.path().join("work"), tmp.path().join("audit"));
-    for d in [&here, &there, &work, &audit] {
+    for d in [&here, &there, &work, &audit_dir] {
         std::fs::create_dir_all(d).unwrap();
     }
     if !git(&work, &["init", "-q", "-b", "main"]) {
@@ -95,7 +95,7 @@ fn a_host_chats_workbench_is_the_hosts() {
         .env("LEEWAY_HOME", &there);
     backend.remote_hosts().adopt("testbox", host).unwrap();
     let shop = call("create_project", json!({"name": "Shop", "workdir": {"kind": "ssh", "host": "testbox", "path": work}, "sources": [], "workbench": "dev"})).unwrap();
-    let audit = call("create_project", json!({"name": "Audit", "workdir": {"kind": "ssh", "host": "testbox", "path": audit}, "sources": [], "workbench": "security"})).unwrap();
+    let audit = call("create_project", json!({"name": "Audit", "workdir": {"kind": "ssh", "host": "testbox", "path": audit_dir}, "sources": [], "workbench": "security"})).unwrap();
     call("new_session", json!({"workdir": "", "project": shop["id"]})).unwrap();
 
     // A host folder has one project: this computer's is found, and so is one that only the host has.
@@ -148,17 +148,13 @@ fn a_host_chats_workbench_is_the_hosts() {
     call("review_resolve", json!({"thread": id, "resolved": true})).unwrap();
     assert_eq!(call("review_threads", json!({})).unwrap()["threads"].as_array().unwrap().len(), 0);
 
-    // A Security view of the project on the host reads and writes the host's copy, under the host's id for it.
+    // A Security view of the project on the host reads and starts the host's engagement.md, under the host's id for it.
     let sec = |action: &str, args: Value| call("security", json!({"action": action, "args": args}));
-    let got = sec("get", json!({"project": audit["id"]})).unwrap();
-    let mut e = got["engagement"].clone();
-    e["name"] = json!("Northwind web");
-    sec("save", json!({"project": audit["id"], "engagement": e})).unwrap();
-    assert_eq!(sec("get", json!({"project": audit["id"]})).unwrap()["engagement"]["name"], "Northwind web");
+    assert_eq!(sec("get", json!({"project": audit["id"]})).unwrap()["text"], "");
+    let made = sec("create", json!({"project": audit["id"]})).unwrap();
+    assert!(made["text"].as_str().unwrap().contains("## Targets"), "{made}");
+    assert!(audit_dir.join("engagement.md").is_file());
     assert!(!here.join("projects").exists(), "nothing kept on this computer");
-    let saved: Vec<_> =
-        walk(&there.join("projects")).into_iter().filter(|p| p.ends_with("security/engagement.json")).collect();
-    assert_eq!(saved.len(), 1, "{saved:?}");
 
     // The paper library is the host's while the host's chat is open.
     let lib = |action: &str, args: Value| call("library", json!({"action": action, "args": args}));
@@ -167,17 +163,4 @@ fn a_host_chats_workbench_is_the_hosts() {
     assert_eq!(papers["papers"][0]["title"], "Attention", "{papers}");
     assert!(there.join("library/library.json").is_file());
     assert!(!here.join("library").exists());
-}
-
-fn walk(dir: &std::path::Path) -> Vec<std::path::PathBuf> {
-    let mut out = vec![];
-    for e in std::fs::read_dir(dir).into_iter().flatten().flatten() {
-        let p = e.path();
-        if p.is_dir() {
-            out.extend(walk(&p));
-        } else {
-            out.push(p);
-        }
-    }
-    out
 }

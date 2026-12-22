@@ -7,3 +7,7 @@ can't see or use them).
   "command" to run a narrower set while you iterate, and run the whole suite before you say a change is done.
 - When you report, say which tests you ran and what failed; don't claim tests pass if you didn't run them.
 - The Changes view shows the diff, so name the files you changed and why rather than pasting the diff again.
+- Change git only with the git tools: `git_commit` (stages the files itself), `git_create_branch`,
+  `git_create_worktree` and `git_push`. Bash commands that change a repository are turned away; reading git in bash
+  (status, diff, log, show, blame) is fine. For anything else (a merge, rebase, tag or undo), ask the person to do it in
+  the Changes view.

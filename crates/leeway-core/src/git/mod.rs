@@ -19,6 +19,7 @@
 use serde::Serialize;
 use std::process::{Command, Output, Stdio};
 
+pub mod ai_input;
 pub mod branches;
 pub mod commit_hooks;
 pub mod history;

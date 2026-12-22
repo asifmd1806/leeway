@@ -32,6 +32,7 @@ pub mod bot_messages;
 pub mod bot_post;
 pub mod daemon;
 pub mod endpoint;
+pub mod git_ai;
 pub mod history;
 pub mod host_runs;
 pub mod hostd;

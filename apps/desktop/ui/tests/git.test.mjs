@@ -4,6 +4,8 @@ import assert from "node:assert/strict";
 import { backend } from "./support/backend.mjs";
 import { useReview } from "../src/store/compare.ts";
 import {
+  aiMessage,
+  aiStage,
   commit,
   entryOf,
   lineAction,
@@ -57,6 +59,8 @@ beforeEach(async () => {
         pushed: null,
         record: { kind: "head", before: "a", after: "f", mode: "soft", label: "commit" },
       };
+    if (action === "ai_message") return "Write the message";
+    if (action === "ai_stage") return { staged: 1, of: 3 };
     if (action === "stashes") return [{ index: 0, message: "On main: wip", date: 1 }];
     return null;
   });
@@ -158,6 +162,13 @@ test("a commit can be undone and redone with the record it answered", async () =
   await redo();
   assert.equal(argsOf("redo")[0].record.after, "f");
   assert.equal(useGit.getState().done.length, 1);
+});
+
+test("AI help writes the commit message and stages by description", async () => {
+  await aiMessage();
+  assert.equal(useGit.getState().message, "Write the message");
+  assert.ok(await aiStage("the parser fix"));
+  assert.deepEqual(argsOf("ai_stage")[0], { folder: "/repo", message: "the parser fix" });
 });
 
 test("lines of a file with a conflict are never staged one by one", async () => {

@@ -64,8 +64,7 @@ bubblewrap`, `dnf install bubblewrap`, `pacman -S bubblewrap`). Windows has none
   unless the list names it exactly. On Linux, Leeway's own program runs first inside the command's network
   namespace to carry its connections out to the proxy. An entry can also be an IPv4 range (`10.20.0.0/24`), and an
   entry starting with `!` keeps out what it covers whatever else is listed. A project can set its own network on its
-  page's **Network** row, in place of the one in Settings, and a workbench can narrow it further (the Security
-  workbench keeps commands to the engagement's in-scope targets).
+  page's **Network** row, in place of the one in Settings, and a workbench can narrow it further.
 - **Environment.** In the sandbox, commands don't get variables whose names hold `KEY`, `SECRET`, `TOKEN` or
   `PASSWORD`, unless `shell_environment_policy` says otherwise.
 - **Blocked commands.** When the sandbox stops a write or a network call, the command's output ends with

@@ -376,27 +376,10 @@ pub fn render(live: &Live, src: &Sources) -> Value {
             }
             json!({"type": "table", "columns": ["When", "Chat", "Tool", "What", "Result"], "rows": rows})
         }
-        "engagement" => {
-            let Some(e) = &src.engagement else {
-                return json!({"type": "callout", "tone": "warn", "text": "This project has no engagement yet."});
-            };
-            let mut items = vec![];
-            let mut add = |label: &str, value: String| {
-                if !value.trim().is_empty() {
-                    items.push(json!({"label": label, "value": value}));
-                }
-            };
-            add("Engagement", e.name.clone());
-            add("Client", e.client.clone());
-            add("Type", e.kind.clone());
-            add("Dates", dates(&e.starts, &e.ends));
-            add("Testing window", e.window.clone());
-            add("In scope", e.in_scope().map(|t| t.value.clone()).collect::<Vec<_>>().join(", "));
-            add("Out of scope", e.out_of_scope().map(|t| t.value.clone()).collect::<Vec<_>>().join(", "));
-            add("Allowed", e.allowed.join("; "));
-            add("Not allowed", e.not_allowed.join("; "));
-            json!({"type": "facts", "items": items})
-        }
+        "engagement" => match &src.engagement {
+            Some(e) => json!({"type": "markdown", "text": under(e.text.trim())}),
+            None => json!({"type": "callout", "tone": "warn", "text": "This project has no engagement.md yet."}),
+        },
         _ => {
             let Some(f) = src.findings.iter().find(|f| f.id.eq_ignore_ascii_case(&live.finding)) else {
                 return json!({"type": "callout", "tone": "warn", "text": format!("Finding {} isn't in this project's assessments any more.", live.finding)});
@@ -465,35 +448,12 @@ fn under(text: &str) -> String {
     out.join("\n")
 }
 
-/// "8 to 19 Dec 2026" from two `YYYY-MM-DD` days; other text as written, joined by "to".
-fn dates(starts: &str, ends: &str) -> String {
-    const MONTHS: [&str; 12] = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
-    let day = |s: &str| -> Option<(u32, usize, u32)> {
-        let mut it = s.trim().split('-');
-        let (y, m, d) = (it.next()?.parse().ok()?, it.next()?.parse::<usize>().ok()?, it.next()?.parse().ok()?);
-        (it.next().is_none() && (1..=12).contains(&m) && (1..=31).contains(&d)).then_some((y, m, d))
-    };
-    match (day(starts), day(ends)) {
-        (Some((y1, m1, d1)), Some((y2, m2, d2))) if y1 == y2 && m1 == m2 => {
-            format!("{d1} to {d2} {} {y1}", MONTHS[m1 - 1])
-        }
-        (Some((y1, m1, d1)), Some((y2, m2, d2))) if y1 == y2 => {
-            format!("{d1} {} to {d2} {} {y1}", MONTHS[m1 - 1], MONTHS[m2 - 1])
-        }
-        (Some((y1, m1, d1)), Some((y2, m2, d2))) => {
-            format!("{d1} {} {y1} to {d2} {} {y2}", MONTHS[m1 - 1], MONTHS[m2 - 1])
-        }
-        (Some((y, m, d)), None) if ends.trim().is_empty() => format!("{d} {} {y}", MONTHS[m - 1]),
-        _ => [starts.trim(), ends.trim()].iter().filter(|s| !s.is_empty()).copied().collect::<Vec<_>>().join(" to "),
-    }
-}
-
 fn default_title(live: &Live) -> Option<String> {
     let base = match live.part.as_str() {
         "counts" => "Findings by severity",
         "findings" => "Findings",
         "assessments" => "Assessments",
-        "engagement" => "Scope and rules",
+        "engagement" => "Engagement",
         "activity" => "Everything done",
         _ => return None,
     };
@@ -829,9 +789,6 @@ mod tests {
         assert_eq!(r.blocks[2]["title"], json!("API findings"));
         assert_eq!(r.blocks[2]["rows"].as_array().unwrap().len(), 1);
         assert!(r.blocks[3]["text"].as_str().unwrap().contains("### F-001 Title F-001"));
-        assert_eq!(dates("2026-12-08", "2026-12-19"), "8 to 19 Dec 2026");
-        assert_eq!(dates("2026-11-28", "2026-12-05"), "28 Nov to 5 Dec 2026");
-        assert_eq!(dates("next Monday", ""), "next Monday");
         assert_eq!(
             under("## Impact\n\n```\n# not a heading\n```\n###### Deep"),
             "#### Impact\n\n```\n# not a heading\n```\n###### Deep"

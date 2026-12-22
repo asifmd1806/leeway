@@ -7,8 +7,7 @@ import { updateProject } from "@/store/app";
 import { toast } from "@/store/toast";
 
 // What the row's dropdown offers. "settings": the project has none of its own. With a workbench that keeps commands
-// to some sites (Security: the engagement's in-scope targets), "on" means those sites only and "allowlist" those
-// sites and the ones listed here.
+// to some sites, "on" means those sites only and "allowlist" those sites and the ones listed here.
 type Choice = "settings" | "off" | "allowlist" | "on";
 
 const choiceOf = (n: SandboxNetwork | null | undefined): Choice => (!n ? "settings" : n.mode === "all" ? "on" : n.mode);
@@ -106,7 +105,7 @@ export function NetworkRow({ p }: { p: Project }) {
       )}
       {limited && info.limit?.error && (
         <p className="m-0 text-[12.5px] text-[var(--change-del)]">
-          The engagement can't be read, so the network is off: {info.limit.error}
+          The workbench's sites can't be read, so the network is off: {info.limit.error}
         </p>
       )}
       {limited && !off && !info.limit?.error && (

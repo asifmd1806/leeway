@@ -1,10 +1,8 @@
 // The Security workbench's Vulnerabilities (view "vulns", the app's own; store/security.ts): a database of known
 // vulnerabilities and pointers to public exploits, searched by product and version or by CVE. Every security project
 // shares it. It's filled from NVD, GitHub's advisories, CISA's known exploited list and ExploitDB's index, and from
-// entries the person and the agent add. It holds pointers to public sources, never exploit code, and runs nothing. SBOMs (CycloneDX files)
-// are imported into the project here too: their vulnerabilities join the database, and SbomView shows each one's
-// components with what's known about them.
-import { ChevronRight, ExternalLink, LoaderCircle, Plus, RefreshCw, Search, ShieldCheck, Upload } from "lucide-react";
+// entries the person and the agent add. It holds pointers to public sources, never exploit code, and runs nothing.
+import { ChevronRight, ExternalLink, LoaderCircle, Plus, RefreshCw, Search, ShieldCheck } from "lucide-react";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { Button } from "@/components/ui/button";
 import { Dialog } from "@/components/ui/dialog";
@@ -12,23 +10,18 @@ import { Empty } from "@/components/ui/misc";
 import { Select } from "@/components/ui/select";
 import { cn } from "@/lib/cn";
 import {
-  importSbom,
-  loadSboms,
   loadVulnStatus,
   searchVulns,
   updateVulns,
   useVul,
   writeVuln,
-  type SbomBrief,
   type Vuln,
   type VulnChange,
   type VulnQuery,
   type VulnRange,
   type VulnStatus,
 } from "@/store/security";
-import { toast } from "@/store/toast";
 import { Severity } from "./AssessmentsView";
-import { SbomView } from "./SbomView";
 
 const ALL = "all";
 const SOURCE_LABEL: Record<string, string> = { nvd: "NVD", github: "GitHub", kev: "CISA KEV", exploitdb: "ExploitDB" };
@@ -46,38 +39,10 @@ export function VulnsView() {
   const [exploited, setExploited] = useState(ALL);
   const [open, setOpen] = useState<string | null>(null);
   const [edit, setEdit] = useState<Vuln | "new" | null>(null);
-  const [sboms, setSboms] = useState<SbomBrief[]>([]);
-  const [sbom, setSbom] = useState<string | null>(null);
-  const [importing, setImporting] = useState(false);
-  const file = useRef<HTMLInputElement>(null);
-
-  const reloadSboms = () =>
-    loadSboms()
-      .then(setSboms)
-      .catch(() => setSboms([]));
   useEffect(() => {
     void loadVulnStatus();
-    void reloadSboms();
   }, []);
 
-  const pick = async (f: File | undefined) => {
-    if (!f) return;
-    setImporting(true);
-    try {
-      const r = await importSbom(f.name, await f.text());
-      toast(
-        `Imported ${r.sbom.name}: ${r.sbom.components} components, ${r.sbom.vulnerable} with known vulnerabilities`,
-      );
-      await reloadSboms();
-      void run();
-      setSbom(r.sbom.id);
-    } catch (e) {
-      toast(String(e));
-    } finally {
-      setImporting(false);
-      if (file.current) file.current.value = "";
-    }
-  };
   // While an update runs, read its progress, and search again when it's done.
   const running = !!status?.running;
   const was = useRef(running);
@@ -107,26 +72,6 @@ export function VulnsView() {
   }, [query, version, severity, exploited]);
 
   const browsing = !found;
-  if (sbom)
-    return (
-      <SbomView
-        id={sbom}
-        onBack={() => {
-          setSbom(null);
-          void reloadSboms();
-        }}
-        onRemoved={() => {
-          setSbom(null);
-          void reloadSboms();
-        }}
-        onOpenEntry={(id) => {
-          setSbom(null);
-          setVersion("");
-          setQuery(id);
-          setOpen(id);
-        }}
-      />
-    );
   return (
     <div className="@container/vh flex h-full min-h-0 flex-col">
       <div className="flex flex-col gap-2 px-3 pb-2 pt-3">
@@ -143,16 +88,6 @@ export function VulnsView() {
               onChange={(e) => setQuery(e.target.value)}
             />
           </label>
-          <Button size="sm" variant="outline" disabled={importing} onClick={() => file.current?.click()}>
-            {importing ? <LoaderCircle className="animate-spin" /> : <Upload />} Import SBOM
-          </Button>
-          <input
-            ref={file}
-            type="file"
-            hidden
-            accept=".json,.xml,application/json,text/xml"
-            onChange={(e) => void pick(e.target.files?.[0])}
-          />
           <Button size="sm" variant="outline" onClick={() => setEdit("new")}>
             <Plus /> Add entry
           </Button>
@@ -195,7 +130,6 @@ export function VulnsView() {
       </div>
       <div className="@container/vl min-h-0 flex-1 overflow-y-auto px-3 pb-3">
         {error && <p className="mb-2 text-[12.5px] text-[var(--change-del)]">{error}</p>}
-        {browsing && <Imported list={sboms} onOpen={setSbom} />}
         {empty && browsing ? (
           <div className="flex flex-col items-start gap-3 pt-2">
             <Empty>
@@ -330,35 +264,6 @@ function day(iso: string) {
   if (!m) return iso;
   const month = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"][+m[2] - 1];
   return month ? `${+m[3]} ${month} ${m[1]}` : iso;
-}
-
-// The SBOMs imported into this project, newest first.
-function Imported({ list, onOpen }: { list: SbomBrief[]; onOpen: (id: string) => void }) {
-  if (!list.length) return null;
-  return (
-    <div className="mb-4">
-      <div className="mb-1.5 text-[11.5px] font-medium tracking-wide text-text-3">IMPORTED</div>
-      <div className="overflow-hidden rounded-md border border-border">
-        {list.map((b) => (
-          <button
-            key={b.id}
-            type="button"
-            className="grid w-full grid-cols-[minmax(0,1fr)_auto_14px] items-center gap-x-3 border-b border-border px-3 py-2 text-left last:border-b-0 hover:bg-surface"
-            onClick={() => onOpen(b.id)}
-          >
-            <span className="min-w-0 truncate text-[13px]">
-              <span className="font-medium">{b.name}</span>
-              <span className="text-text-3"> · {b.file}</span>
-            </span>
-            <span className="text-[12px] text-text-3">
-              {b.vulnerable ? `${b.vulnerable} of ${b.components} vulnerable` : `${b.components} components`}
-            </span>
-            <ChevronRight aria-hidden className="size-3.5 text-text-3" />
-          </button>
-        ))}
-      </div>
-    </div>
-  );
 }
 
 // The products with the most entries.

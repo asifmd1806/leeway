@@ -1,6 +1,6 @@
 [package]
 name = "leeway-workbench-security"
-description = "Leeway's Security workbench: keep an engagement's targets, scope and rules of engagement beside the chat, with a hard stop on out-of-scope targets"
+description = "Leeway's Security workbench: an engagement, its assessments and findings as Markdown files, reports, and a vulnerability database, with a hard stop on out-of-scope targets"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
@@ -11,7 +11,6 @@ serde_json.workspace = true
 anyhow.workspace = true
 ureq.workspace = true
 flate2.workspace = true
-quick-xml.workspace = true
 jiff.workspace = true
 leeway-providers.workspace = true
 leeway-core.workspace = true

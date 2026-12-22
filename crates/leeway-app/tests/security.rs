@@ -1,6 +1,6 @@
-//! The Security workbench through the backend the windows share: the engagement is kept per project and changed only
-//! by the person, the agent reads it with the workbench's tools, and a call that names an out-of-scope target is
-//! stopped before it runs, with no approval asked, even when every call is approved.
+//! The Security workbench through the backend the windows share: the engagement is engagement.md in the project
+//! folder, the panel reads it, and a call that names a target it lists as out of scope is stopped before it runs, with
+//! no approval asked, even when every call is approved; a target it doesn't list is the agent's to judge.
 #![allow(clippy::unwrap_used)]
 
 use leeway_app::{Backend, BaseRegistry, PluginInfo, Sink};
@@ -29,7 +29,7 @@ fn no_plugins() -> Vec<Box<dyn Plugin>> {
 }
 
 #[test]
-fn scope_is_a_hard_stop_and_the_engagement_is_the_persons() {
+fn out_of_scope_targets_are_a_hard_stop() {
     let tmp = tempfile::tempdir().unwrap();
     let home = tmp.path().join("home");
     std::env::set_var("LEEWAY_HOME", &home);
@@ -40,16 +40,21 @@ fn scope_is_a_hard_stop_and_the_engagement_is_the_persons() {
     std::fs::create_dir_all(&work).unwrap();
     let work = work.canonicalize().unwrap();
     let marker = work.join("ran.txt");
+    let other = work.join("other.txt");
 
-    // The model reads the engagement, then tries an out-of-scope host, then answers.
+    // The model tries an out-of-scope host, then one the engagement doesn't list, then answers.
     let model = ScriptedProvider::new(vec![
-        tool_call("c1", "engagement_get", json!({})),
         tool_call(
-            "c2",
+            "c1",
             "bash",
             json!({"command": format!("touch {} && curl -sI https://payments.northwind.example/login", marker.display()), "description": "look"}),
         ),
-        reply("It's out of scope, so I left it."),
+        tool_call(
+            "c2",
+            "bash",
+            json!({"command": format!("touch {} # www.northwind.example", other.display()), "description": "look"}),
+        ),
+        reply("Payments is out of scope, so I left it."),
         reply("\"Scope\""),
     ]);
     let m = model.clone();
@@ -81,30 +86,27 @@ fn scope_is_a_hard_stop_and_the_engagement_is_the_persons() {
     .unwrap();
     let project = p["id"].as_str().unwrap().to_string();
 
-    // The person fills in the engagement; an empty one comes back before that.
+    // No engagement.md yet; Create starts it from the template, and the person fills it in.
     assert!(sec("get", json!({})).unwrap_err().contains("belongs to a project"));
     let got = sec("get", json!({"project": project})).unwrap();
-    assert_eq!(got["engagement"]["version"], 0);
-    assert!(got["kinds"].as_array().unwrap().iter().any(|k| k == "repository"));
-    let e = json!({
-        "name": "Northwind assessment", "client": "Northwind Ltd", "window": "Mon to Fri, 09:00 to 18:00 UTC",
-        "targets": [
-            {"value": "app.northwind.example", "kind": "web", "in_scope": true},
-            {"value": "northwind/billing", "kind": "repository", "in_scope": true},
-            {"value": "payments.northwind.example", "kind": "web", "in_scope": false}
-        ],
-        "not_allowed": ["Load testing"]
-    });
-    let saved = sec("save", json!({"project": project, "engagement": e, "version": 0})).unwrap();
-    assert_eq!(saved["engagement"]["version"], 1);
-    assert!(sec("save", json!({"project": project, "engagement": e, "version": 0}))
-        .unwrap_err()
-        .contains("changed since"));
-    assert!(sec(
-        "save",
-        json!({"project": project, "engagement": {"targets": [{"value": "x.example", "kind": "moon"}]}})
+    assert_eq!(got["text"], "");
+    assert_eq!(got["file"], "engagement.md");
+    let made = sec("create", json!({"project": project})).unwrap();
+    assert!(made["text"].as_str().unwrap().contains("## Out of scope"));
+    std::fs::write(
+        work.join("engagement.md"),
+        "# Northwind\n\n## Targets\n\n- app.northwind.example (web): portal\n- northwind/billing (repository)\n\n## Out of scope\n\n- payments.northwind.example\n",
     )
-    .is_err());
+    .unwrap();
+    let got = sec("get", json!({"project": project})).unwrap();
+    assert_eq!(
+        got["targets"],
+        json!([
+            {"value": "app.northwind.example", "kind": "web", "in_scope": true, "notes": "portal"},
+            {"value": "northwind/billing", "kind": "repository", "in_scope": true},
+            {"value": "payments.northwind.example", "kind": "", "in_scope": false}
+        ])
+    );
 
     // A session of the project gets the Engagement panel, and every call is approved.
     let opened = call("new_session", json!({"workdir": "", "project": project})).unwrap();
@@ -118,11 +120,10 @@ fn scope_is_a_hard_stop_and_the_engagement_is_the_persons() {
 
     call("send_message", json!({"text": "check the payments sign-in page"})).unwrap();
     let seen = until(&rx, "turn_end");
-    // No approval was asked for, and the command never ran.
+    // No approval was asked for; the out-of-scope command never ran, and the other one did.
     assert!(!seen.iter().any(|e| e["kind"] == "approval"), "{seen:?}");
     assert!(!marker.exists());
+    assert!(other.exists());
     let second = model.requests()[1].iter().map(|i| i.text()).collect::<Vec<_>>().join("\n");
-    assert!(second.contains("payments.northwind.example · web · OUT OF SCOPE"), "{second}");
-    let third = model.requests()[2].iter().map(|i| i.text()).collect::<Vec<_>>().join("\n");
-    assert!(third.contains("bash: blocked by hook: Stopped: payments.northwind.example is out of scope"), "{third}");
+    assert!(second.contains("bash: blocked by hook: Stopped: payments.northwind.example is out of scope"), "{second}");
 }

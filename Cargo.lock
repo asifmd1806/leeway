@@ -4098,7 +4098,6 @@ dependencies = [
  "leeway-core",
  "leeway-providers",
  "leeway-workbench",
- "quick-xml",
  "serde",
  "serde_json",
  "tempfile",

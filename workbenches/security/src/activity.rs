@@ -7,23 +7,10 @@ use leeway_core::session::Session;
 use serde_json::Value;
 use std::path::Path;
 
-/// Tools that only read or write the engagement's own bookkeeping (the engagement, the assessment list, the reports
-/// themselves): left out, so the list is the work.
-const BOOKKEEPING: [&str; 13] = [
-    "engagement_get",
-    "target_list",
-    "assessment_list",
-    "assessment_get",
-    "finding_list",
-    "report_list",
-    "report_get",
-    "report_write",
-    "report_refresh",
-    "sbom_list",
-    "sbom_get",
-    "update_plan",
-    "canvas_read",
-];
+/// Tools that only read or write the reports themselves and the chat's plan: left out, so the list is the work.
+const BOOKKEEPING: [&str; 5] = ["report_list", "report_get", "report_write", "report_refresh", "update_plan"];
+/// Longest argument shown in full, in characters.
+const LONG: usize = 200;
 /// Longest "what" kept, in characters.
 const MAX_WHAT: usize = 600;
 
@@ -65,7 +52,18 @@ fn what(args: &Value) -> String {
             if let Some(c) = ["command", "url", "query"].iter().find_map(|k| o.get(*k).and_then(Value::as_str)) {
                 c.to_string()
             } else {
-                o.iter().map(|(k, v)| format!("{k}: {}", text(v))).collect::<Vec<_>>().join(" · ")
+                // A file's whole new text says less than its path: long values show as "…".
+                o.iter()
+                    .map(|(k, v)| {
+                        let t = text(v);
+                        if t.chars().count() > LONG {
+                            format!("{k}: …")
+                        } else {
+                            format!("{k}: {t}")
+                        }
+                    })
+                    .collect::<Vec<_>>()
+                    .join(" · ")
             }
         }
         Value::Null => String::new(),
@@ -136,12 +134,13 @@ mod tests {
         let lines = [
             json!({"t": 1.0, "kind": "tool_call", "tool": "bash", "args": {"command": "nmap -sV  10.20.0.5"}}),
             json!({"t": 2.0, "kind": "tool_result", "tool": "bash", "ok": true}),
-            json!({"t": 3.0, "kind": "tool_call", "tool": "engagement_get", "args": {}}),
+            json!({"t": 3.0, "kind": "tool_call", "tool": "report_get", "args": {}}),
             json!({"t": 4.0, "kind": "tool_call", "tool": "bash", "args": {"command": "curl https://pay.example"}}),
             json!({"t": 4.1, "kind": "tool_blocked", "tool": "bash", "reason": "pay.example is out of scope"}),
             json!({"t": 5.0, "kind": "tool_call", "tool": "vuln_search", "args": {"product": "nginx", "version": "1.18.0"}}),
             json!({"t": 6.0, "kind": "tool_result", "tool": "vuln_search", "ok": false}),
             json!({"t": 7.0, "kind": "tool_call", "tool": "browser_navigate", "args": {"url": "https://app.example/login"}}),
+            json!({"t": 8.0, "kind": "tool_call", "tool": "write", "args": {"path": "assessments/a-01-x.md", "content": "x".repeat(500)}}),
         ];
         let raw = lines.iter().map(|l| l.to_string()).collect::<Vec<_>>().join("\n");
         let mut out = vec![];
@@ -155,6 +154,7 @@ mod tests {
                 ("bash", "curl https://pay.example", "stopped: pay.example is out of scope"),
                 ("vuln_search", "product: nginx · version: 1.18.0", "failed"),
                 ("browser_navigate", "https://app.example/login", ""),
+                ("write", "content: … · path: assessments/a-01-x.md", ""),
             ]
         );
         assert_eq!(out[0].when(), "1970-01-01 00:00 UTC");

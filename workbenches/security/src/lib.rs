@@ -1,11 +1,10 @@
 //! The Security workbench: a security engagement is a normal Leeway project, and the workbench adds what bounds the
-//! work. This first part keeps the engagement (targets, scope and rules of engagement) in the Engagement panel, gives
-//! the agent tools to read it, check scope and add targets, and stops any call that would reach a target outside the
-//! scope, in every approval mode ([`guard`]). Assessments and findings are Markdown files in the project folder
-//! ([`assessments`]), listed in the Assessments panel; reports ([`reports`]) pull them in. The vulnerability database
+//! work. The engagement ([`engagement`]), the assessments and the findings ([`assessments`]) are Markdown files in the
+//! project folder that the agent writes with its own file tools, as the workbench's skills say; the Engagement and
+//! Assessments panels show them, and Leeway stops any call that names a target the engagement lists as out of
+//! scope, in every approval mode ([`guard`]). Reports ([`reports`]) pull them in. The vulnerability database
 //! ([`vulndb`]) lists known vulnerabilities and pointers to public exploits by product and version, shared by every
-//! security project. CycloneDX SBOMs are imported into a project ([`sbom`]): their vulnerabilities join the database,
-//! and their components are checked against it.
+//! security project.
 //!
 //! It adds no testing, recon, scanning or exploitation tools.
 
@@ -14,7 +13,6 @@ pub mod assessments;
 pub mod engagement;
 pub mod guard;
 pub mod reports;
-pub mod sbom;
 pub mod scope;
 pub mod tools;
 pub mod vulndb;
@@ -36,13 +34,12 @@ impl Workbench for Security {
         About::new(NAME, "Security")
             .description("Keep a security engagement's targets, scope, rules of engagement, assessments and reports, with a database of known vulnerabilities")
             .summary(
-                "Keep a security engagement's targets, scope and rules of engagement beside the chat, its assessments \
-                 and findings as files in the project, reports that pull them in, and a database of known vulnerabilities and public \
-                 exploits by product and version. Leeway stops any call that would \
-                 reach a target outside the scope, in every approval mode.",
+                "Keep a security engagement, its assessments and its findings as Markdown files in the project, reports \
+                 that pull them in, and a database of known vulnerabilities and public exploits by product and version. \
+                 Leeway stops any call that names a target the engagement lists as out of scope, in every approval mode.",
             )
             .version("0.1.0")
-            .starters(&["Read the engagement and plan the first day's work within scope", "Which in-scope targets haven't been assessed yet?", "Is this in scope? "])
+            .starters(&["Set up the engagement for ", "Read the engagement and plan the first day's work", "Which targets haven't been assessed yet?"])
     }
 
     fn panels(&self) -> Vec<Panel> {
@@ -68,18 +65,11 @@ impl Workbench for Security {
         ]
     }
 
-    fn net_limit(&self) -> Option<Arc<dyn leeway_core::sandbox::NetLimit>> {
-        Some(Arc::new(guard::ScopeNet { home: None }))
-    }
-
     fn register(&self, registry: &mut Registry, _config: &Config, dir: &Path) -> anyhow::Result<()> {
         for t in self.tools() {
             registry.add_tool(t);
         }
         registry.add_hook(Arc::new(guard::Guard { home: None }));
-        if let Some(l) = self.net_limit() {
-            registry.add_net_limit(l);
-        }
         add_files(registry, NAME, dir);
         Ok(())
     }
@@ -95,7 +85,7 @@ mod tests {
         assert_eq!(s.about().name, NAME);
         assert_eq!(s.panels().len(), 4);
         assert!(s.panels().iter().all(|p| p.view.app_drawn()));
-        assert_eq!(s.tools().len(), 22);
+        assert_eq!(s.tools().len(), 8);
         assert!(s.files().iter().any(|(p, _)| *p == "skills/engagement/SKILL.md"));
         assert!(s.files().iter().any(|(p, _)| *p == "skills/assessment/SKILL.md"));
         assert!(s.files().iter().any(|(p, _)| *p == "skills/report/SKILL.md"));

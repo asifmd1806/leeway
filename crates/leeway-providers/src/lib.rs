@@ -218,17 +218,24 @@ fn list_chat(c: &Config) -> Result<Vec<ModelInfo>, String> {
     models::list_openai(c, chat::DEFAULT_BASE, "OPENAI_API_KEY")
 }
 
-/// Google's list, at its OpenAI-compatible address: its picture and video models are listed with what they do.
+/// Google's list, from the Gemini API itself rather than its OpenAI-compatible address, whose list gives bare ids:
+/// each model once, with its name, limits and what it makes.
 fn list_gemini(c: &Config) -> Result<Vec<ModelInfo>, String> {
-    let mut list = list_chat(c)?;
-    for m in list.iter_mut() {
-        if let Some(t) = media::tag(media::Protocol::Gemini, &m.id) {
-            m.input = t.input;
-            m.output = t.output;
-        }
+    let base = http::base_url(c.api_base.as_ref(), GEMINI_BASE);
+    let base = base.trim_end_matches('/').trim_end_matches("/openai");
+    let auth = helper::Auth::new(c, c.api_key_env.as_deref().unwrap_or("GEMINI_API_KEY"));
+    let key = auth.key().map_err(|e| e.to_string())?.unwrap_or_default();
+    let extra = auth.headers().map_err(|e| e.to_string())?;
+    let headers = http::with_extra(vec![("x-goog-api-key", key)], &extra);
+    let v = http::get_json(&format!("{base}/models?pageSize=1000"), &headers, 30).map_err(|e| e.to_string())?;
+    let list = media::gemini_list(&v);
+    if list.is_empty() {
+        return Err("the API listed no models".into());
     }
     Ok(list)
 }
+
+const GEMINI_BASE: &str = "https://generativelanguage.googleapis.com/v1beta/openai";
 
 /// The seven built-in providers.
 fn builtins() -> Vec<(String, Factory)> {
@@ -265,7 +272,7 @@ const PRESETS: &[Preset] = &[
     (
         "gemini",
         "Google Gemini API",
-        "https://generativelanguage.googleapis.com/v1beta/openai",
+        GEMINI_BASE,
         "GEMINI_API_KEY",
         "key",
         "gemini-4-carbon",

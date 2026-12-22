@@ -172,6 +172,24 @@ certificate secrets, both are ad-hoc signed, as before (see [First launch](deskt
 `macos-universal` job reports which it managed (`adhoc`, `developer-id` or `notarized`), and the release notes say
 so. The Windows installers are unsigned, so Windows SmartScreen may warn.
 
+**Updates from inside the app**
+
+Installed apps update themselves from **Settings** (see [Updating the app](desktop.md#updating-the-app)) when the
+release carries `latest.json` and signed update files. The workflow makes them when the repository has an update key:
+
+```sh
+npx @tauri-apps/cli signer generate -w ~/.tauri/leeway.key
+```
+
+Then, in the repository's **Settings > Secrets and variables > Actions**, add:
+
+- secret `TAURI_SIGNING_PRIVATE_KEY`: the contents of `~/.tauri/leeway.key`;
+- secret `TAURI_SIGNING_PRIVATE_KEY_PASSWORD`: the password you gave it;
+- variable `LEEWAY_UPDATER_PUBKEY`: the contents of `~/.tauri/leeway.key.pub`.
+
+Keep the private key safe: installed apps only accept updates signed with it. The first release built with the key
+has to be installed by hand once; every release after it can be installed from the app.
+
 ## Version numbers
 
 The version is set once, in `[workspace.package]` in the root `Cargo.toml`, and in `apps/desktop/tauri.conf.json`

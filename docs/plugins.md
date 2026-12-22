@@ -149,6 +149,11 @@ Leeway runs hooks on these events:
 | `PostCompact` | after the transcript is compacted | nothing; it only observes |
 | `PreModelSwitch` | you pick another model, before the switch | refuse the switch |
 | `PostModelSwitch` | after the switch | add context for the new model |
+| `PreCommit` | before a commit from the git panel or an agent's git tool | stop the commit; add context for the agent |
+| `PostCommit` | after that commit went in | add context for the agent |
+| `TaskCreated` | a task starts, before it does any work | stop the task; add context for it |
+| `TaskReadyForReview` | a task ends its turn with a reply and waits for your review | keep the task working |
+| `TaskCompleted` | you mark a task done | keep the task open |
 | `SessionEnd` | the session ends | nothing; it only observes |
 
 Inside a subagent, tool hooks (`PreToolUse`, `PermissionRequest` and the rest) run too, and their input names the
@@ -163,7 +168,6 @@ run** with the reason:
 | `Setup` | Leeway has no separate setup run |
 | `InstructionsLoaded` | Leeway reads its instruction files once, with no event of its own |
 | `MessageDisplay` | Leeway shows replies as they stream, with no step that could change them |
-| `TaskCreated`, `TaskCompleted` | Leeway has no task list for the model to fill in |
 | `TeammateIdle` | Leeway has no agent teams |
 | `ConfigChange` | Leeway reads its settings when a session starts and doesn't watch them |
 | `CwdChanged`, `DirectoryAdded` | a Leeway session keeps one folder |
@@ -193,6 +197,45 @@ Hooks of type `prompt`, `agent` or `http` aren't run either, and are listed the 
   new model's prompt cache write rate (`pricing` says where that rate came from: `configured`, `catalog` or
   `default`).
 - `StopFailure` and `Interrupt` run for the main session only, not inside a subagent.
+
+### Commit hooks
+
+`PreCommit` and `PostCommit` run for the commits Leeway makes: from the git panel (a new commit, an amend, or a
+commit with a message the AI wrote), and from an agent's git tool, with `source` set to `git_client` or `agent`.
+Leeway makes the commit with the git program, so the repository's own hooks in `.git/hooks` (`pre-commit`,
+`commit-msg`, `post-commit`) run too, between `PreCommit` and `PostCommit`; Leeway doesn't add or change anything
+there. A commit made outside Leeway, such as one typed in a terminal, runs only the repository's own hooks.
+
+`PreCommit` gets the commit before it is made: the branch, the message (`null` for an amend that keeps its message)
+and the staged files. Exit 2, or `{"decision": "block", "reason": "..."}`, stops it: the git panel shows the reason,
+and an agent gets it back with its call. `PostCommit` gets the commit that was made, its message and files, and
+whether the push after it went through (`pushed`, `null` when none was asked for). The git panel shows a hook's
+`systemMessage`, and an agent gets `additionalContext`.
+
+A check that runs the tests before every commit, and only on commits an agent makes:
+
+```json
+{"hooks": {"PreCommit": [{"matcher": "agent", "hooks": [{"type": "command", "command": "cargo test -q >&2 || exit 2"}]}]}}
+```
+
+### Task hooks
+
+A task is a bot's task or a thread a chat started: one you added, one the chat asked for, a run of a bot's routine,
+or work another bot asked for (`source` is `person`, `chat`, `routine` or `bot`). The hooks run in the task's own
+session, on the computer it runs on.
+
+- `TaskCreated` runs when a task starts, before its first model call. Exit 2 stops the task: it shows as stopped,
+  with the hook's reason, and the chat that started it hears why. Plain stdout is context for the task's model.
+- `TaskReadyForReview` runs each time the task ends a turn with a reply, and so waits for your review. It answers
+  as `Stop` does: exit 2, or `{"decision": "block", "reason": "..."}`, keeps the task working with the reason as its
+  next instruction, up to the same limit.
+- `TaskCompleted` runs when you mark the task done. Exit 2 keeps it open and shows you the reason.
+
+A check that sends a task back until the build passes:
+
+```json
+{"hooks": {"TaskReadyForReview": [{"hooks": [{"type": "command", "command": "cargo build -q 2>&1 >&2 || exit 2"}]}]}}
+```
 
 ### What a hook gets
 
@@ -233,10 +276,14 @@ Events add their own keys too, and a matcher is tried on the value shown:
 | `PreCompact` | `trigger` (`manual` or `auto`), `custom_instructions` | `trigger` |
 | `PostCompact` | `trigger`, `compact_summary` | `trigger` |
 | `PreModelSwitch`, `PostModelSwitch` | `from_model`, `to_model`, `requested_model`, `source`, `context_tokens`, `prompt_cache_warm`, `cache_ttl`, `estimated_cache_write_usd`, `pricing` | `to_model` |
+| `PreCommit` | `source` (`git_client` or `agent`), `repo`, `branch`, `head`, `message`, `amend`, `push`, `staged_files` | `source` |
+| `PostCommit` | `source`, `repo`, `branch`, `commit`, `message`, `amend`, `pushed`, `files` | `source` |
+| `TaskCreated`, `TaskCompleted` | `task_id`, `task_subject`, `task_description`, `source` (`person`, `chat`, `routine` or `bot`), `project`, `bot`, `asked_by`, `parent_session_id` | `source` |
+| `TaskReadyForReview` | the same as `TaskCreated`, and `last_assistant_message`, `stop_hook_active` | `source` |
 | `SessionEnd` | `reason` | `reason` |
 
-`stop_hook_active` is `true` when the agent is already going on because a `Stop` (or `SubagentStop`) hook asked it
-to. Leeway's `bash` tool is named `Bash` with `tool_input.command`, an MCP tool `SERVER__TOOL` is
+`stop_hook_active` is `true` when the agent is already going on because a `Stop`, `SubagentStop` or
+`TaskReadyForReview` hook asked it to. Leeway's `bash` tool is named `Bash` with `tool_input.command`, an MCP tool `SERVER__TOOL` is
 `mcp__SERVER__TOOL`, and a tool of an MCP server that came with a plugin is `mcp__plugin_PLUGIN_SERVER__TOOL`, so
 matchers such as `Bash`, `mcp__github__.*` or `mcp__plugin_tracker_.*` match.
 

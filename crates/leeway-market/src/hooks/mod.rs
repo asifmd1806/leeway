@@ -97,6 +97,11 @@ pub const SUPPORTED_EVENTS: &[&str] = &[
     "UserPromptExpansion",
     "PreModelSwitch",
     "PostModelSwitch",
+    "PreCommit",
+    "PostCommit",
+    "TaskCreated",
+    "TaskReadyForReview",
+    "TaskCompleted",
 ];
 
 /// Events that Leeway has no moment for, and why.
@@ -104,8 +109,6 @@ pub const NO_EQUIVALENT: &[(&str, &str)] = &[
     ("Setup", "Leeway has no separate setup run"),
     ("InstructionsLoaded", "Leeway reads its instruction files once, with no event of its own"),
     ("MessageDisplay", "Leeway shows replies as they stream, with no step that could change them"),
-    ("TaskCreated", "Leeway has no task list for the model to fill in"),
-    ("TaskCompleted", "Leeway has no task list for the model to fill in"),
     ("TeammateIdle", "Leeway has no agent teams"),
     ("ConfigChange", "Leeway reads its settings when a session starts and doesn't watch them"),
     ("CwdChanged", "a Leeway session keeps one folder"),

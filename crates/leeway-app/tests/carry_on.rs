@@ -49,6 +49,7 @@ fn wait_turn(rx: &mpsc::Receiver<Value>) -> Vec<Value> {
 fn turns_running_are_kept_and_carried_on_after_a_restart() {
     the_turns_running_are_kept_while_they_run();
     a_turn_a_restart_stopped_carries_on();
+    an_update_takes_over_running_turns();
 }
 
 fn a_turn_a_restart_stopped_carries_on() {
@@ -130,4 +131,80 @@ fn the_turns_running_are_kept_while_they_run() {
     assert!(!events.iter().any(|e| e["kind"] == "error"), "{events:?}");
     std::thread::sleep(Duration::from_secs(4));
     assert!(!record.exists(), "no turn runs, so nothing is kept");
+}
+
+/// Events until one of `kind` (or the time runs out).
+fn wait_for(rx: &mpsc::Receiver<Value>, kind: &str) -> Vec<Value> {
+    let mut seen = vec![];
+    while let Ok(ev) = rx.recv_timeout(Duration::from_secs(20)) {
+        let found = ev["kind"] == kind;
+        seen.push(ev);
+        if found {
+            return seen;
+        }
+    }
+    panic!("no {kind}: {seen:?}");
+}
+
+fn an_update_takes_over_running_turns() {
+    let tmp = tempfile::tempdir().unwrap();
+    let home = tmp.path().join("home");
+    std::env::set_var("LEEWAY_HOME", &home);
+    std::fs::create_dir_all(&home).unwrap();
+    std::fs::write(home.join("config.json"), r#"{"provider":"scripted","model":"m","undo_files":false}"#).unwrap();
+    let work = tmp.path().join("work");
+    std::fs::create_dir_all(&work).unwrap();
+    let record = tmp.path().join("turns.json");
+
+    // A turn running a command: the command finishes, and the turn ends before its next model call.
+    let model = ScriptedProvider::new(vec![
+        call("c1", "bash", json!({"command": "sleep 2 && echo built", "description": "build"})),
+        reply("Built."),
+    ]);
+    let (old, rx) = backend(&model);
+    old.call("save_settings", json!({"settings": {"session": {"titles": false}, "permissions": "bypass"}, "keys": {}}))
+        .unwrap();
+    old.call("new_session", json!({"workdir": work})).unwrap();
+    old.record_turns(record.clone());
+    old.call("send_message", json!({"text": "build it"})).unwrap();
+    wait_for(&rx, "tool_start");
+    assert_eq!(old.hand_over(), 1);
+    let events = wait_turn(&rx);
+    assert_eq!(events.last().unwrap()["status"], "handed_over", "{events:?}");
+    assert_eq!(model.requests().len(), 1, "no model call after the hand-over");
+    old.last_record();
+    let kept: Value = serde_json::from_slice(&std::fs::read(&record).unwrap()).unwrap();
+    assert_eq!(kept["turns"].as_array().unwrap().len(), 1, "{kept}");
+
+    // The new program carries it on, with the command's output.
+    let (new, rx) = backend(&model);
+    assert_eq!(new.carry_on_from(&record), 1);
+    let events = wait_turn(&rx);
+    assert!(!events.iter().any(|e| e["kind"] == "error"), "{events:?}");
+    let seen: Vec<String> = model.requests().last().unwrap().iter().map(|i| i.text()).collect();
+    assert!(seen.iter().any(|t| t.contains("built")), "{seen:?}");
+
+    // A turn waiting for the person's yes stops waiting, and asks again in the new program.
+    let model = ScriptedProvider::new(vec![
+        call("c2", "bash", json!({"command": "touch deployed.txt", "description": "deploy"})),
+        call("c3", "bash", json!({"command": "touch deployed.txt", "description": "deploy"})),
+    ]);
+    let (old, rx) = backend(&model);
+    old.call("save_settings", json!({"settings": {"session": {"titles": false}, "permissions": "ask"}, "keys": {}}))
+        .unwrap();
+    old.call("new_session", json!({"workdir": work})).unwrap();
+    let record = tmp.path().join("turns2.json");
+    old.record_turns(record.clone());
+    old.call("send_message", json!({"text": "deploy it"})).unwrap();
+    wait_for(&rx, "approval");
+    old.hand_over();
+    let events = wait_turn(&rx);
+    assert_eq!(events.last().unwrap()["status"], "handed_over", "{events:?}");
+    old.last_record();
+    let (new, rx) = backend(&model);
+    assert_eq!(new.carry_on_from(&record), 1);
+    wait_for(&rx, "approval");
+    let seen: Vec<String> = model.requests().last().unwrap().iter().map(|i| i.text()).collect();
+    assert!(seen.iter().any(|t| t.contains("Leeway was updated")), "{seen:?}");
+    new.call("interrupt", json!({})).ok();
 }

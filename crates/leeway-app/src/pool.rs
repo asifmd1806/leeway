@@ -151,6 +151,8 @@ impl Pool {
         });
         let shared = Arc::new(Shared {
             cancel: Mutex::new(None),
+            hand_over: Mutex::new(None),
+            handing_over: AtomicBool::new(false),
             pending: Mutex::new(None),
             approve: self.approve.clone(),
             mode: Mutex::new(None),
@@ -328,6 +330,18 @@ impl Pool {
         }
         out.sort_by(|a, b| a.0.cmp(&b.0));
         out
+    }
+
+    /// Hand every turn running here to the program that takes over (see [`Shared::hand_over`]); the sessions handed,
+    /// with each one's permission mode.
+    pub fn hand_over(&self) -> Vec<(String, Mode)> {
+        let turns = self.running_turns();
+        for s in self.all_shared() {
+            if s.busy.load(Ordering::SeqCst) {
+                s.hand_over();
+            }
+        }
+        turns
     }
 
     /// How many sessions have a turn running in this program now.

@@ -362,9 +362,10 @@ counts as failed. Scheduled sessions run again on their times.
 
 ## Updating the app
 
-When you update or rebuild the app, the next one you open starts a daemon of its own build. The old daemon starts
-nothing new, finishes the turns and scheduled runs it has, and then ends; a turn of it that waits for a yes is answered
-no.
+When you update or rebuild the app, the next one you open starts a daemon of its own build, and the old daemon hands
+its chats over to it. Each turn running in the old daemon finishes the step it is on (a command that runs, say), stops
+before its next model call, and goes on in the new daemon once the old one has ended; a turn waiting for your yes asks
+again in the new one. The old daemon starts nothing new, finishes the scheduled runs it has, and then ends.
 
 The daemon writes to `~/.leeway/logs`, like the app (its lines are marked `daemon`), and what it prints goes to
 `~/.leeway/logs/daemon.log`.

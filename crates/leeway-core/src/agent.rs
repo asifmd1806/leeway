@@ -39,9 +39,9 @@ const INTERRUPTED: &str = "[interrupted by the user before this finished]";
 pub const COMPACTED_NOTE: &str = "[harness] the earlier conversation was compacted";
 /// What the model is told when a turn that stopped in the middle goes on (see [`Agent::carry_on`]).
 pub const CARRY_ON_NOTE: &str =
-    "[harness] Leeway stopped during your previous turn (the computer restarted, or Leeway \
-was ended) and has started again. Carry on from where you stopped; a tool call the stop cut off has an error result \
-and did not finish.";
+    "[harness] Leeway stopped during your previous turn (the computer restarted, Leeway was \
+ended, or it was updated) and has started again. Carry on from where you stopped; a tool call the stop cut off has an \
+error result and did not finish.";
 
 /// Goes before messages the person sent while a turn ran (see [`Agent::steer_handle`]): they are waiting, so the
 /// model answers them first, briefly, and then goes on with its work.
@@ -79,6 +79,9 @@ pub enum RunStatus {
     Error,
     /// A hook ended the turn (`"continue": false`) or dropped the person's message; the summary says why.
     StoppedByHook,
+    /// The program running the turn handed it over before its next model call (see [`Agent::hand_over_handle`]);
+    /// the program that takes over carries it on ([`Agent::carry_on`]).
+    HandedOver,
 }
 
 impl RunStatus {
@@ -92,6 +95,7 @@ impl RunStatus {
             RunStatus::Interrupted => "interrupted",
             RunStatus::Error => "error",
             RunStatus::StoppedByHook => "stopped_by_hook",
+            RunStatus::HandedOver => "handed_over",
         }
     }
 
@@ -188,6 +192,8 @@ pub struct Agent {
     saved_len: usize,
     edited_pending: bool,
     cancel: Arc<AtomicBool>,
+    /// Set to end the turn before its next model call, to hand it to another program (see [`RunStatus::HandedOver`]).
+    hand_over: Arc<AtomicBool>,
     /// Messages the person sent while a turn was running, added before the next model call.
     steer: Arc<Mutex<Vec<String>>>,
     observer: Option<Observer>,
@@ -351,6 +357,7 @@ impl Agent {
             saved_len: 0,
             edited_pending: false,
             cancel: Arc::new(AtomicBool::new(false)),
+            hand_over: Arc::new(AtomicBool::new(false)),
             steer: Arc::new(Mutex::new(Vec::new())),
             observer: None,
             pricing,
@@ -412,6 +419,12 @@ impl Agent {
     /// Set to stop the current turn: running tools are killed and the turn ends after the current model call.
     pub fn cancel_handle(&self) -> Arc<AtomicBool> {
         self.cancel.clone()
+    }
+
+    /// Set to end the running turn before its next model call, with what it has done saved, so that another program
+    /// can carry it on ([`Agent::carry_on`]): the tools running finish first.
+    pub fn hand_over_handle(&self) -> Arc<AtomicBool> {
+        self.hand_over.clone()
     }
 
     /// Push a message here while a turn runs and it is added to the transcript before the next model call, so the
@@ -807,8 +820,8 @@ impl Agent {
     }
 
     /// Carry on a turn that stopped in the middle because the program running it ended (the computer restarted, or
-    /// Leeway was ended): when the model still owes a reply, the conversation ending with the person's message or with
-    /// tool results, it goes on from there, told why. A tool call the stop cut off already has an error result (see
+    /// Leeway was ended) or handed it over ([`RunStatus::HandedOver`]): when the model still owes a reply, the
+    /// conversation ending with the person's message or with tool results, it goes on from there, told why. A tool call the stop cut off already has an error result (see
     /// [`Agent::open`]). None when the last turn had ended.
     pub fn carry_on(&mut self) -> anyhow::Result<Option<(RunStatus, String)>> {
         self.load_transcript_if_edited("between turns");
@@ -854,6 +867,11 @@ impl Agent {
         self.meta.status = "running".into();
         let _running = self.session.mark_running();
         let (status, summary) = self.run_turn(true)?;
+        if status == RunStatus::HandedOver {
+            // Still running, in the program that carries it on.
+            self.save_meta();
+            return Ok((status, summary));
+        }
         self.meta.status = if status.ok() { "idle".into() } else { status.as_str().into() };
         if status == RunStatus::Replied {
             self.notify("idle_prompt", "Leeway", "Leeway is waiting for your input");
@@ -1266,6 +1284,12 @@ impl Agent {
                 self.session.journal("spend_limit", json!({"reason": why, "spent_usd": self.meta.meter.cost_usd}));
                 self.save_meta();
                 return Ok((RunStatus::StoppedMaxCost, why));
+            }
+            if self.hand_over.swap(false, Ordering::SeqCst) {
+                self.session.journal("handed_over", json!({}));
+                self.save_transcript(true)?;
+                self.save_meta();
+                return Ok((RunStatus::HandedOver, "handed over".into()));
             }
             if self.cancel.load(Ordering::SeqCst) {
                 return self.interrupted();

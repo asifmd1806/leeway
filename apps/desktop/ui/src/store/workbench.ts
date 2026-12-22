@@ -16,9 +16,8 @@
 import { create } from "zustand";
 import { forget, load, save, type Kept } from "@/lib/persisted";
 import { invoke } from "@/lib/transport";
-import type { Artifact, BrowserTab, Opened, PanelInfo, TerminalInfo, WorkbenchInfo } from "@/lib/types";
+import type { Artifact, Opened, PanelInfo, TerminalInfo, WorkbenchInfo } from "@/lib/types";
 import { useArt } from "./artifacts";
-import { closeBrowser, onBrowserOpened, openBrowser, useBrowser } from "./browser";
 import { loadExperiments, useXp, type Experiment } from "./experiments";
 import { loadAssessments, loadEngagement, loadReports, loadVulnStatus } from "./security";
 import { loadEdits, loadExports, loadMedia, setTabSpring, showEdit } from "./studio";
@@ -64,7 +63,6 @@ export function showAfterInstall(name: string) {
 //   l:ID               a paper from the library
 //   x:ID               one of the project's experiments
 //   a:ID               one of the session's artifacts, or of the project's other chats (store/artifacts.ts)
-//   b:ID               a browser tab (store/browser.ts); b:new is a new one waiting for Chrome
 interface Wb {
   session: WorkbenchInfo[]; // the open session's workbench (one at most)
   opened: Opened | null; // the open session as new_session or resume_session returned it
@@ -130,7 +128,6 @@ export const APP_BENCH: WorkbenchInfo = {
     { id: "artifacts", title: "Artifacts", view: "artifacts" },
     { id: "terminal", title: "Terminal", view: "terminal" },
     { id: "schedules", title: "Scheduled tasks", view: "schedules" },
-    { id: "browser", title: "Browser", view: "browser" },
   ],
 };
 const appKinds: ViewKind[] = APP_BENCH.panels.map((p) => ({
@@ -141,10 +138,10 @@ const appKinds: ViewKind[] = APP_BENCH.panels.map((p) => ({
   view: p.view,
 }));
 
-// What a session's panel offers: the app's Files, Artifacts, Terminal and (in a project's chat) Scheduled tasks and
-// Browser, then its workbench's views. A bot's chat has the bot's tasks, grouped by where they stand, and its routines,
-// memory and artifacts, then Files, Terminal and Browser.
-const BOT_ORDER = ["bot-tasks", "bot-routines", "bot-memory", "bot-artifacts", "files", "terminal", "browser"];
+// What a session's panel offers: the app's Files, Artifacts, Terminal and (in a project's chat) Scheduled tasks, then
+// its workbench's views. A bot's chat has the bot's tasks, grouped by where they stand, and its routines, memory and
+// artifacts, then Files and Terminal.
+const BOT_ORDER = ["bot-tasks", "bot-routines", "bot-memory", "bot-artifacts", "files", "terminal"];
 // The bot's views its chat's header opens, one button each; the + menu and the icon strip leave them out.
 export const BOT_HEADER_VIEWS = ["bot-routines", "bot-memory", "bot-artifacts"];
 const isBotView = (view: string) => view.startsWith("bot-");
@@ -155,10 +152,7 @@ export function viewKinds(session: WorkbenchInfo[]): ViewKind[] {
   const app = useApp.getState();
   const inProject = !!app.projectId;
   const bot = isBotChat(app.sessionId, app.projectId);
-  const browser = !!useBrowser.getState().owner && useBrowser.getState().enabled;
-  const shown = appKinds.filter(
-    (k) => (bot || !isBotView(k.view)) && (inProject || k.view !== "schedules") && (browser || k.view !== "browser"),
-  );
+  const shown = appKinds.filter((k) => (bot || !isBotView(k.view)) && (inProject || k.view !== "schedules"));
   if (!bot) return [...shown, ...benchKinds(session)];
   const ordered = shown
     .filter((k) => BOT_ORDER.includes(k.view))
@@ -189,7 +183,6 @@ export type Tab =
   | { id: string; kind: "terminal"; term: TerminalInfo }
   | { id: string; kind: "diff"; path: string }
   | { id: string; kind: "artifact"; art: Artifact }
-  | { id: string; kind: "browser"; tab: BrowserTab }
   | { id: string; kind: "paper"; paper: Paper }
   | { id: string; kind: "experiment"; exp: Experiment }
   | { id: string; kind: "chat"; session: string }; // another conversation: a thread, or another chat of the project
@@ -202,16 +195,14 @@ export function tabsOf(
   docs: Doc[],
   terms: TerminalInfo[],
   arts: Artifact[],
-  pages: BrowserTab[] = [],
   papers: Paper[] = [],
   exps: Experiment[] = [],
 ): Tab[] {
   const kinds = new Map(
     viewKinds(session)
-      .filter((k) => k.view !== "terminal" && k.view !== "browser")
+      .filter((k) => k.view !== "terminal")
       .map((k) => [k.id, k]),
   );
-  const pageMap = new Map(pages.map((t) => [`b:${t.id}`, t]));
   const docMap = new Map(docs.filter((d) => d.tab).map((d) => [`f:${d.key}`, d]));
   const termMap = new Map(terms.map((t) => [`t:${t.id}`, t]));
   const artMap = new Map(arts.map((a) => [`a:${a.id}`, a]));
@@ -228,9 +219,7 @@ export function tabsOf(
     const art = artMap.get(id);
     const paper = paperMap.get(id);
     const exp = expMap.get(id);
-    const page = pageMap.get(id);
-    if (page) out.push({ id, kind: "browser", tab: page });
-    else if (view) out.push({ id, kind: "panel", view });
+    if (view) out.push({ id, kind: "panel", view });
     else if (doc) out.push({ id, kind: "file", doc });
     else if (term) out.push({ id, kind: "terminal", term });
     else if (art) out.push({ id, kind: "artifact", art });
@@ -246,7 +235,6 @@ export function tabsOf(
   order.forEach(add);
   for (const id of docMap.keys()) add(id);
   for (const id of termMap.keys()) add(id);
-  for (const id of pageMap.keys()) add(id);
   return out;
 }
 
@@ -259,25 +247,22 @@ export function usePanelTabs(): { tabs: Tab[]; active: Tab | null } {
   const terms = useTerm((s) => s.list);
   const own = useArt((s) => s.list);
   const others = useArt((s) => s.others);
-  const pages = useBrowser((s) => s.list);
   const papers = useLib((s) => s.papers);
   const exps = useXp((s) => s.list);
   useApp((s) => s.projectId); // a bot's chat has its tasks
   useApp((s) => s.bots);
-  const tabs = tabsOf(order, session, docs, terms, [...own, ...others], pages, papers || [], exps || []);
+  const tabs = tabsOf(order, session, docs, terms, [...own, ...others], papers || [], exps || []);
   return { tabs, active: pickActive(tabs, activeId) };
 }
 
 function currentTabs() {
   const a = useArt.getState();
-  const b = useBrowser.getState();
   return tabsOf(
     get().order,
     get().session,
     useFiles.getState().docs,
     useTerm.getState().list,
     [...a.list, ...a.others],
-    b.list,
     useLib.getState().papers || [],
     useXp.getState().list || [],
   );
@@ -338,7 +323,6 @@ export async function closeTab(id: string) {
   const i = tabs.findIndex((t) => t.id === id);
   if (id.startsWith("f:")) await closeDoc(id.slice(2));
   else if (id.startsWith("t:")) await closeTerminal(Number(id.slice(2)));
-  else if (id.startsWith("b:")) await closeBrowser(id.slice(2));
   // A file with unsaved changes asks first; it stays open when the person says no.
   if (id.startsWith("f:") && useFiles.getState().docs.some((d) => d.tab && `f:${d.key}` === id)) return;
   set((s) => {
@@ -356,7 +340,6 @@ export async function closeTab(id: string) {
 // (`fresh`); from the strip it shows the last terminal, or opens one when there is none.
 export async function openView(kind: ViewKind, fresh = false) {
   if (kind.view === "terminal") return openTerminalTab(fresh);
-  if (kind.view === "browser") return openBrowserTab(fresh);
   showTab(kind.id);
 }
 
@@ -371,16 +354,6 @@ export function openEditView(folder: string) {
   if (!k) return;
   showEdit(folder);
   showTab(k.id);
-}
-
-// Shows a browser tab: a new one with `fresh`, else the last one shown (or a new one when there is none).
-export async function openBrowserTab(fresh = false) {
-  if (!fresh) {
-    const open = currentTabs().filter((t) => t.kind === "browser");
-    const shown = open.find((t) => t.id === get().active) || open[open.length - 1];
-    if (shown) return showTab(shown.id);
-  }
-  await openBrowser();
 }
 
 // Opens a file in a tab of its own (the Files view is the browser; each file it opens gets a tab).
@@ -486,13 +459,6 @@ export function toggleFilesTab() {
   showTab(appKinds.find((k) => k.view === "files")!.id);
 }
 
-// Ctrl+Shift+B (Cmd+Shift+B on a Mac): the last browser tab (a new one when there is none), or, pressed on one, the
-// panel hidden. Outside a project's chat the browser says it works only there.
-export function toggleBrowserTab() {
-  if (panelShows((t) => t.kind === "browser")) return setRightPanel(null);
-  void openBrowserTab();
-}
-
 export function pickStructure(key: string, name: string) {
   set((s) => ({ picked: { ...s.picked, [key]: name } }));
 }
@@ -539,7 +505,6 @@ export const APP_VIEWS = [
   "review",
   "terminal",
   "schedules",
-  "browser",
   "library",
   "experiments",
   "engagement",
@@ -657,12 +622,6 @@ export function startWorkbenches() {
     if (s.bots === prev.bots || !s.sessionId) return;
     const was = prev.bots.some((b) => b.chat === s.sessionId || b.id === s.projectId);
     if (!was && isBotChat(s.sessionId, s.projectId)) showBotTab();
-  });
-  // A tab the person opens is shown; one the agent opens joins the bar.
-  onBrowserOpened((tab, focus) => {
-    const id = `b:${tab}`;
-    if (focus) return showTab(id);
-    set((s) => ({ order: s.order.includes(id) ? s.order : [...s.order, id] }));
   });
   onSessionActivity((kind) => {
     if (!panelShown()) return;

@@ -10,7 +10,6 @@ import type {
   AppInfo,
   Appearance,
   ArtifactPrefs,
-  BrowserSettings,
   PanelPrefs,
   SandboxFiles,
   SandboxInfo,
@@ -81,16 +80,6 @@ export const schema = z.object({
   sb_unavailable: z.enum(["ask", "refuse"]),
   // config.json had a sandbox setting when the dialog opened (if not, and it stays off, none is written).
   sb_was_set: z.boolean(),
-  // Settings > Browser.
-  br_on: z.boolean(),
-  br_mode: z.enum(["allow_all", "block_all"]),
-  br_blocked: z.array(z.string()),
-  br_allowed: z.array(z.string()),
-  br_local: z.boolean(),
-  br_profiles: z.enum(["project", "shared"]),
-  br_js: z.boolean(),
-  // Which Chrome runs; "" until the person picks in Settings (then nothing is sent, and the browser takes this
-  // computer's Chrome when it can use it, else a download).
   // Settings > Session > Artifacts.
   art_auto: z.boolean(),
   art_copy: z
@@ -248,7 +237,6 @@ export function fromInfo(info: AppInfo, ui: UiPrefs): Form {
     terminal_custom: termKnown ? "" : a.terminal_font,
     terminal_size: String(a.terminal_size),
     ...sandboxFields(info),
-    ...browserFields(info),
     art_auto: s.artifacts?.auto !== false,
     art_copy: String(s.artifacts?.copy_max_mb ?? 100),
     art_images: s.artifacts?.images !== false,
@@ -322,7 +310,6 @@ export function toSettings(saved: Settings, f: Form): Settings {
     permissions: f.perm,
     session: { ...(saved.session || {}), ...sessionFrom(f) },
     sandbox: sandboxFrom(f),
-    browser: browserFrom(f),
     artifacts: artifactsFrom(f),
     logs: { keep_days: parseInt(f.log_keep, 10) || 14, traces: !!f.traces },
     notifications: {
@@ -330,30 +317,6 @@ export function toSettings(saved: Settings, f: Form): Settings {
       per_hour: parseInt(f.nt_hour, 10) || 6,
       bots: Object.fromEntries(Object.entries(f.nt_bots).filter(([, v]) => v !== "all")),
     },
-  };
-}
-
-function browserFields(
-  info: AppInfo,
-): Pick<Form, "br_on" | "br_mode" | "br_blocked" | "br_allowed" | "br_local" | "br_profiles" | "br_js"> {
-  const b = info.settings.browser;
-  return {
-    br_on: b?.enabled !== false,
-    br_mode: b?.sites?.mode === "block_all" ? "block_all" : "allow_all",
-    br_blocked: b?.sites?.blocked || [],
-    br_allowed: b?.sites?.allowed || [],
-    br_local: !!b?.sites?.local_network,
-    br_profiles: b?.profiles === "shared" ? "shared" : "project",
-    br_js: b?.javascript !== false,
-  };
-}
-
-export function browserFrom(f: Form): BrowserSettings {
-  return {
-    enabled: f.br_on,
-    sites: { mode: f.br_mode, blocked: f.br_blocked, allowed: f.br_allowed, local_network: f.br_local },
-    profiles: f.br_profiles,
-    javascript: f.br_js,
   };
 }
 

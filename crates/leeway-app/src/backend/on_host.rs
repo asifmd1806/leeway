@@ -702,8 +702,6 @@ pub(crate) fn use_settings(backend: &Backend, args: &Value) -> Res<Value> {
         serde_json::from_value(args.get("settings").cloned().unwrap_or(Value::Null)).map_err(err)?;
     let settings = settings.normalized();
     leeway_core::config::set_home_layer(args.get("config").cloned());
-    // The browser turned off in the app closes the host's tabs too (its tools already leave the chats).
-    crate::browsers::close_if_off();
     if let Some(keys) = args.get("keys").and_then(Value::as_object) {
         for (name, key) in keys {
             leeway_providers::http::set_api_key(

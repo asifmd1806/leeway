@@ -6,7 +6,6 @@
 //! * [`pool`]: the open session's worker and those running in the background (threads, and sessions the person
 //!   left while a turn ran).
 //! * [`bookmarks`]: replies the person bookmarked, across sessions.
-//! * [`browsers`]: a chat's browser tabs in the side panel, Settings > Browser and Leeway's own Chrome.
 //! * [`files`]: the session's folders for the Dev workbench's Files view, on this computer or another one.
 //! * [`workbenches`]: the workbenches that ship with Leeway, for Settings to install.
 //! * [`terminals`]: shells in a project's folder, on this computer or over SSH, for the window's terminal view.
@@ -22,11 +21,12 @@
 //! * [`reveal`]: open one of the session's folders in the file manager (desktop app only).
 //! * [`app_hooks`]: hook events the app runs itself: the git panel's commits and a task marked done.
 
+/// The browser the agent drives with the `browser` command (see `leeway_browser::cli`).
+pub use leeway_browser as browser;
 pub mod app_hooks;
 pub mod backend;
 pub mod bookmarks;
 pub mod browse;
-pub mod browsers;
 pub use leeway_workbench_shared::files;
 pub mod bot_messages;
 pub mod bot_post;

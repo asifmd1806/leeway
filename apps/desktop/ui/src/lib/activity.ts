@@ -34,19 +34,33 @@ function pick(args: Record<string, unknown>, keys: string[]): string | null {
   return null;
 }
 
+// The `browser` command's steps (see the browser skill), by name.
+const BROWSER: Record<string, string> = {
+  snapshot: "Reading the page",
+  text: "Reading the page",
+  click: "Clicking on the page",
+  hover: "Pointing at the page",
+  type: "Typing on the page",
+  select: "Picking on the page",
+  press: "Pressing a key on the page",
+  scroll: "Scrolling the page",
+  wait: "Waiting for the page",
+  eval: "Running a script on the page",
+  screenshot: "Looking at the page",
+  tabs: "Checking the browser's tabs",
+};
+
+// A `browser` command in words, or null for any other command.
+function browserActivity(cmd: string): string | null {
+  const m = /^browser\s+(\S+)(?:\s+(\S+))?/.exec(cmd.trim());
+  if (!m) return null;
+  if (m[1] === "open")
+    return m[2] ? `Opening ${host(m[2].includes("://") ? m[2] : `https://${m[2]}`)}` : "Opening a page";
+  return BROWSER[m[1]] ?? "Using the browser";
+}
+
 // Leeway's own tools, by name.
 const FIXED: Record<string, string> = {
-  browser_console: "Reading the browser console",
-  browser_downloads: "Checking the browser's downloads",
-  browser_emulate: "Setting up the browser",
-  browser_eval: "Running a script on the page",
-  browser_network: "Reading the page's network calls",
-  browser_screenshot: "Looking at the page",
-  browser_snapshot: "Reading the page",
-  browser_tabs: "Checking the browser's tabs",
-  browser_text: "Reading the page",
-  browser_upload: "Uploading a file on the page",
-  browser_wait: "Waiting for the page",
   canvas_write: "Writing the canvas",
   canvas_edit: "Editing the canvas",
   canvas_read: "Reading the canvas",
@@ -73,11 +87,7 @@ export function toolActivity(tool: string, args: unknown): string {
   const a = (args && typeof args === "object" ? args : {}) as Record<string, unknown>;
   if (tool === "bash") {
     const cmd = pick(a, ["command"]);
-    return cmd ? `Running ${clip(cmd)}` : "Running a command";
-  }
-  if (tool === "browser_navigate") {
-    const url = pick(a, ["url"]);
-    return url ? `Opening ${host(url)}` : "Opening a page";
+    return cmd ? (browserActivity(cmd) ?? `Running ${clip(cmd)}`) : "Running a command";
   }
   if (tool === "load_skill") {
     const name = pick(a, ["name", "skill"]);

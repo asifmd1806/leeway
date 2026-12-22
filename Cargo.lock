@@ -3792,14 +3792,11 @@ dependencies = [
  "anyhow",
  "base64 0.22.1",
  "leeway-core",
- "leeway-providers",
  "libc",
  "ring",
  "serde",
  "serde_json",
  "tempfile",
- "tracing",
- "url",
 ]
 
 [[package]]

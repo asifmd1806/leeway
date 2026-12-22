@@ -2,7 +2,6 @@
 
 import { listen, onUnauthorized, WEB } from "../../lib/transport";
 import { loadTerminals } from "../terminal";
-import { setBrowserInfo } from "../browser";
 import { refreshSchedules } from "../schedules";
 import { watchWaiting } from "../threads";
 import { watchNotifications } from "../notifications";
@@ -30,11 +29,6 @@ export async function start() {
   await listen(onEvent);
   const info = await call<AppInfo>("get_app_info");
   set({ info, workdirInput: info.settings.last_workdir || "" });
-  // Whether the browser is on, and the browser installed here, come with the app's info.
-  setBrowserInfo(info.browser);
-  useApp.subscribe((st, prev) => {
-    if (st.info !== prev.info) setBrowserInfo(st.info?.browser);
-  });
   // The look and view an older version kept in desktop.json become the window's own, once.
   takeOldChoices(info);
   applyUi();

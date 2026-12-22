@@ -949,6 +949,8 @@ fn main() {
     // Inside a sandboxed command's own network, this program carries its connections to the proxy (see leeway-sandbox).
     leeway_core::sandbox::sb::net::relay_if_asked();
     leeway_app::secrets::askpass_if_asked();
+    // Run as the agent's `browser` command (see leeway_browser::cli): do that and exit.
+    leeway_app::browser::cli::run_if_asked();
     // Started by `leeway serve` as Leeway's daemon, when the desktop app's isn't running, or as the daemon's terminal
     // keeper (see leeway_app::daemon, leeway_app::keeper): serve and exit.
     leeway_app::keeper::run_if_asked();

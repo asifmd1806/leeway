@@ -810,7 +810,7 @@ import leaves its entries in the database. SPDX files aren't read yet.
 | `sbom_list` | The project's imports, with how many components have known vulnerabilities. |
 | `sbom_get` | One import checked against the database: a line a component, vulnerable first. |
 
-**The scope check.** Before a shell command, a browser tool, an MCP tool or a web fetch runs, Leeway reads the host
+**The scope check.** Before a shell command (the `browser` command too), an MCP tool or a web fetch runs, Leeway reads the host
 names, URLs, IPv4 addresses and ranges in its arguments and checks them against the engagement. The call is stopped,
 before it runs and with no Allow card, in every permission mode including Approve all, when it names:
 

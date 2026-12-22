@@ -13,7 +13,7 @@ import { onAppearance } from "@/lib/appearance";
 import { panelShortcut } from "@/lib/shortcuts";
 import { invoke, IS_MAC, IS_WINDOWS } from "@/lib/transport";
 import type { TerminalInfo } from "@/lib/types";
-import { openLink } from "@/store/browser";
+import { openLink } from "@/lib/links";
 import { attach, decode, resize, sendKeys, setFolder, type Chunk } from "@/store/terminal";
 import { FindBar } from "./FindBar";
 import { Charset, charsetFor, folderOf, SYMBOLS_FONT, terminalLook } from "./look";
@@ -155,9 +155,8 @@ export function TermView({ t, visible }: { t: TerminalInfo; visible: boolean }) 
     );
     fill(false);
 
-    // The side panel's keys belong to the window (lib/shortcuts.ts: Ctrl+` terminals, Ctrl+Shift+E files,
-    // Ctrl+Shift+B browser). Copying is each system's own: Cmd+C on a Mac (the
-    // browser's), Ctrl+Shift+C on Windows and Linux, and on Windows also Ctrl+C while text is selected, as in Windows
+    // The side panel's keys belong to the window (lib/shortcuts.ts: Ctrl+` terminals, Ctrl+Shift+E files).
+    // Copying is each system's own: Cmd+C on a Mac (the web view's), Ctrl+Shift+C on Windows and Linux, and on Windows also Ctrl+C while text is selected, as in Windows
     // Terminal (without a selection it stops the running program).
     term.attachCustomKeyEventHandler((e) => {
       if (e.type !== "keydown") return true;

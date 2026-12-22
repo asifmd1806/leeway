@@ -210,7 +210,7 @@ impl Pool {
         (id, shared)
     }
 
-    /// The registry a session gets: the host's, plus the browser's tools (in a project), and the app's hook, permission
+    /// The registry a session gets: the host's, plus the browser skill and command (in a project), and the app's hook, permission
     /// gate and thread host.
     pub fn registry_fn(&self, shared: Arc<Shared>) -> RegistryFn {
         let base = self.registry.clone();
@@ -218,13 +218,11 @@ impl Pool {
         let sink = self.sink.clone();
         Arc::new(move |config: &Config, cwd: &Path| {
             let mut r = base(config, cwd, Use::Session)?;
-            // The browser works in project chats: each project has its own sign-ins (see leeway-browser). Its skill
-            // says how to work in pages, and what to do when the computer has no browser.
+            // The browser works in project chats, through the `browser` command its skill teaches: each project has
+            // its own sign-ins (see leeway-browser).
             if config.project.is_some() {
-                for t in leeway_browser::tools::tools() {
-                    r.add_tool(t);
-                }
                 r.add_skill_source(Arc::new(leeway_browser::skill::BrowserSkill));
+                r.add_environment(Arc::new(leeway_browser::skill::Command));
             }
             // A project with media generation on gets the media tools and skill; a Studio project has them already.
             #[cfg(feature = "studio")]

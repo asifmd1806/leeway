@@ -1,7 +1,7 @@
 //! The scope guardrail: a `pre_tool` hook that stops any call that would reach an out-of-scope or unlisted target.
 //!
 //! Hooks run before the permission check in every mode, so a stopped call gets no Allow card and Approve all doesn't
-//! change it. It checks the calls that can reach the network: `bash`, the browser tools and MCP servers' tools
+//! change it. It checks the calls that can reach the network: `bash` (the `browser` command too) and MCP servers' tools
 //! (named `SERVER__TOOL`). Everything in their arguments is read for URLs, host names and IPv4 addresses (a
 //! command's text on a best-effort basis); see [`crate::scope`] for what counts as in scope.
 //!
@@ -30,7 +30,7 @@ const UNLISTED: &str =
 
 /// Whether calls to `tool` can reach a target.
 fn checked(tool: &str) -> bool {
-    tool == "bash" || tool.starts_with("browser_") || tool.contains("__") || matches!(tool, "web_fetch" | "fetch")
+    tool == "bash" || tool.contains("__") || matches!(tool, "web_fetch" | "fetch")
 }
 
 /// Every string in `v`.
@@ -155,8 +155,9 @@ mod tests {
     #[test]
     fn stops_out_of_scope_calls_whatever_the_tool() {
         let (_h, g) = setup();
-        let why =
-            g.check("p1", "browser_navigate", &json!({"url": "https://payments.northwind.example/login"})).unwrap();
+        let why = g
+            .check("p1", "bash", &json!({"command": "browser open https://payments.northwind.example/login"}))
+            .unwrap();
         assert!(why.starts_with("Stopped: payments.northwind.example is out of scope"), "{why}");
         assert!(g.check("p1", "bash", &json!({"command": "curl -I https://www.northwind.example"})).is_some());
         assert!(g.check("p1", "web__fetch", &json!({"input": {"urls": ["http://10.9.9.9"]}})).is_some());

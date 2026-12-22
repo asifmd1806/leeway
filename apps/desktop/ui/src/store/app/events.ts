@@ -4,7 +4,6 @@ import { invoke } from "../../lib/transport";
 import { moveQueue } from "../queue";
 import { toast } from "../toast";
 import { onTerminalEvent } from "../terminal";
-import { browserAdopt, onBrowserEvent } from "../browser";
 import { onHostsEvent } from "../hosts";
 import { onSchedulesEvent } from "../schedules";
 import { threadsChanged } from "../threads";
@@ -47,13 +46,6 @@ const THREAD_NEWS = new Set(["approval", "approval_done", "turn_end", "report", 
 export function onEvent(ev: BackendEvent) {
   if (ev.kind === "terminal_output" || ev.kind === "terminal_exit" || ev.kind === "terminals_reload")
     return onTerminalEvent(ev);
-  if (
-    ev.kind === "browser_tab" ||
-    ev.kind === "browser_closed" ||
-    ev.kind === "browser_frame" ||
-    ev.kind === "browser_download"
-  )
-    return onBrowserEvent(ev);
   if (ev.kind === "account") {
     const info = get().info;
     if (info) set({ info: { ...info, chatgpt: ev.account } });
@@ -133,8 +125,6 @@ export function onEvent(ev: BackendEvent) {
       patchItem(stream.openTool, {
         waiting: true,
         reason: ev.reason || null,
-        summary: ev.summary || null,
-        picture: ev.picture || null,
       } as Partial<ToolItem>);
       break;
     }
@@ -186,7 +176,6 @@ export function onEvent(ev: BackendEvent) {
       const before = mainQueueKey(get());
       set({ sessionId: ev.id, title: ev.title || ev.id, branch: ev.branch || null });
       moveQueue(before, ev.id);
-      void browserAdopt(get().worker, ev.id);
       // A view picked before the first message is kept now that the session exists.
       const own = get().own;
       if (own) invoke("set_session_view", { id: ev.id, view: own }).catch(() => {});

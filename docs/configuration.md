@@ -380,7 +380,7 @@ At the start of a session, the first message tells the model about:
 - **Skills:** the skills found in `~/.leeway/skills/`, and in `.agents/skills/` or `.leeway/skills/` in the git root
   and the working directory. The model is told only how many there are, and finds and loads one when its task needs
   it (see [Finding a skill](#finding-a-skill)). Nothing else is loaded up front.
-- **The browser skill:** in a project's chat while the browser is on, Leeway's own `browser` skill (see
+- **The browser skill:** in a project's chat, Leeway's own `browser` skill (see
   [Browser](browser.md#the-browser-skill)).
 
 `--no-project-files` (or `"load_project_files": false`) leaves out the project's `AGENTS.md` and skills, and keeps

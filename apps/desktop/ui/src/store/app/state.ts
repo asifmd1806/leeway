@@ -6,7 +6,6 @@ import { load, objectOf, type Kept } from "@/lib/persisted";
 import type {
   Activity,
   AppInfo,
-  ApprovalPicture,
   Bookmark,
   Bot,
   Detail,
@@ -52,9 +51,6 @@ export interface ToolItem {
   waiting: boolean;
   // Why the Auto mode's check asks about this call (none when the session asks about every call).
   reason?: string | null;
-  // A browser call in words (names in **bold**), and the page it acts on, for the question.
-  summary?: string | null;
-  picture?: ApprovalPicture | null;
   declined?: boolean;
 }
 // A thread's report, as the session that started the thread got it. `first` marks the first of the reports that came in
@@ -116,7 +112,6 @@ export type SettingsPane =
   | "skills"
   | "workbenches"
   | "sandbox"
-  | "browser"
   | "hosts"
   | "voice"
   | "web"

@@ -8,7 +8,7 @@ import { cn } from "@/lib/cn";
 import { ago } from "@/lib/format";
 import type { ThreadInfo, WaitingItem } from "@/lib/types";
 import { resume, useApp } from "@/store/app";
-import { openWaiting, stopThread, useThreads, whereOf } from "@/store/threads";
+import { approvalsOf, openWaiting, stopThread, useThreads, whereOf } from "@/store/threads";
 import { openChatTab } from "@/store/workbench";
 import { threadWord, useInBot } from "@/components/bots/words";
 import { RAIL_TIP_DELAY, railButtonClass, RailName, railTip } from "./railParts";
@@ -180,36 +180,58 @@ export function ThreadOf() {
   );
 }
 
-// Every tool call waiting on the person, oldest first, each opening where it is answered.
+const GROUPS: { kind: WaitingItem["kind"]; name: string }[] = [
+  { kind: "approval", name: "Approvals" },
+  { kind: "question", name: "Questions" },
+  { kind: "review", name: "Ready to review" },
+  { kind: "failed", name: "Failed runs" },
+];
+
+// What waits on the person, a group for each kind that has any, newest first, each row opening where it is answered.
 function WaitingList({ list }: { list: WaitingItem[] }) {
+  if (!list.length) return <p className="m-0 px-2.5 py-2 text-[12.5px] text-text-3">Nothing waits on you.</p>;
   return (
     <>
-      <MenuHeading>Waiting on you</MenuHeading>
-      {!list.length && <p className="m-0 px-2.5 pb-2 pt-0.5 text-[12.5px] text-text-3">Nothing waits on you.</p>}
-      {list.map((w) => (
-        <DropdownMenu.Item
-          key={`${w.session} ${w.since}`}
-          onSelect={() => openWaiting(w)}
-          className="flex cursor-pointer select-none flex-col gap-0.5 rounded-sm px-2.5 py-[7px] outline-none data-[highlighted]:bg-surface-2"
-        >
-          <span className="flex items-baseline gap-2">
-            <span className="truncate text-[13px] font-medium">{whereOf(w)}</span>
-            <span className="ml-auto shrink-0 text-[11.5px] text-text-3">{ago(w.since)}</span>
-          </span>
-          <span className="truncate font-code text-[12px] text-text-2">
-            {w.tool} {w.what}
-          </span>
-        </DropdownMenu.Item>
-      ))}
+      {GROUPS.map(({ kind, name }) => {
+        const rows = list.filter((w) => w.kind === kind).sort((a, b) => b.since - a.since);
+        if (!rows.length) return null;
+        return (
+          <DropdownMenu.Group key={kind}>
+            <MenuHeading className="flex justify-between">
+              <span>{name}</span>
+              <span>{rows.length}</span>
+            </MenuHeading>
+            {rows.map((w) => (
+              <DropdownMenu.Item
+                key={`${w.kind} ${w.session} ${w.since}`}
+                onSelect={() => openWaiting(w)}
+                className="flex cursor-pointer select-none flex-col gap-0.5 rounded-sm px-2.5 py-[7px] outline-none data-[highlighted]:bg-surface-2"
+              >
+                <span className="flex items-baseline gap-2">
+                  <span className="truncate text-[13px] font-medium">{whereOf(w)}</span>
+                  <span className="ml-auto shrink-0 text-[11.5px] text-text-3">{ago(w.since)}</span>
+                </span>
+                {kind === "approval" ? (
+                  <span className="truncate font-code text-[12px] text-text-2">
+                    {w.tool} {w.what}
+                  </span>
+                ) : (
+                  w.what && <span className="truncate text-[12px] text-text-2">{w.what}</span>
+                )}
+              </DropdownMenu.Item>
+            ))}
+          </DropdownMenu.Group>
+        );
+      })}
     </>
   );
 }
 
 const countLabel = (n: number) => (n ? `${n} waiting on you` : "Nothing waits on you");
 
-// The header's count of what waits on the person, shown while something does.
+// The header's count of tool calls waiting for a yes, shown while one does.
 export function WaitingPill() {
-  const list = useThreads((s) => s.waiting);
+  const list = approvalsOf(useThreads((s) => s.waiting));
   if (!list.length) return null;
   return (
     <Menu>
@@ -230,7 +252,7 @@ export function WaitingPill() {
   );
 }
 
-// The rail's button: the same count as a badge, always there.
+// The rail's button: everything that waits, counted in a badge, always there.
 export function WaitingRailButton({ expanded }: { expanded: boolean }) {
   const list = useThreads((s) => s.waiting);
   const label = countLabel(list.length);

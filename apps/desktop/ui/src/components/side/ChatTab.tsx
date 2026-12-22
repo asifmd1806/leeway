@@ -14,7 +14,7 @@ import { threadState } from "@/components/shell/Threads";
 import { Button } from "@/components/ui/button";
 import { asPerm } from "@/lib/permissions";
 import type { Artifact, Doing, ForkParent, HistoryEntry, ModelChoice, Plan } from "@/lib/types";
-import { call, historyItems, resume, useApp, type Item } from "@/store/app";
+import { call, historyItems, markSeen, resume, useApp, type Item } from "@/store/app";
 import { invoke } from "@/lib/transport";
 import { toast } from "@/store/toast";
 import { useChatTitles } from "@/store/workbench";
@@ -97,6 +97,11 @@ export function ChatTab({ id, bare, about }: { id: string; bare?: boolean; about
   );
 
   const busy = !!view && (view.busy || sent.length > 0);
+  // On screen here, its news is seen: when the tab opens, and each time a turn ends while it is open.
+  const ran = view?.busy;
+  useEffect(() => {
+    if (!ran) void markSeen(id);
+  }, [id, ran]);
   // A bot's task: the side panel shows its own head (see TaskHead) in place of the goal card.
   const botChat = useApp((s) => {
     const parent = view?.thread_of?.id;

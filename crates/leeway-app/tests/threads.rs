@@ -174,6 +174,18 @@ fn a_thread_runs_in_the_background_waits_on_the_person_and_reports_back() {
     assert!(seen.contains("There are 3 files."), "{seen}");
     let ps = Session::find_exact(&Session::root(), &pid).unwrap();
     eventually("the parent to go idle", || !ps.is_running() && ps.load_meta().unwrap().status == "idle");
+    // The finished thread waits on the person to review it, until they open it.
+    let review = |w: &Value| w["kind"] == "review";
+    eventually("the thread to review", || {
+        call("waiting_on_you", json!({})).unwrap().as_array().unwrap().iter().any(review)
+    });
+    let waiting = call("waiting_on_you", json!({})).unwrap();
+    let waiting = waiting.as_array().unwrap();
+    assert_eq!(waiting.len(), 1, "{waiting:?}");
+    assert_eq!(waiting[0]["session"], tid.as_str());
+    assert_eq!(waiting[0]["what"], "There are 3 files.");
+    assert_eq!(waiting[0]["thread_of"]["id"], pid.as_str());
+    call("mark_seen", json!({"id": tid})).unwrap();
     eventually("nothing to wait on", || call("waiting_on_you", json!({})).unwrap().as_array().unwrap().is_empty());
     let listed = call("session_threads", json!({"id": pid})).unwrap();
     assert_eq!(listed["threads"][0]["state"], "done");

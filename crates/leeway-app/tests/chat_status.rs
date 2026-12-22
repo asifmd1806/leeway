@@ -1,5 +1,5 @@
 //! What the sidebar's status marks read: whether a chat has a turn running (wherever it runs), and whether a turn
-//! ended since the person last opened it.
+//! ended since the person last opened it; and a failed scheduled run, which waits on the person until they open it.
 #![allow(clippy::unwrap_used)]
 
 use leeway_app::{Backend, BaseRegistry, PluginInfo, Sink};
@@ -82,4 +82,19 @@ fn running_and_unseen() {
     call("send_message", json!({"text": "again"})).unwrap();
     until(&rx, "turn_end");
     assert_eq!(row(&id)["unseen"], true);
+
+    // A schedule whose latest run failed waits on the person until they open the run.
+    let now = leeway_core::util::now();
+    let run = json!({"id": "run-1", "session": id, "due": now, "started": now, "finished": now, "status": "failed",
+        "trigger": "schedule", "summary": "The provider refused the key."});
+    let schedules = json!({"schedules": [{"id": "sch-1", "name": "Nightly check", "instructions": "Check.",
+        "when": {"every": "hourly", "minute": 0}, "created": now, "updated": now, "runs": [run]}]});
+    std::fs::write(home.join("schedules.json"), schedules.to_string()).unwrap();
+    let waiting = call("waiting_on_you", json!({})).unwrap();
+    assert_eq!(waiting.as_array().unwrap().len(), 1, "{waiting}");
+    assert_eq!(waiting[0]["kind"], "failed");
+    assert_eq!(waiting[0]["schedule_id"], "sch-1");
+    assert_eq!(waiting[0]["what"], "The provider refused the key.");
+    call("mark_seen", json!({"id": id})).unwrap();
+    assert_eq!(call("waiting_on_you", json!({})).unwrap(), json!([]));
 }

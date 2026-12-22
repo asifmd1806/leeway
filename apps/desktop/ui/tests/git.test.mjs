@@ -10,7 +10,9 @@ import {
   lineState,
   loadLines,
   pull,
+  redo,
   switchBranch,
+  undo,
   takeSide,
   toggleLine,
   refreshStatus,
@@ -47,11 +49,19 @@ beforeEach(async () => {
     if (action === "status") return status;
     if (action === "last_message") return "Last one";
     if (action === "line_states") return { unstaged_adds: [3], staged_dels: [7] };
-    if (action === "commit") return { commit: "f".repeat(40), short: "fffffff", amend: false, pushed: null };
+    if (action === "commit")
+      return {
+        commit: "f".repeat(40),
+        short: "fffffff",
+        amend: false,
+        pushed: null,
+        record: { kind: "head", before: "a", after: "f", mode: "soft", label: "commit" },
+      };
+    if (action === "stashes") return [{ index: 0, message: "On main: wip", date: 1 }];
     return null;
   });
   useReview.setState({ folder: "/repo", ready: true });
-  useGit.setState({ status: null, busy: null, message: "", amend: false });
+  useGit.setState({ status: null, busy: null, message: "", amend: false, done: [], undone: [] });
   await refreshStatus();
 });
 
@@ -134,6 +144,20 @@ test("pulls, switches and settles conflicts in the session's folder", async () =
   assert.deepEqual(argsOf("pull")[0], { folder: "/repo", how: "rebase" });
   assert.deepEqual(argsOf("switch")[0], { folder: "/repo", name: "origin/side" });
   assert.deepEqual(argsOf("take_side")[0], { folder: "/repo", paths: ["f.txt"], side: "theirs" });
+});
+
+test("a commit can be undone and redone with the record it answered", async () => {
+  setMessage("Undo me");
+  await commit(false);
+  assert.equal(useGit.getState().done.length, 1);
+  assert.deepEqual(useGit.getState().stashes, [{ index: 0, message: "On main: wip", date: 1 }]);
+  await undo();
+  assert.equal(argsOf("undo")[0].record.label, "commit");
+  assert.equal(useGit.getState().done.length, 0);
+  assert.equal(useGit.getState().undone.length, 1);
+  await redo();
+  assert.equal(argsOf("redo")[0].record.after, "f");
+  assert.equal(useGit.getState().done.length, 1);
 });
 
 test("lines of a file with a conflict are never staged one by one", async () => {

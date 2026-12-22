@@ -133,6 +133,26 @@ impl Repo<'_> {
         self.git(&["reset", "--quiet", flag, &commit, "--"]).map(drop)
     }
 
+    pub fn delete_tag(&self, name: &str) -> anyhow::Result<()> {
+        let name = check_rev(name)?;
+        self.git(&["tag", "--delete", "--end-of-options", name]).map(drop)
+    }
+
+    /// Push a tag to the remote (`origin`, or the only one).
+    pub fn push_tag(&self, name: &str) -> anyhow::Result<()> {
+        let name = check_rev(name)?;
+        let remotes: Vec<String> = self.git(&["remote"])?.lines().map(str::to_string).collect();
+        let remote = if remotes.iter().any(|r| r == "origin") {
+            "origin".to_string()
+        } else if remotes.len() == 1 {
+            remotes[0].clone()
+        } else {
+            anyhow::bail!("there is no remote to push to")
+        };
+        let spec = format!("refs/tags/{name}");
+        self.git(&["push", "--quiet", "--end-of-options", &remote, &spec]).map(drop)
+    }
+
     /// Tag a commit: an annotated tag when there is a message.
     pub fn tag(&self, name: &str, rev: &str, message: Option<&str>) -> anyhow::Result<()> {
         let name = name.trim();
@@ -220,6 +240,14 @@ mod tests {
         r.tag("v1", "HEAD", None).unwrap();
         r.tag("v2", "HEAD~1", Some("Second")).unwrap();
         assert_eq!(sh(d, &["tag"]).lines().collect::<Vec<_>>(), ["v1", "v2"]);
+        let remote = tempfile::tempdir().unwrap();
+        sh(remote.path(), &["init", "-q", "--bare"]);
+        assert!(r.push_tag("v1").is_err());
+        sh(d, &["remote", "add", "origin", &remote.path().display().to_string()]);
+        r.push_tag("v1").unwrap();
+        assert_eq!(sh(remote.path(), &["tag"]).trim(), "v1");
+        r.delete_tag("v1").unwrap();
+        r.tag("v1", "HEAD", None).unwrap();
         assert!(r.tag("bad tag", "HEAD", None).is_err());
         let all = r.history(true, 0, 50).unwrap();
         assert!(all[0].refs.contains(&"tag: v1".to_string()), "{:?}", all[0].refs);

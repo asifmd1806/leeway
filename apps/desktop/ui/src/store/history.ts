@@ -136,3 +136,10 @@ export const tagCommit = (c: Logged, name: string, message: string) =>
 
 export const branchAt = (c: Logged, name: string) =>
   act("Making the branch…", "create_branch", { name, from: c.commit }, `On ${name}`);
+
+export const pushTag = (name: string) => act("Pushing the tag…", "push_tag", { name }, `Pushed ${name}`);
+
+export async function deleteTag(name: string) {
+  const ok = await ask(`Delete the tag ${name}?`, "Only here: a copy already pushed stays on the remote.", "Delete");
+  if (ok) await act("Deleting the tag…", "delete_tag", { name }, `Deleted ${name}`);
+}

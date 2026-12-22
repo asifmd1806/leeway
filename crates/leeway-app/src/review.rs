@@ -40,7 +40,11 @@
 //! * `history {all, skip, limit}`: commits newest first with the branches and tags at them, of every branch with
 //!   `all` ([`leeway_core::git::history`]); `details {name}`: one commit's author and whole message.
 //! * `checkout_commit`, `cherry_pick`, `revert {name}`; `reset {name, how}` (`soft`, `mixed` or `hard`);
-//!   `tag {name, at, message}`.
+//!   `tag {name, at, message}`, `delete_tag {name}`, `push_tag {name}`.
+//! * `stashes`; `stash {message, paths}`; `unstash {index, keep}`; `drop_stash {index}`.
+//! * `undo {record}`, `redo {record}`. Each change that moves a branch or `HEAD` (commit, switch, the branch
+//!   actions, pull, merge, rebase, pick, revert, reset) answers `{record}` ([`leeway_core::git::undo::Record`]),
+//!   which these take back or do again.
 
 use crate::backend::{Backend, Res};
 use leeway_core::git::{self, Repo};
@@ -77,6 +81,9 @@ struct Args {
     side: String,
     all: bool,
     at: String,
+    index: usize,
+    keep: bool,
+    record: Option<git::undo::Record>,
 }
 
 fn e(err: anyhow::Error) -> String {
@@ -98,6 +105,11 @@ pub fn pick_folder(allowed: &[PathBuf], folder: Option<&str>) -> Res<PathBuf> {
 
 fn host_and_dir(folder: &Path) -> (Box<dyn git::Host>, String) {
     git::host_for(&Folder::local(folder))
+}
+
+/// A change's answer: the record that undoes it, if it moved anything.
+fn recorded(r: anyhow::Result<Option<git::undo::Record>>) -> Res<Value> {
+    r.map(|rec| json!({ "record": rec })).map_err(e)
 }
 
 pub fn run(backend: &Backend, action: &str, args: &Value) -> Res<Value> {
@@ -151,12 +163,18 @@ pub fn run(backend: &Backend, action: &str, args: &Value) -> Res<Value> {
         "unstage_all" => repo.unstage_all().map(|()| Value::Null).map_err(e),
         "discard" => repo.discard(&a.paths).map(|()| Value::Null).map_err(e),
         "last_message" => repo.last_message().map(Value::String).map_err(e),
-        "commit" => to(serde_json::to_value(repo.commit(&a.message, a.amend, a.push).map_err(e)?)),
+        "commit" => {
+            let before = repo.place();
+            let done = repo.commit(&a.message, a.amend, a.push).map_err(e)?;
+            let mut v = to(serde_json::to_value(done))?;
+            v["record"] = json!(repo.head_moved(&before, if a.amend { "amend" } else { "commit" }, "soft"));
+            Ok(v)
+        }
         "push" => repo.push().map(|()| Value::Null).map_err(e),
-        "switch" => repo.switch(&a.name).map(|()| Value::Null).map_err(e),
-        "create_branch" => repo.create_branch(&a.name, a.from.as_deref()).map(|()| Value::Null).map_err(e),
-        "rename_branch" => repo.rename_branch(&a.name, &a.to).map(|()| Value::Null).map_err(e),
-        "delete_branch" => repo.delete_branch(&a.name, a.force).map(|()| Value::Null).map_err(e),
+        "switch" => recorded(repo.record_checkout(|| repo.switch(&a.name))),
+        "create_branch" => recorded(repo.create_branch_recorded(&a.name, a.from.as_deref())),
+        "rename_branch" => recorded(repo.rename_branch_recorded(&a.name, &a.to)),
+        "delete_branch" => recorded(repo.delete_branch_recorded(&a.name, a.force)),
         "fetch" => repo.fetch().map(|()| Value::Null).map_err(e),
         "pull" => {
             let how = match a.how.as_str() {
@@ -164,10 +182,10 @@ pub fn run(backend: &Backend, action: &str, args: &Value) -> Res<Value> {
                 "merge" => git::Pull::Merge,
                 _ => git::Pull::FastForward,
             };
-            repo.pull(how).map(|()| Value::Null).map_err(e)
+            recorded(repo.record_head("pull", "hard", || repo.pull(how)))
         }
-        "merge" => repo.merge(&a.name).map(|()| Value::Null).map_err(e),
-        "rebase" => repo.rebase(&a.name).map(|()| Value::Null).map_err(e),
+        "merge" => recorded(repo.record_head("merge", "hard", || repo.merge(&a.name))),
+        "rebase" => recorded(repo.record_head("rebase", "hard", || repo.rebase(&a.name))),
         "continue" => repo.continue_underway().map(|()| Value::Null).map_err(e),
         "abort" => repo.abort_underway().map(|()| Value::Null).map_err(e),
         "take_side" => {
@@ -182,9 +200,9 @@ pub fn run(backend: &Backend, action: &str, args: &Value) -> Res<Value> {
             to(serde_json::to_value(repo.history(a.all, a.skip.unwrap_or(0), a.limit.unwrap_or(100)).map_err(e)?))
         }
         "details" => to(serde_json::to_value(repo.details(&a.name).map_err(e)?)),
-        "checkout_commit" => repo.checkout_detached(&a.name).map(|()| Value::Null).map_err(e),
-        "cherry_pick" => repo.cherry_pick(&a.name).map(|()| Value::Null).map_err(e),
-        "revert" => repo.revert(&a.name).map(|()| Value::Null).map_err(e),
+        "checkout_commit" => recorded(repo.record_checkout(|| repo.checkout_detached(&a.name))),
+        "cherry_pick" => recorded(repo.record_head("pick", "hard", || repo.cherry_pick(&a.name))),
+        "revert" => recorded(repo.record_head("revert", "hard", || repo.revert(&a.name))),
         "reset" => {
             use git::history::Reset;
             let how = match a.how.as_str() {
@@ -193,7 +211,18 @@ pub fn run(backend: &Backend, action: &str, args: &Value) -> Res<Value> {
                 "hard" => Reset::Hard,
                 other => return Err(format!("no reset {other:?}")),
             };
-            repo.reset(&a.name, how).map(|()| Value::Null).map_err(e)
+            recorded(repo.record_head("moving the branch", a.how.as_str(), || repo.reset(&a.name, how)))
+        }
+        "delete_tag" => repo.delete_tag(&a.name).map(|()| Value::Null).map_err(e),
+        "push_tag" => repo.push_tag(&a.name).map(|()| Value::Null).map_err(e),
+        "stashes" => to(serde_json::to_value(repo.stashes().map_err(e)?)),
+        "stash" => repo.stash(&a.message, &a.paths).map(|()| Value::Null).map_err(e),
+        "unstash" => repo.unstash(a.index, a.keep).map(|()| Value::Null).map_err(e),
+        "drop_stash" => repo.drop_stash(a.index).map(|()| Value::Null).map_err(e),
+        "undo" | "redo" => {
+            let rec = a.record.as_ref().ok_or("nothing to undo")?;
+            let done = if action == "undo" { repo.undo(rec) } else { repo.redo(rec) };
+            done.map(|()| json!({ "label": rec.label() })).map_err(e)
         }
         "tag" => repo
             .tag(&a.name, &a.at, Some(a.message.as_str()).filter(|m| !m.is_empty()))

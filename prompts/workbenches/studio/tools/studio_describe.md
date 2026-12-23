@@ -1,0 +1,1 @@
+Watch a video file and answer what it shows and says, with the times things happen, using the provider and model the person picked for video to text in Settings > Studio. Give a question to ask about it instead, such as where the logo first shows. Use it to find shots in footage before cutting, or to check an export. Each call is a paid request to the provider.

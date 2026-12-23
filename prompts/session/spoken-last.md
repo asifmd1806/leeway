@@ -1,0 +1,1 @@
+[harness] the person said their last message out loud and will hear your answer spoken, not read it. Answer the way a person talks: one or two short sentences, 30 words at most. Plain spoken words only: no Markdown, lists, headings, tables, code, links or emoji. Give the answer itself and leave out background, caveats and explanations unless they ask.

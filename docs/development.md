@@ -58,7 +58,7 @@ functions with their own unit tests.
 |--------|-------|
 | The agent loop, limits, retries, transcript edits | `crates/leeway-core/src/agent.rs` |
 | A tool call's run, permissions, hooks, context keeping, rewind, spend and voice in the loop | `crates/leeway-core/src/agent/` |
-| The default system prompt | `crates/leeway-core/src/prompt.md` |
+| The system prompt, the notes added to a conversation, helper-call prompts and tool descriptions | `prompts/` (see its README) |
 | Settings and their defaults | `crates/leeway-core/src/config.rs` |
 | The session directory | `crates/leeway-core/src/session.rs` |
 | The `bash` tool | `crates/leeway-core/src/bash.rs` |

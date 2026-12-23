@@ -583,12 +583,7 @@ impl Tool for SearchTool {
     fn spec(&self) -> ToolSpec {
         ToolSpec {
             name: NAME.into(),
-            description: "Find the tools that fit a task among this session's tools (MCP servers, including those \
-                          reached with the `mcp` command, plugins, the workbench and built-in tools), by meaning and \
-                          by words. Returns each tool that matches well enough with where it comes from, a match \
-                          score, how to call it and its arguments schema, or \"No tool found\". Use it when you don't \
-                          know which tool does something."
-                .into(),
+            description: leeway_prompts::render("tools/search_tools.md", ()),
             parameters: json!({
                 "type": "object",
                 "properties": {

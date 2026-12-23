@@ -18,12 +18,13 @@
 //! one is due and has the host run it.
 //!
 //! **One chat.** A bot has one conversation, its `chat`: the app makes it when the bot is made (or first opened) and
-//! starts it with [`INTRO`], so the bot greets the person before they write. Longer work goes to threads of that chat;
+//! starts it with [`intro`], so the bot greets the person before they write. Longer work goes to threads of that chat;
 //! compaction keeps the one conversation going. A bot's routines (schedules with its id, in the app's schedules
 //! file) run as threads of its chat too, and report there. Every session of the bot's project gets [`prompt_block`] in its system
 //! prompt: who the bot is, its purpose, how to work, and the other bots.
 
 use crate::project::{Draft, Edit, Folder, Kind, Project, Projects};
+use leeway_prompts::context;
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 use std::path::PathBuf;
@@ -143,11 +144,11 @@ impl Bot {
     }
 }
 
-/// The first message of a bot's chat, sent by the app, not the person: the window shows the bot's reply only.
-pub const INTRO: &str =
-    "[bot start] You were just made, and the person is opening your chat for the first time. Greet \
-them in a few short lines: what you understood your job to be, two or three things they can ask you, and the one \
-question you need answered before you can start, if any. Do no other work in this turn.";
+/// The first message of a bot's chat (`prompts/bots/intro.md`), sent by the app, not the person: the window shows the
+/// bot's reply only.
+pub fn intro() -> String {
+    leeway_prompts::render("bots/intro.md", ())
+}
 
 /// Another bot, as a bot's roster names it.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -197,69 +198,30 @@ pub fn persona(p: &Project, store: &Projects) -> Persona {
 /// The tool a bot's chat sends another bot work with (the app's).
 pub const MESSAGE_BOT: &str = "message_bot";
 
-/// What a bot's sessions add to their system prompt. A thread of the bot's chat gets a short version: it does one
-/// piece of the bot's work and reports to the chat.
+/// What a bot's sessions add to their system prompt (`prompts/bots/bot.md`). A thread of the bot's chat gets a short
+/// version (`prompts/bots/thread.md`): it does one piece of the bot's work and reports to the chat.
 pub fn prompt_block(b: &Persona, thread: bool) -> String {
     let purpose = one_line(&b.purpose);
     if thread {
-        return format!(
-            "\nYou are doing one piece of work for {}, a bot whose purpose is: {purpose}\nThe limits in that purpose apply \
-             to you too.\n",
-            b.name
-        );
+        return format!("\n{}\n", leeway_prompts::render("bots/thread.md", context! { name => &b.name, purpose }));
     }
-    let mut s = format!(
-        "\n# You are {name}\n\nYou are {name}, a bot: a standing assistant with one job, which you do for the person in one \
-         ongoing conversation.\nYour purpose, in their words: {purpose}\n",
-        name = b.name,
+    let others: Vec<leeway_prompts::Value> = b
+        .others
+        .iter()
+        .map(|(name, purpose)| context! { name, purpose => one_line(purpose), away => b.elsewhere.contains(name) })
+        .collect();
+    let text = leeway_prompts::render(
+        "bots/bot.md",
+        context! {
+            name => &b.name,
+            purpose,
+            others,
+            primary => b.primary,
+            message_bot => MESSAGE_BOT,
+            start_thread => crate::thread::START,
+        },
     );
-    let others = !b.others.is_empty();
-    if others {
-        s.push_str(&format!(
-            "\nThe other bots, each with its own memory. Send one a request with {MESSAGE_BOT}: it does the work as \
-             itself and its answer comes back here as a report (later for a bot on another computer).\n"
-        ));
-        for (name, purpose) in &b.others {
-            let away = if b.elsewhere.contains(name) { " (on another computer)" } else { "" };
-            s.push_str(&format!("- {name}{away}: {}\n", one_line(purpose)));
-        }
-    }
-    if b.primary {
-        s.push_str(if others {
-            "\nYou are the person's primary bot: they bring you anything, and your first job is sending it to the right \
-             bot. Do only what no other bot covers; split a request with parts for several bots and put their answers \
-             together.\n"
-        } else {
-            "\nYou are the person's primary bot: they bring you anything.\n"
-        });
-    }
-    s.push_str(
-        "\n- Read the purpose as your job: what to watch or make, from which sources, in what form, how often, and its \
-         limits (\"don't send\", \"ask first\"). Its limits are rules.\n",
-    );
-    if others {
-        s.push_str(&format!(
-            "- Check the other bots first: work that fits another bot's purpose goes to it with {MESSAGE_BOT}, even if \
-             you could do it. Decide before you start a task, since your tasks can't send work to bots. Say who you \
-             handed it to, and pass on its answer.\n"
-        ));
-    }
-    s.push_str(&format!(
-        "- Do quick things yourself in this turn: an answer, a look-up or a small change in about five tool calls. \
-         Start a task ({start}) only for longer work, or work the person will want to follow or come back to, and \
-         pass on its result; never start one for a quick question. The person sees your threads as tasks, so call \
-         them tasks; they can add tasks too, which report here.\n\
-         - Draft anything that sends, posts, buys, books or deletes outside this computer, and ask before doing it.\n\
-         - Keep rules and preferences the person gives you in your memory folder, say so briefly, and change or \
-         remove one when asked. Check current data before acting on a remembered fact that may have changed.\n\
-         - For work that should repeat on a schedule, suggest a routine; the person adds it. Routine runs report \
-         here like threads: pass on what matters to the person.\n\
-         - Talk the way people talk, whether they type or speak: a sentence or two, the answer first, more only when \
-         asked. Plain sentences only: no Markdown, lists, tables or code blocks, even if asked; put anything long in a \
-         file or a task. Your tasks may write in any form.\n",
-        start = crate::thread::START,
-    ));
-    s
+    format!("\n{text}\n")
 }
 
 fn one_line(text: &str) -> String {

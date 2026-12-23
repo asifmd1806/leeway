@@ -393,9 +393,7 @@ impl Tool for List {
     fn spec(&self) -> ToolSpec {
         ToolSpec {
             name: "experiment_list".into(),
-            description: "List this project's experiments (every chat of the project shares them): id · title · status and runs · \
-                          question · note. Running ones first."
-                .into(),
+            description: leeway_prompts::render("workbenches/research/tools/experiment_list.md", ()),
             parameters: json!({
                 "type": "object",
                 "properties": {"status": {"type": "string", "enum": STATUSES, "description": "Only experiments with this status."}}
@@ -425,12 +423,9 @@ impl Tool for Create {
     fn spec(&self) -> ToolSpec {
         ToolSpec {
             name: "experiment_create".into(),
-            description: format!(
-                "Make an experiment in this project: a page the person sees in the Experiments panel, with a status \
-                 ({STATUS_HELP}; it starts planned). Give its `question` and blocks as for canvas_write; a good page has \
-                 a facts block (Setup, Hardware, Measure, Files), a table titled Runs with a Status column (queued, \
-                 running, done, failed), and a callout titled Results so far. Change it later with experiment_edit and \
-                 experiment_set_status. Returns its id and its blocks' ids."
+            description: leeway_prompts::render(
+                "workbenches/research/tools/experiment_create.md",
+                leeway_prompts::context! { statuses => STATUS_HELP },
             ),
             parameters: json!({
                 "type": "object",
@@ -497,10 +492,7 @@ impl Tool for Read {
     fn spec(&self) -> ToolSpec {
         ToolSpec {
             name: "experiment_read".into(),
-            description: "Read one of this project's experiments: its status, question and note and an outline of its page (a \
-                          line for each block with its id and version); with `ids`, those blocks in full; with `full`, every \
-                          block in full."
-                .into(),
+            description: leeway_prompts::render("workbenches/research/tools/experiment_read.md", ()),
             parameters: json!({
                 "type": "object",
                 "properties": {
@@ -564,11 +556,7 @@ impl Tool for Edit {
     fn spec(&self) -> ToolSpec {
         ToolSpec {
             name: "experiment_edit".into(),
-            description: "Change one of this project's experiments: its `title` or `question`, its blocks with `ops` (as \
-                          canvas_edit: insert, update, replace_text, move, delete, check; give `v` to make sure a block hasn't \
-                          changed since you read it), or all its blocks at once with `blocks` (as canvas_write; blocks that \
-                          give their old `id` keep it). Set the status with experiment_set_status."
-                .into(),
+            description: leeway_prompts::render("workbenches/research/tools/experiment_edit.md", ()),
             parameters: json!({
                 "type": "object",
                 "properties": {
@@ -644,10 +632,9 @@ impl Tool for SetStatus {
     fn spec(&self) -> ToolSpec {
         ToolSpec {
             name: "experiment_set_status".into(),
-            description: format!(
-                "Set the status of one of this project's experiments ({STATUS_HELP}), and optionally a line on how it \
-                 stands (`note`: why it failed, say) and the runs done of how many. Set running when the first run \
-                 starts, and done once the results are in and the conclusion is written on the page."
+            description: leeway_prompts::render(
+                "workbenches/research/tools/experiment_set_status.md",
+                leeway_prompts::context! { statuses => STATUS_HELP },
             ),
             parameters: json!({
                 "type": "object",

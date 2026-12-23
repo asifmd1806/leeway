@@ -1,0 +1,1 @@
+Read a media file's header: the type to import it as, its length in microseconds, its size and its streams (video, audio). A path that isn't full is from the project folder; the answer gives the full path to import.

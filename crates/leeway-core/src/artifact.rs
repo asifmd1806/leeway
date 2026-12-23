@@ -709,17 +709,11 @@ impl Tool for SaveTool {
     }
 
     fn spec(&self) -> ToolSpec {
-        let scratch = self.scratch.display();
         ToolSpec {
             name: SAVE.into(),
-            description: format!(
-                "Keep a file as an artifact of this chat: the person sees it in the app (images, video and audio \
-                 play there, PDFs open in a viewer) and it stays with the chat. Use it for results worth showing: a \
-                 screenshot, a recording, a chart, a rendered page, a report. Images, video, audio and PDFs you make \
-                 or change, and new documents (Markdown, CSV, HTML, office files) you create, in the working \
-                 folder or in {scratch} are kept on their own after each tool call; save them here to give them a \
-                 title, and save any other file the person should see. Put screenshots and other throwaway media in {scratch}, so they stay out of the \
-                 project. Returns the artifact's id."
+            description: leeway_prompts::render(
+                "tools/artifact_save.md",
+                leeway_prompts::context! { scratch => self.scratch.display().to_string() },
             ),
             parameters: json!({
                 "type": "object",
@@ -775,11 +769,7 @@ impl Tool for ListTool {
     fn spec(&self) -> ToolSpec {
         ToolSpec {
             name: LIST.into(),
-            description: "List artifacts (files kept for the person: screenshots, recordings, reports), newest first, \
-                          with their ids: this chat's, or with scope \"project\" also those of the project's other \
-                          chats and threads, which you can read but not change. Filter by kind or by words in the \
-                          title."
-                .into(),
+            description: leeway_prompts::render("tools/artifact_list.md", ()),
             parameters: json!({
                 "type": "object",
                 "properties": {
@@ -848,11 +838,9 @@ impl Tool for ReadTool {
     fn spec(&self) -> ToolSpec {
         ToolSpec {
             name: READ.into(),
-            description: format!(
-                "Look at artifacts by id (see {LIST}), this chat's or the project's other chats': their details \
-                 and file path; images (up to {MAX_IMAGES}) are shown to you with your next call, and the text of \
-                 HTML and other text files is returned. Other chats' artifacts are read-only: copy a file before \
-                 changing it."
+            description: leeway_prompts::render(
+                "tools/artifact_read.md",
+                leeway_prompts::context! { artifact_list => LIST, max_images => MAX_IMAGES },
             ),
             parameters: json!({
                 "type": "object",

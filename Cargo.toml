@@ -10,6 +10,7 @@ members = [
     "crates/leeway-host",
     "crates/leeway-secrets",
     "crates/leeway-log",
+    "crates/leeway-prompts",
     "crates/leeway-sandbox",
     "crates/leeway-workbench",
     "crates/leeway-workbench-shared",
@@ -39,6 +40,7 @@ default-members = [
     "crates/leeway-host",
     "crates/leeway-secrets",
     "crates/leeway-log",
+    "crates/leeway-prompts",
     "crates/leeway-sandbox",
     "crates/leeway-workbench",
     "crates/leeway-workbench-shared",
@@ -91,6 +93,7 @@ leeway-market = { path = "crates/leeway-market" }
 leeway-host = { path = "crates/leeway-host", default-features = false }
 leeway-secrets = { path = "crates/leeway-secrets" }
 leeway-log = { path = "crates/leeway-log" }
+leeway-prompts = { path = "crates/leeway-prompts" }
 tracing = "0.1"
 leeway-sandbox = { path = "crates/leeway-sandbox" }
 leeway-workbench = { path = "crates/leeway-workbench" }

@@ -1,0 +1,1 @@
+Send a message to one of your threads: more work, an answer to its question, or a change of plan. A thread that is working takes it in before its next step; one that finished starts a new turn with it. Its next report comes back as a message. Threads are named by the id {{ start_thread }} gave.

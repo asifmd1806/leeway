@@ -217,7 +217,7 @@ impl Agent {
         let r = self.run_hooks("on_session_start", |h| h.session_start(&ev));
         self.hooks_said("SessionStart", &r, None);
         for c in &r.additional_context {
-            self.notes.push(format!("[hook] SessionStart hook additional context:\n{c}"));
+            self.notes.push(hook_context("SessionStart", c));
         }
         if let Some(sub) = self.subagent.clone() {
             let r = self.moment(
@@ -226,7 +226,7 @@ impl Agent {
                 json!({"agent_id": sub.agent_id, "agent_type": sub.agent_type}),
             );
             for c in &r.additional_context {
-                self.notes.push(format!("[hook] SubagentStart hook additional context:\n{c}"));
+                self.notes.push(hook_context("SubagentStart", c));
             }
         }
         self.hook_env = crate::hooks::read_env_file(&env_file);
@@ -257,10 +257,7 @@ impl Agent {
             return Err(shown);
         }
         self.hooks_said("UserPromptSubmit", &r, None);
-        Ok(r.additional_context
-            .iter()
-            .map(|c| format!("[hook] UserPromptSubmit hook additional context:\n{c}"))
-            .collect())
+        Ok(r.additional_context.iter().map(|c| hook_context("UserPromptSubmit", c)).collect())
     }
 
     /// A task's first turn (a thread's, see [`crate::thread`]): tell the `TaskCreated` hooks, whose context goes to the
@@ -281,7 +278,7 @@ impl Agent {
             return Err(shown);
         }
         self.hooks_said("TaskCreated", &r, None);
-        Ok(r.additional_context.iter().map(|c| format!("[hook] TaskCreated hook additional context:\n{c}")).collect())
+        Ok(r.additional_context.iter().map(|c| hook_context("TaskCreated", c)).collect())
     }
 
     /// A `TaskCreated` hook stopped the task before it did any work: keep its message and why, and tell the session
@@ -334,10 +331,7 @@ impl Agent {
             return Err(shown);
         }
         self.hooks_said("UserPromptExpansion", &r, None);
-        Ok(r.additional_context
-            .iter()
-            .map(|c| format!("[hook] UserPromptExpansion hook additional context:\n{c}"))
-            .collect())
+        Ok(r.additional_context.iter().map(|c| hook_context("UserPromptExpansion", c)).collect())
     }
 
     /// End the session for the hooks, for `reason` (`clear`, `logout`, `prompt_input_exit` or `other`). Runs once,

@@ -282,24 +282,25 @@ impl Meter {
     /// The line appended to the transcript after every turn.
     pub fn status_line(&self, context_window: Option<u64>, elapsed_s: f64) -> String {
         let cost = if self.cost_known {
-            format!(" | ${:.2}", self.cost_usd)
+            Some(format!("{:.2}", self.cost_usd))
         } else if self.cost_usd > 0.0 {
             // Some calls had no known price: what is known, as a floor.
-            format!(" | ${:.2}+", self.cost_usd)
+            Some(format!("{:.2}+", self.cost_usd))
         } else {
-            String::new()
+            None
         };
-        let window = context_window.map(|w| format!(" / {}", group(w))).unwrap_or_default();
-        format!(
-            "[harness] turn {} | context {}{} tokens | total in {} (cached {}) out {}{} | {:.1} min elapsed",
-            self.turn,
-            group(self.last_context_tokens),
-            window,
-            group(self.input_tokens),
-            group(self.cached_tokens),
-            group(self.output_tokens),
-            cost,
-            elapsed_s / 60.0
+        leeway_prompts::render(
+            "session/turn-status.md",
+            leeway_prompts::context! {
+                turn => self.turn,
+                context => group(self.last_context_tokens),
+                window => context_window.map(group),
+                input => group(self.input_tokens),
+                cached => group(self.cached_tokens),
+                output => group(self.output_tokens),
+                cost,
+                minutes => format!("{:.1}", elapsed_s / 60.0),
+            },
         )
     }
 }

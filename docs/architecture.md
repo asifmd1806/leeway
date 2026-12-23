@@ -43,6 +43,7 @@ registry. The traits themselves, with code, are in [Extending](extending.md).
 | `leeway-secrets` | `crates/leeway-secrets` | Where API keys and sign-ins are kept: files encrypted with a key held in the system keychain, a passphrase or a key file. |
 | `leeway-browser` | `crates/leeway-browser` | The browser installed on the computer (Chrome, Chromium, Edge and Brave over the Chrome DevTools Protocol, Firefox over WebDriver BiDi), driven by the `browser` command the browser skill teaches. See [Browser](browser.md). |
 | `leeway-log` | `crates/leeway-log` | The app log: one JSON line per event in `~/.leeway/logs`, with secrets taken out. |
+| `leeway-prompts` | `crates/leeway-prompts` | Every prompt and tool description, as templates in the workspace's `prompts/` folder, built in and filled in by `render`. |
 | `leeway-studio`, `leeway-workbench-studio` | `crates/leeway-studio`, `workbenches/studio` | Studio's video engine over Cutlass's code in `vendor/cutlass`, and the Studio workbench. Built into `leeway-app` with its `studio` feature, which the desktop app and `leeway-cli` turn on. |
 | `leeway-app` | `crates/leeway-app` | The backend behind the desktop and web windows (sessions on threads, settings, keys, sign-in) and the local web server. |
 | `leeway-cli` | `crates/leeway-cli` | The `leeway` binary: flags, the full-screen and line-by-line interactive modes, headless and JSON output, `login`, `serve`, `acp`, and the CLI's plugin `catalog()`. |
@@ -63,6 +64,7 @@ crates/leeway-sandbox     the sandbox for the agent's commands (Seatbelt on macO
 crates/leeway-secrets     where API keys and sign-ins are kept, encrypted
 crates/leeway-browser     The installed browser, the `browser` command and the browser skill
 crates/leeway-log         the app log in ~/.leeway/logs, with secrets taken out
+crates/leeway-prompts     builds in the templates in prompts/ and fills them in
 crates/leeway-workbench   the workbench interface: the trait each workbench implements, its views, installing
 crates/leeway-workbench-shared  views workbenches share, such as the Files view's backend
 workbenches/dev, research, security, studio  the workbenches that ship with Leeway, each a crate
@@ -71,6 +73,7 @@ vendor/cutlass            Cutlass's video engine crates (MIT OR Apache-2.0), in 
 crates/leeway-app         the backend of the desktop and web apps, the local web server, the app daemon and the host daemon
 crates/leeway-cli         the `leeway` binary
 apps/desktop              the Tauri desktop app (leeway-desktop) and its window in apps/desktop/ui
+prompts/                  every prompt and tool description, as templates (see its README)
 docs/                     the documentation
 ```
 

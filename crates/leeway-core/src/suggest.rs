@@ -8,11 +8,6 @@ use crate::catalog::HelperModel;
 use crate::item::Item;
 use crate::provider::{Provider, ProviderError, Request, Usage};
 
-pub const SUGGEST_PROMPT: &str = "Below is the end of a session between a person and a coding agent. Guess the next \
-message the person is most likely to type, in their voice: a short, concrete instruction or question that follows \
-from the agent's last reply (for example \"run the tests\" or \"commit this\"). Reply with that message only, under \
-15 words, without quotes. If there is no clear next step, reply NONE.";
-
 /// The cheapest of the person's selected models (see [`crate::models_file`]) when it costs less than the session's
 /// own, with its lowest effort level; the faster one on a tie. None means the session's model.
 pub fn choose(config: &crate::Config, registry: &crate::plugin::Registry) -> Option<HelperModel> {
@@ -84,17 +79,13 @@ pub fn suggest(
         return Ok((None, Usage::default()));
     }
     let recent = crate::compaction::render(&items[tail_start(items, 12_000)..], 16_000);
-    let ask = vec![Item::user_text(format!("{SUGGEST_PROMPT}\n\n<session_end>\n{recent}\n</session_end>"))];
+    let ask =
+        vec![Item::user_text(leeway_prompts::render("helpers/suggest-next.md", leeway_prompts::context! { recent }))];
+    let system = leeway_prompts::render("helpers/suggest-next-system.md", ());
     let mut cfg = config.clone();
     cfg.stream = false;
     cfg.max_output_tokens = Some(cfg.max_output_tokens.map_or(1024, |m| m.min(1024)));
-    let req = Request {
-        system: "You predict the next message a person sends to their coding agent.",
-        items: &ask,
-        tools: &[],
-        config: &cfg,
-        session_id,
-    };
+    let req = Request { system: &system, items: &ask, tools: &[], config: &cfg, session_id };
     let resp = provider.complete(&req)?;
     let text: String = resp
         .items

@@ -53,7 +53,7 @@ fn a_subagent_runs_on_the_model_and_effort_it_picks_and_its_reply_comes_back() {
     let spec = agent.tool_specs().into_iter().find(|t| t.name == "subagent").expect("the tool is there");
     // The models file is in the description, cheapest first, with the rule and the default.
     let d = &spec.description;
-    assert!(d.contains(leeway_core::models_file::RULE), "{d}");
+    assert!(d.contains(&leeway_core::models_file::rule()), "{d}");
     assert!(d.contains("default: main/big, effort max"), "{d}");
     let (small, big) =
         (d.find("cheap/small | minimal, low |").unwrap(), d.find("main/big | low, high, max |").unwrap());

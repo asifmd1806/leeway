@@ -637,26 +637,23 @@ fn conversation(t: &Thread) -> String {
         .join("\n")
 }
 
-/// The message that sends `threads` to the agent, made on `diff`.
+/// The message that sends `threads` to the agent, made on `diff` (`prompts/session/review-comments.md`).
 pub fn message(threads: &[(Thread, Place)], diff: &DiffRef) -> String {
-    let n = threads.len();
-    let mut out = format!(
-        "Review comments on the diff {}: {n} open thread{}. Make the changes they ask for, then answer each thread \
-         with the {TOOL} tool: reply to say what you did or to ask, or resolve it when it is done.",
-        diff.label(),
-        if n == 1 { "" } else { "s" }
-    );
-    for (i, (t, p)) in threads.iter().enumerate() {
-        out.push_str(&format!(
-            "\n\n{}. Thread {} · {}\n{}\n{}",
-            i + 1,
-            t.id,
-            where_line(t, p),
-            fence(&t.anchor.lines),
-            conversation(t)
-        ));
-    }
-    out
+    let threads: Vec<leeway_prompts::Value> = threads
+        .iter()
+        .map(|(t, p)| {
+            leeway_prompts::context! {
+                id => &t.id,
+                place => where_line(t, p),
+                code => fence(&t.anchor.lines),
+                conversation => conversation(t),
+            }
+        })
+        .collect();
+    leeway_prompts::render(
+        "session/review-comments.md",
+        leeway_prompts::context! { diff => diff.label(), threads, review_comments => TOOL },
+    )
 }
 
 // ---- the agent's tool ----------------------------------------------------------------------------------------------
@@ -674,10 +671,7 @@ impl Tool for ReviewTool {
     fn spec(&self) -> ToolSpec {
         ToolSpec {
             name: TOOL.into(),
-            description: "Review comments the person left on lines of a diff in this repository. `list` shows the \
-                          open threads (with `all`, resolved ones too); `reply` answers a thread; `resolve` closes \
-                          one, `reopen` opens it again, each with an optional comment in `body`."
-                .into(),
+            description: leeway_prompts::render("tools/review_comments.md", ()),
             parameters: json!({
                 "type": "object",
                 "properties": {

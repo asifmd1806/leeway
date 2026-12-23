@@ -1,0 +1,54 @@
+# Prompts
+
+Everything Leeway says to a model lives here: the system prompt, the blocks added to it (bots, threads, skills,
+worktrees), the notes Leeway puts into a running conversation, the prompts of its small model calls (titles, commit
+messages, summaries, the permission check) and every built-in tool's description. Code reads nothing from these files
+at run time: the `leeway-prompts` crate builds them in and fills them in by path.
+
+## Folders
+
+| Folder | What is in it |
+| --- | --- |
+| `session/` | The default system prompt (`system.md`) and the blocks added to it (interactive sessions, the environment, worktrees, models, MCP code mode, the browser, voice), the notes Leeway puts into a running conversation (each starts `[harness]`), and the messages that start a run (scheduled runs, routines, review comments). |
+| `bots/` | What a bot's sessions add to their system prompt (`bot.md`, and `thread.md` for its tasks), and the message that opens a new bot's chat. |
+| `threads/` | What a thread's system prompt says about the session that started it, and about another bot's work. |
+| `skills/` | How the session's skills are offered in the system prompt. |
+| `helpers/` | The prompts of the one-off model calls: session titles, the next-message guess, compaction summaries, the permission check, commit messages, picking changes, schedule suggestions. A call with a system message has it in a `-system.md` file beside it. |
+| `tools/` | The description of each built-in tool, one file per tool, named after it. |
+| `workbenches/NAME/tools/` | The description of each of a workbench's tools. |
+
+A workbench's own `INSTRUCTIONS.md` and skills, and the browser skill, are files Leeway installs where the person can
+read and change them, so they stay with their workbench (`workbenches/NAME/`) and in `crates/leeway-browser/skill/`.
+
+## Writing a template
+
+Templates use [MiniJinja](https://docs.rs/minijinja), Jinja's syntax:
+
+- `{{ name }}` puts in a value the code passes.
+- `{% if more %}…{% endif %}` and `{% for bot in bots %}…{% endfor %}` take the newline after their tag with them,
+  so each tag can sit on a line of its own without adding blank lines.
+- The newline that ends the file is not part of the text. A paragraph is one line: line breaks are kept as written.
+
+Some prompts are themselves filled in later, by the person's own prompt file: `{transcript_path}` and `{image_part}`
+in `session/system.md` are single braces, so the template leaves them as they are.
+
+## Using one
+
+```rust
+use leeway_prompts::{context, render};
+
+let description = render("tools/update_plan.md", context! { max_steps => MAX_STEPS });
+let note = render("session/carry-on.md", ());
+```
+
+Pass the values a template uses by name. Names of tools, files and limits that the code also uses are passed in
+rather than typed into the text, so the two can't drift apart.
+
+## Adding one
+
+1. Make a file in the folder it belongs to, named for what it is, ending in `.md`.
+2. Call `render` with its path from this folder, such as `"tools/my_tool.md"`.
+
+The crate finds new files on the next build. Its test renders every template, so `cargo test -p leeway-prompts` shows
+a template that doesn't parse. A value a template uses that the code doesn't pass stops a debug build when that
+template renders.

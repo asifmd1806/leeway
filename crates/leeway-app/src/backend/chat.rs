@@ -116,7 +116,7 @@ impl Backend {
         let registry = (self.registry)(config, dir, Use::Probe).ok()?;
         let tools = activity::tools_of(&registry);
         let names: Vec<String> = tools.iter().map(|t| t.spec.name.clone()).collect();
-        let prompt = format!("{}{}", leeway_core::DEFAULT_PROMPT, leeway_core::INTERACTIVE_NOTE)
+        let prompt = format!("{}{}", leeway_core::default_prompt(), leeway_core::interactive_note())
             .replace(
                 "{transcript_path}",
                 &Session::root().join("<new session>").join("transcript.json").display().to_string(),

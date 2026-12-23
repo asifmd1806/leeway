@@ -1,0 +1,1 @@
+Change one of this project's experiments: its `title` or `question`, its blocks with `ops` (as canvas_edit: insert, update, replace_text, move, delete, check; give `v` to make sure a block hasn't changed since you read it), or all its blocks at once with `blocks` (as canvas_write; blocks that give their old `id` keep it). Set the status with experiment_set_status.

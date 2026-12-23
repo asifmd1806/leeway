@@ -1,0 +1,1 @@
+Measure an edit's whole mix, writing nothing: its integrated loudness (LUFS), true and sample peaks as it sums, and again as an export with these lufs and ceiling would master it, with the gain the target takes.

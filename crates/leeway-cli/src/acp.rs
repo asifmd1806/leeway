@@ -652,10 +652,9 @@ impl Server {
                 json!({"additionalDirectories": dirs}).to_string(),
             )?;
             if !dirs.is_empty() {
-                agent.add_note(format!(
-                    "[harness] the editor added these directories to the workspace; you may read and change files in them \
-                     as well as in the working directory: {}",
-                    dirs.join(", ")
+                agent.add_note(leeway_prompts::render(
+                    "session/acp-directories.md",
+                    leeway_prompts::context! { dirs => dirs.join(", ") },
                 ));
             }
         }

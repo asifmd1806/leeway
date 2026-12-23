@@ -1,0 +1,1 @@
+Read one of this project's experiments: its status, question and note and an outline of its page (a line for each block with its id and version); with `ids`, those blocks in full; with `full`, every block in full.

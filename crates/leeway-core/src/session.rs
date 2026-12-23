@@ -190,7 +190,7 @@ impl Session {
         Self::create_with(root, cwd, config, false)
     }
 
-    /// Like [`Session::create`]; an interactive session's prompt ends with [`crate::INTERACTIVE_NOTE`].
+    /// Like [`Session::create`]; an interactive session's prompt ends with [`crate::interactive_note`].
     pub fn create_with(root: &Path, cwd: &Path, config: &crate::Config, interactive: bool) -> anyhow::Result<Session> {
         Self::create_as(root, &crate::util::new_session_id(), cwd, config, interactive)
     }
@@ -216,8 +216,8 @@ impl Session {
         let id = id.to_string();
         std::fs::create_dir_all(s.outputs_dir())?;
         std::fs::create_dir_all(s.state_dir())?;
-        let note = if interactive { crate::INTERACTIVE_NOTE } else { "" };
-        std::fs::write(s.prompt_path(), format!("{}{note}", crate::DEFAULT_PROMPT))?;
+        let note = if interactive { crate::interactive_note() } else { String::new() };
+        std::fs::write(s.prompt_path(), format!("{}{note}", crate::default_prompt()))?;
         std::fs::write(s.config_path(), serde_json::to_string_pretty(config)?)?;
         let worktree_of = config.worktree.as_ref().map(|w| match cwd.strip_prefix(&w.checkout) {
             Ok(rel) => w.repo.join(rel),
@@ -759,10 +759,10 @@ mod tests {
         let root = tempfile::tempdir().unwrap();
         let cfg = crate::Config::default();
         let headless = Session::create(root.path(), root.path(), &cfg).unwrap();
-        assert_eq!(std::fs::read_to_string(headless.prompt_path()).unwrap(), crate::DEFAULT_PROMPT);
+        assert_eq!(std::fs::read_to_string(headless.prompt_path()).unwrap(), crate::default_prompt());
         let live = Session::create_with(root.path(), root.path(), &cfg, true).unwrap();
         let prompt = std::fs::read_to_string(live.prompt_path()).unwrap();
-        assert!(prompt.starts_with(crate::DEFAULT_PROMPT));
+        assert!(prompt.starts_with(&crate::default_prompt()));
         assert!(prompt.ends_with(
             "\nThis is an interactive session with a person. A reply without a tool call ends your turn and is shown \
              to them; their next message continues the session.\n"

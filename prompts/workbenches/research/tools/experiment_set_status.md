@@ -1,0 +1,1 @@
+Set the status of one of this project's experiments ({{ statuses }}), and optionally a line on how it stands (`note`: why it failed, say) and the runs done of how many. Set running when the first run starts, and done once the results are in and the conclusion is written on the page.

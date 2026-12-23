@@ -1,0 +1,1 @@
+[harness] Leeway stopped during your previous turn (the computer restarted, Leeway was ended, or it was updated) and has started again. Carry on from where you stopped; a tool call the stop cut off has an error result and did not finish.

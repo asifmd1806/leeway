@@ -1,0 +1,1 @@
+Wait for media jobs to finish, then answer each one's files or why it failed. Leave ids out to wait for every running job. Waits at most seconds ({{ wait_s }} when left out, {{ max_s }} at most); a job still running then keeps running, and the person's Stop ends the wait.

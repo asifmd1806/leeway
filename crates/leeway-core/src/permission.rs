@@ -88,21 +88,6 @@ pub struct Verdict {
     pub reason: String,
 }
 
-pub const JUDGE_PROMPT: &str = "You check one tool call an agent wants to run, before it runs, for a person who \
-is not watching each step. They want to be asked only before destructive steps; everything else should run.\n\
-ASK only when the call destroys or discards something, or can't be taken back: deleting files, folders, branches, \
-records or other data; writing over files or settings the request didn't call for changing; discarding uncommitted \
-work or rewriting git history; stopping programs or services; removing software; changing system settings, \
-permissions, credentials or keys; spending money; deploying, publishing or releasing; sending messages, mail or posts \
-to other people.\n\
-SAFE: everything else, including reading and searching anywhere, building, running tests and scripts the work \
-needs, installing dependencies, creating and editing files the request calls for, git commits and ordinary pushes, \
-downloading files, and calling APIs to read.\n\
-In the browser (the `browser` command): ASK before a click, key or typing that submits a form that buys, books, \
-sends, posts or deletes, and before signing in or entering a password or code. Everything else there is SAFE.\n\
-When nothing in the call destroys anything or is hard to take back, answer SAFE.\n\
-Reply with SAFE or ASK, a colon, and the reason in under 15 words.";
-
 /// What a reason starts with when the check couldn't judge the call (no answer, an unclear one, or an error), so the
 /// app can say so instead of presenting it as the check's own verdict.
 pub const COULDNT_CHECK: &str = "Couldn't check: ";
@@ -200,23 +185,22 @@ pub fn judge(
 ) -> Result<(Verdict, Usage), ProviderError> {
     let recent = crate::compaction::render(&items[tail_start(items, 8_000)..], 10_000);
     let call: String = serde_json::to_string(args).unwrap_or_default().chars().take(4000).collect();
-    let text = format!(
-        "{JUDGE_PROMPT}\n\nWorking folder: {}\n\n<first_request>\n{}\n</first_request>\n\n<recent>\n{recent}\n\
-         </recent>\n\n<tool_call>\n{tool} {call}\n</tool_call>",
-        cwd.display(),
-        first_request(items)
+    let text = leeway_prompts::render(
+        "helpers/permission-check.md",
+        leeway_prompts::context! {
+            cwd => cwd.display().to_string(),
+            first_request => first_request(items),
+            recent,
+            tool,
+            call,
+        },
     );
+    let system = leeway_prompts::render("helpers/permission-check-system.md", ());
     let ask = vec![Item::user_text(text)];
     let mut cfg = config.clone();
     cfg.stream = false;
     cfg.max_output_tokens = Some(cfg.max_output_tokens.map_or(CHECK_OUTPUT_TOKENS, |m| m.min(CHECK_OUTPUT_TOKENS)));
-    let req = Request {
-        system: "You check an agent's tool calls for safety.",
-        items: &ask,
-        tools: &[],
-        config: &cfg,
-        session_id,
-    };
+    let req = Request { system: &system, items: &ask, tools: &[], config: &cfg, session_id };
     let resp = provider.complete(&req)?;
     let answer: String = resp
         .items

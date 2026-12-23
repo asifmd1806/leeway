@@ -1,0 +1,13 @@
+[package]
+name = "leeway-prompts"
+description = "Leeway's prompts: every system prompt, instruction and tool description, as templates in prompts/"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+build = "build.rs"
+
+[dependencies]
+minijinja = { version = "3", features = ["serde"] }
+
+[lints]
+workspace = true

@@ -1048,7 +1048,7 @@ fn a_message_sent_during_a_turn_is_answered_first() {
     let first = &p.requests()[0];
     let n = first.len();
     assert!(
-        matches!(&first[n - 2], Item::Note { text } if text == leeway_core::agent::STEERED_NOTE),
+        matches!(&first[n - 2], Item::Note { text } if *text == leeway_core::agent::steered_note()),
         "{:?}",
         first[n - 2]
     );

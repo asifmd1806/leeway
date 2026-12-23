@@ -5,22 +5,7 @@
 use leeway_core::git::ai_input::Change;
 use leeway_core::item::Item;
 use leeway_core::provider::{Provider, ProviderError, Request};
-
-pub const MESSAGE_PROMPT: &str =
-    "Write a git commit message for the staged changes below. First line: what the change \
-does, in the imperative, under 72 characters, without a trailing full stop. Then, only when the change needs it, a \
-blank line and a short body on why, wrapped at 72 characters. Follow the style of the repository's recent subjects. \
-Reply with the message only: no quotes, no code fences, no preamble.";
-
-pub const EXPLAIN_PROMPT: &str =
-    "Explain the git commit below to a developer who knows the codebase a little: what it \
-changes, why it most likely does, and anything a reviewer should look at. Be brief: a short paragraph, then a few \
-bullet points if they help. Plain Markdown, no headings.";
-
-pub const PICK_PROMPT: &str =
-    "Below are the unstaged changes in a repository, each with a number, and a description of \
-the changes the person wants to stage. Reply with a JSON array of the numbers of the changes that match the \
-description, such as [1, 4], and nothing else. Reply [] when none match.";
+use leeway_prompts::{context, render};
 
 fn ask(
     provider: &dyn Provider,
@@ -61,10 +46,8 @@ pub fn commit_message(
     staged: &str,
     subjects: &[String],
 ) -> Result<String, ProviderError> {
-    let recent = if subjects.is_empty() { "(none yet)".to_string() } else { subjects.join("\n") };
-    let text =
-        format!("{MESSAGE_PROMPT}\n\n<recent_subjects>\n{recent}\n</recent_subjects>\n\n<staged>\n{staged}\n</staged>");
-    let m = clean_message(&ask(provider, config, "You write git commit messages.", text)?);
+    let text = render("helpers/commit-message.md", context! { subjects => subjects.to_vec(), staged });
+    let m = clean_message(&ask(provider, config, &render("helpers/commit-message-system.md", ()), text)?);
     if m.is_empty() {
         return Err(ProviderError::Other("the model wrote no message".into()));
     }
@@ -77,9 +60,8 @@ pub fn explain(
     commit: &str,
     agents: Option<&str>,
 ) -> Result<String, ProviderError> {
-    let notes = agents.map(|a| format!("\n\n<repository_notes>\n{a}\n</repository_notes>")).unwrap_or_default();
-    let text = format!("{EXPLAIN_PROMPT}{notes}\n\n<commit>\n{commit}\n</commit>");
-    ask(provider, config, "You explain git commits.", text)
+    let text = render("helpers/explain-commit.md", context! { notes => agents, commit });
+    ask(provider, config, &render("helpers/explain-commit-system.md", ()), text)
 }
 
 /// The numbers (1-based, as the model saw them) in a reply such as `[1, 4]`, kept to those in range.
@@ -103,14 +85,13 @@ pub fn pick(
     description: &str,
     changes: &[Change],
 ) -> Result<Vec<usize>, ProviderError> {
-    let mut listing = String::new();
-    for (i, c) in changes.iter().enumerate() {
-        let what = if c.hunk.is_some() { "" } else { " (new file)" };
-        listing.push_str(&format!("#{} {}{what}\n{}\n", i + 1, c.path, c.text));
-    }
-    let text =
-        format!("{PICK_PROMPT}\n\n<description>\n{description}\n</description>\n\n<changes>\n{listing}</changes>");
-    let answer = ask(provider, config, "You pick changes to stage.", text)?;
+    let changes_in: Vec<leeway_prompts::Value> = changes
+        .iter()
+        .enumerate()
+        .map(|(i, c)| context! { n => i + 1, path => &c.path, new => c.hunk.is_none(), text => &c.text })
+        .collect();
+    let text = render("helpers/pick-changes.md", context! { description, changes => changes_in });
+    let answer = ask(provider, config, &render("helpers/pick-changes-system.md", ()), text)?;
     let picks = parse_picks(&answer, changes.len()).map_err(ProviderError::Other)?;
     Ok(picks.into_iter().map(|n| n - 1).collect())
 }

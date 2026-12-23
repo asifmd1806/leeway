@@ -110,7 +110,7 @@ impl Agent {
                     return None;
                 }
                 Ok(None) => {}
-                Err(e) => self.notes.push(format!("[harness] automatic compaction failed: {e}")),
+                Err(e) => self.notes.push(render("session/compaction-failed.md", context! { error => e.to_string() })),
             }
         }
         let cap = cap?;
@@ -140,12 +140,7 @@ impl Agent {
                 self.clip = Some((cap, limit));
                 self.meta.meter.last_context_tokens = 0;
                 self.sent_chars = 0;
-                self.notes.push(format!(
-                    "[harness] A message in this conversation is too long for the session's context limit of {} \
-                     tokens, so only its start and end are sent; the marker in it says where the whole message is \
-                     saved, and you can read parts of that file.",
-                    meter::group(cap)
-                ));
+                self.notes.push(render("session/message-clipped.md", context! { cap => meter::group(cap) }));
                 self.session.journal("context_clip", json!({"cap": cap, "message_chars": limit}));
                 return None;
             }

@@ -1,0 +1,1 @@
+Read a canvas, this chat's or one of the project's other chats' (those are read-only): its outline, a line for each block with its id and version; with `ids`, those blocks in full; with `full`, every block in full. Find canvases with {{ artifact_list }} (kind canvas).

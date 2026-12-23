@@ -5,6 +5,7 @@
 //! Skills distilled by other tools (from experience, from tutorials, or trained for a frozen agent) drop in as
 //! directories, or come from a custom [`SkillSource`].
 
+use leeway_prompts::{context, render, Value};
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
@@ -176,50 +177,40 @@ pub fn git_root(start: &Path) -> Option<PathBuf> {
     None
 }
 
-/// The prompt for a message that starts with `/NAME`, when NAME is one of `skills`: the model is told to read the
-/// skill's file and follow it, with the rest of the message as its arguments. Plugin commands are skills too, so
-/// `/plugin:command args` works the same way. Anything else gives `None` and the message is sent as typed.
+/// The prompt for a message that starts with `/NAME` (`prompts/skills/slash.md`), when NAME is one of `skills`: the
+/// model is told to read the skill's file and follow it, with the rest of the message as its arguments. Plugin
+/// commands are skills too, so `/plugin:command args` works the same way. Anything else gives `None` and the message
+/// is sent as typed.
 pub fn slash_prompt(text: &str, skills: &[Skill]) -> Option<String> {
     let rest = text.trim().strip_prefix('/')?;
     let (name, args) = rest.split_once(char::is_whitespace).unwrap_or((rest, ""));
     let skill = skills.iter().find(|s| !name.is_empty() && s.name == name)?;
-    let args = args.trim();
-    Some(format!(
-        "Use the skill \"{}\": read {} and follow it.{}",
-        skill.name,
-        skill.path.display(),
-        if args.is_empty() { String::new() } else { format!("\n\n{args}") }
-    ))
+    let ctx = context! { name => &skill.name, path => skill.path.display().to_string(), args => args.trim() };
+    Some(render("skills/slash.md", ctx))
 }
 
-/// The `<skills>` block listed in the first message, or None when there are no skills to offer.
+/// The `<skills>` block listed in the first message (`prompts/skills/list.md`), or None when there are no skills to
+/// offer.
 pub fn skills_block(skills: &[Skill]) -> Option<String> {
-    let rows: Vec<String> = skills
+    let rows: Vec<Value> = skills
         .iter()
         .filter(|s| s.model_invocation)
-        .map(|s| format!("- {}: {} ({})", s.name, s.description, s.path.display()))
+        .map(|s| context! { name => &s.name, description => &s.description, path => s.path.display().to_string() })
         .collect();
     if rows.is_empty() {
         return None;
     }
-    Some(format!(
-        "<skills>\nInstructions the person keeps for particular kinds of task, one file each. Read a file when your \
-         task matches its description.\n{}\n</skills>",
-        rows.join("\n")
-    ))
+    Some(render("skills/list.md", context! { skills => rows }))
 }
 
-/// The `<skills>` block sent in place of the list when the session has `find_skills` and `load_skill`: how many
-/// skills there are and how to reach them, or None when there are none to offer.
+/// The `<skills>` block sent in place of the list when the session has `find_skills` and `load_skill`
+/// (`prompts/skills/search.md`): how many skills there are and how to reach them, or None when there are none to offer.
 pub fn skills_note(skills: &[Skill]) -> Option<String> {
-    let n = skills.iter().filter(|s| s.model_invocation).count();
-    if n == 0 {
+    let count = skills.iter().filter(|s| s.model_invocation).count();
+    if count == 0 {
         return None;
     }
-    Some(format!(
-        "<skills>\n{n} skill{} available. Use find_skills to find one that fits your task, then load_skill to read it.\n</skills>",
-        if n == 1 { " is" } else { "s are" }
-    ))
+    Some(render("skills/search.md", context! { count, find_skills => "find_skills", load_skill => "load_skill" }))
 }
 
 #[cfg(test)]

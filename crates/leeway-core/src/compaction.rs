@@ -23,7 +23,7 @@ pub struct CompactionConfig {
     pub ratio: f64,
     /// About how much of the end of the transcript stays verbatim, in characters.
     pub keep_recent_chars: usize,
-    /// Instructions for the summary; None = [`SUMMARY_PROMPT`].
+    /// Instructions for the summary; None = [`summary_prompt`].
     pub prompt: Option<String>,
 }
 
@@ -59,11 +59,10 @@ pub fn compact_at(config: &crate::Config, cap: Option<u64>) -> Option<u64> {
     [auto, capped].into_iter().flatten().min()
 }
 
-pub const SUMMARY_PROMPT: &str = "You are summarizing the earlier part of an agent's working session so the agent \
-can continue without it. Write a dense, factual summary: what the task is, what has been done and found (files, \
-commands, results, decisions and their reasons), what failed and why, what the person asked for along the way, and \
-what remains to do. Keep exact paths, names, numbers and error messages. Do not invent anything. Plain text, no \
-preamble.";
+/// What the model is asked to write when a session is compacted, unless the config gives its own instructions.
+pub fn summary_prompt() -> String {
+    leeway_prompts::render("helpers/compaction.md", ())
+}
 
 /// Header of the summary message the compacted transcript gets.
 pub const SUMMARY_HEADER: &str = "[harness] The earlier part of this session was compacted. Summary of it:";
@@ -151,25 +150,18 @@ pub fn compact(
     let keep = cap.map_or(cc.keep_recent_chars, |c| cc.keep_recent_chars.min(c as usize));
     let Some(split) = split_point(items, keep) else { return Ok(None) };
     let older = render(&items[1..split], cap.map_or(400_000, |c| 400_000.min(3 * c as usize)));
-    let extra: String = instructions
-        .iter()
-        .filter(|i| !i.trim().is_empty())
-        .map(|i| format!("\n\nAlso follow these instructions for the summary:\n{}", i.trim()))
-        .collect();
-    let ask = vec![Item::user_text(format!(
-        "{}{extra}\n\n<session_so_far>\n{older}\n</session_so_far>",
-        cc.prompt.as_deref().unwrap_or(SUMMARY_PROMPT)
+    let instructions: Vec<String> =
+        instructions.iter().map(|i| i.trim()).filter(|i| !i.is_empty()).map(str::to_string).collect();
+    let prompt = cc.prompt.clone().unwrap_or_else(summary_prompt);
+    let ask = vec![Item::user_text(leeway_prompts::render(
+        "helpers/compaction-request.md",
+        leeway_prompts::context! { prompt, instructions, older },
     ))];
+    let system = leeway_prompts::render("helpers/compaction-system.md", ());
     // The summary call needs no tools and no streaming; keep the person's model and limits.
     let mut cfg = config.clone();
     cfg.stream = false;
-    let req = Request {
-        system: "You write precise summaries of agent sessions.",
-        items: &ask,
-        tools: &[],
-        config: &cfg,
-        session_id,
-    };
+    let req = Request { system: &system, items: &ask, tools: &[], config: &cfg, session_id };
     let resp = provider.complete(&req)?;
     let summary: String = resp
         .items

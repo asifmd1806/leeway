@@ -402,7 +402,7 @@ pub enum Cmd {
     Say(String),
     /// Take in the reports the session's threads sent, in a turn of their own (nothing when none is waiting).
     Wake,
-    /// Start a bot's chat with its greeting (see [`leeway_core::bot::INTRO`]); nothing once the chat has started.
+    /// Start a bot's chat with its greeting (see [`leeway_core::bot::intro`]); nothing once the chat has started.
     Introduce,
     /// Carry on a turn the program running it stopped in the middle of (see [`leeway_core::Agent::carry_on`]).
     CarryOn,

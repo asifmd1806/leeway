@@ -1,0 +1,1 @@
+Add a paper to the person's library. Give `ref` (an arXiv id or link, an alphaXiv link, or a DOI) and the title, authors, year and venue are looked up (arXiv's PDF is kept too); or give the details yourself, with `pdf` for a PDF in the working folder. A paper already there (same arXiv id or DOI) is not added twice. `pin` pins it in this project.

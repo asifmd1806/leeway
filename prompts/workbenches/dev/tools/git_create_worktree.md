@@ -1,0 +1,1 @@
+Make this session a git worktree of its own, on a new branch, and move into it: from the next step on, the working folder, commands and file tools are there, apart from other chats working in the project. Use it before changing files, and make worktrees no other way.

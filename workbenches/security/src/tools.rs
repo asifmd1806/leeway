@@ -51,24 +51,13 @@ fn sources(ctx: &ToolContext<'_>) -> Sources {
     Sources::read(ctx.workdir, e).with_chats(&home, &project)
 }
 
-const LIVE_HELP: &str = "A block can be a live part, {\"type\": \"live\", \"part\": ...}, which shows what the files say and \
-                         is brought up to date by report_refresh and the panel's Update: `counts` (findings by severity), \
-                         `findings` (a table), `assessments` (a table), `activity` (every command and tool call of the \
-                         project's chats, with when, where and what came of it), each optionally for one `target`; \
-                         `finding` (one finding in full, by its id in `finding`); `engagement` (engagement.md). Give \
-                         a `title` to name a counts, table, activity or engagement part. Write everything else as ordinary \
-                         canvas blocks.";
-
 pub struct ReportList;
 
 impl Tool for ReportList {
     fn spec(&self) -> ToolSpec {
         ToolSpec {
             name: "report_list".into(),
-            description:
-                "List this project's reports (files in reports/): id · title · blocks and live parts · version · file. \
-                          The most recently changed first."
-                    .into(),
+            description: leeway_prompts::render("workbenches/security/tools/report_list.md", ()),
             parameters: json!({"type": "object", "properties": {}}),
         }
     }
@@ -93,9 +82,7 @@ impl Tool for ReportGet {
     fn spec(&self) -> ToolSpec {
         ToolSpec {
             name: "report_get".into(),
-            description: "Read one report: an outline with a line per block (its id and version, and for a live part what it \
-                          shows and whether it is out of date); with `ids`, those blocks in full; with `full`, every block."
-                .into(),
+            description: leeway_prompts::render("workbenches/security/tools/report_get.md", ()),
             parameters: json!({
                 "type": "object",
                 "properties": {
@@ -152,12 +139,7 @@ impl Tool for ReportWrite {
     fn spec(&self) -> ToolSpec {
         ToolSpec {
             name: "report_write".into(),
-            description: format!(
-                "Make a report (give `title` and `blocks`) or change one (give `report` and `title`, `blocks` to write all its \
-                 blocks over, or `ops` to edit some, as canvas_edit: insert, update, replace_text, move, delete, check; give \
-                 `v` to make sure a block hasn't changed since you read it). Blocks are canvas blocks. {LIVE_HELP} What a \
-                 report covers and how it is laid out is up to the person; the report skill says what it needs to include."
-            ),
+            description: leeway_prompts::render("workbenches/security/tools/report_write.md", ()),
             parameters: json!({
                 "type": "object",
                 "properties": {
@@ -215,10 +197,7 @@ impl Tool for ReportRefresh {
     fn spec(&self) -> ToolSpec {
         ToolSpec {
             name: "report_refresh".into(),
-            description:
-                "Bring a report's live parts up to date with the engagement and the assessment files (as the panel's \
-                          Update does). Hand-written blocks are left as they are."
-                    .into(),
+            description: leeway_prompts::render("workbenches/security/tools/report_refresh.md", ()),
             parameters: json!({"type": "object", "properties": {"report": {"type": "string"}}, "required": ["report"]}),
         }
     }
@@ -259,13 +238,7 @@ impl Tool for VulnSearch {
     fn spec(&self) -> ToolSpec {
         ToolSpec {
             name: "vuln_search".into(),
-            description: "Search the vulnerability database (NVD's CVEs, GitHub's reviewed advisories, CISA's known exploited \
-                          list, ExploitDB's index, and entries people added) for known vulnerabilities and public exploits: by product, service or server \
-                          and version (\"nginx 1.18.0\", \"apache tomcat\" with version 9.0.30), or by CVE, GHSA or ExploitDB id. \
-                          With no query, lists what's known to be exploited (or, with exploit, what has a public exploit). \
-                          One line an entry: id · severity · known exploited · public exploit · affected versions · fixed in · \
-                          name. Reading it touches no target."
-                .into(),
+            description: leeway_prompts::render("workbenches/security/tools/vuln_search.md", ()),
             parameters: json!({
                 "type": "object",
                 "properties": {
@@ -347,10 +320,7 @@ impl Tool for VulnGet {
     fn spec(&self) -> ToolSpec {
         ToolSpec {
             name: "vuln_get".into(),
-            description: "Read one vulnerability database entry in full: affected versions, fixed version, severity and CVSS, \
-                          whether it's on CISA's known exploited list, pointers to public exploits (ExploitDB ids, Metasploit \
-                          module names), advisory links (GitHub's advisory among them), notes and when it was last checked."
-                .into(),
+            description: leeway_prompts::render("workbenches/security/tools/vuln_get.md", ()),
             parameters: json!({
                 "type": "object",
                 "properties": {"id": {"type": "string", "description": "A CVE, a GHSA- id, an EDB- id, or a V- id."}},
@@ -404,16 +374,14 @@ impl Tool for VulnWrite {
         });
         ToolSpec {
             name: if self.add { "vuln_add" } else { "vuln_update" }.into(),
-            description: if self.add {
-                "Add an entry to the vulnerability database: the product and affected versions, the fixed version, the \
-                 CVE if there is one, severity, and pointers to any public exploit and advisories. Store pointers to public \
-                 sources only, never exploit code or payloads. Adding a CVE that's already there changes it instead."
-            } else {
-                "Change a vulnerability database entry: its versions, severity, references, exploit pointers or notes. It's \
-                 marked as checked now. A change to an NVD entry is kept beside it, so the next NVD update doesn't undo it. \
-                 Pointers only, never exploit code or payloads."
-            }
-            .into(),
+            description: leeway_prompts::render(
+                if self.add {
+                    "workbenches/security/tools/vuln_add.md"
+                } else {
+                    "workbenches/security/tools/vuln_update.md"
+                },
+                (),
+            ),
             parameters: json!({"type": "object", "properties": props, "required": if self.add { json!(["affected"]) } else { json!(["id"]) }}),
         }
     }

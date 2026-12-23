@@ -1,0 +1,1 @@
+Load a skill by its name, as {{ find_skills }} gives it. Returns the skill's instructions (its SKILL.md) in full and a list of the other files in its folder. Follow the instructions for the task; read another of its files only when they call for it.

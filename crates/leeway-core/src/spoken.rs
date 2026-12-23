@@ -5,24 +5,14 @@
 //! conversation.
 
 /// The note that goes with a spoken message.
-pub fn note() -> &'static str {
-    NOTE
+pub fn note() -> String {
+    leeway_prompts::render("session/spoken-last.md", ())
 }
-
-const NOTE: &str = "[harness] the person said their last message out loud and will hear your answer spoken, not \
-read it. Answer the way a person talks: one or two short sentences, 30 words at most. Plain spoken words only: no \
-Markdown, lists, headings, tables, code, links or emoji. Give the answer itself and leave out background, caveats and \
-explanations unless they ask.";
 
 /// How a speech-to-speech model in voice mode is told to talk: it hears the person and answers out loud itself.
-pub fn voice_note() -> &'static str {
-    VOICE_NOTE
+pub fn voice_note() -> String {
+    leeway_prompts::render("session/spoken-call.md", ())
 }
-
-const VOICE_NOTE: &str =
-    "[harness] you are talking with the person out loud: they hear your answer spoken. Answer the \
-way a person talks: one or two short sentences, 30 words at most. Plain spoken words only: no lists, headings, code, \
-links or emoji. Give the answer itself and leave out background, caveats and explanations unless they ask.";
 
 #[cfg(test)]
 mod tests {

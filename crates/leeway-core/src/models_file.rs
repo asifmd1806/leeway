@@ -18,7 +18,9 @@ use serde_json::{json, Map, Value};
 use std::path::PathBuf;
 
 /// The rule at the top of the file.
-pub const RULE: &str = "Pick the cheapest, fastest model that can handle the task; use the default if unsure.";
+pub fn rule() -> String {
+    leeway_prompts::render("session/models-rule.md", ())
+}
 
 /// At most this many models are listed (the cheapest, plus the default), so the tool descriptions stay short.
 pub const MAX_LISTED: usize = 20;
@@ -159,25 +161,27 @@ pub fn render(entries: &[Entry], default: Option<(&str, Option<&str>)>) -> Strin
         list.truncate(if extra.is_some() { MAX_LISTED - 1 } else { MAX_LISTED });
         list.extend(extra);
     }
-    let mut s = format!("{RULE}\n");
-    if let Some((id, effort)) = default {
-        match effort {
-            Some(e) if !e.is_empty() => s.push_str(&format!("default: {id}, effort {e}\n")),
-            _ => s.push_str(&format!("default: {id}\n")),
-        }
-    }
-    s.push_str("model | effort | context | cost | speed\n");
-    for e in list {
-        s.push_str(&format!(
-            "{} | {} | {} | {} | {}\n",
-            e.id(),
-            e.efforts_text(),
-            context_text(e.context_window),
-            cost_band(e.blended_price()),
-            speed_band(e.speed)
-        ));
-    }
-    s
+    let models: Vec<leeway_prompts::Value> = list
+        .into_iter()
+        .map(|e| {
+            leeway_prompts::context! {
+                id => e.id(),
+                efforts => e.efforts_text(),
+                context => context_text(e.context_window),
+                cost => cost_band(e.blended_price()),
+                speed => speed_band(e.speed),
+            }
+        })
+        .collect();
+    leeway_prompts::render(
+        "session/models-list.md",
+        leeway_prompts::context! {
+            rule => rule(),
+            default => default.map(|(id, _)| id),
+            effort => default.and_then(|(_, e)| e),
+            models,
+        },
+    )
 }
 
 /// Cheapest first; models without a price after those with one; then by name.
@@ -276,11 +280,13 @@ impl Helpers {
         if !self.choosing() {
             return String::new();
         }
+        let file = path().display().to_string();
         format!(
-            " Pick `model` and `effort` for the work from this list of the person's models (also in {}). Name \
-             `effort` only from the model's own levels.\n{}",
-            path().display(),
-            self.text.trim_end()
+            " {}",
+            leeway_prompts::render(
+                "session/models.md",
+                leeway_prompts::context! { file, list => self.text.trim_end() }
+            )
         )
     }
 
@@ -470,10 +476,11 @@ mod tests {
         local.context_window = None;
         let text = render(&[big, small, local], Some(("anthropic/claude-opus-5-5", Some("medium"))));
         let want = format!(
-            "{RULE}\ndefault: anthropic/claude-opus-5-5, effort medium\nmodel | effort | context | cost | speed\n\
+            "{rule}\ndefault: anthropic/claude-opus-5-5, effort medium\nmodel | effort | context | cost | speed\n\
              ollama/qwen | none | ? | free | ?\n\
              anthropic/claude-haiku-5-5 | none | 200k | $ | fast\n\
-             anthropic/claude-opus-5-5 | low, medium, high | 200k | $$$ | ?\n"
+             anthropic/claude-opus-5-5 | low, medium, high | 200k | $$$ | ?\n",
+            rule = rule()
         );
         assert_eq!(text, want);
         assert_eq!(render(&[], None), "");

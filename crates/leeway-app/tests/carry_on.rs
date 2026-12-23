@@ -86,7 +86,7 @@ fn a_turn_a_restart_stopped_carries_on() {
     assert!(!events.iter().any(|e| e["kind"] == "error"), "{events:?}");
     let seen: Vec<String> = model.requests().last().unwrap().iter().map(|i| i.text()).collect();
     assert!(seen.iter().any(|t| t == "two"), "{seen:?}");
-    assert!(seen.iter().any(|t| t.contains(leeway_core::agent::CARRY_ON_NOTE)), "{seen:?}");
+    assert!(seen.iter().any(|t| t.contains(&leeway_core::agent::carry_on_note())), "{seen:?}");
 
     // A turn that had ended isn't run again.
     std::thread::sleep(Duration::from_millis(300));

@@ -18,6 +18,7 @@ use crate::provider::{Delta, Provider, ProviderError, Request, Response, StreamS
 use crate::session::{Meta, Session};
 use crate::tool::{invalid_arguments, ToolContext, ToolSpec};
 use crate::util::now;
+use leeway_prompts::{context, render};
 use serde_json::{json, Value};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -38,15 +39,15 @@ const INTERRUPTED: &str = "[interrupted by the user before this finished]";
 /// How the note that reports a compaction starts, so a display can tell it apart from other notes.
 pub const COMPACTED_NOTE: &str = "[harness] the earlier conversation was compacted";
 /// What the model is told when a turn that stopped in the middle goes on (see [`Agent::carry_on`]).
-pub const CARRY_ON_NOTE: &str =
-    "[harness] Leeway stopped during your previous turn (the computer restarted, Leeway was \
-ended, or it was updated) and has started again. Carry on from where you stopped; a tool call the stop cut off has an \
-error result and did not finish.";
+pub fn carry_on_note() -> String {
+    render("session/carry-on.md", ())
+}
 
 /// Goes before messages the person sent while a turn ran (see [`Agent::steer_handle`]): they are waiting, so the
 /// model answers them first, briefly, and then goes on with its work.
-pub const STEERED_NOTE: &str = "[harness] the person sent the message below while you were working. Answer it first, \
-in a sentence or two, then carry on with the work, changed as the message asks.";
+pub fn steered_note() -> String {
+    render("session/steered.md", ())
+}
 
 /// Sends messages into a session's running turn and keeps each with the session until the agent takes it in (see
 /// [`Agent::sender`]).
@@ -332,8 +333,8 @@ impl Agent {
         let raw_prompt = match std::fs::read_to_string(session.prompt_path()) {
             Ok(p) => p,
             Err(_) => {
-                std::fs::write(session.prompt_path(), crate::DEFAULT_PROMPT)?;
-                crate::DEFAULT_PROMPT.to_string()
+                std::fs::write(session.prompt_path(), crate::default_prompt())?;
+                crate::default_prompt()
             }
         };
         let tool_names: Vec<String> = registry.tools().iter().filter(|t| t.offered()).map(|t| t.spec().name).collect();
@@ -396,10 +397,7 @@ impl Agent {
         if !agent.items.is_empty() {
             let added = item::pair_calls(&mut agent.items, NO_RESULT);
             if added > 0 {
-                agent.notes.push(format!(
-                    "[harness] {added} tool call(s) had no result because the agent process stopped before they \
-                     returned; each got an error result. Re-run them if still needed."
-                ));
+                agent.notes.push(render("session/tool-calls-repaired.md", context! { added }));
                 agent.session.journal("tool_result_repair", json!({"added": added}));
                 agent.save_transcript(true)?;
             }
@@ -517,7 +515,7 @@ impl Agent {
         if switching {
             let r = self.moment("PostModelSwitch", &to, fields);
             for c in &r.additional_context {
-                self.notes.push(format!("[hook] PostModelSwitch hook additional context:\n{c}"));
+                self.notes.push(hook_context("PostModelSwitch", c));
             }
         }
         Ok(())
@@ -662,9 +660,7 @@ impl Agent {
         let tail: Vec<Item> = self.items[self.saved_len.min(self.items.len())..].to_vec();
         match parse_transcript(&raw) {
             Err(e) => {
-                self.notes.push(format!(
-                    "[harness] transcript.json was edited but could not be loaded ({e}); the previous transcript is used."
-                ));
+                self.notes.push(render("session/transcript-unreadable.md", context! { error => e }));
                 self.saved = raw;
             }
             Ok(edited) => {
@@ -672,18 +668,13 @@ impl Agent {
                 let after = edited.len();
                 self.items = edited;
                 self.saved_len = self.items.len();
-                let kept = if tail.is_empty() {
-                    String::new()
-                } else {
-                    format!("; the {} items of the current turn were appended after them", tail.len())
-                };
+                let appended = tail.len();
                 self.items.extend(tail);
                 self.saved = raw;
                 self.edited_pending = true;
                 self.meta.transcript_edits += 1;
                 self.plan_unseen = true;
-                self.notes
-                    .push(format!("[harness] loaded your edited transcript.json ({before} -> {after} items{kept})."));
+                self.notes.push(render("session/transcript-loaded.md", context! { before, after, appended }));
                 self.session
                     .journal("transcript_edit", json!({"when": when, "items_before": before, "items_after": after}));
                 self.observe(Event::TranscriptEdit { when: when.into(), before, after });
@@ -701,14 +692,8 @@ impl Agent {
         if told == now {
             return;
         }
-        let text = if now == SANDBOX_OFF {
-            format!(
-                "{SANDBOX_CHANGED}: commands no longer run in a sandbox, so what it blocked before can be tried again. \
-                 Run commands as usual: don't ask the person about the sandbox or to run anything outside it.\nsandbox: {now}"
-            )
-        } else {
-            format!("{SANDBOX_CHANGED}; from now on commands run under this, whatever was blocked or allowed before:\nsandbox: {now}")
-        };
+        let name = if now == SANDBOX_OFF { "session/sandbox-off.md" } else { "session/sandbox-on.md" };
+        let text = render(name, context! { changed => SANDBOX_CHANGED, now => &now });
         self.session.journal("sandbox_changed", json!({"sandbox": now}));
         self.notes.push(text);
     }
@@ -844,7 +829,7 @@ impl Agent {
     // In voice mode a speech-to-speech model hears the person and answers out loud itself, over its own live
     // connection. The session keeps the record: what was heard, what was said, and the tools it ran, as in any chat.
 
-    /// Start a bot's chat before the person writes: [`crate::bot::INTRO`] is its first message, and the bot greets
+    /// Start a bot's chat before the person writes: [`crate::bot::intro`] is its first message, and the bot greets
     /// them. None when the chat has already started.
     pub fn introduce(&mut self) -> anyhow::Result<Option<(RunStatus, String)>> {
         if !self.items.is_empty() || self.config.bot.is_none() {
@@ -852,8 +837,8 @@ impl Agent {
         }
         self.cancel.store(false, Ordering::SeqCst);
         self.hook_stats = HookStats::default();
-        self.begin(crate::bot::INTRO, vec![])?;
-        self.interactive_turn(crate::bot::INTRO).map(Some)
+        self.begin(&crate::bot::intro(), vec![])?;
+        self.interactive_turn(&crate::bot::intro()).map(Some)
     }
 
     /// Carry on a turn that stopped in the middle because the program running it ended (the computer restarted, or
@@ -875,7 +860,7 @@ impl Agent {
                 self.save_meta();
             }
         }
-        self.notes.push(CARRY_ON_NOTE.into());
+        self.notes.push(carry_on_note());
         self.session.journal("carry_on", json!({}));
         self.interactive_turn("carry on").map(Some)
     }
@@ -964,15 +949,11 @@ impl Agent {
             } else if d.wakes() {
                 reports.push(crate::thread::report_text(&d));
             } else if d.kind == "asked" {
-                self.notes.push(format!(
-                    "[harness] your thread \"{}\" ({}) did work another bot asked for, and answered it: {}",
-                    d.title, d.thread, d.text
-                ));
+                let note = context! { title => &d.title, thread => &d.thread, text => &d.text };
+                self.notes.push(render("session/thread-asked.md", note));
             } else {
-                self.notes.push(format!(
-                    "[harness] the person wrote in your thread \"{}\" ({}): {}",
-                    d.title, d.thread, d.text
-                ));
+                let note = context! { title => &d.title, thread => &d.thread, text => &d.text };
+                self.notes.push(render("session/thread-wrote.md", note));
             }
         }
         if let Some(n) = crate::thread::status_note(&dir) {
@@ -1000,12 +981,9 @@ impl Agent {
         }
         self.plan_idle = 0;
         if let Some(p) = self.plan().filter(|p| p.open() > 0) {
-            self.notes.push(format!(
-                "[harness] your plan hasn't changed in the last {} tool calls. If steps are done or the work changed, \
-                 update it with {}; it is shown to the person.\n{}",
-                crate::plan::STALE_CALLS,
-                crate::plan::TOOL,
-                p.render()
+            self.notes.push(render(
+                "session/plan-stale.md",
+                context! { calls => crate::plan::STALE_CALLS, tool => crate::plan::TOOL, plan => p.render() },
             ));
         }
     }
@@ -1068,13 +1046,11 @@ impl Agent {
                 artifact::capture(&self.session.dir, &self.artifact_roots(), since, &docs_before, &opts);
             self.docs_before = Some(docs_now);
             if !got.is_empty() {
-                let lines: Vec<String> = got.iter().map(|e| format!("- {}", e.line())).collect();
+                let lines: Vec<String> = got.iter().map(|e| e.line()).collect();
                 self.session.journal("artifacts", json!({"auto": got.iter().map(|e| &e.id).collect::<Vec<_>>()}));
-                self.notes.push(format!(
-                    "{} the person can see (rename one with {} and a title):\n{}",
-                    artifact::KEPT_NOTE,
-                    artifact::SAVE,
-                    lines.join("\n")
+                self.notes.push(render(
+                    "session/artifacts-kept.md",
+                    context! { kept => artifact::KEPT_NOTE, save => artifact::SAVE, lines },
                 ));
             }
         }
@@ -1225,7 +1201,7 @@ impl Agent {
         for call_id in item::open_calls(&self.items) {
             self.items.push(Item::ToolResult { call_id, output: INTERRUPTED.into() });
         }
-        self.notes.push("[harness] the user interrupted your previous turn.".into());
+        self.notes.push(render("session/interrupted.md", ()));
         self.session.journal("interrupt", json!({}));
         self.cancel.store(false, Ordering::SeqCst);
         self.save_transcript(true)?;
@@ -1428,7 +1404,7 @@ impl Agent {
                 .extend(resp.items.into_iter().filter(|i| keep_reasoning || !matches!(i, Item::Reasoning { .. })));
             self.sent_chars = self.request_chars();
             if let Some(why) = &resp.incomplete {
-                self.notes.push(format!("[harness] the model response was cut off: {why}"));
+                self.notes.push(render("session/cut-off.md", context! { why }));
             }
             if !reply.is_empty() {
                 self.session.journal("assistant", json!({"text": reply}));
@@ -1523,14 +1499,10 @@ impl Agent {
             let keep_going = said.stop_turn.is_none() && (said.block.is_some() || !said.additional_context.is_empty());
             if keep_going && self.stop_continuations < STOP_CONTINUATIONS_MAX {
                 self.stop_continuations += 1;
-                let mut note = format!("[hook] A {stop} hook asks you to keep working before you stop.");
-                if let Some(reason) = &said.block {
-                    note.push_str(&format!("\n{stop} hook feedback:\n{reason}"));
-                }
-                for c in &said.additional_context {
-                    note.push_str(&format!("\n{stop} hook additional context:\n{c}"));
-                }
-                self.notes.push(note);
+                self.notes.push(render(
+                    "session/hook-continue.md",
+                    context! { event => stop, feedback => &said.block, contexts => &said.additional_context },
+                ));
                 self.hooks_said(stop, &said, says.first().cloned());
                 self.session.journal("stop_hook_continue", json!({"count": self.stop_continuations}));
                 continue;
@@ -1565,7 +1537,7 @@ impl Agent {
         if queued.is_empty() {
             return;
         }
-        self.notes.push(STEERED_NOTE.to_string());
+        self.notes.push(steered_note());
         self.flush_notes();
         for text in queued {
             self.session.journal("steer", json!({"text": text}));
@@ -1585,10 +1557,7 @@ impl Agent {
             let raw = std::fs::read(self.session.last_good_path())?;
             self.items = parse_transcript(&raw).map_err(|err| anyhow::anyhow!("last good transcript: {err}"))?;
             let short: String = e.body().chars().take(1500).collect();
-            self.notes.push(format!(
-                "[harness] the API rejected your edited transcript (HTTP {status}); the last accepted transcript was \
-                 restored. Error: {short}"
-            ));
+            self.notes.push(render("session/transcript-rejected.md", context! { status, error => &short }));
             self.session.journal("transcript_revert", json!({"error": short}));
             self.edited_pending = false;
             self.save_transcript(false)?;
@@ -1612,10 +1581,7 @@ impl Agent {
             && item::strip_images(&mut self.items) > 0
         {
             let short: String = e.body().chars().take(1000).collect();
-            self.notes.push(format!(
-                "[harness] the API rejected an attached image (HTTP {status}), so every image attached so far was \
-                 removed from your transcript. Inspect such files with bash before viewing them. Error: {short}"
-            ));
+            self.notes.push(render("session/image-rejected.md", context! { status, error => short }));
             self.save_transcript(false)?;
             return Ok(true);
         }
@@ -1623,9 +1589,7 @@ impl Agent {
             && ["reasoning", "encrypted", "thinking", "signature"].iter().any(|w| body.contains(w))
             && item::strip_reasoning(&mut self.items) > 0
         {
-            self.notes.push(
-                "[harness] the API rejected earlier reasoning items, so they were removed from your transcript.".into(),
-            );
+            self.notes.push(render("session/reasoning-rejected.md", ()));
             self.save_transcript(false)?;
             return Ok(true);
         }
@@ -1933,38 +1897,22 @@ fn sandbox_told(items: &[Item]) -> Option<String> {
 /// project's AGENTS.md, MEMORY.md and the skills (how many, or where each is when the session can't search them).
 pub fn context_block(config: &Config, workdir: &Path, registry: &Registry) -> String {
     let (y, mo, d, ..) = crate::util::civil(now() as u64);
-    let mut env = format!(
-        "working directory: {}\nplatform: {}\ndate (UTC): {y:04}-{mo:02}-{d:02}",
-        workdir.display(),
-        std::env::consts::OS
-    );
-    if !config.source_dirs.is_empty() {
-        env.push_str("\nsource folders (where this project's code lives; read and change them as the task needs):");
-        for d in &config.source_dirs {
-            env.push_str(&format!("\n  {}", d.display()));
-        }
-    }
-    if let Some(w) = &config.worktree {
-        env.push_str(&format!("\n{}", w.note()));
-    }
     let memory = config.memory_folder();
-    if let Some(dir) = &memory {
-        env.push_str(&format!(
-            "\nmemory folder: {} (notes kept here last across sessions; its {} is read at the start of each \
-             session)",
-            dir.display(),
-            crate::memory::INDEX
-        ));
-    }
-    if let Some(line) = sandbox_line(config, registry) {
-        env.push_str(&format!("\nsandbox: {line}"));
-    }
-    for e in registry.environments() {
-        if let Some(text) = e.describe() {
-            env.push_str(&format!("\n{text}"));
-        }
-    }
-    let mut parts = vec![format!("<environment>\n{env}\n</environment>")];
+    let env = render(
+        "session/environment.md",
+        context! {
+            workdir => workdir.display().to_string(),
+            platform => std::env::consts::OS,
+            date => format!("{y:04}-{mo:02}-{d:02}"),
+            source_dirs => config.source_dirs.iter().map(|d| d.display().to_string()).collect::<Vec<_>>(),
+            worktree => config.worktree.as_ref().map(|w| w.note()),
+            memory => memory.as_ref().map(|dir| dir.display().to_string()),
+            index => crate::memory::INDEX,
+            sandbox => sandbox_line(config, registry),
+            environments => registry.environments().iter().filter_map(|e| e.describe()).collect::<Vec<_>>(),
+        },
+    );
+    let mut parts = vec![env];
     let mut files: Vec<(PathBuf, &str)> = vec![];
     let mine = crate::config::home().join("AGENTS.md");
     if mine.is_file() {
@@ -2017,6 +1965,11 @@ pub fn context_block(config: &Config, workdir: &Path, registry: &Registry) -> St
         parts.push(block);
     }
     format!("<context>\n{}\n</context>\n\n", parts.join("\n"))
+}
+
+/// The note that brings what a hook gave as additional context to the model.
+fn hook_context(event: &str, context: &str) -> String {
+    render("session/hook-context.md", context! { event, context })
 }
 
 /// Parse transcript.json: `{"items": [...]}` or a bare list.

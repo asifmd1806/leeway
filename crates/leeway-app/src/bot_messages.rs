@@ -61,12 +61,7 @@ impl Tool for MessageBot {
     fn spec(&self) -> ToolSpec {
         ToolSpec {
             name: MESSAGE_BOT.into(),
-            description: "Use this first: when a request fits another bot's purpose, send it here rather than doing \
-                it yourself or starting a task. It sends another of the person's bots the request; that bot does the \
-                work as itself, with its own memory and tools, in a thread of its chat, and its answer comes back here \
-                as a report; carry on meanwhile and don't wait or poll. Write the request to stand alone: it hasn't \
-                seen this conversation. To follow up on the same work, give the `thread` id this tool returned."
-                .into(),
+            description: leeway_prompts::render("tools/message_bot.md", ()),
             parameters: json!({
                 "type": "object",
                 "properties": {

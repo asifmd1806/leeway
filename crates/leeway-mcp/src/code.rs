@@ -202,34 +202,20 @@ impl Environment for CodeMode {
 
     fn describe(&self) -> Option<String> {
         let sh = &self.shared;
-        let mut rows = vec![];
-        for s in &sh.servers {
-            let mine: Vec<&(Arc<McpTool>, bool)> = sh.tools.iter().filter(|(t, _)| t.server() == s.name).collect();
-            let direct = mine.iter().any(|(_, d)| *d);
-            let mut row = format!(
-                "- {} ({} tool{}{})",
-                s.name,
-                mine.len(),
-                if mine.len() == 1 { "" } else { "s" },
-                if direct { ", also offered as tools" } else { "" }
-            );
-            if let Some(i) = s.instructions.as_deref().map(|i| first_line(i, 300)).filter(|i| !i.is_empty()) {
-                row.push_str(&format!(": {i}"));
-            }
-            rows.push(row);
-        }
-        Some(format!(
-            "MCP code mode: call the tools of these MCP servers from bash with the `mcp` command, or over HTTP from a \
-             script. When a task takes several calls, write one script that makes them and filters or joins the \
-             results: only what it prints comes back to you.\n{}\n  mcp tools [SERVER]               tool names and \
-             one-line descriptions\n  mcp search WORDS                 the tools that fit a task, with a match score\n  mcp schema SERVER TOOL           a tool's description and input schema\n  mcp \
-             call SERVER TOOL ['JSON'|-]  call it with a JSON object of arguments (- reads stdin); prints the text \
-             result, exit status 1 when the tool reports an error; --json prints the whole result\n  From a program: \
-             POST $LEEWAY_MCP_URL/v1/call?server=SERVER&tool=TOOL with header \"Authorization: Bearer \
-             $LEEWAY_MCP_TOKEN\" and the arguments as the JSON body; the answer is {{\"isError\", \"text\", \
-             \"content\", \"structuredContent\"}}.",
-            rows.join("\n")
-        ))
+        let servers: Vec<leeway_prompts::Value> = sh
+            .servers
+            .iter()
+            .map(|s| {
+                let mine: Vec<&(Arc<McpTool>, bool)> = sh.tools.iter().filter(|(t, _)| t.server() == s.name).collect();
+                leeway_prompts::context! {
+                    name => &s.name,
+                    tools => mine.len(),
+                    direct => mine.iter().any(|(_, d)| *d),
+                    instructions => s.instructions.as_deref().map(|i| first_line(i, 300)).filter(|i| !i.is_empty()),
+                }
+            })
+            .collect();
+        Some(leeway_prompts::render("session/mcp-code-mode.md", leeway_prompts::context! { servers }))
     }
 
     fn tool_env(&self) -> ToolEnv {

@@ -1,0 +1,1 @@
+[bot start] You were just made, and the person is opening your chat for the first time. Greet them in a few short lines: what you understood your job to be, two or three things they can ask you, and the one question you need answered before you can start, if any. Do no other work in this turn.

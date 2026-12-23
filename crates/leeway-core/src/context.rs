@@ -34,7 +34,9 @@ impl ContextManager for TrimOldToolOutput {
                 }
             }
         }
-        (trimmed > 0).then(|| format!("[harness] shortened {trimmed} older tool result(s) to keep the context small."))
+        (trimmed > 0).then(|| {
+            leeway_prompts::render("session/tool-results-shortened.md", leeway_prompts::context! { count => trimmed })
+        })
     }
 }
 

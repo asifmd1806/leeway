@@ -51,7 +51,6 @@ impl Tool for SubagentTool {
             "required": ["task"]
         });
         self.helpers.add_parameters(&mut parameters);
-        let mut agents = String::new();
         if !self.agents.is_empty() {
             let names: Vec<&str> = self.agents.iter().map(|a| a.name.as_str()).collect();
             parameters["properties"]["agent"] = json!({
@@ -59,27 +58,17 @@ impl Tool for SubagentTool {
                 "enum": names,
                 "description": "Run the task as one of these agents: it works by that agent's instructions."
             });
-            agents = format!(
-                " Agents you can hand a task to with `agent` (pick one when the task fits it): {}.",
-                self.agents
-                    .iter()
-                    .map(|a| if a.description.is_empty() {
-                        a.name.clone()
-                    } else {
-                        format!("{} ({})", a.name, a.description)
-                    })
-                    .collect::<Vec<_>>()
-                    .join("; ")
-            );
         }
+        let agents: Vec<leeway_prompts::Value> = self
+            .agents
+            .iter()
+            .map(|a| leeway_prompts::context! { name => &a.name, description => &a.description })
+            .collect();
         ToolSpec {
             name: NAME.into(),
-            description: format!(
-                "Hand a self-contained task to a subagent: a fresh session with your tools and working directory \
-                 but none of this conversation, which works until it is done and returns its final reply. Write the \
-                 task so it stands alone (what to do, where, what to report back). Subagents run one at a time and \
-                 can't start subagents themselves.{agents}{}",
-                self.helpers.description()
+            description: leeway_prompts::render(
+                "tools/subagent.md",
+                leeway_prompts::context! { agents, helpers => self.helpers.description() },
             ),
             parameters,
         }
@@ -124,8 +113,7 @@ impl Tool for SubagentTool {
         let session = Session::create(&ctx.session_dir.join("subagents"), ctx.workdir, &config)
             .map_err(|e| format!("subagent: could not make its session: {e:#}"))?;
         if let Some(d) = def {
-            let prompt =
-                std::fs::read_to_string(session.prompt_path()).unwrap_or_else(|_| crate::DEFAULT_PROMPT.to_string());
+            let prompt = std::fs::read_to_string(session.prompt_path()).unwrap_or_else(|_| crate::default_prompt());
             std::fs::write(session.prompt_path(), format!("{prompt}{}", crate::agents::prompt_addition(d)))
                 .map_err(|e| format!("subagent: could not write its prompt: {e}"))?;
             let mut meta = session.load_meta().map_err(|e| format!("subagent: {e:#}"))?;

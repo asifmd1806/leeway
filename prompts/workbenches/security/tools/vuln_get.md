@@ -1,0 +1,1 @@
+Read one vulnerability database entry in full: affected versions, fixed version, severity and CVSS, whether it's on CISA's known exploited list, pointers to public exploits (ExploitDB ids, Metasploit module names), advisory links (GitHub's advisory among them), notes and when it was last checked.

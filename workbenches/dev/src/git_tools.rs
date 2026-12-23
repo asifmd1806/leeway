@@ -104,7 +104,8 @@ impl Tool for CreateBranch {
                 "type": "object",
                 "properties": {
                     "name": {"type": "string", "description": "The new branch's name"},
-                    "from": {"type": "string", "description": "Branch or commit to start from; the checked-out commit when left out"}
+                    "from": {"type": "string", "description": "Branch or commit to start from; the checked-out commit when left out"},
+                    "scoped": {"type": "boolean", "description": "Check out only the project's folder (a sparse checkout), for a large monorepo; the whole repository when left out"}
                 },
                 "required": ["name"],
                 "additionalProperties": false
@@ -155,7 +156,9 @@ impl Tool for CreateWorktree {
         }
         let owner = ctx.session_dir.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
         let root = leeway_core::worktree::root_of(ctx.config.worktrees_folder.as_deref());
-        let made = leeway_core::worktree::make_on(ctx.workdir, &root, &owner, &branch, text(args, "from").as_deref())
+        let scoped = args.get("scoped").and_then(Value::as_bool).unwrap_or(false);
+        let from = text(args, "from");
+        let made = leeway_core::worktree::make_scoped(ctx.workdir, &root, &owner, &branch, from.as_deref(), scoped)
             .map_err(|e| fail(NAME, e))?;
         let Some((w, workdir)) = made else {
             return Err(format!("{NAME}: the working folder isn't in a git repository with a commit"));

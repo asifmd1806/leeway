@@ -36,7 +36,7 @@ impl Workbench for Dev {
                  changed in the repository: the uncommitted changes, a branch's commits and two branches compared, \
                  beside the chat. Stage, commit and push from the same view.",
             )
-            .version("0.8.0")
+            .version("0.8.1")
             .requires(&["git"])
             .starters(&[
                 "Run the tests and fix what fails.",

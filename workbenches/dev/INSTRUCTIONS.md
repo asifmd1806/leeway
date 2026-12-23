@@ -9,8 +9,9 @@ can't see or use them).
 - The Changes view shows the diff, so name the files you changed and why rather than pasting the diff again.
 - Other chats may be working in this project at the same time, so work in a worktree of your own: before you change
   any file, call `git_create_worktree` with a branch named for the work. You must make worktrees with that tool and
-  no other way; it moves this session into the worktree, and you work there from then on. Commit your work on its
-  branch; the person merges it.
+  no other way; it moves this session into the worktree, and you work there from then on. It checks out the whole
+  repository; in a large monorepo whose project folder is one part of it, pass `scoped: true` to check out only that
+  folder. Commit your work on its branch; the person merges it.
 - Change git only with the git tools: `git_commit` (stages the files itself), `git_create_branch`,
   `git_create_worktree` and `git_push`. Bash commands that change a repository are turned away; reading git in bash
   (status, diff, log, show, blame) is fine. For anything else (a merge, rebase, tag or undo), ask the person to do it in

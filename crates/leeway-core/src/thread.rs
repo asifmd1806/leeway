@@ -710,26 +710,38 @@ fn parent_meta(ctx: &ToolContext<'_>) -> Result<Meta, String> {
         .map_err(|e| format!("could not read this session: {e:#}"))
 }
 
+/// The settings a thread of a session with `parent` gets: the session's own, on `model` when one was picked, working
+/// in `workdir`. A thread on another model is still a whole session the person follows, so it keeps its parent's
+/// plan, artifacts and canvas (a subagent on that model has none of them); only starting threads of its own is off.
+fn thread_config(parent: &crate::Config, model: Option<&HelperModel>, workdir: &Path) -> crate::Config {
+    let mut config = match model {
+        Some(choice)
+            if choice.provider != parent.provider
+                || choice.model != parent.model
+                || choice.reasoning_effort != parent.reasoning_effort =>
+        {
+            let mut c = catalog::subagent_config(parent, choice);
+            c.subagents = parent.subagents;
+            c.plan = parent.plan;
+            c.artifacts = parent.artifacts;
+            c.artifacts_auto = parent.artifacts_auto;
+            c.canvas = parent.canvas;
+            c
+        }
+        _ => parent.clone(),
+    };
+    config.threads = false;
+    config.workdir = Some(workdir.to_path_buf());
+    config
+}
+
 /// Make a thread of the session in `ctx` (its session folder, link and prompt), without starting it. Returns its id.
 pub fn create(ctx: &ToolContext<'_>, title: &str, model: Option<&HelperModel>) -> Result<String, String> {
     let parent = parent_meta(ctx)?;
     if parent.thread_of.is_some() {
         return Err("a thread can't start threads; only the session that started it can".into());
     }
-    let mut config = match model {
-        Some(choice)
-            if choice.provider != ctx.config.provider
-                || choice.model != ctx.config.model
-                || choice.reasoning_effort != ctx.config.reasoning_effort =>
-        {
-            let mut c = catalog::subagent_config(ctx.config, choice);
-            c.subagents = ctx.config.subagents;
-            c
-        }
-        _ => ctx.config.clone(),
-    };
-    config.threads = false;
-    config.workdir = Some(ctx.workdir.to_path_buf());
+    let config = thread_config(ctx.config, model, ctx.workdir);
     let root = root_of(ctx.session_dir);
     let s = Session::create_with(&root, ctx.workdir, &config, true)
         .map_err(|e| format!("could not make the thread's session: {e:#}"))?;
@@ -1075,6 +1087,21 @@ mod tests {
         assert_eq!(r[0].2, "Fix the login");
         assert_eq!(r[0].3.trim(), "line one\nline two");
         assert_eq!(r[1].1, "done");
+    }
+
+    #[test]
+    fn a_thread_on_another_model_keeps_artifacts_and_its_plan() {
+        let parent = crate::Config { provider: "a".into(), model: "big".into(), ..crate::Config::default() };
+        let other = HelperModel { provider: "a".into(), model: "small".into(), reasoning_effort: None };
+        let c = thread_config(&parent, Some(&other), Path::new("/work"));
+        assert_eq!(c.model, "small");
+        assert!(c.artifacts && c.artifacts_auto && c.plan && c.canvas && c.subagents);
+        assert!(!c.threads);
+        assert_eq!(c.workdir.as_deref(), Some(Path::new("/work")));
+        // A parent with them off passes that on.
+        let off = crate::Config { artifacts: false, artifacts_auto: false, ..parent.clone() };
+        let c = thread_config(&off, Some(&other), Path::new("/work"));
+        assert!(!c.artifacts && !c.artifacts_auto);
     }
 
     #[test]

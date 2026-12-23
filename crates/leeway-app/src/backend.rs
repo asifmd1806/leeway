@@ -66,6 +66,7 @@ mod schedules;
 mod sessions;
 mod studio;
 mod terminals;
+mod usage;
 mod voice;
 mod workbench;
 

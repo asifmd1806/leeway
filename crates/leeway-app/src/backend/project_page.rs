@@ -28,13 +28,34 @@ impl Backend {
         let id = s("project")?;
         let p = Projects::load(&project::default_path()).map_err(err)?.find(&id).map_err(err)?.clone();
         // A project on a host keeps its memory there (a bot's Memory tab).
-        if matches!(action, "memory" | "memory_read" | "memory_save") {
+        // A project on a host keeps its sessions there too (the Usage tab).
+        if matches!(action, "memory" | "memory_read" | "memory_save" | "usage") {
             if let Some(on) = self.on_its_host(&p) {
                 let (key, theirs) = on?;
                 let mut a = args.clone();
                 a["project"] = json!(theirs);
-                return self.host_call(&key, "project_page", json!({"action": action, "args": a}));
+                let mut out = self.host_call(&key, "project_page", json!({"action": action, "args": a}))?;
+                // Its schedules are kept here, on the computer that runs them.
+                if action == "usage" {
+                    let names = schedule_names();
+                    for row in out["schedules"].as_array_mut().into_iter().flatten() {
+                        if let Some(n) = row["id"].as_str().and_then(|id| names.get(id)) {
+                            row["name"] = json!(n);
+                        }
+                    }
+                }
+                return Ok(out);
             }
+        }
+        if action == "usage" {
+            let days = args.get("days").and_then(Value::as_u64).map(|n| n.clamp(1, 366) as u32);
+            let mine: Vec<_> = Session::list(&Session::root())
+                .into_iter()
+                .map(|(_, m)| m)
+                .filter(|m| m.project.as_ref() == Some(&p.id))
+                .collect();
+            let today = leeway_core::meter::today();
+            return Ok(json!(super::usage::usage(&mine, days, &today, &schedule_names())));
         }
         let dir =
             p.workdir.local_path().map(Path::to_path_buf).ok_or("this project's folder is on another computer")?;
@@ -334,6 +355,13 @@ struct Run {
 }
 
 /// Every subagent run in the project's chats, newest first.
+/// Every schedule's name by id.
+fn schedule_names() -> BTreeMap<String, String> {
+    Schedules::load(&sched::default_path())
+        .map(|s| s.schedules.into_iter().map(|x| (x.id, x.name)).collect())
+        .unwrap_or_default()
+}
+
 fn runs_in(root: &Path, project: &str) -> Vec<Run> {
     let mut out = vec![];
     for (s, m) in Session::list(root) {

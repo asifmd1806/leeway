@@ -178,6 +178,10 @@ pub struct Meter {
     /// are added when their meters are.
     #[serde(skip_serializing_if = "std::collections::BTreeMap::is_empty")]
     pub models: std::collections::BTreeMap<String, ModelUse>,
+    /// The known cost by the day it was spent (the computer's own date, `YYYY-MM-DD`), then by model (empty for calls
+    /// counted under no model). Sessions from before it was kept have none.
+    #[serde(skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    pub days: std::collections::BTreeMap<String, std::collections::BTreeMap<String, f64>>,
     pub tool_calls: u64,
     pub elapsed_s: f64,
 }
@@ -224,6 +228,7 @@ impl Meter {
         }
         match usd {
             Some(c) => {
+                *self.days.entry(today()).or_default().entry(model.to_string()).or_default() += c;
                 self.cost_usd += c;
                 *self.parts.entry(what.to_string()).or_default() += c;
             }
@@ -255,6 +260,12 @@ impl Meter {
         }
         if child.cost_usd > 0.0 {
             *self.parts.entry(part.to_string()).or_default() += child.cost_usd;
+        }
+        for (day, models) in &child.days {
+            let d = self.days.entry(day.clone()).or_default();
+            for (name, c) in models {
+                *d.entry(name.clone()).or_default() += c;
+            }
         }
         // The child's models, with all it spent on each counted under `part`.
         for (name, c) in &child.models {
@@ -291,6 +302,11 @@ impl Meter {
             elapsed_s / 60.0
         )
     }
+}
+
+/// Today's date on this computer, `YYYY-MM-DD`: the key of [`Meter::days`].
+pub fn today() -> String {
+    jiff::ZonedDateTime::now().date().to_string()
 }
 
 /// 1234567 -> "1,234,567".
@@ -378,6 +394,9 @@ mod tests {
         );
         assert!((big.cost_usd - 0.6).abs() < 1e-9 && (big.parts[kind::TITLES] - 0.1).abs() < 1e-9);
         assert_eq!(m.models["fast"].input_tokens, 5);
+        // And by day, then model.
+        let day = &m.days[&today()];
+        assert!((day["big"] - 0.6).abs() < 1e-9 && (day["fast"] - 0.2).abs() < 1e-9);
         // A subagent's models come in under "subagents".
         let mut child = Meter { cost_known: true, ..Default::default() };
         child.charge_on(
@@ -390,6 +409,7 @@ mod tests {
         let fast = &m.models["fast"];
         assert_eq!((fast.calls, fast.output_tokens), (2, 2));
         assert!((fast.parts[kind::SUBAGENTS] - 0.3).abs() < 1e-9 && (fast.cost_usd - 0.5).abs() < 1e-9);
+        assert!((m.days[&today()]["fast"] - 0.5).abs() < 1e-9);
         // Calls with no model are counted in the totals only.
         m.charge(kind::TURNS, &Usage { input_tokens: 1, ..Default::default() }, None);
         assert_eq!(m.models.len(), 2);

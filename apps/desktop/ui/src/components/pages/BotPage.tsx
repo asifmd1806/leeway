@@ -10,8 +10,9 @@ import type { Bot } from "@/lib/types";
 import { call, openBot, refreshProjects, removeBot, showPage } from "@/store/app";
 import { BackButton } from "./common";
 import { ProjectArtifacts } from "./ProjectArtifacts";
+import { ProjectUsage } from "./ProjectUsage";
 
-const TABS = ["Memory", "Library", "Settings"] as const;
+const TABS = ["Memory", "Library", "Usage", "Settings"] as const;
 type BotTab = (typeof TABS)[number];
 
 // One bot: its picture, name and purpose, then its own memory, its library (the artifacts its chat, tasks and routine
@@ -69,6 +70,7 @@ export function BotPage({ b, tab: start }: { b: Bot; tab?: BotTab }) {
         </div>
         {tab === "Memory" && <BotMemory b={b} />}
         {tab === "Library" && <ProjectArtifacts p={b} />}
+        {tab === "Usage" && <ProjectUsage project={b.id} who="bot" />}
         {tab === "Settings" && <BotSettings b={b} />}
       </div>
     </div>

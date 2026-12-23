@@ -3,6 +3,7 @@ import { useEffect, useState, type ReactNode } from "react";
 import { ChatMenu, InlineName, StatusMark, useRowMenu } from "@/components/shell/SessionRow";
 import { Button } from "@/components/ui/button";
 import { Caption, CopyButton, Segmented, Tag } from "@/components/ui/misc";
+import { Select } from "@/components/ui/select";
 import { Tip } from "@/components/ui/tip";
 import { CAN_OPEN_FOLDERS, invoke } from "@/lib/transport";
 import { toast } from "@/store/toast";
@@ -17,9 +18,13 @@ import { ContextCard, MediaCard, ProjectMemoryTab, ProjectPlugins, ProjectSkills
 import { openProjectDialog, ProjectMenu } from "./ProjectMenu";
 import { McpServers } from "@/components/dialogs/ProjectSettingsDialog";
 import { NetworkRow } from "./ProjectNetwork";
+import { ProjectUsage, usd } from "./ProjectUsage";
+import { refreshSchedules, useSched } from "@/store/schedules";
 
 type Which = "active" | "archived" | "all";
-type Show = "chats" | "artifacts" | "agents" | "skills" | "mcp" | "plugins" | "memory";
+type Show = "chats" | "artifacts" | "agents" | "skills" | "mcp" | "plugins" | "memory" | "usage";
+// Which chats by how they started: all, the ones someone started, scheduled runs, or one schedule's runs ("s:" and its id).
+type From = "any" | "started" | "scheduled" | `s:${string}`;
 const has = (text: string | null | undefined, q: string) => (text || "").toLowerCase().includes(q);
 
 // One project: its chats as a list (search, select, archive, delete) or the files they kept (Artifacts), and its
@@ -29,16 +34,35 @@ export function ProjectPage({ p }: { p: Project }) {
   const chats = useApp((s) => s.chats);
   const [query, setQuery] = useState("");
   const [which, setWhich] = useState<Which>("active");
+  const [from, setFrom] = useState<From>("any");
   const [picked, setPicked] = useState<Set<string>>(new Set());
   // A new project or a new filter starts with nothing picked.
-  useEffect(() => setPicked(new Set()), [p.id, which]);
+  useEffect(() => setPicked(new Set()), [p.id, which, from]);
+  useEffect(() => setFrom("any"), [p.id]);
+  const schedules = useSched((s) => s.list);
+  useEffect(() => void refreshSchedules(), []);
 
   const q = query.trim().toLowerCase();
   const mine = chats.filter((c) => c.project === p.id);
   const archivedCount = mine.filter((c) => c.archived).length;
   const rows = mine
     .filter((c) => (which === "all" ? true : which === "archived" ? c.archived : !c.archived))
+    .filter((c) =>
+      from === "any"
+        ? true
+        : from === "started"
+          ? !c.schedule
+          : from === "scheduled"
+            ? !!c.schedule
+            : c.schedule === from.slice(2),
+    )
     .filter((c) => !q || has(c.title || c.id, q));
+  // The schedules whose runs are among this project's chats, for the filter.
+  const ran = [...new Set(mine.map((c) => c.schedule).filter((id): id is string => !!id))].map((id) => ({
+    value: `s:${id}` as From,
+    label: schedules.find((s) => s.id === id)?.name ?? "Removed schedule",
+  }));
+  const spent = rows.reduce((a, r) => a + (r.cost ?? 0), 0);
   // Only rows still on screen count as picked (a search may hide some).
   const chosen = rows.filter((r) => picked.has(r.id));
   const allPicked = !!rows.length && chosen.length === rows.length;
@@ -99,6 +123,7 @@ export function ProjectPage({ p }: { p: Project }) {
             { value: "mcp", label: "MCP servers" },
             { value: "plugins", label: "Plugins" },
             { value: "memory", label: "Memory" },
+            { value: "usage", label: "Usage" },
           ]}
         />
 
@@ -119,6 +144,8 @@ export function ProjectPage({ p }: { p: Project }) {
             <ProjectPlugins p={p} />
           ) : show === "memory" ? (
             <ProjectMemoryTab p={p} />
+          ) : show === "usage" ? (
+            <ProjectUsage project={p.id} who="project" />
           ) : (
             <section aria-label="Chats" className="flex min-w-0 flex-col gap-2.5">
               <div className="flex flex-wrap items-center gap-2">
@@ -140,13 +167,29 @@ export function ProjectPage({ p }: { p: Project }) {
                     className="flex-1 border-0 bg-transparent py-[7px] text-text outline-none"
                   />
                 </label>
+                {!!ran.length && (
+                  <Select<From>
+                    label="Started by"
+                    value={from}
+                    onChange={setFrom}
+                    options={[
+                      { value: "any", label: "All chats" },
+                      { value: "started", label: "Started by you" },
+                      { value: "scheduled", label: "Scheduled" },
+                      ...ran,
+                    ]}
+                  />
+                )}
                 <Segmented<Which>
                   label="Which chats"
                   value={which}
                   onChange={setWhich}
                   options={[
                     { value: "active", label: "Active" },
-                    { value: "archived", label: `Archived${archivedCount ? ` (${archivedCount})` : ""}` },
+                    {
+                      value: "archived",
+                      label: `Archived${archivedCount ? ` (${archivedCount})` : ""}`,
+                    },
                     { value: "all", label: "All" },
                   ]}
                 />
@@ -218,7 +261,10 @@ export function ProjectPage({ p }: { p: Project }) {
                     <span className="text-[12.5px] text-text-3">
                       {q
                         ? `${plural(rows.length, "chat matches", "chats match")}`
-                        : plural(rows.length, "chat", "chats")}
+                        : from === "any" || from === "started"
+                          ? plural(rows.length, "chat", "chats")
+                          : plural(rows.length, "scheduled run", "scheduled runs")}
+                      {spent > 0 && ` · ${usd(spent)}`}
                     </span>
                   )}
                 </div>

@@ -37,10 +37,10 @@ A bot's chat, its tasks and its routines' runs open in the Focused [transcript v
 messages and the bot's final replies only. Pick another view in the chat's ⋯ menu or with Ctrl+O.
 
 A bot talks with you the way people talk: a sentence or two, the answer first, in plain sentences with no Markdown,
-lists or tables, whether you type or speak. It answers quick things itself and hands longer work to
-[threads](threads.md) of its chat, which run in the
-background and report back. In a bot these threads are called **tasks**. The chat's **Tasks** button lists them, routine
-runs included; picking one opens it in the side panel beside the chat, where you can read it, write to it or stop it. When the chat gets long, compaction folds the
+lists or tables, whether you type or speak. It sends work that fits another bot to that bot, answers quick things itself
+and hands longer work to [threads](threads.md) of its chat, which run in the background and report back. In a bot these
+threads are called **tasks**. The chat's **Tasks** button lists them, routine runs included; picking one opens it in the
+side panel beside the chat, where you can read it, write to it or stop it. When the chat gets long, compaction folds the
 older part into a summary, so it stays one conversation.
 
 Opening a bot's chat opens its side panel too, on a tab named after the bot. It lists the bot's **Routines** (+ adds
@@ -50,16 +50,20 @@ runs kept; the list scrolls). Files and Terminal are in the same panel.
 Every session of a bot, its chat and its threads, is told who the bot is, in a few lines added to its system prompt:
 
 - its name and its purpose, in your words;
+- the other bots, by name and purpose, and that it can send one of them work with `message_bot` (see below);
+- for the primary bot, that you may bring it anything and its first job is to send it to the right bot: it does only
+  what no other bot covers, and splits a request with parts for several bots;
 - to read the purpose as its job (what to watch or make, from which sources, in what form, how often) and its limits,
   such as "don't send", as rules;
-- to answer quick things itself and give longer work to a thread;
+- to check the other bots first, and send work that fits one of them to it rather than do it itself, before it starts
+  a task, since its tasks can't send work to other bots;
+- to do quick things itself, in the same turn (about five tool calls or fewer, nothing to follow later), and start a
+  task only for longer work, work that runs while you keep talking, or work you'll want to follow or come back to;
 - to draft anything that sends, posts, buys, books or deletes outside this computer, and ask first;
 - to keep your rules and preferences in its memory folder, change or remove one when you say to correct or forget it,
   and check current data before acting on a remembered fact;
 - to suggest a routine for work that should repeat, and pass on what matters in routine reports;
-- to keep replies short;
-- the other bots, by name and purpose, and that it can send one of them work with `message_bot` (see below);
-- for the primary bot, that you may bring it anything, and it sends what fits another bot to that bot.
+- to keep replies short.
 
 A thread gets only who it works for and the purpose's limits. The block is built each time a session opens, so a new
 bot shows up in the others' lists.
@@ -103,9 +107,9 @@ primary bot's own switch can't be turned off: pick another bot instead. When you
 the others you made becomes it, and the question before removing says which. With no bots, there is none, and the
 shortcut has no one to talk to.
 
-The primary bot is the one to talk to for all of them: it does what fits its own purpose and sends the rest to the bot
-it fits. It comes first on the Bots page, with a "primary" tag. Pausing it stops only its routines; you can still talk
-to it.
+The primary bot is the one to talk to for all of them: it sends each request, or each part of one, to the bot it fits,
+and does only what no other bot covers. It comes first on the Bots page, with a "primary" tag. Pausing it stops only its
+routines; you can still talk to it.
 
 ## Talking to a bot
 
@@ -140,8 +144,8 @@ a time.
 
 The speech-to-speech model is the bot's voice: it gets the bot's instructions, its memory (`MEMORY.md`), its skills,
 the chat so far and the bot's tools, and answers quick questions itself. When it calls a tool, the tool runs in the
-bot's chat, exactly as in a typed turn, and the result goes back to the model, which says what came of it. Work of
-more than a few steps goes to a task: the bot starts a thread, which runs the bot's own agent loop on the model the
+bot's chat, exactly as in a typed turn, and the result goes back to the model, which says what came of it. Work that
+fits another bot goes to that bot, and work of more than about five tool calls goes to a task: the bot starts a thread, which runs the bot's own agent loop on the model the
 chat used before voice mode (its text model), and the bot tells you when it reports back. So a quick "what's on my
 calendar" is answered at once, and "go through this week's invoices and file the overdue ones" becomes a task you can
 follow in the **Tasks** tab while you keep talking.

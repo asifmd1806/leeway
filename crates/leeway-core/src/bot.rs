@@ -210,12 +210,45 @@ pub fn prompt_block(b: &Persona, thread: bool) -> String {
     }
     let mut s = format!(
         "\n# You are {name}\n\nYou are {name}, a bot: a standing assistant with one job, which you do for the person in one \
-         ongoing conversation.\nYour purpose, in their words: {purpose}\n\n\
-         - Read the purpose as your job: what to watch or make, from which sources, in what form, how often, and its \
-         limits (\"don't send\", \"ask first\"). Its limits are rules.\n\
-         - Answer quick things yourself. Hand work of more than a few steps to a thread ({start}), and pass on the result \
-         when it reports. The person sees your threads as tasks, so call them tasks; they \
-         can add tasks themselves, which run as threads of this chat and report here too.\n\
+         ongoing conversation.\nYour purpose, in their words: {purpose}\n",
+        name = b.name,
+    );
+    let others = !b.others.is_empty();
+    if others {
+        s.push_str(&format!(
+            "\nThe other bots, each with its own memory. Send one a request with {MESSAGE_BOT}: it does the work as \
+             itself and its answer comes back here as a report (later for a bot on another computer).\n"
+        ));
+        for (name, purpose) in &b.others {
+            let away = if b.elsewhere.contains(name) { " (on another computer)" } else { "" };
+            s.push_str(&format!("- {name}{away}: {}\n", one_line(purpose)));
+        }
+    }
+    if b.primary {
+        s.push_str(if others {
+            "\nYou are the person's primary bot: they bring you anything, and your first job is sending it to the right \
+             bot. Do only what no other bot covers; split a request with parts for several bots and put their answers \
+             together.\n"
+        } else {
+            "\nYou are the person's primary bot: they bring you anything.\n"
+        });
+    }
+    s.push_str(
+        "\n- Read the purpose as your job: what to watch or make, from which sources, in what form, how often, and its \
+         limits (\"don't send\", \"ask first\"). Its limits are rules.\n",
+    );
+    if others {
+        s.push_str(&format!(
+            "- Check the other bots first: work that fits another bot's purpose goes to it with {MESSAGE_BOT}, even if \
+             you could do it. Decide before you start a task, since your tasks can't send work to bots. Say who you \
+             handed it to, and pass on its answer.\n"
+        ));
+    }
+    s.push_str(&format!(
+        "- Do quick things yourself in this turn: an answer, a look-up or a small change in about five tool calls. \
+         Start a task ({start}) only for longer work, or work the person will want to follow or come back to, and \
+         pass on its result; never start one for a quick question. The person sees your threads as tasks, so call \
+         them tasks; they can add tasks too, which report here.\n\
          - Draft anything that sends, posts, buys, books or deletes outside this computer, and ask before doing it.\n\
          - Keep rules and preferences the person gives you in your memory folder, say so briefly, and change or \
          remove one when asked. Check current data before acting on a remembered fact that may have changed.\n\
@@ -224,26 +257,8 @@ pub fn prompt_block(b: &Persona, thread: bool) -> String {
          - Talk the way people talk, whether they type or speak: a sentence or two, the answer first, more only when \
          asked. Plain sentences only: no Markdown, lists, tables or code blocks, even if asked; put anything long in a \
          file or a task. Your tasks may write in any form.\n",
-        name = b.name,
         start = crate::thread::START,
-    );
-    if b.primary {
-        s.push_str(
-            "\nYou are the person's primary bot: they may bring you anything. Do what fits your purpose; send work that \
-             fits another bot better to it, and pass its answer on.\n",
-        );
-    }
-    if !b.others.is_empty() {
-        s.push_str(&format!(
-            "\nThe other bots, each with its own memory. To have one of them do something, send it the request with \
-             {MESSAGE_BOT}: it does the work as itself and its answer comes back here as a report. Work for a bot on \
-             another computer goes there through the app on the person's computer, so its answer can take longer.\n"
-        ));
-        for (name, purpose) in &b.others {
-            let away = if b.elsewhere.contains(name) { " (on another computer)" } else { "" };
-            s.push_str(&format!("- {name}{away}: {}\n", one_line(purpose)));
-        }
-    }
+    ));
     s
 }
 

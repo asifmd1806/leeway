@@ -4,7 +4,10 @@
 import { Pause, Play } from "lucide-react";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { Empty } from "@/components/ui/misc";
+import { cn } from "@/lib/cn";
 import { clock, US } from "@/lib/timeline";
+import { projectMediaUrl } from "@/lib/transport";
+import { useApp } from "@/store/app";
 import { fileState, frameOf, soundOf, type EditState, type Source } from "@/store/studio";
 import { Tool } from "./EditView";
 
@@ -293,4 +296,44 @@ export function useVideoCheck(src: string, on: boolean, cant: () => void) {
       if (on && !e.currentTarget.videoWidth) latest.current();
     },
   };
+}
+
+// A media file played as it is: a picture shown, a sound or a movie played by the web view, or a movie it can't play
+// (ProRes, MKV and the like) played in Studio's engine. `className` sizes the picture and the movie, `engine` the
+// engine's player.
+export function MediaPlayer({
+  path,
+  name,
+  kind,
+  modified,
+  className,
+  engine: engineClass,
+}: {
+  path: string;
+  name: string;
+  kind: string;
+  modified?: number | null;
+  className?: string;
+  engine: string;
+}) {
+  const project = useApp((s) => s.projectId) || "";
+  const src = projectMediaUrl(project, path, String(modified ?? ""));
+  const [engine, setEngine] = useState(false);
+  useEffect(() => setEngine(false), [src]);
+  const check = useVideoCheck(src, kind === "video" && !engine, () => setEngine(true));
+  if (engine && kind === "video")
+    return <FilePlayer file={path} failed="This file can't be shown here." className={engineClass} />;
+  return (
+    <div className="flex shrink-0 justify-center border-b border-border bg-black">
+      {kind === "picture" ? (
+        <img src={src} alt={name} className={cn("max-w-full object-contain", className)} />
+      ) : kind === "sound" ? (
+        <audio key={src} src={src} controls className="m-3 w-full" />
+      ) : kind === "video" ? (
+        <video key={src} src={src} controls preload="metadata" {...check} className={cn("max-w-full", className)} />
+      ) : (
+        <Empty className="p-4">This file can't be shown here.</Empty>
+      )}
+    </div>
+  );
 }

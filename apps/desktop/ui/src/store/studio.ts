@@ -77,6 +77,8 @@ export interface MediaRow {
   audio_codec?: string | null;
   fps?: number | null;
   used: boolean;
+  // When the file last changed, in seconds since 1970.
+  modified?: number | null;
 }
 
 // A file in the Exports panel. `running` is how far along a movie being written is, 0 to 1.

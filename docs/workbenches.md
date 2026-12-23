@@ -847,9 +847,13 @@ bottom, and sound clips show their wave; both fill in as they are read, and pict
 Each change is one step in the edit's undo history, which the panel and the agent share: Undo in the panel takes
 back the agent's last change too. The panel reads the edit again after each of the agent's tool calls.
 
-**The Media panel** lists the footage, sound and pictures in the project's folder (not `edits/` or `exports/`), with
-each one's length, size in pixels, frame rate, codecs and file size, and marks those the shown edit uses. **Add** (or a double-click)
-puts the picked file at the end of its lane in that edit, as one undoable step; a picture gets 5 seconds.
+**The Media panel** is a media bin for the footage, sound and pictures in the project's folder (not `edits/` or
+`exports/`). The project's folders are on the left, with **All media**, and **Used in** the shown edit and **Not used**;
+the picked folder's files (its subfolders' too) show as thumbnails with their length, marked when the shown edit uses
+them. **Search** finds files by name, and **Sort** orders them by name, newest, oldest, longest, largest or kind.
+Clicking a file plays it on the right, with its length, size in pixels, frame rate, codecs, file size and folder.
+**Add to edit** (or a double-click) puts it at the end of its lane in the shown edit, as one undoable step; a picture
+gets 5 seconds. In a narrow side panel the folders are a dropdown and the clicked file plays above the thumbnails.
 
 **The Exports panel** lists the files in `exports/`, the newest first, with the edit each came from and the mix's
 loudness. An export being written shows how far along it is. The picked file plays at the top. **Export** writes the

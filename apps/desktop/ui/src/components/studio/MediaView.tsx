@@ -149,7 +149,7 @@ export function MediaView() {
           </label>
           <Select size="sm" label="Sort by" value={sort} onChange={setSort} options={SORTS} />
         </div>
-        {!wide && row && <Preview row={row} edit={!!edit} host={host} />}
+        {!wide && row && <Preview row={row} edit={!!edit} host={host} above />}
         <div className="min-h-0 flex-1 overflow-y-auto">
           {shown.length ? (
             <div
@@ -291,7 +291,7 @@ function Badge({ children, className }: { children: ReactNode; className?: strin
 }
 
 // The clicked file, played, with its details and Add.
-function Preview({ row, edit, host }: { row: MediaRow; edit: boolean; host: string }) {
+function Preview({ row, edit, host, above }: { row: MediaRow; edit: boolean; host: string; above?: boolean }) {
   const facts: [string, string][] = [];
   if (row.duration) facts.push(["Length", clock(row.duration)]);
   if (row.width && row.height) facts.push(["Size", `${row.width}×${row.height}`]);
@@ -301,7 +301,7 @@ function Preview({ row, edit, host }: { row: MediaRow; edit: boolean; host: stri
   facts.push(["File size", bytes(row.size)]);
   facts.push(["Folder", row.folder ? `${row.folder}/` : "Project folder"]);
   return (
-    <div className="flex shrink-0 flex-col border-b border-border">
+    <div className={cn("flex shrink-0 flex-col", above && "border-b border-border")}>
       <MediaPlayer
         path={row.path}
         name={row.name}
@@ -335,11 +335,10 @@ function Preview({ row, edit, host }: { row: MediaRow; edit: boolean; host: stri
   );
 }
 
-// "1920×1080 · 25 fps · 212 MB", or "PCM · 12 MB" for sound.
+// "1920×1080 · 212 MB", or "PCM · 12 MB" for sound.
 function brief(m: MediaRow) {
   const parts: string[] = [];
   if (m.width && m.height) parts.push(`${m.width}×${m.height}`);
-  if (m.fps) parts.push(`${fps(m.fps)} fps`);
   if (m.kind === "sound" && m.audio_codec) parts.push(m.audio_codec);
   parts.push(bytes(m.size));
   return parts.join(" · ");

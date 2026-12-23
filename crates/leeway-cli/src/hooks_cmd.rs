@@ -95,13 +95,18 @@ fn configured(r: &Registry) -> Vec<Arc<dyn Hook>> {
     r.hooks().iter().filter(|h| !h.listing().is_empty()).cloned().collect()
 }
 
-pub fn run(action: &HooksCmd, r: &Registry, cwd: &Path, root: &Path) -> anyhow::Result<i32> {
-    match action {
-        HooksCmd::List { json } => Ok(list(r, *json)),
-        HooksCmd::Test { event, tool, input, text, json } => {
+/// `off` says why every hook is off, when `disable_all_hooks` or `--no-hooks` turned them off.
+pub fn run(action: &HooksCmd, r: &Registry, off: Option<&str>, cwd: &Path, root: &Path) -> anyhow::Result<i32> {
+    match (action, off) {
+        (HooksCmd::List { json: false } | HooksCmd::Test { json: false, .. }, Some(why)) => {
+            println!("All hooks are off: {why}.");
+            Ok(0)
+        }
+        (HooksCmd::List { json }, _) => Ok(list(r, *json)),
+        (HooksCmd::Test { event, tool, input, text, json }, _) => {
             test(r, cwd, event, tool.as_deref(), input.as_deref(), text.as_deref(), *json)
         }
-        HooksCmd::Log { session, json } => log(root, cwd, session.as_deref(), *json),
+        (HooksCmd::Log { session, json }, _) => log(root, cwd, session.as_deref(), *json),
     }
 }
 

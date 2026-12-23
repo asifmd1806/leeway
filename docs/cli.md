@@ -31,6 +31,7 @@ below print information, sign in, or start a server.
 | `--plain` | Use the line-by-line display instead of the full-screen one. |
 | `--debug` | Write debug lines to the [app log](sessions.md#the-app-log) too, not only info, warnings and errors. Works with any command. |
 | `--debug-hooks` | Print a line for each hook as it runs (`Hooks: PostToolUse:Bash [cmd] finished with status 0 (31ms)`), and write it to the session's `log/hooks-debug.log`. `LEEWAY_DEBUG_HOOKS=1` does the same. |
+| `--no-hooks` | Run no hooks this time: `config.json`'s, plugins' and plugin folders'. The same as `"disable_all_hooks": true`; see [Turning hooks off](configuration.md#turning-hooks-off). Works with any command. |
 | `-h`, `--help` | Print help. |
 | `-V`, `--version` | Print the version. |
 

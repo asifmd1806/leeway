@@ -67,6 +67,7 @@ Leeway's directory is `$LEEWAY_HOME` if it is set, otherwise `~/.leeway`. It hol
 | `request_max_retries` | `4` | Retries for 408, 409, 429, 5xx and network errors. |
 | `request_timeout_s` | `600` | Seconds before a request to the model times out. |
 | `hooks` | none | Shell commands run on session and tool events; see below. |
+| `disable_all_hooks` | `false` | Run no hooks: config.json's, plugins' and plugin folders'. `--no-hooks` sets it to `true` for one run. See [Turning hooks off](#turning-hooks-off). |
 | `plugins` | `[]` | Plugins to enable, by name: compiled in, or [plugin folders](extending.md#plugin-folders). |
 | `load_project_files` | `true` | Read the project's `AGENTS.md`, skills and plugin folders. `--no-project-files` sets it to `false`. |
 | `stream` | `true` | Show replies as they arrive. |
@@ -353,6 +354,21 @@ session's `config.json` all run, and a handler written the same way in more than
 (`pre_tool`, `post_turn` and the rest) are taken from the last file that sets them.
 
 A plugin can add hooks in Rust too; see [Extending](extending.md#hook).
+
+### Turning hooks off
+
+`"disable_all_hooks": true` turns off every hook you set up: the ones in `config.json`, Leeway's own keys and event
+hooks alike, and every plugin's and plugin folder's hooks. Parts of Leeway that are built in, such as a workbench's
+own checks, keep running.
+
+```json
+{"disable_all_hooks": true}
+```
+
+It is an ordinary setting, so the last layer that sets it wins: `true` in `~/.leeway/config.json` turns hooks off
+everywhere, and `false` in a session's own `config.json` turns them back on for that session. `leeway --no-hooks`
+turns them off for one run. While they are off, `leeway hooks list` and `leeway hooks test` print one line that says
+so and where it was set.
 
 ## Memory
 

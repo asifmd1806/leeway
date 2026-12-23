@@ -506,6 +506,7 @@ fn gemini_make(u: &Use, kind: Kind, ask: &Ask) -> Result<Started, String> {
             }
             Ok(Started::Done(made))
         }
+        Kind::TextToVideo | Kind::ImageToVideo if !model.starts_with("veo") => gemini_omni(u, kind, model, ask),
         Kind::TextToVideo | Kind::ImageToVideo => {
             let mut instance = Map::new();
             instance.insert("prompt".into(), json!(ask.prompt));
@@ -520,16 +521,67 @@ fn gemini_make(u: &Use, kind: Kind, ask: &Ask) -> Result<Started, String> {
             if let Some(s) = ask.seconds {
                 parameters.insert("durationSeconds".into(), json!(s.round() as i64));
             }
-            let job = e.post_json(
-                &format!("/models/{model}:predictLongRunning"),
-                &json!({"instances": [instance], "parameters": with_options(parameters, ask)}),
-                300,
-            )?;
+            let job = e
+                .post_json(
+                    &format!("/models/{model}:predictLongRunning"),
+                    &json!({"instances": [instance], "parameters": with_options(parameters, ask)}),
+                    300,
+                )
+                .map_err(|x| {
+                    if x.contains(" answered 404") {
+                        format!("{x} Google has shut Veo down in the Gemini API; pick Gemini Omni Flash for video in Settings > Studio.")
+                    } else {
+                        x
+                    }
+                })?;
             let name = job["name"].as_str().ok_or_else(|| format!("{} answered no job", e.name))?.to_owned();
             Ok(Started::Job(Handle { look: e.url(&format!("/{name}")), id: name, ..Handle::default() }))
         }
         _ => Err(cant(u, kind)),
     }
+}
+
+/// Video from Gemini Omni (`POST /interactions`), which answers with the video itself once it is made.
+fn gemini_omni(u: &Use, kind: Kind, model: &str, ask: &Ask) -> Result<Started, String> {
+    let e = &u.endpoint;
+    let mut body = Map::new();
+    body.insert("model".into(), json!(model));
+    match &ask.image {
+        Some(p) => {
+            let (bytes, mime) = picture(p)?;
+            body.insert(
+                "input".into(),
+                json!([{"type": "image", "data": b64(&bytes), "mime_type": mime}, {"type": "text", "text": ask.prompt}]),
+            );
+            body.insert("generation_config".into(), json!({"video_config": {"task": "image_to_video"}}));
+        }
+        None => {
+            body.insert("input".into(), json!(ask.prompt));
+        }
+    }
+    let mut format = json!({"type": "video"});
+    if let Some(a) = &ask.aspect {
+        format["aspect_ratio"] = json!(a);
+    }
+    body.insert("response_format".into(), format);
+    for flag in ["store", "background", "stream"] {
+        body.insert(flag.into(), json!(false));
+    }
+    let answer = e.post_json("/interactions", &with_options(body, ask), 1800)?;
+    let mut made = vec![];
+    for step in answer["steps"].as_array().into_iter().flatten() {
+        for c in step["content"].as_array().into_iter().flatten().filter(|c| c["type"] == "video") {
+            if let Some(data) = c["data"].as_str() {
+                made.push(decoded(kind, data, c["mime_type"].as_str())?);
+            } else if let Some(uri) = c["uri"].as_str() {
+                made.push(fetch(u, kind, uri, true)?);
+            }
+        }
+    }
+    if made.is_empty() {
+        return Err(format!("{} made no video", e.name));
+    }
+    Ok(Started::Done(made))
 }
 
 /// The inputs fal's and Replicate's models mostly take: prompt, picture, length and shape.

@@ -36,7 +36,7 @@ export function Badge({ n, strong, inline }: { n: number; strong?: boolean; inli
       className={cn(
         inline ? "ml-auto" : "absolute -right-0.5 -top-0.5",
         "enter-fade flex h-[15px] min-w-[15px] items-center justify-center rounded-full px-1 font-ui text-[10px] font-semibold leading-none",
-        strong ? "bg-invert text-invert-text" : "border border-border-strong bg-bg text-text-2",
+        strong ? "bg-accent text-accent-text" : "border border-border-strong bg-bg text-text-2",
       )}
     >
       {n > 99 ? "99+" : n}
@@ -239,7 +239,7 @@ export function WaitingPill() {
         <button
           type="button"
           aria-label={countLabel(list.length)}
-          className="enter-fade flex h-7 shrink-0 items-center gap-1.5 rounded-full bg-invert px-2.5 text-[12px] font-semibold text-invert-text hover:opacity-90"
+          className="enter-fade flex h-7 shrink-0 items-center gap-1.5 rounded-full bg-accent px-2.5 text-[12px] font-semibold text-accent-text hover:opacity-90"
         >
           <Hand className="size-3.5" />
           {list.length} waiting on you

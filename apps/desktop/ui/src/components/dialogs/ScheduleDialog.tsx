@@ -186,7 +186,7 @@ function Stepper({ step, onPick }: { step: Step; onPick: (s: Step) => void }) {
         <span
           className={cn(
             "grid size-7 shrink-0 place-items-center rounded-full text-[12.5px] font-semibold",
-            on || done ? "bg-invert text-invert-text" : "text-text-3 shadow-[inset_0_0_0_1px_var(--border-strong)]",
+            on || done ? "bg-accent text-accent-text" : "text-text-3 shadow-[inset_0_0_0_1px_var(--border-strong)]",
           )}
         >
           {done ? <Check className="size-3.5" /> : n}

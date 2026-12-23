@@ -2,7 +2,7 @@ import { cva, type VariantProps } from "class-variance-authority";
 import { forwardRef, type ButtonHTMLAttributes } from "react";
 import { cn } from "@/lib/cn";
 
-// The window's buttons: outlined by default, solid black (or white in the dark theme) for the one main action, quiet
+// The window's buttons: outlined by default, solid in the accent color for the one main action, quiet
 // for toolbars, and a danger look that only turns solid on hover, as in the old window.
 export const buttonVariants = cva(
   "inline-flex items-center justify-center gap-[7px] whitespace-nowrap rounded-sm border font-medium transition-colors duration-100 disabled:opacity-40 [&_svg]:size-4 [&_svg]:shrink-0",
@@ -10,7 +10,8 @@ export const buttonVariants = cva(
     variants: {
       variant: {
         outline: "border-border-strong bg-bg hover:enabled:bg-surface",
-        primary: "border-invert bg-invert text-invert-text hover:enabled:opacity-85",
+        primary:
+          "border-accent bg-accent text-accent-text hover:enabled:opacity-85 disabled:border-border-strong disabled:bg-surface-2 disabled:text-text-3 disabled:opacity-100",
         ghost: "border-transparent bg-transparent text-text-2 hover:enabled:bg-surface-2 hover:enabled:text-text",
         danger:
           "border-text-3 bg-bg text-text hover:enabled:border-invert hover:enabled:bg-invert hover:enabled:text-invert-text",

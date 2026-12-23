@@ -139,15 +139,40 @@ function ListMark() {
   );
 }
 
+// The plan's steps. The finished ones before the step in progress fold into one line ("5 steps done"), so the steps
+// left stay in view; a click opens them.
 export function Steps({ steps, live }: { steps: PlanStep[]; live: boolean }) {
+  const [open, setOpen] = useState(false);
+  const left = steps.findIndex((s) => s.status !== "done");
+  const finished = left < 0 ? steps.length : left;
+  const folds = finished >= 2;
+  const shown = folds && !open ? steps.slice(finished) : steps;
+  const from = steps.length - shown.length;
   return (
     <ol className="m-0 flex max-h-[38vh] list-none flex-col gap-1 overflow-y-auto p-0">
-      {steps.map((s, i) => (
+      {folds && (
+        <li>
+          <button
+            type="button"
+            aria-expanded={open}
+            onClick={() => setOpen(!open)}
+            className="flex items-start gap-2.5 text-left text-[13px] leading-[1.45] text-text-3 hover:text-text"
+          >
+            <StepMark status="done" live={false} />
+            <span className="flex items-center gap-1.5">
+              {finished} steps done
+              <ChevronDown className={cn("size-3 transition-transform duration-150", !open && "-rotate-90")} />
+            </span>
+          </button>
+        </li>
+      )}
+      {shown.map((s, i) => (
         <li
-          key={i}
+          key={from + i}
           className={cn(
             "flex items-start gap-2.5 text-[13px] leading-[1.45]",
             s.status === "done" ? "text-text-3" : s.status === "in_progress" ? "font-medium text-text" : "text-text-2",
+            folds && open && from + i < finished && "pl-[25px]",
           )}
         >
           <StepMark status={s.status} live={live} />

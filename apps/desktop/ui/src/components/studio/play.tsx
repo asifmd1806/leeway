@@ -321,7 +321,8 @@ export function MediaPlayer({
   const [engine, setEngine] = useState(false);
   useEffect(() => setEngine(false), [src]);
   const check = useVideoCheck(src, kind === "video" && !engine, () => setEngine(true));
-  if (engine && kind === "video") return <FilePlayer file={path} failed="This file can't be shown here." className={engineClass} />;
+  if (engine && kind === "video")
+    return <FilePlayer file={path} failed="This file can't be shown here." className={engineClass} />;
   return (
     <div className="flex shrink-0 justify-center border-b border-border bg-black">
       {kind === "picture" ? (

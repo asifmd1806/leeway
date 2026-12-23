@@ -78,7 +78,13 @@ export function MediaView() {
     <div ref={setBox} className="flex h-full min-h-0">
       {wide && (
         <div className="flex w-[190px] shrink-0 flex-col gap-px overflow-y-auto border-r border-border px-1.5 py-2">
-          <Place icon={<LayoutGrid />} label="All media" count={media.length} on={place === ALL} pick={() => setPlace(ALL)} />
+          <Place
+            icon={<LayoutGrid />}
+            label="All media"
+            count={media.length}
+            on={place === ALL}
+            pick={() => setPlace(ALL)}
+          />
           {folders.map((f) => (
             <Place
               key={f.path}
@@ -92,7 +98,9 @@ export function MediaView() {
           ))}
           {edit && (
             <>
-              <div className="px-2 pb-1 pt-2.5 text-[11px] font-semibold uppercase tracking-[.07em] text-text-3">Show</div>
+              <div className="px-2 pb-1 pt-2.5 text-[11px] font-semibold uppercase tracking-[.07em] text-text-3">
+                Show
+              </div>
               <Place
                 icon={<Check />}
                 label={`Used in ${edit.name}`}
@@ -150,7 +158,14 @@ export function MediaView() {
               className="grid grid-cols-[repeat(auto-fill,minmax(140px,1fr))] gap-x-2.5 gap-y-3 p-2.5"
             >
               {shown.map((m) => (
-                <Tile key={m.path} m={m} on={picked === m.path} pick={() => setPicked(m.path)} edit={!!edit} host={host} />
+                <Tile
+                  key={m.path}
+                  m={m}
+                  on={picked === m.path}
+                  pick={() => setPicked(m.path)}
+                  edit={!!edit}
+                  host={host}
+                />
               ))}
             </div>
           ) : (
@@ -206,7 +221,19 @@ function Place({
 }
 
 // A file in the bin: its thumbnail with its length and whether the shown edit uses it, its name and a short line.
-function Tile({ m, on, pick, edit, host }: { m: MediaRow; on: boolean; pick: () => void; edit: boolean; host: string }) {
+function Tile({
+  m,
+  on,
+  pick,
+  edit,
+  host,
+}: {
+  m: MediaRow;
+  on: boolean;
+  pick: () => void;
+  edit: boolean;
+  host: string;
+}) {
   return (
     <ContextMenu.Root>
       <ContextMenu.Trigger asChild>

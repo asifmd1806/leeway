@@ -54,5 +54,8 @@ test("files sort by name, date, length, file size or kind, ties by name", () => 
   assert.deepEqual(sorted("longest"), ["b.wav", "a.mp4", "d.mp4", "c.png", "e.mp4"]);
   assert.deepEqual(sorted("largest"), ["b.wav", "a.mp4", "d.mp4", "c.png", "e.mp4"]);
   assert.deepEqual(sorted("kind"), ["a.mp4", "d.mp4", "e.mp4", "b.wav", "c.png"]);
-  assert.deepEqual([row("clip10", ""), row("clip9", "")].sort(order("name")).map((m) => m.name), ["clip9", "clip10"]);
+  assert.deepEqual(
+    [row("clip10", ""), row("clip9", "")].sort(order("name")).map((m) => m.name),
+    ["clip9", "clip10"],
+  );
 });

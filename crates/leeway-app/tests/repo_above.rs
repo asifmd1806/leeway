@@ -33,6 +33,10 @@ fn a_project_with_no_workbench_finds_the_repository_above_its_folder() {
         return;
     }
     std::fs::write(work.join("app/a.txt"), "a\n").unwrap();
+    // The person is on a branch of their own in the repository's checkout, not in a worktree.
+    let c = |a: &[&str]| git(&work, &[&["-c", "user.email=a@b.c", "-c", "user.name=A"][..], a].concat());
+    assert!(c(&["add", "."]) && c(&["commit", "-qm", "first"]) && git(&work, &["checkout", "-qb", "feature/x"]));
+    std::fs::write(work.join("app/a.txt"), "b\n").unwrap();
     let work = work.canonicalize().unwrap();
     let app = work.join("app");
 
@@ -47,4 +51,8 @@ fn a_project_with_no_workbench_finds_the_repository_above_its_folder() {
     assert_eq!(rows[0]["root"], json!(work));
     let status = b.call("review", json!({"action": "status"})).unwrap();
     assert!(status["files"].as_array().unwrap().iter().any(|f| f["path"] == "app/a.txt"), "{status}");
+    assert_eq!(status["branch"], "feature/x");
+    let refs = b.call("review", json!({"action": "refs"})).unwrap();
+    assert_eq!(refs["current"], "feature/x");
+    assert!(refs["default_base"] == "main" || refs["default_base"] == "master", "{refs}");
 }

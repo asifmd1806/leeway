@@ -313,6 +313,25 @@ mod tests {
     }
 
     #[test]
+    fn a_checkout_on_a_branch_gives_a_worktree_made_from_that_branch() {
+        let r = repo();
+        git(r.path(), &["checkout", "-qb", "feature/x"]).unwrap();
+        std::fs::write(r.path().join("app/b.txt"), "b").unwrap();
+        git(r.path(), &["add", "."]).unwrap();
+        git(r.path(), &["-c", "user.email=a@b.c", "-c", "user.name=A", "commit", "-q", "-m", "b"]).unwrap();
+        let root = tempfile::tempdir().unwrap();
+        let (w, dir) = make(&r.path().join("app"), root.path(), "s1", None).unwrap().unwrap();
+        assert_eq!(w.from.as_deref(), Some("feature/x"));
+        assert_eq!(w.base, git(r.path(), &["rev-parse", "feature/x"]).unwrap());
+        assert!(dir.join("b.txt").is_file());
+        assert!(w.note().contains("made from feature/x"));
+        // Its commits count against feature/x, not main.
+        assert!(w.unsaved().unwrap().is_empty());
+        // The checkout stays on feature/x.
+        assert_eq!(git(r.path(), &["symbolic-ref", "--short", "HEAD"]).unwrap(), "feature/x");
+    }
+
+    #[test]
     fn a_scoped_worktree_checks_out_only_the_project_folder() {
         let r = repo();
         std::fs::create_dir_all(r.path().join("lib")).unwrap();

@@ -1,17 +1,17 @@
 // The side panel on the right of a session shows views as tabs in its bar. The person opens a view from the + menu in
 // the bar or from the strip of icons down the panel's right edge. Every session has the app's own three, Files,
-// Artifacts and Terminal; a session in a project with a workbench also has that workbench's views (Dev: Git, Tests). A
-// session has one workbench at most: its project picks it, and a chat with no project has none. Most views open once;
-// terminals, open files, file diffs and artifacts open as many tabs as the person wants. The backend fills a
-// workbench's panel (`workbench_panel`, see the leeway-workbench crate) and the window draws it with one of the views
-// it has: `list`, `markdown` and `structure`. Six views are the app's own and run nothing in the workbench: `files`
-// (store/files.ts) browses the session's files, `artifacts` (store/artifacts.ts) lists what the agent kept, `terminal`
-// (store/terminal.ts) opens terminals, `review` (store/compare.ts) is the Changes view a workbench can name, and
-// `library` (store/library.ts) and `experiments` (store/experiments.ts) are the paper library and the project's
-// experiments Research names, and `engagement`, `assessments` and `reports` (store/security.ts) are the project's
-// targets, scope and rules, the assessments and findings made on them, and the reports that pull them in, and `vulns`
-// the vulnerability database every security project shares, that Security names. Workbench code never runs in the
-// window.
+// Artifacts and Terminal; a project's chat whose folder is in a git repository has Changes; a session in a project with
+// a workbench also has that workbench's views (Dev: Changes, Tests). A session has one workbench at most: its project
+// picks it, and a chat with no project has none. Most views open once; terminals, open files, file diffs and artifacts
+// open as many tabs as the person wants. The backend fills a workbench's panel (`workbench_panel`, see the
+// leeway-workbench crate) and the window draws it with one of the views it has: `list`, `markdown` and `structure`. Six
+// views are the app's own and run nothing in the workbench: `files` (store/files.ts) browses the session's files,
+// `artifacts` (store/artifacts.ts) lists what the agent kept, `terminal` (store/terminal.ts) opens terminals, `review`
+// (store/compare.ts) is the Changes view a workbench can name, and `library` (store/library.ts) and `experiments`
+// (store/experiments.ts) are the paper library and the project's experiments Research names, and `engagement`,
+// `assessments` and `reports` (store/security.ts) are the project's targets, scope and rules, the assessments and
+// findings made on them, and the reports that pull them in, and `vulns` the vulnerability database every security
+// project shares, that Security names. Workbench code never runs in the window.
 
 import { create } from "zustand";
 import { forget, load, save, type Kept } from "@/lib/persisted";
@@ -73,6 +73,7 @@ interface Wb {
   loading: Record<string, boolean>;
   picked: Record<string, string>; // "workbench/panel" -> the structure shown
   botTasks: BotView; // which of a bot's tasks its Tasks tab shows
+  repo: boolean; // a project's chat without a workbench Changes view, whose folder is in a git repository
 }
 
 const saved = (): Tabs => load(TABS);
@@ -86,6 +87,7 @@ export const useWb = create<Wb>(() => ({
   loading: {},
   picked: {},
   botTasks: "all",
+  repo: false,
 }));
 
 const get = useWb.getState;
@@ -138,8 +140,18 @@ const appKinds: ViewKind[] = APP_BENCH.panels.map((p) => ({
   view: p.view,
 }));
 
-// What a session's panel offers: the app's Files, Artifacts, Terminal and (in a project's chat) Scheduled tasks, then
-// its workbench's views. A bot's chat has the bot's tasks, grouped by where they stand, and its routines, memory and
+// The Changes view for a project's chat whose folder, or a folder above it, is a git repository, when its workbench
+// (Dev has its own) doesn't bring one.
+const GIT_KIND: ViewKind = {
+  id: "p:/git",
+  workbench: APP_BENCH,
+  panel: { id: "git", title: "Changes", view: "review" },
+  title: "Changes",
+  view: "review",
+};
+
+// What a session's panel offers: the app's Files, Artifacts, Terminal and (in a project's chat) Scheduled tasks and,
+// in a git repository, Changes, then its workbench's views. A bot's chat has the bot's tasks, grouped by where they stand, and its routines, memory and
 // artifacts, then Files and Terminal.
 const BOT_ORDER = ["bot-tasks", "bot-routines", "bot-memory", "bot-artifacts", "files", "terminal"];
 // The bot's views its chat's header opens, one button each; the + menu and the icon strip leave them out.
@@ -153,7 +165,7 @@ export function viewKinds(session: WorkbenchInfo[]): ViewKind[] {
   const inProject = !!app.projectId;
   const bot = isBotChat(app.sessionId, app.projectId);
   const shown = appKinds.filter((k) => (bot || !isBotView(k.view)) && (inProject || k.view !== "schedules"));
-  if (!bot) return [...shown, ...benchKinds(session)];
+  if (!bot) return [...shown, ...(get().repo ? [GIT_KIND] : []), ...benchKinds(session)];
   const ordered = shown
     .filter((k) => BOT_ORDER.includes(k.view))
     .sort((a, b) => BOT_ORDER.indexOf(a.view) - BOT_ORDER.indexOf(b.view));
@@ -466,7 +478,7 @@ export function pickStructure(key: string, name: string) {
 async function opened(o: Opened) {
   gen++;
   const mine = gen;
-  set({ opened: o, session: [], data: {}, errors: {}, loading: {}, picked: {} });
+  set({ opened: o, session: [], data: {}, errors: {}, loading: {}, picked: {}, repo: false });
   let list: WorkbenchInfo[] = [];
   if ((o.workbenches || []).length) {
     try {
@@ -476,7 +488,9 @@ async function opened(o: Opened) {
     }
     if (mine !== gen) return;
   }
-  set({ session: list });
+  const repo = !!o.project && !benchKinds(list).some((k) => k.view === "review") && (await inRepo());
+  if (mine !== gen) return;
+  set({ session: list, repo });
   const wanted = load(SHOW);
   const w = wanted ? wbInfo(wanted) : null;
   if (w) {
@@ -489,6 +503,16 @@ async function opened(o: Opened) {
   // A tab of a workbench this session doesn't have stays saved for the next session that has it.
   void refreshPanels();
   schedulePoll();
+}
+
+// Whether one of the open session's folders is in a git repository (the backend walks up from each to its top).
+async function inRepo(): Promise<boolean> {
+  try {
+    const rows = await invoke<{ root: string | null }[]>("review", { action: "folders" });
+    return (rows || []).some((r) => !!r.root);
+  } catch {
+    return false;
+  }
 }
 
 const panelShown = () => useApp.getState().right === "workbench";

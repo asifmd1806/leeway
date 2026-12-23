@@ -47,8 +47,9 @@ on disk, and projects that used it open without a workbench (files, previews and
 The panel on the right of a session shows views as tabs in its bar. Nothing is open at first: open a view with **+**
 in the bar, or with the strip of icons down the panel's right edge, one per view. Both list the app's two views first,
 **Files** (see [Files](#files)) and **Terminal** (see [Terminals](#terminals)), which every session has, then after
-a line the views of the session's workbench, if it has one. A chat with no project, or a session in a project that
-picks no workbench, has Files and Terminal only. A view such as Files, Changes or Library opens once; pressing
+a line the views of the session's workbench, if it has one. A project's chat whose folder is in a git repository
+(the folder itself or one above it) also has **Changes**, Dev's or the app's own when its workbench brings none. A
+chat with no project has Files and Terminal only. A view such as Files, Changes or Library opens once; pressing
 it again shows its tab. Some views open more tabs of their own: a file **Files** opens in a new tab gets a
 tab with an editor, and each terminal is a tab (**+ > New
 terminal** opens another; the terminal icon shows the last one). Close a tab with its ×, or a middle click. The open

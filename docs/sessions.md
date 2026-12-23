@@ -145,7 +145,10 @@ repository, the session works in the project's folder.
   step on. WORKTREES is **Settings > Session > Worktrees folder** (`~/.leeway/worktrees` when empty). A session on an
   SSH host uses that host's own Worktrees folder (Settings > SSH hosts). A project folder below the repository's top
   works in the same folder below the worktree's, and source folders in the repository move into the worktree too.
-- The session's bar shows its branch. Its Files and Git views show the worktree first and the project's own folder
+- A worktree is a full checkout of the repository. In a large monorepo the agent can pass `scoped: true` to check out
+  only the project's folder (with the files at the repository's top), a sparse checkout; its forks are scoped the
+  same way.
+- The session's bar shows its branch. Its Files and Changes views show the worktree first and the project's own folder
   beside it.
 - Threads work in their session's folder: its worktree, once it has one. A fork of a session in a worktree gets a
   worktree of its own, made from that session's branch (its commits; files left uncommitted stay in the first one).

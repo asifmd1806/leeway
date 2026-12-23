@@ -1,9 +1,9 @@
-// The Changes view in the side panel, for a workbench that names it (Dev does) (view "review"). Under the panel's tabs, a
-// bar: a button that shows or hides the file list, the comparison (the uncommitted changes, all the changes against the
-// base branch, or two sides picked by hand) and three menus: the file list (show it, where it sits, go to a file, find
-// in the changes), the diff (fold or open every file, side by side, word wrap, hide whitespace) and more (refresh,
-// group files by folder, highlight changed words, the repository). In a narrow panel the first two menus fold into
-// the third and the pickers take less room.
+// The Changes view in the side panel (view "review"): Dev's, or the app's own in a project's chat inside a repository.
+// Under the panel's tabs, a bar: a button that shows or hides the file list, the comparison (the uncommitted changes,
+// all the changes against the base branch, or two sides picked by hand) and three menus: the file list (show it, where
+// it sits, go to a file, find in the changes), the diff (fold or open every file, side by side, word wrap, hide
+// whitespace) and more (refresh, group files by folder, highlight changed words, the repository). In a narrow panel the
+// first two menus fold into the third and the pickers take less room.
 //
 // Below the bar, the changed files and the diff. A click on a file shows its diff alone; a double click shows every
 // file's diff one after another, scrolled to that file. Each file is coloured by its kind of change and shows the

@@ -91,7 +91,9 @@ fn fork_in(session: &Session, root: &Path) -> anyhow::Result<()> {
     };
     let mut meta = session.load_meta()?;
     let branch = format!("{}-fork-{}", first.branch, meta.session_id);
-    let Some((w, _)) = worktree::make_on(&first.repo, root, &meta.session_id, &branch, Some(&first.branch))
+    let dir = first.scope.as_ref().map(|s| first.repo.join(s)).unwrap_or_else(|| first.repo.clone());
+    let scoped = first.scope.is_some();
+    let Some((w, _)) = worktree::make_scoped(&dir, root, &meta.session_id, &branch, Some(&first.branch), scoped)
         .context("could not make the fork's worktree")?
     else {
         return Ok(());

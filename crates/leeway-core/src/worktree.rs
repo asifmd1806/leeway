@@ -37,6 +37,10 @@ pub struct Worktree {
     /// The session that made it (its threads work in it too, but don't own it).
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub owner: String,
+    /// A scoped worktree's one folder below the repository's top: only it (and the files at the top) is checked out.
+    /// None: the whole repository.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub scope: Option<PathBuf>,
 }
 
 impl Worktree {
@@ -57,8 +61,12 @@ impl Worktree {
             Some(b) => format!("{b} at {short}"),
             None => short.to_string(),
         };
+        let scope = match &self.scope {
+            Some(s) => format!(" Only {} (and the files at the top) is checked out.", s.display()),
+            None => String::new(),
+        };
         format!(
-            "git worktree: this session works in its own checkout, {}, on the branch {}, made from {from}. The \
+            "git worktree: this session works in its own checkout, {}, on the branch {}, made from {from}.{scope} The \
              project's own checkout is {}: don't change it or other sessions' worktrees. Commit your work on this \
              branch; the person merges it. Files git ignores (dependencies, .env) aren't in a new worktree.",
             self.checkout.display(),
@@ -95,13 +103,26 @@ pub fn make(dir: &Path, root: &Path, id: &str, from: Option<&str>) -> anyhow::Re
 /// Make session `owner` a worktree of the repository `dir` is in, on the new branch `branch`, in
 /// `root/<repository>/<branch, with - for />`, from `from` (a branch or commit; None: the commit the checkout is on).
 /// Returns it with the folder the session works in (`dir`'s place in it), or None when `dir` isn't in a git
-/// repository or the repository has no commit yet.
+/// repository or the repository has no commit yet. The whole repository is checked out; see [`make_scoped`].
 pub fn make_on(
     dir: &Path,
     root: &Path,
     owner: &str,
     branch: &str,
     from: Option<&str>,
+) -> anyhow::Result<Option<(Worktree, PathBuf)>> {
+    make_scoped(dir, root, owner, branch, from, false)
+}
+
+/// [`make_on`], checking out only `dir` (with the files at the repository's top) when `scoped` and `dir` is below the
+/// top: a sparse checkout, for a large monorepo.
+pub fn make_scoped(
+    dir: &Path,
+    root: &Path,
+    owner: &str,
+    branch: &str,
+    from: Option<&str>,
+    scoped: bool,
 ) -> anyhow::Result<Option<(Worktree, PathBuf)>> {
     let Ok(top) = git(dir, &["rev-parse", "--show-toplevel"]) else {
         return Ok(None);
@@ -131,13 +152,13 @@ pub fn make_on(
     std::fs::create_dir_all(checkout.parent().unwrap_or(root))?;
     let branch = branch.to_string();
     let place = checkout.display().to_string();
-    git(&top, &["worktree", "add", "--quiet", "-b", &branch, &place, &base])?;
     let real = dir.canonicalize().unwrap_or_else(|_| dir.to_path_buf());
-    let workdir = match real.strip_prefix(&top) {
-        Ok(rel) if !rel.as_os_str().is_empty() => checkout.join(rel),
-        _ => checkout.clone(),
-    };
-    Ok(Some((Worktree { repo, checkout, branch, base, from: branch_from, owner: owner.to_string() }, workdir)))
+    let rel = real.strip_prefix(&top).ok().filter(|r| !r.as_os_str().is_empty()).map(Path::to_path_buf);
+    let scope = rel.clone().filter(|_| scoped);
+    let w = Worktree { repo, checkout, branch, base, from: branch_from, owner: owner.to_string(), scope };
+    w.add(&top, &["-b", &w.branch, &place, &w.base])?;
+    let workdir = rel.map(|r| w.checkout.join(r)).unwrap_or_else(|| w.checkout.clone());
+    Ok(Some((w, workdir)))
 }
 
 /// What a session's `git_create_worktree` left for its agent: the worktree it made and the folder to work in there.
@@ -214,10 +235,22 @@ impl Worktree {
         }
         let place = self.checkout.display().to_string();
         if git(&self.repo, &["rev-parse", "--verify", "--quiet", &format!("refs/heads/{}", self.branch)]).is_ok() {
-            git(&self.repo, &["worktree", "add", "--quiet", &place, &self.branch])?;
+            self.add(&self.repo, &[&place, &self.branch])
         } else {
-            git(&self.repo, &["worktree", "add", "--quiet", "-b", &self.branch, &place, "HEAD"])?;
+            self.add(&self.repo, &["-b", &self.branch, &place, "HEAD"])
         }
+    }
+
+    /// `git worktree add` in `repo` with `args`, checking out only its scope when it has one.
+    fn add(&self, repo: &Path, args: &[&str]) -> anyhow::Result<()> {
+        let Some(scope) = &self.scope else {
+            git(repo, &[&["worktree", "add", "--quiet"][..], args].concat())?;
+            return Ok(());
+        };
+        git(repo, &[&["worktree", "add", "--quiet", "--no-checkout"][..], args].concat())?;
+        let scope = scope.to_string_lossy();
+        git(&self.checkout, &["sparse-checkout", "set", "--cone", &scope])?;
+        git(&self.checkout, &["checkout", "--quiet"])?;
         Ok(())
     }
 }
@@ -277,6 +310,61 @@ mod tests {
         discard(&w2).unwrap();
         assert!(!w2.checkout.exists());
         assert!(git(&w.repo, &["rev-parse", "--verify", "--quiet", "leeway/s2"]).is_err());
+    }
+
+    #[test]
+    fn a_checkout_on_a_branch_gives_a_worktree_made_from_that_branch() {
+        let r = repo();
+        git(r.path(), &["checkout", "-qb", "feature/x"]).unwrap();
+        std::fs::write(r.path().join("app/b.txt"), "b").unwrap();
+        git(r.path(), &["add", "."]).unwrap();
+        git(r.path(), &["-c", "user.email=a@b.c", "-c", "user.name=A", "commit", "-q", "-m", "b"]).unwrap();
+        let root = tempfile::tempdir().unwrap();
+        let (w, dir) = make(&r.path().join("app"), root.path(), "s1", None).unwrap().unwrap();
+        assert_eq!(w.from.as_deref(), Some("feature/x"));
+        assert_eq!(w.base, git(r.path(), &["rev-parse", "feature/x"]).unwrap());
+        assert!(dir.join("b.txt").is_file());
+        assert!(w.note().contains("made from feature/x"));
+        // Its commits count against feature/x, not main.
+        assert!(w.unsaved().unwrap().is_empty());
+        // The checkout stays on feature/x.
+        assert_eq!(git(r.path(), &["symbolic-ref", "--short", "HEAD"]).unwrap(), "feature/x");
+    }
+
+    #[test]
+    fn a_scoped_worktree_checks_out_only_the_project_folder() {
+        let r = repo();
+        std::fs::create_dir_all(r.path().join("lib")).unwrap();
+        std::fs::write(r.path().join("lib/l.txt"), "l").unwrap();
+        std::fs::write(r.path().join("README"), "r").unwrap();
+        git(r.path(), &["add", "."]).unwrap();
+        git(r.path(), &["-c", "user.email=a@b.c", "-c", "user.name=A", "commit", "-q", "-m", "lib"]).unwrap();
+        let root = tempfile::tempdir().unwrap();
+
+        // Full by default.
+        let (full, _) = make(&r.path().join("app"), root.path(), "s1", None).unwrap().unwrap();
+        assert_eq!(full.scope, None);
+        assert!(full.checkout.join("lib/l.txt").is_file());
+
+        let (w, dir) = make_scoped(&r.path().join("app"), root.path(), "s2", "leeway/s2", None, true).unwrap().unwrap();
+        assert_eq!(w.scope.as_deref(), Some(Path::new("app")));
+        assert_eq!(dir, w.checkout.join("app"));
+        assert!(dir.join("a.txt").is_file() && w.checkout.join("README").is_file());
+        assert!(!w.checkout.join("lib").exists());
+        assert!(git(&w.checkout, &["status", "--porcelain"]).unwrap().is_empty());
+        assert!(w.note().contains("Only app"));
+        // The repository's own checkout stays whole.
+        assert!(r.path().join("lib/l.txt").is_file());
+
+        // Made again the same way.
+        git(&w.repo, &["worktree", "remove", &w.checkout.display().to_string()]).unwrap();
+        w.restore().unwrap();
+        assert!(dir.join("a.txt").is_file() && !w.checkout.join("lib").exists());
+
+        // At the repository's top there is nothing to scope to: the whole repository.
+        let (top, _) = make_scoped(r.path(), root.path(), "s3", "leeway/s3", None, true).unwrap().unwrap();
+        assert_eq!(top.scope, None);
+        assert!(top.checkout.join("lib/l.txt").is_file());
     }
 
     #[test]

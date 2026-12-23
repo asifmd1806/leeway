@@ -389,7 +389,9 @@ window itself) is kept there.
 
 **Settings > Plugins** holds the plugins every session gets; a project's settings hold the ones only its sessions get
 (see [What it does](#what-it-does)). Both show one list of every plugin the added marketplaces offer, with a search
-box, All or Installed (it opens on Installed when something is installed), and a marketplace filter. Each installed
+box that matches a plugin's name, description, skills, commands and agents, All or Installed (it opens on Installed
+when something is installed, and on All after you add a marketplace), and a marketplace filter. A marketplace that
+can't be read says why under the list. Each installed
 plugin shows its version and what it holds beside its name, and its switch turns it on or off for new sessions at
 once, Leeway's own plugins too. **Add marketplace** adds one (GitHub `owner/repo`, a git address, a
 folder or a `marketplace.json` address) and lists the added ones with Update and Remove; **Add plugin** installs from a

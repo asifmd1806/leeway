@@ -129,6 +129,9 @@ pub fn run(action: &PluginCmd, cwd: &Path) -> anyhow::Result<i32> {
                     if let Some(e) = m.error {
                         println!("  unreadable: {e}");
                     }
+                    for why in m.skipped {
+                        println!("  left out: {why}");
+                    }
                 }
             }
             MarketCmd::Add { source } => {

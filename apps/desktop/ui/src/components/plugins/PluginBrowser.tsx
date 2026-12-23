@@ -1,6 +1,7 @@
 // The plugins view, in Settings > Plugins (plugins every session gets) and in a project's settings (plugins only that
-// project's sessions get). One list of every plugin the added marketplaces offer, with search, a marketplace filter and
-// All / Installed; Add marketplace and Add plugin on the right. Clicking a plugin opens what it holds (skills,
+// project's sessions get). One list of every plugin the added marketplaces offer, with search (by name, description,
+// and the skills, commands and agents it holds), a marketplace filter and All / Installed; Add marketplace and Add
+// plugin on the right. Clicking a plugin opens what it holds (skills,
 // commands, agents, MCP servers, hooks) with its actions. A plugin's hooks run from the install on; Stop hooks
 // turns them off.
 import { MoreHorizontal, Plus, Search } from "lucide-react";
@@ -36,6 +37,8 @@ type Item = {
   marketplace: string | null;
   description: string;
   version?: string | null;
+  // Its skills, commands and agents, which a search matches too.
+  contents: string[];
   listing?: Listing;
   installed?: InstalledRow;
   builtIn?: BuiltIn;
@@ -108,6 +111,7 @@ export function PluginBrowser({ projectId, builtIns = [] }: { projectId?: string
         marketplace: l.marketplace,
         description: r?.summary?.description || l.description,
         version: r?.version || l.version,
+        contents: r?.summary ? contents(r.summary) : l.contents || [],
         listing: l,
         installed: r,
       });
@@ -121,11 +125,19 @@ export function PluginBrowser({ projectId, builtIns = [] }: { projectId?: string
         marketplace: r.marketplace,
         description: r.summary?.description || "",
         version: r.version,
+        contents: contents(r.summary || {}),
         installed: r,
       });
     }
     for (const b of builtIns)
-      out.push({ key: `builtin:${b.name}`, name: b.name, marketplace: null, description: b.description, builtIn: b });
+      out.push({
+        key: `builtin:${b.name}`,
+        name: b.name,
+        marketplace: null,
+        description: b.description,
+        contents: [],
+        builtIn: b,
+      });
     return out.sort((a, b) => a.name.localeCompare(b.name));
   }, [data, builtIns]);
 
@@ -138,7 +150,7 @@ export function PluginBrowser({ projectId, builtIns = [] }: { projectId?: string
     (it) =>
       (which === "all" || isInstalled(it)) &&
       (market === ALL || (it.marketplace || "leeway") === market) &&
-      (!q || it.name.toLowerCase().includes(q) || it.description.toLowerCase().includes(q)),
+      (!q || [it.name, it.description, ...it.contents].some((x) => x.toLowerCase().includes(q))),
   );
   const markets = data?.marketplaces || [];
   const marketOptions = [
@@ -209,7 +221,9 @@ export function PluginBrowser({ projectId, builtIns = [] }: { projectId?: string
         ) : !shown.length ? (
           <p className="m-0 px-4 py-6 text-center text-[12.5px] text-text-3">
             {q || market !== ALL
-              ? "No plugin matches."
+              ? which === "installed"
+                ? "No installed plugin matches."
+                : "No plugin matches."
               : which === "installed"
                 ? "Nothing installed."
                 : "No plugins. Add a marketplace."}
@@ -222,6 +236,13 @@ export function PluginBrowser({ projectId, builtIns = [] }: { projectId?: string
           ))
         )}
       </div>
+      {markets
+        .filter((m) => m.error)
+        .map((m) => (
+          <p key={m.name} className="m-0 whitespace-pre-wrap text-[12.5px] text-text-2">
+            {m.name} can't be read: {m.error}
+          </p>
+        ))}
       {data?.error && <p className="m-0 whitespace-pre-wrap text-[12.5px] text-text-2">{data.error}</p>}
 
       {current && (
@@ -241,6 +262,7 @@ export function PluginBrowser({ projectId, builtIns = [] }: { projectId?: string
         markets={markets}
         busy={busy}
         run={run}
+        onAdded={() => setWhich("all")}
         onClose={() => setAdding(null)}
       />
       <AddPlugin open={adding === "plugin"} busy={busy} install={install} onClose={() => setAdding(null)} />
@@ -274,6 +296,9 @@ function Row({ it, onOpen, children }: { it: Item; onOpen: () => void; children:
     </div>
   );
 }
+
+// The names a plugin's summary gives its skills, commands and agents.
+const contents = (s: Summary) => [...(s.skills || []), ...(s.commands || []), ...(s.agents || [])];
 
 // The small line beside a plugin's name: where it's from and, once installed, its version and what it holds.
 function meta(it: Item): string[] {
@@ -563,12 +588,14 @@ function AddMarketplace({
   markets,
   busy,
   run,
+  onAdded,
   onClose,
 }: {
   open: boolean;
   markets: MarketRow[];
   busy: boolean;
   run: Run;
+  onAdded: () => void;
   onClose: () => void;
 }) {
   const [source, setSource] = useState("");
@@ -579,7 +606,10 @@ function AddMarketplace({
       () => pmCall<MarketRow>("add_marketplace", { source: src }),
       (x) => `Added ${x.name} (${plural(x.plugins, "plugin", "plugins")}).`,
     );
-    if (m) setSource("");
+    if (m) {
+      setSource("");
+      onAdded();
+    }
   };
   return (
     <Dialog open={open} onClose={onClose} title="Marketplaces">
@@ -610,6 +640,11 @@ function AddMarketplace({
                   </span>
                   <code className={cn("truncate font-code text-[11.5px] text-text-3")}>{m.source}</code>
                   {m.error && <span className="text-[12px] text-text">{m.error}</span>}
+                  {m.skipped?.map((why) => (
+                    <span key={why} className="text-[12px] text-text-2">
+                      Left out: {why}
+                    </span>
+                  ))}
                 </span>
                 <Menu>
                   <MenuTrigger asChild>

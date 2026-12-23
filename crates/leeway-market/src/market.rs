@@ -283,6 +283,8 @@ pub struct Marketplace {
     pub root: PathBuf,
     pub file: PathBuf,
     pub plugins: Vec<Entry>,
+    /// Entries left out of `plugins`, each with why: one with no name, or a name listed again.
+    pub skipped: Vec<String>,
 }
 
 /// The marketplace file at the root of a folder.
@@ -318,13 +320,22 @@ impl Marketplace {
         let owner = v.pointer("/owner/name").and_then(Value::as_str).map(str::to_string);
         let plugin_root = v.pointer("/metadata/pluginRoot").or_else(|| v.get("pluginRoot")).and_then(Value::as_str);
         let mut plugins = vec![];
+        let mut skipped = vec![];
         let mut seen = std::collections::BTreeSet::new();
-        for p in v.get("plugins").and_then(Value::as_array).into_iter().flatten() {
-            let Some(pname) = p.get("name").and_then(Value::as_str).map(str::trim) else { continue };
-            if !valid_name(pname) || !seen.insert(pname.to_string()) {
+        for (i, p) in v.get("plugins").and_then(Value::as_array).into_iter().flatten().enumerate() {
+            let Some(pname) = p.get("name").and_then(Value::as_str).map(str::trim).filter(|n| !n.is_empty()) else {
+                skipped.push(format!("plugin {} has no name", i + 1));
+                continue;
+            };
+            if !seen.insert(pname.to_string()) {
+                skipped.push(format!("{pname} is listed more than once; the first is kept"));
                 continue;
             }
-            let mut source = PluginSource::parse(p.get("source").unwrap_or(&Value::Null), plugin_root);
+            let mut source = if valid_name(pname) {
+                PluginSource::parse(p.get("source").unwrap_or(&Value::Null), plugin_root)
+            } else {
+                Err(format!("the name {pname:?} must be letters, digits, ., _ or -"))
+            };
             if let Ok(PluginSource::Local { path }) = &source {
                 if inside(root, path).is_none() {
                     source = Err(format!("{path} is outside the marketplace"));
@@ -340,7 +351,15 @@ impl Marketplace {
                 raw: p.clone(),
             });
         }
-        Ok(Marketplace { name, description, owner, root: root.to_path_buf(), file: file.to_path_buf(), plugins })
+        Ok(Marketplace {
+            name,
+            description,
+            owner,
+            root: root.to_path_buf(),
+            file: file.to_path_buf(),
+            plugins,
+            skipped,
+        })
     }
 
     pub fn entry(&self, name: &str) -> Option<&Entry> {
@@ -411,7 +430,10 @@ mod tests {
             t.path().join("marketplace.json"),
             json!({"name": "team", "metadata": {"description": "Team tools"}, "plugins": [
                 {"name": "a", "source": "./plugins/a"},
-                {"name": "c", "source": "../escape"}
+                {"name": "c", "source": "../escape"},
+                {"name": "My Plugin", "source": "./plugins/m"},
+                {"name": "a", "source": "./plugins/a2"},
+                {"source": "./plugins/x"}
             ]})
             .to_string(),
         )
@@ -420,6 +442,8 @@ mod tests {
         assert_eq!((m.name.as_str(), m.description.as_str()), ("team", "Team tools"));
         assert!(m.entry("a").unwrap().source.is_ok());
         assert!(m.entry("c").unwrap().source.is_err());
+        assert!(m.entry("My Plugin").unwrap().source.as_ref().unwrap_err().contains("must be letters"));
+        assert_eq!(m.skipped, ["a is listed more than once; the first is kept", "plugin 5 has no name"]);
         let from_file = Marketplace::from_file(&t.path().join("marketplace.json")).unwrap();
         assert_eq!(from_file.root, t.path());
         std::fs::create_dir_all(t.path().join("other")).unwrap();

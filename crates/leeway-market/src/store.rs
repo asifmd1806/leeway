@@ -96,6 +96,8 @@ pub struct MarketRow {
     pub revision: Option<String>,
     /// Set when the marketplace can no longer be read.
     pub error: Option<String>,
+    /// Entries of its file that are left out, each with why.
+    pub skipped: Vec<String>,
 }
 
 /// One plugin in a marketplace, as browsing shows it.
@@ -114,6 +116,9 @@ pub struct Listing {
     pub enabled: Option<bool>,
     /// Installed for projects only.
     pub project_only: Option<bool>,
+    /// Its skills, commands and agents, when its files are here to read (inside the marketplace, installed, or
+    /// already previewed), so a search finds a plugin by them.
+    pub contents: Vec<String>,
 }
 
 /// An installed plugin as listings show it.
@@ -293,12 +298,14 @@ impl Store {
             updated_at: k.updated_at,
             revision: k.revision.clone(),
             error: None,
+            skipped: vec![],
         };
         match self.read_market(k) {
             Ok(m) => {
                 row.description = m.description;
                 row.owner = m.owner;
                 row.plugins = m.plugins.len();
+                row.skipped = m.skipped;
             }
             Err(e) => row.error = Some(format!("{e:#}")),
         }
@@ -437,9 +444,26 @@ impl Store {
                     installed_version: rec.map(|r| r.version.clone().unwrap_or_else(|| "unknown".into())),
                     enabled: rec.map(|r| r.enabled),
                     project_only: rec.map(|r| r.project_only),
+                    contents: self.contents(&m, e, rec),
                 }
             })
             .collect())
+    }
+
+    /// The names of a marketplace plugin's skills, commands and agents, read from files already here: the installed
+    /// copy, the folder inside the marketplace, or a preview fetched before. Nothing is fetched.
+    fn contents(&self, m: &Marketplace, e: &crate::market::Entry, rec: Option<&Record>) -> Vec<String> {
+        let dir = match (rec, &e.source) {
+            (Some(r), _) => Some(r.dir.clone()),
+            (None, Ok(PluginSource::Local { path })) => inside(&m.root, path),
+            (None, Ok(_)) => Some(self.previews().join(&m.name).join(&e.name)),
+            (None, Err(_)) => None,
+        };
+        let Some(b) = dir.filter(|d| d.is_dir()).and_then(|d| Bundle::read(&d, Some(&e.raw)).ok()) else {
+            return vec![];
+        };
+        let s = b.summary();
+        s.skills.into_iter().chain(s.commands).chain(s.agents).collect()
     }
 
     /// What a plugin in a marketplace holds (skills, commands, agents, MCP servers, hooks), read without installing

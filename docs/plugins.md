@@ -61,7 +61,9 @@ Each entry's `source` says where the plugin's files are. Leeway fetches:
   package's scripts;
 - `{"source": "archive", "url", "sha256"}`, a zip or tarball over https, checked against `sha256` when given.
 
-Any other source is listed with the reason and can't be installed.
+Any other source is listed with the reason and can't be installed, and so is a plugin whose `name` isn't letters,
+digits, `.`, `_` or `-`. An entry with no `name`, or a name listed again, is left out; `leeway plugin marketplace
+list` and the app's Marketplaces list say which.
 
 A plugin folder without a `plugin.json` can still be listed: its entry stands in for `plugin.json` (`name`,
 `description`, `version`, `skills`, `hooks`, `mcp_servers` and the rest), and is written into the folder as

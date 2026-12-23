@@ -8,6 +8,8 @@ export type MarketRow = {
   plugins: number;
   installed: number;
   error?: string | null;
+  // Entries of its file that are left out, each with why.
+  skipped?: string[];
 };
 
 // One plugin a marketplace offers.
@@ -22,6 +24,8 @@ export type Listing = {
   installed_version?: string | null;
   enabled?: boolean | null;
   project_only?: boolean | null;
+  // Its skills, commands and agents, when its files are here to read.
+  contents?: string[];
 };
 
 // What a plugin holds.

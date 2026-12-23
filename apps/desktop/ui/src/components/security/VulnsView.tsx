@@ -9,6 +9,7 @@ import { Dialog } from "@/components/ui/dialog";
 import { Empty } from "@/components/ui/misc";
 import { Select } from "@/components/ui/select";
 import { cn } from "@/lib/cn";
+import { openLink } from "@/lib/links";
 import {
   loadVulnStatus,
   searchVulns,
@@ -400,10 +401,6 @@ const Public = () => (
 const Label = ({ children }: { children: ReactNode }) => (
   <div className="mb-1 mt-3 text-[11px] font-medium tracking-wide text-text-3 first:mt-0">{children}</div>
 );
-
-function openLink(url: string) {
-  window.open(url, "_blank", "noopener,noreferrer");
-}
 
 function Ref({ url, children }: { url: string; children: ReactNode }) {
   return (

@@ -113,6 +113,9 @@ fn a_marketplace_from_end_to_end() {
     let py = list.iter().find(|l| l.name == "python-only").unwrap();
     assert!(!py.installable && py.why_not.is_some());
     assert!(list.iter().filter(|l| l.name != "python-only").all(|l| l.installable));
+    // A plugin inside the marketplace lists its skills, commands and agents before it is installed, for search.
+    let review = list.iter().find(|l| l.name == "review").unwrap();
+    assert_eq!(review.contents, ["checklist", "review:review-pr", "review:security-reviewer"]);
 
     // Install by name alone (one marketplace offers it); its hooks run.
     let r = store.install("review", tmp.path()).unwrap();

@@ -21,7 +21,7 @@ impl Backend {
     }
 
     /// Settings > Plugins and a project's plugins: marketplaces and the plugins installed from them (or from a
-    /// folder). `action` is one of `list` (which adds the default marketplace the first time), `add_marketplace
+    /// folder). `action` is one of `list` (every marketplace, with every plugin each offers), `add_marketplace
     /// {source}`, `remove_marketplace {name}`, `update_marketplace {name}`, `browse {name}`, `preview {name,
     /// marketplace}`, `install {spec, project?}`, `remove_from_project {id, project}`, `uninstall {id}`, `update
     /// {id}`, `set_enabled {id, enabled}` and `allow_hooks {id, allowed}`. With `project`, an install is for that
@@ -45,12 +45,13 @@ impl Backend {
             args.get("project").and_then(Value::as_str).map(str::trim).filter(|p| !p.is_empty()).map(str::to_string);
         match action {
             "list" => {
-                let marketplaces = store.marketplaces().map_err(e)?;
-                // Every plugin of every marketplace, for one list to search.
+                let mut marketplaces = store.marketplaces().map_err(e)?;
+                // Every plugin of every marketplace, for one list to search. One that can't be read says why.
                 let mut available = vec![];
-                for m in marketplaces.iter().filter(|m| m.error.is_none()) {
-                    if let Ok(rows) = store.browse(&m.name) {
-                        available.extend(rows);
+                for m in marketplaces.iter_mut().filter(|m| m.error.is_none()) {
+                    match store.browse(&m.name) {
+                        Ok(rows) => available.extend(rows),
+                        Err(err) => m.error = Some(format!("{err:#}")),
                     }
                 }
                 to(Ok(json!({

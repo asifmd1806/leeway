@@ -36,17 +36,24 @@ fn the_prompt_says_who_the_bot_is() {
     // It sends the others work with message_bot, but not a bot on another computer.
     assert!(chat.contains("message_bot"));
     assert!(chat.contains("- Far (on another computer): Runs on the build box."));
+    // It checks the other bots before doing the work itself or starting a task, and reads them before its rules.
+    assert!(chat.contains("Check the other bots first"));
+    assert!(chat.find("- Ledger:").unwrap() < chat.find("Check the other bots first").unwrap());
+    // A task is for longer work, not a quick question.
+    assert!(chat.contains("about five tool calls") && chat.contains("never start one for a quick question"));
     assert!(!chat.contains("primary bot"));
-    assert!(
-        bot::prompt_block(&Persona { primary: true, ..scout() }, false).contains("You are the person's primary bot")
-    );
+    let primary = bot::prompt_block(&Persona { primary: true, ..scout() }, false);
+    assert!(primary.contains("You are the person's primary bot") && primary.contains("sending it to the right bot"));
     let alone = bot::prompt_block(&Persona { others: vec![], elsewhere: vec![], ..scout() }, false);
     assert!(!alone.contains("other bots") && !alone.contains("message_bot"));
+    let primary_alone =
+        bot::prompt_block(&Persona { primary: true, others: vec![], elsewhere: vec![], ..scout() }, false);
+    assert!(primary_alone.contains("You are the person's primary bot") && !primary_alone.contains("right bot"));
     let thread = bot::prompt_block(&scout(), true);
     assert!(thread.contains("one piece of work for Scout"));
     assert!(!thread.contains("start_thread") && !thread.contains("Ledger"));
     // Kept short: every word goes into every call.
-    assert!(chat.split_whitespace().count() < 330, "{} words", chat.split_whitespace().count());
+    assert!(chat.split_whitespace().count() < 400, "{} words", chat.split_whitespace().count());
 }
 
 #[test]

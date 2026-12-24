@@ -1,0 +1,1 @@
+Look at an edit: the frame at a time comes with the next message as a picture, 480 pixels on its short side unless size asks for more (up to the canvas's own size). Use it to check what a change looks like, such as where a title sits or whether an effect shows; one look is one moment, so look at a few times for motion.

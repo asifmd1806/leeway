@@ -56,10 +56,7 @@ impl Tool for Search {
     fn spec(&self) -> ToolSpec {
         ToolSpec {
             name: "library_search".into(),
-            description: "Search the person's paper library (one for all their projects) by words in the title, authors, venue, \
-                          year, arXiv id, DOI or BibTeX key. Leave the query empty to list it. Papers pinned in this project come \
-                          first. Each line: id · [BibTeX key] · title · authors · year · venue, then pinned, notes and PDF when so."
-                .into(),
+            description: leeway_prompts::render("workbenches/research/tools/library_search.md", ()),
             parameters: json!({
                 "type": "object",
                 "properties": {
@@ -103,11 +100,7 @@ impl Tool for Add {
     fn spec(&self) -> ToolSpec {
         ToolSpec {
             name: "library_add".into(),
-            description: "Add a paper to the person's library. Give `ref` (an arXiv id or link, an alphaXiv link, or a DOI) and the \
-                          title, authors, year and venue are looked up (arXiv's PDF is kept too); or give the details yourself, \
-                          with `pdf` for a PDF in the working folder. A paper already there (same arXiv id or DOI) is not added \
-                          twice. `pin` pins it in this project."
-                .into(),
+            description: leeway_prompts::render("workbenches/research/tools/library_add.md", ()),
             parameters: json!({
                 "type": "object",
                 "properties": {
@@ -186,10 +179,7 @@ impl Tool for Read {
     fn spec(&self) -> ToolSpec {
         ToolSpec {
             name: "library_read".into(),
-            description:
-                "A paper in the library: its details, BibTeX key, where its PDF is, and the person's own notes and \
-                          highlights on it (with pages). Read the PDF's text from that path with your usual tools."
-                    .into(),
+            description: leeway_prompts::render("workbenches/research/tools/library_read.md", ()),
             parameters: json!({"type": "object", "properties": {"id": {"type": "string"}}, "required": ["id"]}),
         }
     }
@@ -246,7 +236,7 @@ impl Tool for Pin {
     fn spec(&self) -> ToolSpec {
         ToolSpec {
             name: "library_pin".into(),
-            description: "Pin a library paper in this project (it is listed first here), or unpin it.".into(),
+            description: leeway_prompts::render("workbenches/research/tools/library_pin.md", ()),
             parameters: json!({
                 "type": "object",
                 "properties": {"id": {"type": "string"}, "pinned": {"type": "boolean", "description": "false unpins. Default true."}},
@@ -269,10 +259,7 @@ impl Tool for Cite {
     fn spec(&self) -> ToolSpec {
         ToolSpec {
             name: "library_cite".into(),
-            description:
-                "BibTeX entries for library papers, by id, to put in a paper's .bib file. Cite them with their keys \
-                          (\\cite{key})."
-                    .into(),
+            description: leeway_prompts::render("workbenches/research/tools/library_cite.md", ()),
             parameters: json!({
                 "type": "object",
                 "properties": {"ids": {"type": "array", "items": {"type": "string"}}},

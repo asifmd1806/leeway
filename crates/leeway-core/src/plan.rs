@@ -196,13 +196,9 @@ impl Tool for PlanTool {
     fn spec(&self) -> ToolSpec {
         ToolSpec {
             name: TOOL.into(),
-            description: format!(
-                "Keep a short plan of the work, shown to the person above the conversation (and, in a thread, to the \
-                 session that started it). Use it for work of three or more steps; skip it for quick questions. Send \
-                 the whole list each time, in order: each step a few words, status pending, in_progress or done, at \
-                 most one in_progress. Update it as you go: mark a step done as soon as it is, and the next one \
-                 in_progress. Add, drop or reword steps when the work changes. An empty list removes the plan. At \
-                 most {MAX_STEPS} steps."
+            description: leeway_prompts::render(
+                "tools/update_plan.md",
+                leeway_prompts::context! { max_steps => MAX_STEPS },
             ),
             parameters: json!({
                 "type": "object",

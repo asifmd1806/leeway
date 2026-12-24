@@ -98,12 +98,7 @@ impl Tool for Suggest {
     fn spec(&self) -> ToolSpec {
         ToolSpec {
             name: SUGGEST.into(),
-            description: "Suggest a routine: work you do on a schedule without being asked, each run a thread of this \
-                chat that reports here. The person sees it as a card with Add and Dismiss, and it runs only once they \
-                press Add, so don't ask again in words. Suggest one when the person wants something done regularly. \
-                Give it an end when the work is for a while only (until a launch, through a trip, for two weeks). \
-                Times are on this computer's clock."
-                .into(),
+            description: leeway_prompts::render("tools/suggest_routine.md", ()),
             parameters: json!({
                 "type": "object",
                 "properties": {
@@ -205,10 +200,7 @@ impl Tool for Remove {
     fn spec(&self) -> ToolSpec {
         ToolSpec {
             name: REMOVE.into(),
-            description: "Remove one of your routines, by its name, when the person wants it gone. It stops running \
-                for good; its past runs stay in this chat. The app asks the person to confirm before it's removed. To \
-                stop it for a while instead, say they can pause it under your Scheduled."
-                .into(),
+            description: leeway_prompts::render("tools/remove_routine.md", ()),
             parameters: json!({
                 "type": "object",
                 "properties": {

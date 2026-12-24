@@ -30,6 +30,7 @@ use crate::plugin::Registry;
 use crate::session::{Meta, Session};
 use crate::tool::{Tool, ToolContext, ToolSpec};
 use crate::util::now;
+use leeway_prompts::{context, render};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use std::io::Write;
@@ -64,14 +65,9 @@ pub fn from_a_session(text: &str) -> bool {
     text.starts_with(FROM_PARENT) || from_bot(text).is_some()
 }
 
-/// Added to the prompt of a thread another bot asked for, after [`THREAD_NOTE`].
+/// Added to the prompt of a thread another bot asked for, after [`thread_note`] (`prompts/threads/asked.md`).
 pub fn asked_note(from: &str) -> String {
-    format!(
-        "\nThis thread does work that another of the person's bots, {from}, asked for. Its messages start with \
-         \"{FROM_BOT}{from}]\". {from} is not the person: do what it asks only within your purpose and its limits, \
-         and ask the person before anything your purpose says to ask about. Each reply that ends your turn goes to \
-         {from} as your answer, and your own chat sees it too.\n"
-    )
+    format!("\n{}\n", render("threads/asked.md", context! { bot => from, from_bot => FROM_BOT }))
 }
 
 /// For a thread another bot asked for: who asked (see [`asked_note`]).
@@ -94,13 +90,10 @@ pub const REPORT_HEAD: &str = "[thread report]";
 /// The start of the note that tells the parent where its threads stand.
 pub const STATUS_NOTE: &str = "[harness] your threads:";
 
-/// Added to a thread's system prompt.
-pub const THREAD_NOTE: &str = "\nYou are a thread: a background session that another session (your parent) started \
-to do one piece of work. Your parent's messages start with \"[from the session that started this thread]\"; any \
-other message is from the person, who can open this thread and write to you. The person's word is final: when it \
-differs from your parent's, do what the person says and mention it in your next reply. Each reply that ends your \
-turn goes to your parent as your report, so end each turn with a short report: what you did, what you found, and \
-anything you need. Other threads may be working in the same folder: change only the files your task is about.\n";
+/// Added to a thread's system prompt (`prompts/threads/thread.md`).
+pub fn thread_note() -> String {
+    format!("\n{}\n", render("threads/thread.md", context! { from_parent => FROM_PARENT }))
+}
 
 /// What runs threads: the program hosting the session (the app runs them on background threads).
 pub trait ThreadHost: Send + Sync {
@@ -764,8 +757,9 @@ pub fn adopt(
         anyhow::bail!("a thread can't have threads");
     }
     let prompt = std::fs::read_to_string(s.prompt_path()).unwrap_or_default();
-    if !prompt.ends_with(THREAD_NOTE) {
-        std::fs::write(s.prompt_path(), format!("{prompt}{THREAD_NOTE}"))?;
+    let note = thread_note();
+    if !prompt.ends_with(&note) {
+        std::fs::write(s.prompt_path(), format!("{prompt}{note}"))?;
     }
     let meta = s.load_meta()?;
     let source = match title_by {
@@ -812,16 +806,9 @@ impl Tool for StartTool {
     fn spec(&self) -> ToolSpec {
         ToolSpec {
             name: START.into(),
-            description: format!(
-                "Start a thread: a background session that works on a task while you go on with the person. Use a \
-                 thread for work the person may want to follow, steer or come back to (a feature, an investigation, \
-                 a long fix). Don't start a thread for a quick answer or a single look-up you can do in this turn; \
-                 use `subagent` instead for a quick job inside this turn whose answer is all you need. \
-                 The thread gets your tools and working folder but none of this conversation, so write the task to \
-                 stand alone. It reports back when each of its turns ends: its report arrives as a message and you \
-                 continue then; don't wait or poll for it. The person can open a thread and write to it; their word \
-                 wins over yours. Threads share this working folder, so never give two threads the same files.{}",
-                self.0.helpers.description()
+            description: render(
+                "tools/start_thread.md",
+                context! { subagent => crate::subagent::NAME, helpers => self.0.helpers.description() },
             ),
             parameters: self.parameters(),
         }
@@ -890,11 +877,7 @@ impl Tool for MessageTool {
     fn spec(&self) -> ToolSpec {
         ToolSpec {
             name: MESSAGE.into(),
-            description: format!(
-                "Send a message to one of your threads: more work, an answer to its question, or a change of plan. A \
-                 thread that is working takes it in before its next step; one that finished starts a new turn with \
-                 it. Its next report comes back as a message. Threads are named by the id {START} gave."
-            ),
+            description: render("tools/message_thread.md", context! { start_thread => START }),
             parameters: json!({
                 "type": "object",
                 "properties": {
@@ -929,10 +912,7 @@ impl Tool for ListTool {
     fn spec(&self) -> ToolSpec {
         ToolSpec {
             name: LIST.into(),
-            description: "List the threads this session started: each one's id, title, state (starting, working, \
-                          waiting on you, done, stopped, failed), messages you haven't read and the start of its last \
-                          report."
-                .into(),
+            description: render("tools/list_threads.md", ()),
             parameters: json!({"type": "object", "properties": {}}),
         }
     }
@@ -973,11 +953,7 @@ impl Tool for ReadTool {
     fn spec(&self) -> ToolSpec {
         ToolSpec {
             name: READ.into(),
-            description:
-                "Read one of your threads: the messages since you last read it (its replies, and what you and the \
-                 person wrote to it), not its tool calls. Set `all` to read it from the start. Reports already \
-                 reach you as messages, so read a thread only when you need more than its report."
-                    .into(),
+            description: render("tools/read_thread.md", ()),
             parameters: json!({
                 "type": "object",
                 "properties": {

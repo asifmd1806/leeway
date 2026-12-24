@@ -1,0 +1,1 @@
+[harness] A message in this conversation is too long for the session's context limit of {{ cap }} tokens, so only its start and end are sent; the marker in it says where the whole message is saved, and you can read parts of that file.

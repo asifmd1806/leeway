@@ -61,17 +61,15 @@ impl Worktree {
             Some(b) => format!("{b} at {short}"),
             None => short.to_string(),
         };
-        let scope = match &self.scope {
-            Some(s) => format!(" Only {} (and the files at the top) is checked out.", s.display()),
-            None => String::new(),
-        };
-        format!(
-            "git worktree: this session works in its own checkout, {}, on the branch {}, made from {from}.{scope} The \
-             project's own checkout is {}: don't change it or other sessions' worktrees. Commit your work on this \
-             branch; the person merges it. Files git ignores (dependencies, .env) aren't in a new worktree.",
-            self.checkout.display(),
-            self.branch,
-            self.repo.display()
+        leeway_prompts::render(
+            "session/worktree.md",
+            leeway_prompts::context! {
+                checkout => self.checkout.display().to_string(),
+                branch => &self.branch,
+                from,
+                scope => self.scope.as_ref().map(|s| s.display().to_string()),
+                repo => self.repo.display().to_string(),
+            },
         )
     }
 }

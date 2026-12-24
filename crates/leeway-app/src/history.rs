@@ -86,7 +86,7 @@ fn strip_context(text: &str) -> &str {
 /// A message as the person sees it: theirs, or the parent session's in a thread.
 fn user_entry(text: String) -> Entry {
     // The app's first message to a bot, which starts its chat: the person sees the bot's greeting, not the ask.
-    if text.starts_with(leeway_core::bot::INTRO) {
+    if text.starts_with(&leeway_core::bot::intro()) {
         return Entry::Note { text, verbose: true };
     }
     if let Some((bot, rest)) = thread::from_bot(&text) {

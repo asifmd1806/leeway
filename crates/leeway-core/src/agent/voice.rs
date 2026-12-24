@@ -6,7 +6,7 @@ impl Agent {
     /// Like [`Agent::submit`], for a message the person said out loud: the agent is told to answer in a sentence or
     /// two of plain speech (see [`crate::spoken`]).
     pub fn submit_spoken(&mut self, text: &str) -> anyhow::Result<(RunStatus, String)> {
-        self.notes.push(crate::spoken::note().to_string());
+        self.notes.push(crate::spoken::note());
         self.submit(text, vec![])
     }
 
@@ -19,7 +19,10 @@ impl Agent {
         if context.chars().count() > MOST {
             context = context.chars().take(MOST).collect::<String>() + "\n…[cut short]";
         }
-        format!("{}\n\n{}\n\n{}", self.prompt, context.trim(), crate::spoken::voice_note())
+        render(
+            "session/voice.md",
+            context! { prompt => &self.prompt, context => context.trim(), spoken => crate::spoken::voice_note() },
+        )
     }
 
     /// The conversation so far as a speech-to-speech model carries it on: each message's words, and whether the
@@ -39,7 +42,7 @@ impl Agent {
                     let text = text.join("\n");
                     // The first message carries the context block before the person's words.
                     let text = text.rsplit("</context>").next().unwrap_or(&text).trim();
-                    if !text.is_empty() && !text.starts_with("[harness]") && !text.starts_with(crate::bot::INTRO) {
+                    if !text.is_empty() && !text.starts_with("[harness]") && !text.starts_with(&crate::bot::intro()) {
                         out.push((true, text.to_string()));
                     }
                 }

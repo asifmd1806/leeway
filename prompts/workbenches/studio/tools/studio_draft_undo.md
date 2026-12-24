@@ -1,0 +1,1 @@
+Take back an edit's last change. Undo reaches back past closing and opening the edit: its steps are saved with it. Give the revision the edit is at, so a change made since, by anyone, isn't taken back unseen.

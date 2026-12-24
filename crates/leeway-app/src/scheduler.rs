@@ -815,40 +815,22 @@ pub fn project_config(
     Ok((config, dir))
 }
 
-/// The message a run starts with: a line on what this is, then the schedule's instructions.
-/// ", until Wed 31 Dec, 18:00" for a schedule with an end, else nothing.
-fn until(s: &Schedule) -> String {
-    s.ends_at.map(|e| format!(", until {}", local_label(e, &s.tz()))).unwrap_or_default()
-}
-
+/// The message a run starts with: a line on what this is, then the schedule's instructions
+/// (`prompts/session/routine-run.md` for a bot's routine, `prompts/session/scheduled-run.md` otherwise).
 pub fn prompt_for(s: &Schedule, trigger: &str, due: f64) -> String {
-    if s.bot.is_some() {
-        let why = match trigger {
-            "manual" => "started by hand".to_string(),
-            _ => format!("it runs {}{}", s.when.describe(), until(s)),
-        };
-        return format!(
-            "[Routine \"{}\", {}: {why}. Nobody is watching this run, so don't wait for answers: do the work, then end \
-             with a short report for the bot's chat: what you found, and whether anything needs the person.]\n\n{}",
-            s.name,
-            local_label(due, &s.tz()),
-            s.instructions
-        );
-    }
-    let why = match trigger {
-        "manual" => "started by hand with Run now".to_string(),
-        _ => format!("it runs {}{}", s.when.describe(), until(s)),
-    };
-    let perms = match s.permissions.mode() {
-        Mode::Bypass => "",
-        _ => " A destructive tool call (deleting, discarding or wiping something) waits until the person allows or declines it.",
-    };
-    format!(
-        "[Scheduled run of \"{}\", {}: {why}. Nobody is watching this run, so don't wait for answers: do the work, \
-         then end with a short summary of what you did and found.{perms}]\n\n{}",
-        s.name,
-        local_label(due, &s.tz()),
-        s.instructions
+    let tz = s.tz();
+    let template = if s.bot.is_some() { "session/routine-run.md" } else { "session/scheduled-run.md" };
+    leeway_prompts::render(
+        template,
+        leeway_prompts::context! {
+            name => &s.name,
+            due => local_label(due, &tz),
+            manual => trigger == "manual",
+            when => s.when.describe(),
+            ends => s.ends_at.map(|e| local_label(e, &tz)),
+            asks => !matches!(s.permissions.mode(), Mode::Bypass),
+            instructions => &s.instructions,
+        },
     )
 }
 

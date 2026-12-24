@@ -639,13 +639,7 @@ impl leeway_core::tool::Tool for Build {
     fn spec(&self) -> leeway_core::tool::ToolSpec {
         leeway_core::tool::ToolSpec {
             name: "paper_build".into(),
-            description: "Build a LaTeX paper in the working folder into a PDF with Tectonic, the way the person's Build button \
-                          does. Give any .tex file of the paper; the build starts from its root (the file with \\documentclass). \
-                          Before building, the paper's .bib file gets the library's BibTeX for every key it cites that the \
-                          library has. Returns whether it built, the errors and warnings with their file and line, where the \
-                          PDF is, and the end of Tectonic's output. The first build downloads Tectonic and the TeX files it \
-                          needs, which takes a while."
-                .into(),
+            description: leeway_prompts::render("workbenches/research/tools/paper_build.md", ()),
             parameters: serde_json::json!({
                 "type": "object",
                 "properties": {"path": {"type": "string", "description": "A .tex file of the paper, relative to the working folder."}},

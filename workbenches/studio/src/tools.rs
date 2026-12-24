@@ -99,9 +99,7 @@ impl Tool for EditNew {
     fn spec(&self) -> ToolSpec {
         ToolSpec {
             name: "studio_edit_new".into(),
-            description: "Make a new, empty edit in the project's edits folder: 1920×1080 at 30 frames a second, with one empty main \
-                          track. Change its canvas and frame rate with studio_draft_apply."
-                .into(),
+            description: leeway_prompts::render("workbenches/studio/tools/studio_edit_new.md", ()),
             parameters: json!({"type": "object", "properties": {"name": {"type": "string", "description": "What to call it."}}, "required": ["name"]}),
         }
     }
@@ -120,8 +118,7 @@ impl Tool for EditList {
     fn spec(&self) -> ToolSpec {
         ToolSpec {
             name: "studio_edit_list".into(),
-            description: "List the project's edits, the most recently saved first: each one's name, folder and length."
-                .into(),
+            description: leeway_prompts::render("workbenches/studio/tools/studio_edit_list.md", ()),
             parameters: json!({"type": "object", "properties": {}}),
         }
     }
@@ -152,13 +149,7 @@ impl Tool for DraftQuery {
     fn spec(&self) -> ToolSpec {
         ToolSpec {
             name: "studio_draft_query".into(),
-            description: "Read an edit, with its revision. \"project\" lists the tracks; \"track <id>\" its clips as id@start+length; \
-                          \"segment <id>\" one clip: its track, what it stores beyond a plain clip (position, scale, volume, speed, keys) \
-                          and the records of its materials, such as a title's words, size and colour; \"range <start_us> <end_us>\" the \
-                          clips playing then; \"materials\" the library (media files, texts, effects) and \"material <id>\" one record. \
-                          \"ops\" lists every request kind studio_draft_apply takes; \"ops add_text set_position\" shows their JSON. \
-                          Times are in microseconds."
-                .into(),
+            description: leeway_prompts::render("workbenches/studio/tools/studio_draft_query.md", ()),
             parameters: json!({"type": "object", "properties": {"edit": edit_param(), "query": {"type": "string", "description": "What to read, as above."}}, "required": ["query"]}),
         }
     }
@@ -179,11 +170,7 @@ impl Tool for DraftApply {
     fn spec(&self) -> ToolSpec {
         ToolSpec {
             name: "studio_draft_apply".into(),
-            description: "Change an edit: requests applied together as one undo step, or tried with dry_run. Each request is an \
-                          object with its \"op\" (studio_draft_query \"ops\" lists them, \"ops <name>\" shows their JSON). It is \
-                          refused when the edit moved past expected_revision since you read it. Media is imported with full paths. \
-                          Answers the revision after."
-                .into(),
+            description: leeway_prompts::render("workbenches/studio/tools/studio_draft_apply.md", ()),
             parameters: json!({"type": "object", "properties": {
                 "edit": edit_param(),
                 "expected_revision": {"type": "integer", "description": "The revision studio_draft_query (or the last change) answered."},
@@ -217,14 +204,10 @@ pub struct History {
 
 impl Tool for History {
     fn spec(&self) -> ToolSpec {
-        let (name, description) = if self.redo {
-            ("studio_draft_redo", "Apply again the change undo took back.")
-        } else {
-            ("studio_draft_undo", "Take back an edit's last change. Undo reaches back past closing and opening the edit: its steps are saved with it.")
-        };
+        let name = if self.redo { "studio_draft_redo" } else { "studio_draft_undo" };
         ToolSpec {
             name: name.into(),
-            description: format!("{description} Give the revision the edit is at, so a change made since, by anyone, isn't taken back unseen."),
+            description: leeway_prompts::render(&format!("workbenches/studio/tools/{name}.md"), ()),
             parameters: json!({"type": "object", "properties": {"edit": edit_param(), "revision": {"type": "integer", "description": "The revision studio_draft_query or the last change answered."}}, "required": ["revision"]}),
         }
     }
@@ -243,11 +226,7 @@ impl Tool for Look {
     fn spec(&self) -> ToolSpec {
         ToolSpec {
             name: "studio_look".into(),
-            description: "Look at an edit: the frame at a time comes with the next message as a picture, 480 pixels on its short \
-                          side unless size asks for more (up to the canvas's own size). Use it to check what a change looks like, \
-                          such as where a title sits or whether an effect shows; one look is one moment, so look at a few times for \
-                          motion."
-                .into(),
+            description: leeway_prompts::render("workbenches/studio/tools/studio_look.md", ()),
             parameters: json!({"type": "object", "properties": {
                 "edit": edit_param(),
                 "time_us": {"type": "integer", "description": "The time, in microseconds; the start when left out."},
@@ -286,10 +265,7 @@ impl Tool for MediaProbe {
     fn spec(&self) -> ToolSpec {
         ToolSpec {
             name: "studio_media_probe".into(),
-            description: "Read a media file's header: the type to import it as, its length in microseconds, its size and its \
-                          streams (video, audio). A path that isn't full is from the project folder; the answer gives the full \
-                          path to import."
-                .into(),
+            description: leeway_prompts::render("workbenches/studio/tools/studio_media_probe.md", ()),
             parameters: json!({"type": "object", "properties": {"path": {"type": "string"}}, "required": ["path"]}),
         }
     }
@@ -311,11 +287,7 @@ impl Tool for CatalogSearch {
     fn spec(&self) -> ToolSpec {
         ToolSpec {
             name: "studio_catalog_search".into(),
-            description: "Search the effects, filters, transitions and animations Studio ships by a word or two; an empty search \
-                          lists them all. Each answer is \"<kind> <id> <name>\": the id is what add_effect, add_filter, set_transition \
-                          and set_animation take. An animation's kind is its side: animation-in goes with set_animation kind in, \
-                          animation-out with out, animation-loop with loop or caption."
-                .into(),
+            description: leeway_prompts::render("workbenches/studio/tools/studio_catalog_search.md", ()),
             parameters: json!({"type": "object", "properties": {"query": {"type": "string"}}}),
         }
     }
@@ -340,11 +312,7 @@ impl Tool for AudioNormalize {
     fn spec(&self) -> ToolSpec {
         ToolSpec {
             name: "studio_audio_normalize".into(),
-            description: "Bring clips to one loudness, as one undo step. Each clip is measured alone (with its voice and speed, at \
-                          volume 1, without fades) and keeps the gain that brings it to the target, -14 LUFS unless lufs names one \
-                          from -40 to -5 (-16 for podcasts, -23 for broadcast). The gain plays under the clip's volume; set_normalize \
-                          with null takes it off. Answers the revision after and each clip's loudness and gain."
-                .into(),
+            description: leeway_prompts::render("workbenches/studio/tools/studio_audio_normalize.md", ()),
             parameters: json!({"type": "object", "properties": {
                 "edit": edit_param(),
                 "clips": {"type": "array", "items": {"type": "string"}, "description": "The clips' ids."},
@@ -401,11 +369,7 @@ impl Tool for Export {
         let (lufs, ceiling) = mastering_params();
         ToolSpec {
             name: "studio_export".into(),
-            description: "Export an edit and wait for the file. A path ending in .mp4, .mov or .m4v writes the whole edit as H.264 \
-                          video with AAC sound; one ending in .png writes the one frame at time_us. A bare file name goes in the \
-                          project's exports folder; another path that isn't full is from the project folder. An existing file is \
-                          kept unless replace is set. Answers the file written, and any effect clips it had to leave out."
-                .into(),
+            description: leeway_prompts::render("workbenches/studio/tools/studio_export.md", ()),
             parameters: json!({"type": "object", "properties": {
                 "edit": edit_param(),
                 "path": {"type": "string"},
@@ -469,9 +433,7 @@ impl Tool for MixLoudness {
         let (lufs, ceiling) = mastering_params();
         ToolSpec {
             name: "studio_mix_loudness".into(),
-            description: "Measure an edit's whole mix, writing nothing: its integrated loudness (LUFS), true and sample peaks as it \
-                          sums, and again as an export with these lufs and ceiling would master it, with the gain the target takes."
-                .into(),
+            description: leeway_prompts::render("workbenches/studio/tools/studio_mix_loudness.md", ()),
             parameters: json!({"type": "object", "properties": {"edit": edit_param(), "lufs": lufs, "ceiling": ceiling}}),
         }
     }
@@ -492,11 +454,7 @@ impl Tool for Transcribe {
     fn spec(&self) -> ToolSpec {
         ToolSpec {
             name: "studio_transcribe".into(),
-            description: "Hear the words spoken in an edit's mix, as it plays, and answer them one a line as \"<start_us> <end_us> \
-                          <word>\" on the timeline clock, the times you place captions and cuts on. It hears the whole edit unless \
-                          from_us or length_us say a stretch. What hears is the provider and model the person picked in Settings > \
-                          Studio."
-                .into(),
+            description: leeway_prompts::render("workbenches/studio/tools/studio_transcribe.md", ()),
             parameters: json!({"type": "object", "properties": {
                 "edit": edit_param(),
                 "from_us": {"type": "integer", "description": "Where to start, in microseconds; the start when left out."},
@@ -542,11 +500,7 @@ impl Tool for Speak {
     fn spec(&self) -> ToolSpec {
         ToolSpec {
             name: "studio_speak".into(),
-            description: "Say words in a voice, into a new WAV file in the project's media/voice folder, and answer its path and \
-                          length. Nothing is placed: import the file and place it on an audio track with studio_draft_apply. What \
-                          speaks, and its voice, is the person's pick in Settings > Studio; voice changes the voice for this call \
-                          (an OpenAI voice such as alloy or marin, or an ElevenLabs voice id)."
-                .into(),
+            description: leeway_prompts::render("workbenches/studio/tools/studio_speak.md", ()),
             parameters: json!({"type": "object", "properties": {
                 "text": {"type": "string", "description": "The words to say."},
                 "name": {"type": "string", "description": "The file's name, without .wav; made from the words when left out."},
@@ -614,15 +568,7 @@ impl Tool for Generate {
     fn spec(&self) -> ToolSpec {
         ToolSpec {
             name: "media_generate".into(),
-            description: "Make a picture, a video clip or a sound effect with the provider and model picked for it (the \
-                          project's own, else Settings > Studio's), into the project's media/images, media/video or \
-                          media/sound folder. A picture or a sound comes back within about a minute with its file's path. \
-                          A video is a job the provider works on for minutes: this answers its job id at once, and Leeway \
-                          follows it in the background, saves the file and leaves you a note when it is done, so carry on \
-                          with other work and call media_wait when you need the files. Give image to start from a \
-                          picture. Each call is a paid request to the provider: make what was asked for, without spares. \
-                          The media skill says more."
-                .into(),
+            description: leeway_prompts::render("workbenches/studio/tools/media_generate.md", ()),
             parameters: json!({"type": "object", "properties": {
                 "kind": {"type": "string", "enum": ["image", "video", "sound"]},
                 "prompt": {"type": "string", "description": "What to make."},
@@ -702,10 +648,7 @@ impl Tool for Jobs {
     fn spec(&self) -> ToolSpec {
         ToolSpec {
             name: "media_jobs".into(),
-            description:
-                "List this chat's media jobs, newest last: each one's id, what it makes, its prompt and model, and \
-                          whether it is running, done (with its files), failed (with why) or stopped."
-                    .into(),
+            description: leeway_prompts::render("workbenches/studio/tools/media_jobs.md", ()),
             parameters: json!({"type": "object", "properties": {}}),
         }
     }
@@ -721,16 +664,20 @@ impl Tool for Jobs {
     }
 }
 
+/// How long `media_wait` waits when no `seconds` is given, and the most it waits.
+const WAIT_S: u32 = 300;
+const WAIT_MAX_S: u32 = 1800;
+
 pub struct Wait;
 
 impl Tool for Wait {
     fn spec(&self) -> ToolSpec {
         ToolSpec {
             name: "media_wait".into(),
-            description: "Wait for media jobs to finish, then answer each one's files or why it failed. Leave ids out to wait \
-                          for every running job. Waits at most seconds (300 when left out, 1800 at most); a job still running \
-                          then keeps running, and the person's Stop ends the wait."
-                .into(),
+            description: leeway_prompts::render(
+                "workbenches/studio/tools/media_wait.md",
+                leeway_prompts::context! { wait_s => WAIT_S, max_s => WAIT_MAX_S },
+            ),
             parameters: json!({"type": "object", "properties": {
                 "ids": {"type": "array", "items": {"type": "string"}, "description": "The jobs' ids, from media_generate or media_jobs."},
                 "seconds": {"type": "number", "description": "The longest to wait."}
@@ -749,7 +696,7 @@ impl Tool for Wait {
             .and_then(Value::as_array)
             .map(|a| a.iter().filter_map(Value::as_str).map(str::to_owned).collect())
             .unwrap_or_default();
-        let seconds = num_arg(args, "seconds").unwrap_or(300.0).clamp(0.0, 1800.0);
+        let seconds = num_arg(args, "seconds").unwrap_or(f64::from(WAIT_S)).clamp(0.0, f64::from(WAIT_MAX_S));
         let jobs = crate::jobs::wait(ctx.session_dir, &ids, seconds, &ctx.cancel);
         if jobs.is_empty() {
             return Ok(if ids.is_empty() {
@@ -770,10 +717,7 @@ impl Tool for Cancel {
     fn spec(&self) -> ToolSpec {
         ToolSpec {
             name: "media_cancel".into(),
-            description:
-                "Stop a running media job, where its provider can stop one (fal, Replicate and Runway can; OpenAI \
-                          and Gemini can't, and their jobs finish and are charged)."
-                    .into(),
+            description: leeway_prompts::render("workbenches/studio/tools/media_cancel.md", ()),
             parameters: json!({"type": "object", "properties": {"id": {"type": "string", "description": "The job's id."}}, "required": ["id"]}),
         }
     }
@@ -791,11 +735,7 @@ impl Tool for Describe {
     fn spec(&self) -> ToolSpec {
         ToolSpec {
             name: "studio_describe".into(),
-            description: "Watch a video file and answer what it shows and says, with the times things happen, using the \
-                          provider and model the person picked for video to text in Settings > Studio. Give a question to ask \
-                          about it instead, such as where the logo first shows. Use it to find shots in footage before cutting, \
-                          or to check an export. Each call is a paid request to the provider."
-                .into(),
+            description: leeway_prompts::render("workbenches/studio/tools/studio_describe.md", ()),
             parameters: json!({"type": "object", "properties": {
                 "path": {"type": "string", "description": "The video, from the project folder (MP4, MOV or WebM)."},
                 "question": {"type": "string", "description": "What to ask about it; a description shot by shot when left out."},

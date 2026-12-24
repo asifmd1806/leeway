@@ -45,10 +45,7 @@ impl Tool for Commit {
     fn spec(&self) -> ToolSpec {
         ToolSpec {
             name: "git_commit".into(),
-            description: "Commit changes in the working folder's repository on the checked-out branch. With `files`, \
-                          commits exactly those files (changes, new files and deletions); without, commits every \
-                          change. Stages them itself. Optionally pushes the branch afterwards."
-                .into(),
+            description: leeway_prompts::render("workbenches/dev/tools/git_commit.md", ()),
             parameters: json!({
                 "type": "object",
                 "properties": {
@@ -97,9 +94,7 @@ impl Tool for CreateBranch {
     fn spec(&self) -> ToolSpec {
         ToolSpec {
             name: "git_create_branch".into(),
-            description: "Make a new branch in the working folder's repository and check it out. Uncommitted changes \
-                          come along."
-                .into(),
+            description: leeway_prompts::render("workbenches/dev/tools/git_create_branch.md", ()),
             parameters: json!({
                 "type": "object",
                 "properties": {
@@ -127,11 +122,7 @@ impl Tool for CreateWorktree {
     fn spec(&self) -> ToolSpec {
         ToolSpec {
             name: "git_create_worktree".into(),
-            description: "Make this session a git worktree of its own, on a new branch, and move into it: from the \
-                          next step on, the working folder, commands and file tools are there, apart from other \
-                          chats working in the project. Use it before changing files, and make worktrees no other \
-                          way."
-                .into(),
+            description: leeway_prompts::render("workbenches/dev/tools/git_create_worktree.md", ()),
             parameters: json!({
                 "type": "object",
                 "properties": {
@@ -181,9 +172,7 @@ impl Tool for Push {
     fn spec(&self) -> ToolSpec {
         ToolSpec {
             name: "git_push".into(),
-            description: "Push the checked-out branch of the working folder's repository to its remote (setting the \
-                          upstream the first time). Never forces."
-                .into(),
+            description: leeway_prompts::render("workbenches/dev/tools/git_push.md", ()),
             parameters: json!({"type": "object", "properties": {}, "additionalProperties": false}),
         }
     }

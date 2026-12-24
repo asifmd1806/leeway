@@ -1,0 +1,1 @@
+Review comments the person left on lines of a diff in this repository. `list` shows the open threads (with `all`, resolved ones too); `reply` answers a thread; `resolve` closes one, `reopen` opens it again, each with an optional comment in `body`.

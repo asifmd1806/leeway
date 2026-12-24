@@ -178,12 +178,10 @@ impl Tool for FindSkillsTool {
     fn spec(&self) -> ToolSpec {
         ToolSpec {
             name: NAME.into(),
-            description: "Find the skills that fit a task among this session's skills (the person's own, the \
-                          project's, plugins' and the workbench's), by meaning and by words. Returns every skill \
-                          that matches well enough, best first, with where it comes from, a match score and its \
-                          description, or \"No skill found\". Skills aren't listed anywhere else, so use it before a \
-                          task that a skill might cover, then load_skill with the skill's name to read it."
-                .into(),
+            description: leeway_prompts::render(
+                "tools/find_skills.md",
+                leeway_prompts::context! { load_skill => LOAD_NAME },
+            ),
             parameters: json!({
                 "type": "object",
                 "properties": {
@@ -334,10 +332,10 @@ impl Tool for LoadSkillTool {
     fn spec(&self) -> ToolSpec {
         ToolSpec {
             name: LOAD_NAME.into(),
-            description: "Load a skill by its name, as find_skills gives it. Returns the skill's instructions \
-                          (its SKILL.md) in full and a list of the other files in its folder. Follow the \
-                          instructions for the task; read another of its files only when they call for it."
-                .into(),
+            description: leeway_prompts::render(
+                "tools/load_skill.md",
+                leeway_prompts::context! { find_skills => NAME },
+            ),
             parameters: json!({
                 "type": "object",
                 "properties": {

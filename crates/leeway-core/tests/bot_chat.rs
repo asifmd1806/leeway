@@ -74,7 +74,7 @@ fn a_bot_greets_before_the_person_writes() {
     let (status, said) = a.introduce().unwrap().expect("the greeting runs");
     assert!(status.ok());
     assert!(said.contains("Which pages"));
-    assert!(matches!(&a.items[0], Item::User { .. }) && a.items[0].text().contains(bot::INTRO));
+    assert!(matches!(&a.items[0], Item::User { .. }) && a.items[0].text().contains(&bot::intro()));
     // Once started, it doesn't greet again.
     assert!(a.introduce().unwrap().is_none());
 
@@ -107,5 +107,5 @@ fn talking_keeps_the_bots_memory() {
     // The speech model is the bot, with what it remembers and how to speak.
     assert!(spoken.starts_with(a.prompt()));
     assert!(spoken.contains("You are Scout, a bot") && spoken.contains("sister is called Mira"));
-    assert!(spoken.ends_with(leeway_core::spoken::voice_note()));
+    assert!(spoken.ends_with(&leeway_core::spoken::voice_note()));
 }

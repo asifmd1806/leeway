@@ -1,0 +1,1 @@
+Add an entry to the vulnerability database: the product and affected versions, the fixed version, the CVE if there is one, severity, and pointers to any public exploit and advisories. Store pointers to public sources only, never exploit code or payloads. Adding a CVE that's already there changes it instead.

@@ -1,0 +1,1 @@
+List artifacts (files kept for the person: screenshots, recordings, reports), newest first, with their ids: this chat's, or with scope "project" also those of the project's other chats and threads, which you can read but not change. Filter by kind or by words in the title.

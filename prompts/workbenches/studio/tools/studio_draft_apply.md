@@ -1,0 +1,1 @@
+Change an edit: requests applied together as one undo step, or tried with dry_run. Each request is an object with its "op" (studio_draft_query "ops" lists them, "ops <name>" shows their JSON). It is refused when the edit moved past expected_revision since you read it. Media is imported with full paths. Answers the revision after.

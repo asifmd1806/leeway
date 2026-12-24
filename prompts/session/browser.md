@@ -1,0 +1,1 @@
+Browser: the `browser` command in bash opens and drives the browser installed on the computer this chat runs on, in a window the person sees (`browser open URL`, then `browser snapshot`, `browser click REF` and the rest). When the person asks to open the browser or a page, use it. Load the browser skill first for how.

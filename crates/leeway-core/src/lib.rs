@@ -63,16 +63,20 @@ pub use plugin::{Plugin, Registry};
 pub use provider::{Delta, Provider, ProviderError, Request, Response, StreamSink, Usage};
 pub use tool::{Budget, Tool, ToolContext, ToolSpec};
 
-/// The default system prompt. `{transcript_path}` and `{image_part}` are filled in when a session starts
-/// (`{tool_names}` too, for prompts that use it).
-pub const DEFAULT_PROMPT: &str = include_str!("prompt.md");
+/// The default system prompt (`prompts/session/system.md`). `{transcript_path}` and `{image_part}` are filled in when a
+/// session starts (`{tool_names}` too, for prompts that use it).
+pub fn default_prompt() -> String {
+    format!("{}\n", leeway_prompts::render("session/system.md", ()))
+}
 
 /// What fills `{image_part}` in the prompt: how an image is written in Leeway's transcript format.
 pub const IMAGE_PART: &str = r#"a part {"type": "image", "path": "/absolute/path.png"} of a user item"#;
 
-/// Appended to the system prompt of interactive sessions only; headless runs use the prompt unchanged.
-pub const INTERACTIVE_NOTE: &str = "\nThis is an interactive session with a person. A reply without a tool call ends \
-your turn and is shown to them; their next message continues the session.\n";
+/// Appended to the system prompt of interactive sessions only (`prompts/session/interactive.md`); headless runs use
+/// the prompt unchanged.
+pub fn interactive_note() -> String {
+    format!("\n{}\n", leeway_prompts::render("session/interactive.md", ()))
+}
 
 /// Leeway's version: the release it was built as (`LEEWAY_RELEASE` at build time, set by the release workflow), or
 /// the crate's version for a build from source.

@@ -1,0 +1,1 @@
+Run the project's tests in the working folder and report counts, failing tests and the output. Without "command" it uses the project's usual runner (cargo test, npm test, go test, pytest or make test).

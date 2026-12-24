@@ -1,0 +1,1 @@
+Look at artifacts by id (see {{ artifact_list }}), this chat's or the project's other chats': their details and file path; images (up to {{ max_images }}) are shown to you with your next call, and the text of HTML and other text files is returned. Other chats' artifacts are read-only: copy a file before changing it.

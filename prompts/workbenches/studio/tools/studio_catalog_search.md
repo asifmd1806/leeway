@@ -1,0 +1,1 @@
+Search the effects, filters, transitions and animations Studio ships by a word or two; an empty search lists them all. Each answer is "<kind> <id> <name>": the id is what add_effect, add_filter, set_transition and set_animation take. An animation's kind is its side: animation-in goes with set_animation kind in, animation-out with out, animation-loop with loop or caption.

@@ -6,6 +6,7 @@ edition.workspace = true
 license.workspace = true
 
 [dependencies]
+leeway-prompts.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 ureq.workspace = true

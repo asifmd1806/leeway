@@ -1,0 +1,1 @@
+Read one of your threads: the messages since you last read it (its replies, and what you and the person wrote to it), not its tool calls. Set `all` to read it from the start. Reports already reach you as messages, so read a thread only when you need more than its report.

@@ -1,0 +1,1 @@
+Remove one of your routines, by its name, when the person wants it gone. It stops running for good; its past runs stay in this chat. The app asks the person to confirm before it's removed. To stop it for a while instead, say they can pause it under your Scheduled.

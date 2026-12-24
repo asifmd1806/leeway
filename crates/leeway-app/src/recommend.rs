@@ -11,6 +11,7 @@ use leeway_core::item::Item;
 use leeway_core::project::Projects;
 use leeway_core::provider::{Provider, ProviderError, Request, Usage};
 use leeway_core::session::Session;
+use leeway_prompts::{context, render};
 use serde::Serialize;
 use serde_json::Value;
 use std::path::Path;
@@ -20,22 +21,6 @@ pub const MAX_CHATS: usize = 12;
 /// The most of the person's messages read from one chat, and the most characters of each.
 const MESSAGES_PER_CHAT: usize = 4;
 const MESSAGE_CHARS: usize = 500;
-
-pub const SYSTEM: &str = "You suggest scheduled sessions for a person who works with a coding agent.";
-
-pub const PROMPT: &str = "Below are a person's recent chats with their coding agent: each chat's title, its project \
-and the first messages the person sent. A scheduled session starts a new chat on its own at set times, with the same \
-instructions each time. Suggest the ONE scheduled session that would save this person the most repeated work: \
-something they asked for more than once, or work in these chats that plainly recurs (checks, triage, summaries, \
-reports, updates). Don't suggest one that an existing schedule already covers.\n\n\
-Reply with one JSON object and nothing else:\n\
-{\"name\": a short title (up to 60 characters), \"description\": one line on what it's for, \"instructions\": the \
-message each run starts with, written to stand alone (what to look at, what to do, what to report), \"project\": the \
-label of the project it runs in (like P1), or \"\" for none, \"when\": the cadence}\n\
-Cadences: {\"every\":\"hourly\",\"minute\":0}, {\"every\":\"daily\",\"times\":[\"09:00\"]}, \
-{\"every\":\"weekly\",\"days\":[\"mon\"],\"times\":[\"09:00\"]}, {\"every\":\"monthly\",\"days\":[1],\"times\":[\"09:00\"]}. \
-Times are HH:MM on a 24-hour clock, on the person's own clock. Pick the cadence and time the work needs.\n\
-If nothing in these chats is worth running on a schedule, reply NONE.";
 
 /// One recent chat, as the model reads it.
 #[derive(Clone, Debug, PartialEq)]
@@ -117,32 +102,34 @@ fn labels(chats: &[Chat]) -> Vec<String> {
     ids
 }
 
-/// The message the model is sent: the instructions, the projects, the chats and the existing schedules.
+/// The message the model is sent (`prompts/helpers/recommend-schedules.md`): the instructions, the projects, the chats
+/// and the existing schedules.
 pub fn message(chats: &[Chat], projects: &Projects, existing: &[Schedule]) -> String {
     let ids = labels(chats);
     let label = |id: &str| ids.iter().position(|x| x == id).map(|i| format!("P{}", i + 1)).unwrap_or_default();
     let name = |id: &str| {
         projects.projects.iter().find(|p| p.id == id).map(|p| p.name.clone()).unwrap_or_else(|| id.to_string())
     };
-    let mut out = format!("{PROMPT}\n\n<projects>\n");
-    for id in &ids {
-        out.push_str(&format!("{}: {}\n", label(id), name(id)));
-    }
-    out.push_str("</projects>\n\n<chats>\n");
-    for (n, c) in chats.iter().enumerate() {
-        let p = c.project.as_deref().map(label).unwrap_or_else(|| "none".into());
-        out.push_str(&format!("<chat n=\"{}\" title=\"{}\" project=\"{p}\">\n", n + 1, c.title.replace('"', "'")));
-        for a in &c.asks {
-            out.push_str(&format!("- {}\n", a.replace('\n', " ")));
-        }
-        out.push_str("</chat>\n");
-    }
-    out.push_str("</chats>\n\n<existing_schedules>\n");
-    for s in existing.iter().filter(|s| s.bot.is_none()) {
-        out.push_str(&format!("- {}: {}\n", s.name, cut(&s.instructions.replace('\n', " "), 200)));
-    }
-    out.push_str("</existing_schedules>");
-    out
+    let projects: Vec<leeway_prompts::Value> =
+        ids.iter().map(|id| context! { label => label(id), name => name(id) }).collect();
+    let chats: Vec<leeway_prompts::Value> = chats
+        .iter()
+        .enumerate()
+        .map(|(n, c)| {
+            context! {
+                n => n + 1,
+                title => c.title.replace('"', "'"),
+                project => c.project.as_deref().map(label).unwrap_or_else(|| "none".into()),
+                asks => c.asks.iter().map(|a| a.replace('\n', " ")).collect::<Vec<_>>(),
+            }
+        })
+        .collect();
+    let existing: Vec<leeway_prompts::Value> = existing
+        .iter()
+        .filter(|s| s.bot.is_none())
+        .map(|s| context! { name => &s.name, instructions => cut(&s.instructions.replace('\n', " "), 200) })
+        .collect();
+    render("helpers/recommend-schedules.md", context! { projects, chats, existing })
 }
 
 /// Read the model's answer: a suggestion, or None for NONE. The project label is turned back into its id; one the
@@ -188,7 +175,8 @@ pub fn recommend(
     let mut cfg = config.clone();
     cfg.stream = false;
     cfg.max_output_tokens = Some(cfg.max_output_tokens.map_or(2048, |m| m.min(2048)));
-    let req = Request { system: SYSTEM, items: &ask, tools: &[], config: &cfg, session_id: "schedule-recommend" };
+    let system = render("helpers/recommend-schedules-system.md", ());
+    let req = Request { system: &system, items: &ask, tools: &[], config: &cfg, session_id: "schedule-recommend" };
     let resp = provider.complete(&req)?;
     let text: String = resp
         .items

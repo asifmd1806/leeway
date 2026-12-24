@@ -701,12 +701,9 @@ impl Tool for WriteTool {
     fn spec(&self) -> ToolSpec {
         ToolSpec {
             name: WRITE.into(),
-            description: format!(
-                "Write a canvas: a page of blocks the person sees in the app beside the chat, for plans, reports, \
-                 notes, designs and other documents worth reading as a page rather than in a reply. Without \
-                 `canvas` a new canvas is made; with it, this chat's canvas is written over (blocks that give their \
-                 old `id` keep it). Change parts of a canvas with {EDIT} rather than writing it again. Returns the \
-                 canvas id and its blocks' ids."
+            description: leeway_prompts::render(
+                "tools/canvas_write.md",
+                leeway_prompts::context! { canvas_edit => EDIT },
             ),
             parameters: json!({
                 "type": "object",
@@ -789,12 +786,9 @@ impl Tool for EditTool {
     fn spec(&self) -> ToolSpec {
         ToolSpec {
             name: EDIT.into(),
-            description: format!(
-                "Change blocks of one of this chat's canvases. Ops, applied in order, all or none: insert {{block, \
-                 after?|before?}} (after \"start\" puts it first; neither puts it last), update {{id, block}} (the \
-                 fields to change), replace_text {{id, find, with}} (find must occur once), move {{id, \
-                 after?|before?}}, delete {{id}}, check {{id, item, state, evidence?}} (a checklist item). Give `v`, \
-                 the version you read with {READ}, to make sure the block hasn't changed since."
+            description: leeway_prompts::render(
+                "tools/canvas_edit.md",
+                leeway_prompts::context! { canvas_read => READ },
             ),
             parameters: json!({
                 "type": "object",
@@ -872,10 +866,10 @@ impl Tool for ReadTool {
     fn spec(&self) -> ToolSpec {
         ToolSpec {
             name: READ.into(),
-            description: "Read a canvas, this chat's or one of the project's other chats' (those are read-only): its \
-                          outline, a line for each block with its id and version; with `ids`, those blocks in full; \
-                          with `full`, every block in full. Find canvases with artifact_list (kind canvas)."
-                .into(),
+            description: leeway_prompts::render(
+                "tools/canvas_read.md",
+                leeway_prompts::context! { artifact_list => crate::artifact::LIST },
+            ),
             parameters: json!({
                 "type": "object",
                 "properties": {

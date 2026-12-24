@@ -445,20 +445,17 @@ fn page_run(p: &Project, chat: &str, run: &str) -> Res<Value> {
 }
 
 fn improve_message(def: &AgentDef, root: &Path, runs: &[Run]) -> String {
-    let mut text = format!(
-        "Improve the instructions of the {} agent from how it did in its recent runs.\n\n\
-         Its file: {}\n\nRuns to read (each folder is a session; read its task.md and transcript.json):\n",
-        def.name,
-        def.path.display()
-    );
-    for r in runs {
-        text.push_str(&format!("- {} ({})\n", root.join(&r.chat).join("subagents").join(&r.run).display(), r.status));
-    }
-    text.push_str(
-        "\nFind where it went wrong or wasted steps, change the instructions in its file to prevent that, keep what \
-         worked, and keep the front matter as it is. Then say what you changed and why, run by run.",
-    );
-    text
+    let runs: Vec<leeway_prompts::Value> = runs
+        .iter()
+        .map(|r| {
+            let path = root.join(&r.chat).join("subagents").join(&r.run);
+            leeway_prompts::context! { path => path.display().to_string(), status => &r.status }
+        })
+        .collect();
+    leeway_prompts::render(
+        "session/improve-agent.md",
+        leeway_prompts::context! { agent => &def.name, file => def.path.display().to_string(), runs },
+    )
 }
 
 #[cfg(test)]

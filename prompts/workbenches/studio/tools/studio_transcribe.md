@@ -1,0 +1,1 @@
+Hear the words spoken in an edit's mix, as it plays, and answer them one a line as "<start_us> <end_us> <word>" on the timeline clock, the times you place captions and cuts on. It hears the whole edit unless from_us or length_us say a stretch. What hears is the provider and model the person picked in Settings > Studio.

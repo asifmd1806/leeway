@@ -1,0 +1,1 @@
+Search the person's paper library (one for all their projects) by words in the title, authors, venue, year, arXiv id, DOI or BibTeX key. Leave the query empty to list it. Papers pinned in this project come first. Each line: id · [BibTeX key] · title · authors · year · venue, then pinned, notes and PDF when so.

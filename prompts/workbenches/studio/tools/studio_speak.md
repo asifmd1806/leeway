@@ -1,0 +1,1 @@
+Say words in a voice, into a new WAV file in the project's media/voice folder, and answer its path and length. Nothing is placed: import the file and place it on an audio track with studio_draft_apply. What speaks, and its voice, is the person's pick in Settings > Studio; voice changes the voice for this call (an OpenAI voice such as alloy or marin, or an ElevenLabs voice id).

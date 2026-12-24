@@ -141,9 +141,10 @@ pub fn render(name: &str, description: &str, model: Option<&str>, effort: Option
     out
 }
 
-/// The text added to the system prompt of a subagent run as `agent`.
+/// The text added to the system prompt of a subagent run as `agent` (`prompts/session/agent-role.md`).
 pub fn prompt_addition(agent: &AgentDef) -> String {
-    format!("\n\n# Your role: {}\n\n{}\n", agent.name, agent.instructions.trim())
+    let ctx = leeway_prompts::context! { name => &agent.name, instructions => agent.instructions.trim() };
+    format!("\n\n{}\n", leeway_prompts::render("session/agent-role.md", ctx))
 }
 
 #[cfg(test)]

@@ -8,6 +8,8 @@ pub struct Ask {
     pub prompt: String,
     /// The picture it starts from (image to image, image to video).
     pub image: Option<std::path::PathBuf>,
+    /// Optional role-aware video inputs. Legacy single-image calls keep their original behavior.
+    pub video_refs: Option<VideoReferences>,
     /// How long, for video and sound.
     pub seconds: Option<f64>,
     /// Its shape: `16:9`, `9:16`, `1:1` or the service's own size such as `1024x1536`.
@@ -52,7 +54,7 @@ pub fn start(u: &Use, kind: Kind, ask: &Ask) -> Result<Started, String> {
     if matches!(kind, Kind::SpeechToText | Kind::TextToSpeech | Kind::VideoToText) {
         return Err(format!("{} isn't made here", kind.label().to_lowercase()));
     }
-    if kind.takes_image() && ask.image.is_none() {
+    if kind.takes_image() && ask.image.is_none() && ask.video_refs.is_none() {
         return Err(format!("{} needs a picture to start from", kind.label().to_lowercase()));
     }
     if ask.prompt.trim().is_empty() && !kind.takes_image() {
@@ -68,6 +70,9 @@ pub fn start(u: &Use, kind: Kind, ask: &Ask) -> Result<Started, String> {
             u.endpoint.name
         ));
     }
+    // Resolve structured references before any provider request; reject unsupported input instead of dropping it.
+    let prepared = ask.video_refs.as_ref().map(|refs| video::prepare(u, kind, ask, refs)).transpose()?;
+    let ask = prepared.as_ref().unwrap_or(ask);
     let started = match u.endpoint.protocol {
         Protocol::OpenAi => openai_make(u, kind, ask)?,
         Protocol::ElevenLabs => Started::Done(elevenlabs_sound(u, ask)?),
@@ -189,7 +194,7 @@ fn saved(u: &Use, made: Vec<Made>) -> Result<Vec<Made>, String> {
 }
 
 /// The picture at `path`: its bytes and kind.
-fn picture(path: &Path) -> Result<(Vec<u8>, &'static str), String> {
+pub(super) fn picture(path: &Path) -> Result<(Vec<u8>, &'static str), String> {
     let bytes = std::fs::read(path).map_err(|e| format!("reading {}: {e}", path.display()))?;
     let ext = path.extension().and_then(|e| e.to_str()).unwrap_or("").to_ascii_lowercase();
     let mime = match ext.as_str() {
@@ -211,7 +216,7 @@ pub(super) fn b64(bytes: &[u8]) -> String {
     base64::engine::general_purpose::STANDARD.encode(bytes)
 }
 
-fn data_uri(path: &Path) -> Result<String, String> {
+pub(super) fn data_uri(path: &Path) -> Result<String, String> {
     let (bytes, mime) = picture(path)?;
     Ok(format!("data:{mime};base64,{}", b64(&bytes)))
 }

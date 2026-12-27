@@ -32,6 +32,9 @@ pub struct Job {
     pub provider: String,
     pub model: String,
     pub prompt: String,
+    /// Record the input paths and their roles for later correction, not the actual image bytes.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub video_refs: Option<m::VideoReferences>,
     /// The name its files get, without their extension.
     pub name: String,
     /// `running`, `done`, `failed` or `stopped`.
@@ -61,14 +64,20 @@ impl Job {
         let what = self.kind().map_or_else(|| self.kind.clone(), |k| k.label().to_lowercase());
         let prompt: String = self.prompt.chars().take(60).collect();
         let head = format!("{} {what} \"{prompt}\" with {} ({})", self.id, self.provider, self.model);
-        match self.status.as_str() {
+        let mut line = match self.status.as_str() {
             RUNNING => format!("{head}: running for {}", ago(now - self.started)),
             DONE => format!("{head}: done\n  {}", self.files.join("\n  ")),
             other => format!(
                 "{head}: {other}{}",
                 if self.error.is_empty() { String::new() } else { format!(": {}", self.error) }
             ),
+        };
+        if let Some(refs) = &self.video_refs {
+            if let Ok(details) = serde_json::to_string(refs) {
+                line.push_str(&format!("\n  video references: {details}"));
+            }
         }
+        line
     }
 }
 
@@ -162,6 +171,7 @@ pub fn start(
         provider: provider.into(),
         model: u.model.clone(),
         prompt: ask.prompt.clone(),
+        video_refs: ask.video_refs.clone(),
         name: name.into(),
         status: RUNNING.into(),
         started: now(),

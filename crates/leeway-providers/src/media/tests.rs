@@ -630,3 +630,111 @@ fn long_text_is_said_in_pieces() {
     assert!(p.len() >= 2 && p.iter().all(|s| s.len() <= 4000 && s.ends_with('.')));
     assert_eq!(p.join(" ").split_whitespace().count(), text.split_whitespace().count());
 }
+
+#[test]
+fn typed_fal_video_preserves_anchors_and_labelled_appearance_inputs() {
+    let dir = tempfile::tempdir().unwrap();
+    let file = |name: &str, bytes: &[u8]| {
+        let p = dir.path().join(name);
+        std::fs::write(&p, bytes).unwrap();
+        p
+    };
+    let start_frame = file("start.png", b"start");
+    let end_frame = file("end.png", b"end");
+    let character = file("character.png", b"character");
+    let environment = file("environment.jpg", b"environment");
+    let (base, sent) = serve(vec![ok(json!({
+        "request_id": "r1", "status_url": "{base}/status", "response_url": "{base}/result"
+    }))]);
+    let u = using(Protocol::Fal, &base, "fal-ai/kling-video/o3/4k/reference-to-video");
+    let ask = Ask {
+        prompt: "Walk into the courtyard".into(),
+        seconds: Some(5.0),
+        aspect: Some("16:9".into()),
+        video_refs: Some(VideoReferences {
+            start_frame: Some(start_frame),
+            end_frame: Some(end_frame),
+            reference_images: vec![
+                ReferenceImage { path: character, role: ReferenceRole::Character, label: "Mira".into(), description: "Keep her red scarf".into() },
+                ReferenceImage { path: environment, role: ReferenceRole::Environment, label: "Courtyard".into(), description: "Keep the stone arch".into() },
+            ],
+        }),
+        ..Ask::default()
+    };
+    assert!(matches!(start(&u, Kind::ImageToVideo, &ask).unwrap(), Started::Job(_)));
+    let (head, body) = sent.recv().unwrap();
+    assert!(head.starts_with("POST /fal-ai/kling-video/o3/4k/reference-to-video"));
+    let body: Value = serde_json::from_slice(&body).unwrap();
+    assert_eq!(body["start_image_url"], format!("data:image/png;base64,{}", b64(b"start")));
+    assert_eq!(body["end_image_url"], format!("data:image/png;base64,{}", b64(b"end")));
+    assert_eq!(body["image_urls"], json!([
+        format!("data:image/png;base64,{}", b64(b"character")),
+        format!("data:image/jpeg;base64,{}", b64(b"environment"))
+    ]));
+    assert!(body.get("image_url").is_none());
+    let text = body["prompt"].as_str().unwrap();
+    assert!(text.contains("@Image1 is a character reference for Mira. Keep her red scarf"));
+    assert!(text.contains("@Image2 is a environment reference for Courtyard. Keep the stone arch"));
+    assert_eq!(body["duration"], "5");
+}
+
+#[test]
+fn typed_omni_video_preserves_reference_images_and_rejects_unverified_mix() {
+    let dir = tempfile::tempdir().unwrap();
+    let p = png(dir.path());
+    let end = dir.path().join("end.png");
+    std::fs::write(&end, b"ending").unwrap();
+    let reply = || ok(json!({"steps": [{"content": [{"type": "video", "mime_type": "video/mp4", "data": b64(b"movie")}]}]}));
+    let (base, sent) = serve(vec![reply(), reply()]);
+    let u = using(Protocol::Gemini, &base, "gemini-omni-1.2-flash");
+    let reference = ReferenceImage { path: p.clone(), role: ReferenceRole::Object, label: "key".into(), description: "Same brass key".into() };
+    let mut ask = Ask {
+        prompt: "A key on the table".into(),
+        seconds: Some(5.0),
+        video_refs: Some(VideoReferences { reference_images: vec![reference.clone(), ReferenceImage {
+            path: end.clone(), role: ReferenceRole::Style, label: "lighting".into(), description: String::new(),
+        }], ..VideoReferences::default() }),
+        ..Ask::default()
+    };
+    assert!(matches!(start(&u, Kind::ImageToVideo, &ask).unwrap(), Started::Done(_)));
+    let body: Value = serde_json::from_slice(&sent.recv().unwrap().1).unwrap();
+    let input = body["input"].as_array().unwrap();
+    assert_eq!(input.len(), 3);
+    assert_eq!(input[0]["type"], "image");
+    assert_eq!(input[1]["data"], b64(b"ending"));
+    assert!(input[2]["text"].as_str().unwrap().contains("Image 1 is a object reference for key. Same brass key"));
+    assert!(input[2]["text"].as_str().unwrap().contains("Image 2 is a style reference for lighting"));
+    assert_eq!(body["response_format"]["duration"], "5s");
+
+    ask.video_refs = Some(VideoReferences { start_frame: Some(p.clone()), end_frame: Some(end.clone()), reference_images: vec![] });
+    assert!(matches!(start(&u, Kind::ImageToVideo, &ask).unwrap(), Started::Done(_)));
+    let body: Value = serde_json::from_slice(&sent.recv().unwrap().1).unwrap();
+    let input = body["input"].as_array().unwrap();
+    assert_eq!(input[1]["data"], b64(b"ending"));
+    assert!(input[2]["text"].as_str().unwrap().contains("Image 1 is the first frame"));
+    assert!(input[2]["text"].as_str().unwrap().contains("Image 2 is the last frame"));
+
+    // A mixed mode, too-long interpolation, an unknown schema, and overridden inputs never reach a provider.
+    let offline = using(Protocol::Gemini, "http://127.0.0.1:1", "gemini-omni-1.2-flash");
+    ask.video_refs.as_mut().unwrap().reference_images.push(reference);
+    assert!(start(&offline, Kind::ImageToVideo, &ask).unwrap_err().contains("combined keyframes"));
+    ask.video_refs.as_mut().unwrap().reference_images.clear();
+    ask.seconds = Some(11.0);
+    assert!(start(&offline, Kind::ImageToVideo, &ask).unwrap_err().contains("3 to 10"));
+    ask.seconds = Some(5.0);
+    ask.options.insert("input".into(), json!("overwrite"));
+    assert!(start(&offline, Kind::ImageToVideo, &ask).unwrap_err().contains("options.input"));
+    ask.options.clear();
+    let unknown = using(Protocol::Runway, "http://127.0.0.1:1", "unknown");
+    assert!(start(&unknown, Kind::ImageToVideo, &ask).unwrap_err().contains("capabilities are unknown"));
+}
+
+#[test]
+fn capability_registry_matches_exact_model_and_protocol_without_guessing() {
+    let p = video_model_capabilities(Protocol::Gemini, "gemini-omni-1.2-flash");
+    assert_eq!(p["max_reference_images"], 6);
+    assert_eq!(p["continuity_quality"], "unknown");
+    assert_eq!(p["frames_with_reference_images"], "unknown");
+    assert_eq!(video_model_capabilities(Protocol::Runway, "gemini-omni-1.2-flash")["reference_images"], "unknown");
+    assert_eq!(video_model_capabilities(Protocol::Gemini, "gemini-omni-1.3-flash")["reference_images"], "unknown");
+}

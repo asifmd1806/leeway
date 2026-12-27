@@ -29,6 +29,7 @@ mod speak;
 #[cfg(test)]
 mod tests;
 mod transcribe;
+mod video;
 
 pub use describe::*;
 pub use lists::*;
@@ -37,6 +38,7 @@ pub use providers::*;
 pub use services::*;
 pub use speak::*;
 pub use transcribe::*;
+pub use video::*;
 
 #[cfg(test)]
 use describe::gemini_upload_url;

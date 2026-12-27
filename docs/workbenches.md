@@ -884,6 +884,16 @@ provider's first model that can is used, else the first provider's that can. A r
 provider that makes it and has a key, on its first model. The picks are kept in
 `~/.leeway/workbench-settings/studio.json`.
 
+**Video references.** `media_generate` accepts optional `start_frame`, `end_frame`, and
+`reference_images` (each with a local path, a role of character/environment/object/style, a label and optional
+description). The existing single `image` works unchanged on its own, and is a legacy start-frame alias
+when combined with the new fields. Use `media_video_capabilities` for a documented, exact-model registry:
+unknown means unverified and documented support is not a guarantee of continuity. Unknown or incompatible
+structured combinations fail before a paid call, without dropping inputs. Initial adapters cover fal Kling O3
+reference-to-video and Gemini Omni 1.2 Flash. Omni's mixed keyframe and appearance-reference mode is not
+verified; it accepts these separately. Job history keeps reference paths and roles for corrections. Other models
+can still use their existing legacy inputs and provider-specific options.
+
 **Media jobs.** A video takes the provider minutes, so `media_generate` starts it as a job and answers at once. Leeway
 follows the job in the background, saves the file into the project's media folder, keeps it as one of the chat's
 artifacts, and leaves the chat a note it reads with its next model call. A chat keeps its jobs in its own
@@ -897,7 +907,7 @@ system notification says so. In a Studio project, a picture, video or recording 
 (right-click, or the button at the top of its tab), which puts it at the end of its lane in the shown edit.
 
 **Outside Studio.** Any other project can make media too: turn on the switch on its page's **Media models** card,
-and its new chats get `media_generate`, `media_jobs`, `media_wait` and `media_cancel`, and the media skill, which says
+and its new chats get `media_generate`, `media_video_capabilities`, `media_jobs`, `media_wait` and `media_cancel`, and the media skill, which says
 how to pick a model, make no spares, start jobs and wait for them, and name the files.
 
 A project can pick its own: its page's **Media models** card has a row for each thing some provider makes,

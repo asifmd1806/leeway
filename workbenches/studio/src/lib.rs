@@ -163,7 +163,7 @@ mod tests {
         let mut r = leeway_core::plugin::Registry::default();
         super::media_for(&mut r, &leeway_core::config::Config::default());
         let names: Vec<String> = r.tools().iter().map(|t| t.spec().name).collect();
-        assert_eq!(names, ["media_generate", "media_jobs", "media_wait", "media_cancel"]);
+        assert_eq!(names, ["media_generate", "media_video_capabilities", "media_jobs", "media_wait", "media_cancel"]);
         assert!(r.skills(dir.path()).iter().any(|s| s.name == "media"));
     }
 

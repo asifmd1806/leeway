@@ -9,7 +9,7 @@ use std::sync::Arc;
 
 /// The media tools, which projects outside Studio get when media generation is on for them.
 pub fn media() -> Vec<Arc<dyn Tool>> {
-    vec![Arc::new(Generate), Arc::new(Jobs), Arc::new(Wait), Arc::new(Cancel)]
+    vec![Arc::new(Generate), Arc::new(VideoCapabilities), Arc::new(Jobs), Arc::new(Wait), Arc::new(Cancel)]
 }
 
 pub fn all() -> Vec<Arc<dyn Tool>> {
@@ -29,6 +29,7 @@ pub fn all() -> Vec<Arc<dyn Tool>> {
         Arc::new(Transcribe),
         Arc::new(Speak),
         Arc::new(Generate),
+        Arc::new(VideoCapabilities),
         Arc::new(Jobs),
         Arc::new(Wait),
         Arc::new(Cancel),
@@ -564,6 +565,82 @@ fn job_lines(jobs: &[crate::jobs::Job]) -> String {
     jobs.iter().map(|j| j.line(now)).collect::<Vec<_>>().join("\n")
 }
 
+/// Parse the new role-aware form; the old single image stays unchanged when used on its own.
+fn video_refs(args: &Value, ctx: &ToolContext<'_>) -> Result<Option<leeway_studio::media::VideoReferences>, String> {
+    use leeway_studio::media::{ReferenceImage, VideoReferences};
+    let fields = ["start_frame", "end_frame", "reference_images"];
+    if !fields.iter().any(|key| args.get(*key).is_some_and(|v| !v.is_null())) {
+        return Ok(None);
+    }
+    let frame = |key: &str| -> Result<Option<PathBuf>, String> {
+        match args.get(key) {
+            None | Some(Value::Null) => Ok(None),
+            Some(v) => {
+                let path = v.as_str().map(str::trim).filter(|p| !p.is_empty())
+                    .ok_or_else(|| format!("media_generate: {key} must be a picture path"))?;
+                Ok(Some(full(path, ctx)))
+            }
+        }
+    };
+    let start = frame("start_frame")?;
+    let legacy = frame("image")?;
+    if start.is_some() && legacy.is_some() {
+        return Err("media_generate: give start_frame or its legacy alias image, not both".into());
+    }
+    let mut reference_images: Vec<ReferenceImage> = match args.get("reference_images") {
+        None | Some(Value::Null) => vec![],
+        Some(v) => serde_json::from_value(v.clone())
+            .map_err(|e| format!("media_generate: reference_images: {e}"))?,
+    };
+    for r in &mut reference_images {
+        r.path = if r.path.is_absolute() { r.path.clone() } else { ctx.workdir.join(&r.path) };
+    }
+    let refs = VideoReferences { start_frame: start.or(legacy), end_frame: frame("end_frame")?, reference_images };
+    if refs.is_empty() {
+        return Err("media_generate: give at least one video reference picture".into());
+    }
+    for path in refs.start_frame.iter().chain(refs.end_frame.iter()).chain(refs.reference_images.iter().map(|r| &r.path)) {
+        if !path.is_file() {
+            return Err(format!("media_generate: there is no file {}", path.display()));
+        }
+    }
+    Ok(Some(refs))
+}
+
+pub struct VideoCapabilities;
+
+impl Tool for VideoCapabilities {
+    fn spec(&self) -> ToolSpec {
+        ToolSpec {
+            name: "media_video_capabilities".into(),
+            description: leeway_prompts::render("workbenches/studio/tools/media_video_capabilities.md", ()),
+            parameters: json!({"type": "object", "properties": {
+                "protocol": {"type": "string", "description": "Media API id (such as fal, gemini, runway, replicate or openai)."},
+                "model": {"type": "string", "description": "Exact model or endpoint id. Give its protocol as well, or leave both out to list the registry."}
+            }}),
+        }
+    }
+
+    fn reads_only(&self, _args: &Value) -> bool {
+        true
+    }
+
+    fn call(&self, args: &Value, _ctx: &ToolContext<'_>) -> Result<String, String> {
+        use leeway_studio::media::{self as m, Protocol};
+        let protocol = str_arg(args, "protocol").map(|p| Protocol::from_id(p).ok_or_else(|| format!("unknown media protocol {p}"))).transpose()?;
+        let result = if let Some(model) = str_arg(args, "model") {
+            let protocol = protocol.ok_or("media_video_capabilities: give the model's protocol")?;
+            m::video_model_capabilities(protocol, model)
+        } else {
+            let profiles: Vec<Value> = m::video_capabilities().into_iter()
+                .filter(|p| protocol.is_none_or(|proto| p["protocol"].as_str() == Some(proto.id())))
+                .collect();
+            json!({"profiles": profiles, "note": "Models not listed are unknown, not necessarily unsupported. No live output quality test is implied."})
+        };
+        serde_json::to_string_pretty(&result).map_err(|e| e.to_string())
+    }
+}
+
 impl Tool for Generate {
     fn spec(&self) -> ToolSpec {
         ToolSpec {
@@ -573,6 +650,12 @@ impl Tool for Generate {
                 "kind": {"type": "string", "enum": ["image", "video", "sound"]},
                 "prompt": {"type": "string", "description": "What to make."},
                 "image": {"type": "string", "description": "The picture to start from (PNG, JPEG or WebP), from the project folder, for a picture or a video."},
+                "start_frame": {"type": "string", "description": "Video: the desired first frame, a local picture path."},
+                "end_frame": {"type": "string", "description": "Video: the desired last frame, a local picture path."},
+                "reference_images": {"type": "array", "description": "Video: role-labelled appearance pictures; check media_video_capabilities before choosing the model.", "items": {
+                    "type": "object", "properties": {"path": {"type": "string"}, "role": {"type": "string", "enum": ["character", "environment", "object", "style"]}, "label": {"type": "string"}, "description": {"type": "string"}},
+                    "required": ["path", "role", "label"], "additionalProperties": false
+                }},
                 "seconds": {"type": "number", "description": "How long, for video and sound; the model's own length when left out."},
                 "aspect_ratio": {"type": "string", "description": "Its shape, such as 16:9, 9:16 or 1:1."},
                 "name": {"type": "string", "description": "The file's name, without its extension; made from the prompt when left out."},
@@ -585,15 +668,19 @@ impl Tool for Generate {
 
     fn call(&self, args: &Value, ctx: &ToolContext<'_>) -> Result<String, String> {
         use leeway_studio::media::Ask;
-        let kind = made_kind(str_arg(args, "kind").unwrap_or(""), str_arg(args, "image").is_some())
+        let video_refs = video_refs(args, ctx)?;
+        let kind = made_kind(str_arg(args, "kind").unwrap_or(""), str_arg(args, "image").is_some() || video_refs.is_some())
             .ok_or("media_generate: kind is one of image, video or sound")?;
+        if video_refs.is_some() && !matches!(kind, leeway_studio::media::Kind::TextToVideo | leeway_studio::media::Kind::ImageToVideo) {
+            return Err("media_generate: start_frame, end_frame and reference_images are video-only inputs".into());
+        }
         let prompt = str_arg(args, "prompt").unwrap_or("").to_string();
         let (provider, mut u) =
             crate::media::use_named(ctx.config, kind).map_err(|e| format!("media_generate: {e}"))?;
         if let Some(m) = str_arg(args, "model") {
             u.model = m.to_string();
         }
-        let image = str_arg(args, "image").map(|p| full(p, ctx));
+        let image = if video_refs.is_some() { None } else { str_arg(args, "image").map(|p| full(p, ctx)) };
         if let Some(p) = &image {
             if !p.is_file() {
                 return Err(format!("media_generate: there is no file {}", p.display()));
@@ -602,6 +689,7 @@ impl Tool for Generate {
         let ask = Ask {
             prompt: prompt.clone(),
             image,
+            video_refs,
             seconds: num_arg(args, "seconds"),
             aspect: str_arg(args, "aspect_ratio").map(str::to_owned),
             image_field: str_arg(args, "image_field").map(str::to_owned),

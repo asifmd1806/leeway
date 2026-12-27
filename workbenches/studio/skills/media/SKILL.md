@@ -11,7 +11,7 @@ description: Make pictures, video clips and sound effects with the media tools: 
 ## Which model
 
 - Leave `model` out. The model used is the project's own pick for that kind of media, else the one picked in
-  Settings > Studio, else the first provider that makes it. Name a model only when the person asks for one.
+  Settings > Studio, else the first provider that makes it. Use a compatible model if the scene needs structured references; inspect media_video_capabilities first. If another provider is required, explain the constraint rather than silently dropping references.
 - When no provider makes what was asked, say so and that a provider can be added in Settings > Providers. Never ask
   for an API key.
 
@@ -25,8 +25,7 @@ description: Make pictures, video clips and sound effects with the media tools: 
 
 - A picture or a sound comes back within about a minute with its file's path.
 - A video is a job: `media_generate` answers its job id at once and the provider works on it for minutes. Start
-  every clip you need first, one call each, then carry on with other work (writing the script, the titles, the
-  sound) while they are made. Gemini Omni is the exception: its call answers with the finished file, after a
+  independent clips together, then carry on with other work while they are made. For clips that depend on visual continuity, wait for their source frames. Gemini Omni is the exception: its call answers with the finished file, after a
   minute or two.
 - When you need the files, call `media_wait` with the ids. A note also arrives with your next step when a job is
   done. `media_jobs` lists every job and where it stands.
@@ -39,6 +38,11 @@ description: Make pictures, video clips and sound effects with the media tools: 
 - Write the prompt as a short description of the shot: subject, action, setting, light, camera, style. For a clip
   that continues another, describe the same subject and setting in the same words.
 - To animate a picture, or to change one, give it as `image` (PNG, JPEG or WebP from the project folder).
+- For video, use `start_frame` and `end_frame` as temporal anchors, and `reference_images` with path, role,
+  label and optional description for appearance. A continuous scene can start at the previous clip’s actual
+  last frame. When regenerating a clip, use the next clip’s first frame as an ending anchor where needed.
+  Preserve relevant characters, environment and story clues; apply the latest correction. Choose references
+  that matter rather than a fixed workflow. Inspect generated clips and joins before accepting them.
 - Give each file a `name` that says what it is, such as `intro-city-dusk` or `logo-whoosh`, so it is easy to find.
 - Use `aspect_ratio` for the shape the result needs: 16:9 for a wide video, 9:16 for a phone, 1:1 for a square.
 

@@ -13,6 +13,7 @@ import {
   FolderKanban,
   FolderTree,
   GitCompare,
+  Hash,
   LayoutPanelLeft,
   Library,
   ListChecks,
@@ -171,6 +172,14 @@ export function Rail() {
           onClick={() => railPage("bots")}
         >
           <Bot />
+        </RailButton>
+        <RailButton
+          name="Channels"
+          expanded={expanded}
+          active={page === "channels"}
+          onClick={() => railPage("channels")}
+        >
+          <Hash />
         </RailButton>
         <RailButton
           name="Scheduled"

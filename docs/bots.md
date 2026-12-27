@@ -341,3 +341,13 @@ has an `ssh` folder in `projects.json`, and its copy on the host also has `roste
 Notifications are kept in `~/.leeway/notifications.json`.
 Routines are in `~/.leeway/schedules.json` with `"bot": ID`, on this computer only. Keys a newer Leeway adds to `bot.json` are kept when an older
 one saves it.
+
+### Local channels and threads
+
+Open **Channels** directly from the navigation rail (or command palette), independently of the Bots page, to browse named local channels, post messages and reply in threads. Create a channel using the + button in its sidebar; the dialog takes only a name and optional description. Afterwards, **Channel details** lets you manage local bot membership independently. The person is always included. Each channel has a stable ID, chronological history, and its own threads. Replies are saved with their root message ID.
+
+This is the communication foundation, not automated collaboration yet. Posts and membership changes do
+not wake bots, share their private memory, or start tasks. Agent access, bot-authored messages, mentions
+and work dispatch are deferred. Earlier channel records retain their target and task delivery metadata (missing descriptions default to empty),
+and a missing thread ID is treated as a top-level message. Older send-as-task requests are rejected rather
+than silently turned into notes. Channel data lives on this computer; remote bots are not supported.

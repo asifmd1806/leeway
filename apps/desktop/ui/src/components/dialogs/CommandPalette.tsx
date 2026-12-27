@@ -16,6 +16,7 @@ import {
   FolderKanban,
   FolderTree,
   Gauge,
+  Hash,
   MessageSquare,
   Moon,
   PanelLeft,
@@ -228,6 +229,9 @@ function Palette({ close }: { close: () => void }) {
           </Item>
           <Item value="Bots" icon={<Bot />} onSelect={run(() => showPage({ kind: "bots" }))}>
             Bots
+          </Item>
+          <Item value="Channels" icon={<Hash />} onSelect={run(() => showPage({ kind: "channels" }))}>
+            Channels
           </Item>
           <Item value="New bot" icon={<Plus />} onSelect={run(openBotDialog)}>
             New bot

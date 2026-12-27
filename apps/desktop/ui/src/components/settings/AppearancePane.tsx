@@ -27,6 +27,34 @@ import { FormSelect } from "@/components/ui/select";
 // Settings > Appearance: the controls on the left, and on the right a preview of a session drawn in the look being
 // picked, light or dark. Labels and controls only.
 
+function InterfaceFontPick() {
+  const { register, watch } = useFormContext<Form>();
+  return (
+    <Row label="Interface font" htmlFor="a-ui-font">
+      <FormSelect<Form>
+        id="a-ui-font"
+        name="ui_font"
+        options={[
+          ...FONTS.ui.map((f) => ({ value: f.id, label: f.label })),
+          { value: OTHER, label: "Other installed font…" },
+        ]}
+      />
+      {watch("ui_font") === OTHER && (
+        <input
+          className="field text-text"
+          spellCheck={false}
+          placeholder="Installed font name"
+          aria-label="Interface font: installed font name"
+          {...register("ui_custom")}
+        />
+      )}
+      <p className="m-0 text-[12px] leading-normal text-text-3">
+        Changes the window and channel messages. The chat, code and terminal fonts remain independently configurable.
+      </p>
+    </Row>
+  );
+}
+
 type Kind = "chat" | "code" | "terminal";
 
 function FontPick({ kind, label }: { kind: Kind; label: string }) {
@@ -319,6 +347,7 @@ export function AppearancePane() {
           </Row>
         </Pair>
         <PaneHead>Text</PaneHead>
+        <InterfaceFontPick />
         <FontPick kind="chat" label="Chat font" />
         <Row label="Line spacing">
           <SegmentedField

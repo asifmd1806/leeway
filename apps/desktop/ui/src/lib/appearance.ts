@@ -8,12 +8,32 @@ const UI_SANS = 'system-ui, -apple-system, "Segoe UI", Roboto, Ubuntu, Cantarell
 const UI_SERIF = 'Charter, "Iowan Old Style", "Palatino Linotype", Georgia, "Times New Roman", serif';
 const UI_MONO = 'ui-monospace, "SF Mono", Menlo, Consolas, "Cascadia Mono", "Liberation Mono", monospace';
 
+const UI_FONTS = [
+  { id: "geist", label: "Geist", stack: `"Leeway Geist", ${UI_SANS}` },
+  { id: "manrope", label: "Manrope", stack: `"Leeway Manrope", ${UI_SANS}` },
+  { id: "plus-jakarta-sans", label: "Plus Jakarta Sans", stack: `"Leeway Plus Jakarta Sans", ${UI_SANS}` },
+  { id: "dm-sans", label: "DM Sans", stack: `"Leeway DM Sans", ${UI_SANS}` },
+  { id: "figtree", label: "Figtree", stack: `"Leeway Figtree", ${UI_SANS}` },
+  { id: "onest", label: "Onest", stack: `"Leeway Onest", ${UI_SANS}` },
+  { id: "sora", label: "Sora", stack: `"Leeway Sora", ${UI_SANS}` },
+  { id: "outfit", label: "Outfit", stack: `"Leeway Outfit", ${UI_SANS}` },
+  { id: "space-grotesk", label: "Space Grotesk", stack: `"Leeway Space Grotesk", ${UI_SANS}` },
+  { id: "urbanist", label: "Urbanist", stack: `"Leeway Urbanist", ${UI_SANS}` },
+  { id: "rubik", label: "Rubik", stack: `"Leeway Rubik", ${UI_SANS}` },
+  { id: "nunito-sans", label: "Nunito Sans", stack: `"Leeway Nunito Sans", ${UI_SANS}` },
+  { id: "work-sans", label: "Work Sans", stack: `"Leeway Work Sans", ${UI_SANS}` },
+  { id: "source-sans-3", label: "Source Sans 3", stack: `"Leeway Source Sans 3", ${UI_SANS}` },
+  { id: "public-sans", label: "Public Sans", stack: `"Leeway Public Sans", ${UI_SANS}` },
+  { id: "inter", label: "Inter", stack: `"Leeway Inter", ${UI_SANS}` },
+  { id: "plex-sans", label: "IBM Plex Sans", stack: `"Leeway Plex Sans", ${UI_SANS}` },
+  { id: "system", label: "System sans-serif", stack: UI_SANS },
+] as const;
+
 export const FONTS = {
+  ui: UI_FONTS,
   chat: [
-    { id: "inter", label: "Inter", stack: `"Leeway Inter", ${UI_SANS}` },
-    { id: "plex-sans", label: "IBM Plex Sans", stack: `"Leeway Plex Sans", ${UI_SANS}` },
+    ...UI_FONTS,
     { id: "source-serif", label: "Source Serif", stack: `"Leeway Source Serif", ${UI_SERIF}` },
-    { id: "system", label: "System sans-serif", stack: UI_SANS },
     { id: "system-serif", label: "System serif", stack: UI_SERIF },
   ],
   code: [
@@ -89,7 +109,8 @@ export const DEFAULT_LOOK: Appearance = {
   light_theme: "leeway",
   dark_theme: "leeway",
   accent: "mono",
-  chat_font: "inter",
+  ui_font: "geist",
+  chat_font: "geist",
   chat_size: 15,
   code_font: "jetbrains-mono",
   code_size: 13,
@@ -153,11 +174,11 @@ export function cleanFontName(v: unknown): string {
     .slice(0, 64);
 }
 
-export function isKnownFont(kind: "chat" | "code" | "terminal", value: string) {
+export function isKnownFont(kind: "ui" | "chat" | "code" | "terminal", value: string) {
   return FONTS[kind].some((f) => f.id === value);
 }
 
-export function fontStack(kind: "chat" | "code", value: string): string {
+export function fontStack(kind: "ui" | "chat" | "code", value: string): string {
   const known = FONTS[kind].find((f) => f.id === value);
   if (known) return known.stack;
   const name = cleanFontName(value);
@@ -223,6 +244,7 @@ export function cleanLook(look?: Partial<Appearance> | null): Appearance {
     light_theme: oneOf(a.light_theme, LIGHT_THEMES, d.light_theme),
     dark_theme: oneOf(a.dark_theme, DARK_THEMES, d.dark_theme),
     accent: oneOf(a.accent, ACCENTS, d.accent),
+    ui_font: font(a.ui_font, d.ui_font),
     chat_font: font(a.chat_font, d.chat_font),
     chat_size: within(a.chat_size, 12, 22, d.chat_size),
     code_font: font(a.code_font, d.code_font),
@@ -278,6 +300,7 @@ export function applyAppearance(look?: Partial<Appearance> | null) {
   root.style.setProperty("--leading", LEADING[a.line_spacing] || LEADING.normal);
   root.classList.toggle("reduce-motion", motionReduced(a));
   root.classList.toggle("high-contrast", !!a.high_contrast);
+  root.style.setProperty("--font-ui", fontStack("ui", a.ui_font));
   root.style.setProperty("--font-chat", fontStack("chat", a.chat_font));
   root.style.setProperty("--font-code", fontStack("code", a.code_font));
   root.style.setProperty("--size-chat", `${a.chat_size}px`);

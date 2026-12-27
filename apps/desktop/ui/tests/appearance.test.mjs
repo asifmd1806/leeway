@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { appearanceStyle, applyAppearance, cleanLook, DEFAULT_LOOK } from "../src/lib/appearance.ts";
+import { appearanceStyle, applyAppearance, cleanLook, DEFAULT_LOOK, fontStack } from "../src/lib/appearance.ts";
 import { lookFrom } from "../src/components/settings/form.ts";
 import { setUi, useUi } from "../src/store/ui.ts";
 
@@ -54,5 +54,34 @@ test("the settings form and existing persisted UI store retain the selected appe
   assert.equal(stored.classic_background, "warm");
   assert.equal(stored.glass_background, "ocean");
   assert.equal(stored.reduce_transparency, true);
+  setUi({ look: DEFAULT_LOOK });
+});
+
+test("Geist defaults only unset interface and chat choices; existing explicit fonts survive migration", () => {
+  assert.equal(DEFAULT_LOOK.ui_font, "geist");
+  assert.equal(cleanLook({}).chat_font, "geist");
+  const old = cleanLook({ chat_font: "inter", chat_size: 18, code_font: "plex-mono", terminal_font: "code" });
+  assert.equal(old.ui_font, "geist");
+  assert.equal(old.chat_font, "inter");
+  assert.equal(old.chat_size, 18);
+  assert.equal(old.code_font, "plex-mono");
+  assert.equal(old.terminal_font, "code");
+  assert.equal(cleanLook({ ui_font: "system", chat_font: "system" }).ui_font, "system");
+  assert.equal(cleanLook({ ui_font: "system", chat_font: "system" }).chat_font, "system");
+});
+
+test("interface selection is independently persisted, applied, and restored", () => {
+  const look = lookFrom({ ui_font: "manrope", chat_font: "inter", code_font: "plex-mono", terminal_font: "code" });
+  setUi({ look });
+  assert.equal(useUi.getState().look.ui_font, "manrope");
+  const saved = JSON.parse(localStorage.getItem("leeway-ui")).d.look;
+  assert.equal(saved.ui_font, "manrope");
+  assert.equal(saved.chat_font, "inter");
+  assert.equal(saved.code_font, "plex-mono");
+  assert.equal(saved.terminal_font, "code");
+  assert.match(fontStack("ui", saved.ui_font), /Leeway Manrope/);
+  assert.match(fontStack("chat", saved.chat_font), /Leeway Inter/);
+  assert.equal(cleanLook({ ui_font: "My Installed Font" }).ui_font, "My Installed Font");
+  assert.equal(lookFrom({ ui_font: "__other__", ui_custom: "Custom Font" }).ui_font, "Custom Font");
   setUi({ look: DEFAULT_LOOK });
 });

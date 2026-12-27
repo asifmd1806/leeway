@@ -32,7 +32,7 @@ export function BotPage({ b, tab: start }: { b: Bot; tab?: BotTab }) {
               {b.offline && <Tag>offline</Tag>}
               {b.paused && <Tag>paused</Tag>}
             </div>
-            <p className="m-0 line-clamp-2 text-[13px] text-text-2">{b.purpose}</p>
+            <p className="m-0 line-clamp-2 text-[14px] text-text-2">{b.purpose}</p>
           </div>
           <Button
             onClick={() =>

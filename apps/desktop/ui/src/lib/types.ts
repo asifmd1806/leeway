@@ -18,6 +18,8 @@ export interface Appearance {
   dark_theme: string;
   /** Main buttons, switches, ticks and links: `mono` or a color (index.css's accents). */
   accent: string;
+  /** The interface font; independent of the transcript, code and terminal. */
+  ui_font: string;
   chat_font: string;
   chat_size: number;
   code_font: string;

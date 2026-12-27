@@ -149,7 +149,6 @@ fn parent_model_push(p: &ScriptedProvider, more: Vec<Result<leeway_core::Respons
     p.push(more);
 }
 
-
 #[test]
 fn saved_inbox_receipt_is_not_inserted_twice_after_restart() {
     let tmp = tempfile::tempdir().unwrap();
@@ -159,14 +158,21 @@ fn saved_inbox_receipt_is_not_inserted_twice_after_restart() {
     let reg = Registry::core(&cfg, &work);
     let session = Session::create(&tmp.path().join("sessions"), &work, &cfg).unwrap();
     let mut original = Agent::with_provider(
-        cfg.clone(), session.clone(), reg.clone(),
+        cfg.clone(),
+        session.clone(),
+        reg.clone(),
         Box::new(ScriptedProvider::new(vec![reply("ready")])),
-    ).unwrap();
+    )
+    .unwrap();
     original.submit("start", vec![]).unwrap();
     drop(original);
     let d = thread::Delivery {
-        t: 1.0, thread: "thread".into(), title: "test".into(), kind: "report".into(),
-        state: "done".into(), text: "durable report".into(),
+        t: 1.0,
+        thread: "thread".into(),
+        title: "test".into(),
+        kind: "report".into(),
+        state: "done".into(),
+        text: "durable report".into(),
     };
     thread::deliver(&session.dir, &d).unwrap();
     // Simulate a process that saved its transcript receipt but died before acknowledging the queue.
@@ -196,13 +202,20 @@ fn cross_host_report_replay_after_later_transcript_save_is_not_a_new_turn() {
     let reg = Registry::core(&cfg, &work);
     let session = Session::create(&tmp.path().join("sessions"), &work, &cfg).unwrap();
     let mut original = Agent::with_provider(
-        cfg.clone(), session.clone(), reg.clone(),
+        cfg.clone(),
+        session.clone(),
+        reg.clone(),
         Box::new(ScriptedProvider::new(vec![reply("ready"), reply("received"), reply("next")])),
-    ).unwrap();
+    )
+    .unwrap();
     original.submit("start", vec![]).unwrap();
     let d = thread::Delivery {
-        t: 1.0, thread: "thread".into(), title: "test".into(), kind: "report".into(),
-        state: "done".into(), text: "cross-host durable report".into(),
+        t: 1.0,
+        thread: "thread".into(),
+        title: "test".into(),
+        kind: "report".into(),
+        state: "done".into(),
+        text: "cross-host durable report".into(),
     };
     thread::deliver_with_id(&session.dir, &d, "bot-mail:operation").unwrap();
     thread::deliver_with_id(&session.dir, &d, "bot-mail:operation").unwrap();
@@ -218,4 +231,61 @@ fn cross_host_report_replay_after_later_transcript_save_is_not_a_new_turn() {
     assert!(!thread::has_reports(&session.dir));
     let raw = std::fs::read_to_string(session.transcript_path()).unwrap();
     assert_eq!(raw.matches("cross-host durable report").count(), 1);
+}
+
+#[test]
+fn a_channel_result_is_only_the_first_explicit_submission_and_preserves_parent_reports() {
+    let tmp = tempfile::tempdir().unwrap();
+    let root = tmp.path().join("sessions");
+    let cfg = Config::layered(&[json!({"provider":"main","model":"big","status_line":false,"threads":false})]).unwrap();
+    let host = Arc::new(Recorder::default());
+    let mut reg = Registry::core(&cfg, tmp.path());
+    reg.set_thread_host(host.clone());
+    let parent = Session::create(&root, tmp.path(), &cfg).unwrap();
+    let mut pm = parent.load_meta().unwrap();
+    pm.project = Some("bot-id".into());
+    parent.save_meta(&pm).unwrap();
+
+    let make_task = |required: Option<bool>| {
+        let task = Session::create(&root, tmp.path(), &cfg).unwrap();
+        thread::adopt(&parent.dir, &pm, &task, "Channel task", leeway_core::title::TitleSource::Person).unwrap();
+        let origin = thread::ChannelOrigin {
+            channel: "channel".into(),
+            root_message: "root".into(),
+            request_message: "mention".into(),
+            bot: "bot-id".into(),
+            task: task.load_meta().unwrap().session_id,
+            submitted_text: "Explicit request".into(),
+            response_required: required,
+        };
+        thread::set_channel_origin(&task, &origin).unwrap();
+        (task, origin)
+    };
+    let (task, origin) = make_task(None);
+    let model = ScriptedProvider::new(vec![reply("Channel answer"), reply("Private answer")]);
+    let mut agent = Agent::with_provider(cfg.clone(), task.clone(), reg.clone(), Box::new(model)).unwrap();
+    agent.submit("Explicit request", vec![]).unwrap();
+    let report = thread::channel_report(&task).unwrap().unwrap();
+    assert_eq!(report.origin, origin);
+    assert_eq!(report.text, "Channel answer");
+    assert_eq!(host.woken.lock().unwrap().as_slice(), &[pm.session_id.clone()]);
+    agent.submit("Private follow-up", vec![]).unwrap();
+    assert_eq!(thread::channel_report(&task).unwrap().unwrap().text, "Channel answer");
+
+    let (other, _) = make_task(None);
+    let model = ScriptedProvider::new(vec![reply("Private first"), reply("Later matching request")]);
+    let mut agent = Agent::with_provider(cfg.clone(), other.clone(), reg.clone(), Box::new(model)).unwrap();
+    agent.submit("Private first input", vec![]).unwrap();
+    agent.submit("Explicit request", vec![]).unwrap();
+    assert!(thread::channel_report(&other).unwrap().is_none());
+    for (required, expected) in [(false, "no reply"), (true, "required response missing")] {
+        let (task, _) = make_task(Some(required));
+        let model = ScriptedProvider::new(vec![reply("NO_CHANNEL_REPLY")]);
+        let mut agent = Agent::with_provider(cfg.clone(), task.clone(), reg.clone(), Box::new(model)).unwrap();
+        agent.submit("Explicit request", vec![]).unwrap();
+        let report = thread::channel_report(&task).unwrap().unwrap();
+        assert!(!report.publish);
+        assert!(report.text.is_empty());
+        assert_eq!(report.state, expected);
+    }
 }

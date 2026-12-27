@@ -346,8 +346,21 @@ one saves it.
 
 Open **Channels** directly from the navigation rail (or command palette), independently of the Bots page, to browse named local channels, post messages and reply in threads. Create a channel using the + button in its sidebar; the dialog takes only a name and optional description. Afterwards, **Channel details** lets you manage local bot membership independently. The person is always included. Each channel has a stable ID, chronological history, and its own threads. Replies are saved with their root message ID.
 
-This is the communication foundation, not automated collaboration yet. Posts and membership changes do
-not wake bots, share their private memory, or start tasks. Agent access, bot-authored messages, mentions
-and work dispatch are deferred. Earlier channel records retain their target and task delivery metadata (missing descriptions default to empty),
-and a missing thread ID is treated as a top-level message. Older send-as-task requests are rejected rather
-than silently turned into notes. Channel data lives on this computer; remote bots are not supported.
+Plain posts and membership changes never wake bots. Type @ in either message composer and select
+one or more channel members from autocomplete. Only selected tokens authorize recipients; deleting or
+editing a mention removes its authority, and pasted/unselected names remain ordinary text. Select
+@channel to explicitly notify the displayed snapshot of active local members; changed membership is
+rejected before dispatch. Overlaps are deduplicated. Replies are optional unless the sender checks
+**Require response**. An optional recipient can decline by returning the exact NO_CHANNEL_REPLY
+convention; it is recorded as no reply, not posted as a bot message. If a required recipient supplies
+no reply, fails, or stops, the request shows a status rather than a fabricated response.
+
+Each member has an existing bot task/session, reserved with its stable ID in one durable message
+operation before dispatch. Duplicate operations reuse the same identities; uncertain dispatch is
+visible and never automatically replayed. The selected bots' normal parent chat reports remain.
+Only the explicit channel message and response policy are submitted, not private bot memory or
+channel history. The first eligible, genuine result is saved in the task and reconciled once into the
+originating thread as an ordinary bot-authored reply. Open the task for full output. Private steering,
+transcript edits, subsequent private turns and forks do not publish their content. Do not delete a task
+before its result is observed. Legacy single-target records remain readable. Cross-host dispatch,
+general bot-authored posts, and automatic task resumption are outside this feature.

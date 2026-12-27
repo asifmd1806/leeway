@@ -290,6 +290,16 @@ impl Agent {
         self.meta.status = RunStatus::StoppedByHook.as_str().into();
         self.meta.replied = Some(now());
         self.meta.finish_summary = Some(why.to_string());
+        if let Err(e) = crate::thread::record_channel_report(
+            &self.session,
+            &self.meta,
+            text,
+            crate::thread::State::Stopped,
+            why,
+            false,
+        ) {
+            self.session.journal("channel_report_error", json!({"error": format!("{e:#}")}));
+        }
         let woke = crate::thread::report(&self.session, &mut self.meta, crate::thread::State::Stopped, why);
         self.save_meta();
         if let (Some(parent), Some(host)) = (woke, self.registry.thread_host()) {

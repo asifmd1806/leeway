@@ -364,3 +364,7 @@ originating thread as an ordinary bot-authored reply. Open the task for full out
 transcript edits, subsequent private turns and forks do not publish their content. Do not delete a task
 before its result is observed. Legacy single-target records remain readable. Cross-host dispatch,
 general bot-authored posts, and automatic task resumption are outside this feature.
+
+### Bot avatars
+
+Choose an illustrated, bundled PNG in New bot or the bot's Settings. These original portraits work offline and use stable names, so the selected picture stays with the bot. Letters, existing icons and personal uploaded images remain available.

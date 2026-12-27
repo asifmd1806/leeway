@@ -5,6 +5,7 @@
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { useEffect } from "react";
+import { avatarSource } from "@/lib/botAvatars";
 import { BOT_ICONS } from "@/components/bots/BotPicture";
 import { TALK_SHORTCUT } from "@/lib/talkKeys";
 import { invoke, WEB } from "@/lib/transport";
@@ -31,9 +32,10 @@ async function picture(bot: Bot): Promise<number[] | null> {
   g.arc(r, r, r - 1, 0, Math.PI * 2);
   g.clip();
   const pic = bot.picture;
-  if (pic?.kind === "image") {
+  const avatar = avatarSource(pic);
+  if (avatar || pic?.kind === "image") {
     const img = new Image();
-    img.src = pic.data;
+    img.src = avatar ?? (pic?.kind === "image" ? pic.data : "");
     await img.decode().catch(() => undefined);
     g.drawImage(img, 0, 0, SIZE, SIZE);
     g.restore();

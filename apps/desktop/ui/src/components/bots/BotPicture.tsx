@@ -1,4 +1,5 @@
 import { BookOpen, Bot, Calendar, ChartLine, Code, Mail, Search, Shield, type LucideIcon } from "lucide-react";
+import { avatarSource } from "@/lib/botAvatars";
 import { cn } from "@/lib/cn";
 import type { BotPictureValue } from "@/lib/types";
 
@@ -45,6 +46,9 @@ export function BotPicture({
 }) {
   const s = SIZES[size];
   const box = cn("shrink-0 rounded-full border", s.box, dim && "opacity-50");
+  const avatar = avatarSource(picture);
+  if (avatar)
+    return <img aria-hidden alt="" src={avatar} className={cn(box, "border-border bg-surface-2 object-contain")} />;
   if (picture?.kind === "image")
     return <img aria-hidden alt="" src={picture.data} className={cn(box, "border-border object-cover")} />;
   if (picture?.kind === "icon") {

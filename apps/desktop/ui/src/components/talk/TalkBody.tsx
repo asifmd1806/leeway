@@ -7,6 +7,7 @@
 
 import { Bot as BotIcon, LoaderCircle, Square, Volume2, X } from "lucide-react";
 import { useEffect, useState } from "react";
+import { avatarSource } from "@/lib/botAvatars";
 import { BOT_ICONS } from "@/components/bots/BotPicture";
 import { cn } from "@/lib/cn";
 import { hush, stopTalking, useTalk } from "@/store/talk";
@@ -31,6 +32,9 @@ export function TalkPicture({ tone, size = 24 }: { tone: Tone; size?: number }) 
   if (!bot) return null;
   const style = { width: size, height: size, fontSize: Math.round(size * 0.46) };
   const pic = bot.picture;
+  const avatar = avatarSource(pic);
+  if (avatar)
+    return <img aria-hidden alt="" src={avatar} style={style} className="shrink-0 rounded-full bg-surface-2 object-contain" />;
   if (pic?.kind === "image")
     return <img aria-hidden alt="" src={pic.data} style={style} className="shrink-0 rounded-full object-cover" />;
   const Icon = pic?.kind === "icon" ? (BOT_ICONS.find(([n]) => n === pic.name)?.[1] ?? BotIcon) : null;

@@ -36,6 +36,8 @@ pub const TONES: u8 = 3;
 pub const IMAGE_MAX: usize = 300_000;
 
 /// The built-in icons a bot's picture can be, by name (the window draws each).
+pub const AVATAR_ICONS: &[&str] = &["avatar-atlas", "avatar-lumen", "avatar-ember", "avatar-sprout", "avatar-orbit", "avatar-echo", "avatar-prism", "avatar-bolt"];
+
 pub const ICONS: &[&str] = &["bot", "search", "book", "code", "chart", "shield", "mail", "calendar"];
 
 /// A bot's picture: the first letter of its name on one of the app's tones, one of the built-in icons, or an image
@@ -295,7 +297,7 @@ pub fn checked_purpose(purpose: &str) -> anyhow::Result<String> {
 fn checked_picture(p: Option<Picture>) -> anyhow::Result<Picture> {
     match p.unwrap_or_default() {
         Picture::Letter { tone } if tone >= TONES => anyhow::bail!("a picture's tone is 0 to {}", TONES - 1),
-        Picture::Icon { name } if !ICONS.contains(&name.as_str()) => anyhow::bail!("there's no icon called {name:?}"),
+        Picture::Icon { name } if !ICONS.contains(&name.as_str()) && !AVATAR_ICONS.contains(&name.as_str()) => anyhow::bail!("there's no icon called {name:?}"),
         Picture::Image { data } => {
             let kind =
                 ["png", "jpeg", "webp", "gif"].iter().any(|k| data.starts_with(&format!("data:image/{k};base64,")));
@@ -519,6 +521,12 @@ mod tests {
         let icon = Picture::Icon { name: "search".into() };
         assert_eq!(checked_picture(Some(icon.clone())).unwrap(), icon);
         assert!(checked_picture(Some(Picture::Icon { name: "nope".into() })).is_err());
+        for name in AVATAR_ICONS {
+            let picture = Picture::Icon { name: (*name).into() };
+            assert_eq!(checked_picture(Some(picture.clone())).unwrap(), picture);
+            let saved = serde_json::to_string(&picture).unwrap();
+            assert_eq!(serde_json::from_str::<Picture>(&saved).unwrap(), picture);
+        }
         let back: Picture = serde_json::from_value(serde_json::json!({"kind": "icon", "name": "mail"})).unwrap();
         assert_eq!(back, Picture::Icon { name: "mail".into() });
     }

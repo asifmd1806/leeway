@@ -1,7 +1,8 @@
 import { ImagePlus } from "lucide-react";
-import { useRef } from "react";
+import { useId, useRef } from "react";
 import { BOT_ICONS, BotPicture } from "@/components/bots/BotPicture";
 import { Tip } from "@/components/ui/tip";
+import { BOT_AVATARS } from "@/lib/botAvatars";
 import { cn } from "@/lib/cn";
 import type { BotPictureValue } from "@/lib/types";
 import { toast } from "@/store/toast";
@@ -19,6 +20,7 @@ export function PicturePicker({
   onChange: (p: BotPictureValue) => void;
   own?: BotPictureValue | null; // an image chosen earlier, kept in the row while another picture is picked
 }) {
+  const group = useId();
   const file = useRef<HTMLInputElement>(null);
   const letter: BotPictureValue = value.kind === "letter" ? value : { kind: "letter", tone: 0 };
   const image = value.kind === "image" ? value : own?.kind === "image" ? own : null;
@@ -33,7 +35,25 @@ export function PicturePicker({
       (a.kind === "icon" && b.kind === "icon" && a.name === b.name) ||
       (a.kind === "image" && b.kind === "image" && a.data === b.data));
   return (
-    <div role="radiogroup" aria-label="Picture" className="flex flex-wrap items-center gap-1">
+    <div className="min-w-0 space-y-2">
+      <fieldset className="min-w-0">
+        <legend className="mb-1 text-[11px] font-medium text-text-2">Bot avatars</legend>
+        <div className="grid grid-cols-[repeat(auto-fit,minmax(56px,1fr))] gap-1">
+          {BOT_AVATARS.map(({ id, label }) => {
+            const p: BotPictureValue = { kind: "icon", name: id };
+            return (
+              <label key={id} className="relative cursor-pointer">
+                <input type="radio" name={group} aria-label={label + " avatar"} checked={same(value, p)} onChange={() => onChange(p)} className="peer sr-only" />
+                <span className="flex flex-col items-center gap-1 rounded-lg border border-transparent p-1 text-[10px] text-text-2 peer-checked:border-text peer-checked:bg-surface-2 peer-focus-visible:ring-2 peer-focus-visible:ring-text">
+                  <BotPicture name={label} picture={p} size="md" />
+                  {label}
+                </span>
+              </label>
+            );
+          })}
+        </div>
+      </fieldset>
+      <div role="radiogroup" aria-label="Other pictures" className="flex flex-wrap items-center gap-1">
       {choices.map(([label, p]) => {
         const on = same(value, p);
         return (
@@ -74,6 +94,7 @@ export function PicturePicker({
               .catch(() => toast("That file isn't an image Leeway can use.", 6000));
         }}
       />
+      </div>
     </div>
   );
 }

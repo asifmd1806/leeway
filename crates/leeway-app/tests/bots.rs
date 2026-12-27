@@ -36,7 +36,7 @@ fn bots_are_projects_of_kind_bot() {
     assert!(call("create_bot", json!({"name": "Scout", "purpose": "  "})).unwrap_err().contains("what the bot is for"));
     let scout = call(
         "create_bot",
-        json!({"name": "Scout", "purpose": " Watches pricing pages. ", "picture": {"kind": "letter", "tone": 1}, "model": "scripted/m"}),
+        json!({"name": "Scout", "purpose": " Watches pricing pages. ", "picture": {"kind": "icon", "name": "avatar-atlas"}, "model": "scripted/m"}),
     )
     .unwrap();
     let id = scout["id"].as_str().unwrap().to_string();
@@ -47,7 +47,8 @@ fn bots_are_projects_of_kind_bot() {
     let folder = tmp.path().join("leeway-bots").join("scout");
     assert!(folder.is_dir());
     assert_eq!(scout["workdir"]["path"], folder.canonicalize().unwrap().to_string_lossy().as_ref());
-    assert!(home.join("projects").join(&id).join("bot.json").is_file());
+    let saved = home.join("projects").join(&id).join("bot.json");
+    assert!(std::fs::read_to_string(&saved).unwrap().contains("avatar-atlas"));
 
     // The bot starts at once: its one chat is made, named after it, and greets before the person writes. The window
     // shows the greeting; the app's ask that started it is a note for the Verbose view.
@@ -110,6 +111,12 @@ fn bots_are_projects_of_kind_bot() {
     assert_eq!(scout["paused"], false);
 
     // Settings: name, purpose, picture, permissions, model and pause, each checked.
+    let avatar = call("update_bot", json!({"id": id, "picture": {"kind": "icon", "name": "avatar-lumen"}})).unwrap();
+    assert_eq!(avatar["picture"], json!({"kind": "icon", "name": "avatar-lumen"}));
+    assert!(std::fs::read_to_string(&saved).unwrap().contains("avatar-lumen"));
+    assert!(call("update_bot", json!({"id": id, "picture": {"kind": "icon", "name": "avatar-fake"}})).is_err());
+    assert!(call("update_bot", json!({"id": id, "picture": {"kind": "icon", "name": "search"}})).is_ok());
+    assert!(call("update_bot", json!({"id": id, "picture": {"kind": "letter", "tone": 1}})).is_ok());
     let png = "data:image/png;base64,iVBORw0KGgo=";
     let edited = call(
         "update_bot",

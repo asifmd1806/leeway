@@ -346,8 +346,18 @@ one saves it.
 
 Open **Channels** directly from the navigation rail (or command palette), independently of the Bots page, to browse named local channels, post messages and reply in threads. Create a channel using the + button in its sidebar; the dialog takes only a name and optional description. Afterwards, **Channel details** lets you manage local bot membership independently. The person is always included. Each channel has a stable ID, chronological history, and its own threads. Replies are saved with their root message ID.
 
-This is the communication foundation, not automated collaboration yet. Posts and membership changes do
-not wake bots, share their private memory, or start tasks. Agent access, bot-authored messages, mentions
-and work dispatch are deferred. Earlier channel records retain their target and task delivery metadata (missing descriptions default to empty),
-and a missing thread ID is treated as a top-level message. Older send-as-task requests are rejected rather
-than silently turned into notes. Channel data lives on this computer; remote bots are not supported.
+Plain posts and membership changes never wake bots. To assign work, explicitly choose one local member from
+the message composer and send a task. The selected member must be active and have its normal bot chat.
+The request is saved with a stable operation and task ID before dispatch; re-submitting that same operation
+cannot create another task. A crash or unconfirmed dispatch is shown as uncertain, never automatically retried.
+Open the existing linked task to check what happened before taking further action.
+
+The selected bot's normal task lifecycle and parent chat report are preserved. Its first channel-directed
+turn can post a bounded result in the originating thread; ordinary status comes from the linked task, not a
+separate scheduler. Failed/stopped turns show a generic message, and private steering or transcript edits
+withhold the result. Subsequent private turns and forks do not post new channel results. A result is initially
+saved atomically within the task, then appended once to the channel log when it is read; do not delete the
+task before its result is observed. Only the explicit message (and a disclosure of the channel destination) is
+sent to the bot, not the channel history or another bot's private memory. Existing channel records remain
+readable, with legacy task metadata intact. Bot-authored general posts, automated mentions, cross-host
+delivery, and channel task resumption after ambiguous execution are outside this initial feature.

@@ -245,6 +245,103 @@ impl Links {
     }
 }
 
+/// A dedicated channel task's immutable origin. The channel owns the operation and task identity;
+/// the bot's ordinary parent thread still owns its lifecycle. Never infer a channel from a transcript.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ChannelOrigin {
+    pub channel: String,
+    pub root_message: String,
+    pub request_message: String,
+    pub bot: String,
+    pub task: String,
+    pub submitted_text: String,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct ChannelReport {
+    pub origin: ChannelOrigin,
+    pub t: f64,
+    pub state: String,
+    pub text: String,
+}
+
+fn channel_origin_path(s: &Session) -> PathBuf {
+    s.state_dir().join("channel-origin.json")
+}
+
+fn channel_report_path(s: &Session) -> PathBuf {
+    s.state_dir().join("channel-report.json")
+}
+
+/// Install before submitting the dedicated task. An existing origin is never changed.
+pub fn set_channel_origin(s: &Session, origin: &ChannelOrigin) -> anyhow::Result<()> {
+    let meta = s.load_meta()?;
+    if meta.session_id != origin.task
+        || meta.project.as_deref() != Some(origin.bot.as_str())
+        || meta.thread_of.is_none()
+    {
+        anyhow::bail!("invalid channel task origin");
+    }
+    let path = channel_origin_path(s);
+    if path.exists() {
+        anyhow::bail!("channel origin already exists");
+    }
+    durable_write(&path, &serde_json::to_vec(origin)?)
+}
+
+pub fn channel_origin(s: &Session) -> anyhow::Result<Option<ChannelOrigin>> {
+    match std::fs::read(channel_origin_path(s)) {
+        Ok(raw) => Ok(Some(serde_json::from_slice(&raw)?)),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
+        Err(e) => Err(e.into()),
+    }
+}
+
+pub fn channel_report(s: &Session) -> anyhow::Result<Option<ChannelReport>> {
+    match std::fs::read(channel_report_path(s)) {
+        Ok(raw) => Ok(Some(serde_json::from_slice(&raw)?)),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
+        Err(e) => Err(e.into()),
+    }
+}
+
+/// Save only the first terminal channel-directed turn. Later private turns and forks don't publish.
+/// A failed/stopped turn exposes no raw tool error or private transcript; open the task for details.
+pub(crate) fn record_channel_report(
+    s: &Session,
+    meta: &Meta,
+    input: &str,
+    state: State,
+    reply: &str,
+) -> anyhow::Result<()> {
+    let Some(origin) = channel_origin(s)? else { return Ok(()) };
+    if meta.session_id != origin.task
+        || meta.project.as_deref() != Some(origin.bot.as_str())
+        || meta.thread_of.is_none()
+        || input != origin.submitted_text
+        || channel_report(s)?.is_some()
+    {
+        return Ok(());
+    }
+    let text = match state {
+        State::Done => {
+            let mut text: String = reply.chars().take(4000).collect();
+            if reply.chars().count() > 4000 {
+                text.push_str("\n… (Open task for the full response.)");
+            }
+            if text.trim().is_empty() {
+                "(The task's turn ended without a reply.)".into()
+            } else {
+                text
+            }
+        }
+        State::Stopped => "The task stopped. Open the task for details.".into(),
+        _ => "The task failed. Open the task for details.".into(),
+    };
+    let report = ChannelReport { origin, t: now(), state: state.as_str().into(), text };
+    durable_write(&channel_report_path(s), &serde_json::to_vec(&report)?)
+}
+
 /// Something a thread sent its parent (`.state/inbox.jsonl`).
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Delivery {
@@ -370,9 +467,10 @@ pub(crate) fn ack_inbox(parent: &Path, ids: &[String]) -> anyhow::Result<()> {
     }
     let _held = inbox_lock(parent)?;
     let raw = inbox_raw(parent)?;
-    let remaining: String = raw.split_inclusive('\n').filter(|line| {
-        inbox_entry(line.trim_end_matches(['\r', '\n'])).is_none_or(|e| !ids.contains(&e.id))
-    }).collect();
+    let remaining: String = raw
+        .split_inclusive('\n')
+        .filter(|line| inbox_entry(line.trim_end_matches(['\r', '\n'])).is_none_or(|e| !ids.contains(&e.id)))
+        .collect();
     if remaining != raw {
         durable_write(&inbox_path(parent), remaining.as_bytes())?;
     }
@@ -387,9 +485,8 @@ pub fn take_inbox(parent: &Path) -> Vec<Delivery> {
     if entries.is_empty() {
         return vec![];
     }
-    let remaining: String = raw.split_inclusive('\n')
-        .filter(|line| inbox_entry(line.trim_end_matches(['\r', '\n'])).is_none())
-        .collect();
+    let remaining: String =
+        raw.split_inclusive('\n').filter(|line| inbox_entry(line.trim_end_matches(['\r', '\n'])).is_none()).collect();
     if durable_write(&inbox_path(parent), remaining.as_bytes()).is_err() {
         return vec![];
     }
@@ -1174,8 +1271,12 @@ mod tests {
         let parent = dir.path();
         std::fs::create_dir_all(parent.join(".state")).unwrap();
         let d = Delivery {
-            t: 1.0, thread: "t".into(), title: "x".into(),
-            kind: "report".into(), state: "done".into(), text: "first".into(),
+            t: 1.0,
+            thread: "t".into(),
+            title: "x".into(),
+            kind: "report".into(),
+            state: "done".into(),
+            text: "first".into(),
         };
         // A legacy delivery is still readable and has a stable receipt across reads.
         std::fs::write(inbox_path(parent), format!("{}\n", serde_json::to_string(&d).unwrap())).unwrap();

@@ -206,6 +206,8 @@ pub struct Agent {
     hand_over: Arc<AtomicBool>,
     /// Messages the person sent while a turn was running, added before the next model call.
     steer: Arc<Mutex<Vec<String>>>,
+    /// A channel-originated first turn must not publish privately steered or edited output.
+    channel_output_private: bool,
     observer: Option<Observer>,
     pricing: Option<Pricing>,
     /// Where spending is recorded and limits are read (see [`crate::spend`]); None: no limits but `max_cost_usd`.
@@ -370,6 +372,7 @@ impl Agent {
             cancel: Arc::new(AtomicBool::new(false)),
             hand_over: Arc::new(AtomicBool::new(false)),
             steer: Arc::new(Mutex::new(Vec::new())),
+            channel_output_private: false,
             observer: None,
             pricing,
             spend: None,
@@ -685,6 +688,7 @@ impl Agent {
                 self.items.extend(tail);
                 self.saved = raw;
                 self.edited_pending = true;
+                self.channel_output_private = true;
                 self.meta.transcript_edits += 1;
                 self.plan_unseen = true;
                 self.notes.push(render("session/transcript-loaded.md", context! { before, after, appended }));
@@ -815,7 +819,8 @@ impl Agent {
             }
         }
         self.checkpoint(text);
-        if self.items.is_empty() {
+        let first_submission = self.items.is_empty();
+        if first_submission {
             self.begin(text, images)?;
         } else {
             // A thread tells the session that started it when the person writes to it.
@@ -836,7 +841,7 @@ impl Agent {
             self.save_transcript(true)?;
         }
         self.notes.extend(context);
-        self.interactive_turn(text)
+        self.interactive_turn(text, first_submission)
     }
 
     // In voice mode a speech-to-speech model hears the person and answers out loud itself, over its own live
@@ -851,7 +856,7 @@ impl Agent {
         self.cancel.store(false, Ordering::SeqCst);
         self.hook_stats = HookStats::default();
         self.begin(&crate::bot::intro(), vec![])?;
-        self.interactive_turn(&crate::bot::intro()).map(Some)
+        self.interactive_turn(&crate::bot::intro(), false).map(Some)
     }
 
     /// Carry on a turn that stopped in the middle because the program running it ended (the computer restarted, or
@@ -875,7 +880,7 @@ impl Agent {
         }
         self.notes.push(carry_on_note());
         self.session.journal("carry_on", json!({}));
-        self.interactive_turn("carry on").map(Some)
+        self.interactive_turn("carry on", false).map(Some)
     }
 
     /// Run a turn for the reports the session's threads sent (see [`crate::thread`]): they become its next message.
@@ -908,11 +913,12 @@ impl Agent {
             "Continue from the thread reports already in the transcript.".to_string()
         };
         self.save_transcript(true)?;
-        self.interactive_turn(&first).map(Some)
+        self.interactive_turn(&first, false).map(Some)
     }
 
     /// Run the turn after a message (the person's, or reports) was added, and record how it ended.
-    fn interactive_turn(&mut self, text: &str) -> anyhow::Result<(RunStatus, String)> {
+    fn interactive_turn(&mut self, text: &str, first_submission: bool) -> anyhow::Result<(RunStatus, String)> {
+        self.channel_output_private = false;
         self.meta.status = "running".into();
         let _running = self.session.mark_running();
         let (status, summary) = self.run_turn(true)?;
@@ -941,6 +947,18 @@ impl Agent {
                 }
                 _ => (crate::thread::State::Failed, summary.clone()),
             };
+            if first_submission {
+                let channel_reply = if self.channel_output_private {
+                    "The task was privately steered or edited; open the task for its result."
+                } else {
+                    &reply
+                };
+                if let Err(e) =
+                    crate::thread::record_channel_report(&self.session, &self.meta, text, state, channel_reply)
+                {
+                    self.session.journal("channel_report_error", json!({"error": format!("{e:#}")}));
+                }
+            }
             crate::thread::report(&self.session, &mut self.meta, state, &reply)
         } else {
             None
@@ -1567,6 +1585,7 @@ impl Agent {
         if queued.is_empty() {
             return Ok(());
         }
+        self.channel_output_private = true;
         self.notes.push(steered_note());
         self.flush_notes();
         for text in queued {
@@ -2005,7 +2024,8 @@ fn hook_context(event: &str, context: &str) -> String {
 }
 
 fn inbox_receipts(raw: &[u8]) -> Vec<String> {
-    serde_json::from_slice::<Value>(raw).ok()
+    serde_json::from_slice::<Value>(raw)
+        .ok()
         .and_then(|v| serde_json::from_value(v["inbox_receipts"].clone()).ok())
         .unwrap_or_default()
 }

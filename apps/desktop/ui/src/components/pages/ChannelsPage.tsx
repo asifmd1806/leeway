@@ -4,7 +4,7 @@ import { BotPicture } from "@/components/bots/BotPicture";
 import { Button } from "@/components/ui/button";
 import { Dialog } from "@/components/ui/dialog";
 import { invoke } from "@/lib/transport";
-import { useApp } from "@/store/app";
+import { resume, useApp } from "@/store/app";
 
 interface ChannelMessage {
   id: string;
@@ -15,6 +15,8 @@ interface ChannelMessage {
   parent_id?: string | null;
   delivery?: "pending" | "submitted" | "uncertain" | null;
   task_id?: string | null;
+  operation_id?: string | null;
+  task_status?: string | null;
 }
 interface Channel {
   id: string;
@@ -42,23 +44,30 @@ function Message({
   return (
     <article className="group flex gap-3 rounded-md px-3 py-2.5 hover:bg-side">
       <span className="flex size-8 shrink-0 items-center justify-center rounded-md bg-text text-xs font-semibold text-bg">
-        {message.author === "person" ? "Y" : message.author.slice(0, 1).toUpperCase()}
+        {message.author === "person" ? "Y" : name(message.author).slice(0, 1).toUpperCase()}
       </span>
       <div className="min-w-0 flex-1">
         <div className="flex flex-wrap items-baseline gap-2">
-          <span className="text-sm font-semibold">{message.author === "person" ? "You" : message.author}</span>
+          <span className="text-sm font-semibold">{message.author === "person" ? "You" : name(message.author)}</span>
           <time className="text-[11px] text-text-3" dateTime={new Date(message.t * 1000).toISOString()}>
             {clock(message.t)}
           </time>
           {message.target && <span className="text-xs text-text-3">→ @{name(message.target)}</span>}
         </div>
         <p className="my-1 whitespace-pre-wrap break-words text-sm leading-relaxed">{message.text}</p>
-        {message.delivery && (
-          <p className="my-1 rounded bg-side px-2 py-1 text-xs text-text-3">
-            {message.delivery === "submitted"
-              ? `Earlier task submitted: ${message.task_id ?? "unknown ID"}`
-              : "Earlier task delivery pending or uncertain. Check bot tasks."}
-          </p>
+        {message.task_id && (
+          <div className="my-1 flex flex-wrap items-center gap-2 rounded-md border border-border bg-side px-2.5 py-1.5 text-xs text-text-2">
+            <span>
+              {message.operation_id ? "Channel task" : message.author === "person" ? "Earlier task" : "Bot result"}
+            </span>
+            {message.task_status && <span className="font-medium">{message.task_status}</span>}
+            {message.delivery && message.delivery !== "submitted" && (
+              <span>Delivery uncertain; check task before sending again.</span>
+            )}
+            <Button variant="ghost" className="h-auto py-1 text-xs" onClick={() => void resume(message.task_id!)}>
+              Open task
+            </Button>
+          </div>
         )}
         {children}
       </div>
@@ -72,12 +81,18 @@ function Composer({
   send,
   label,
   busy,
+  members,
+  target,
+  pickTarget,
 }: {
   value: string;
   change: (value: string) => void;
   send: () => void;
   label: string;
   busy: boolean;
+  members: { id: string; name: string }[];
+  target: string;
+  pickTarget: (id: string) => void;
 }) {
   return (
     <div className="rounded-lg border border-border-strong bg-bg focus-within:border-text-2">
@@ -97,9 +112,27 @@ function Composer({
         className="block w-full resize-y rounded-t-lg bg-transparent px-3 py-3 text-sm outline-none"
       />
       <div className="flex items-center justify-between gap-2 border-t border-border px-3 py-2">
-        <span className="text-xs text-text-3">Discussion only · no bots notified</span>
+        <div className="flex min-w-0 flex-wrap items-center gap-2">
+          <select
+            aria-label="Mention a bot"
+            className="max-w-full rounded border border-border bg-bg px-2 py-1 text-xs"
+            value={target}
+            disabled={busy}
+            onChange={(e) => pickTarget(e.target.value)}
+          >
+            <option value="">Discussion only</option>
+            {members.map((bot) => (
+              <option key={bot.id} value={bot.id}>
+                @{bot.name}
+              </option>
+            ))}
+          </select>
+          <span className="text-xs text-text-3">
+            {target ? "Assign one bot · first result posted here" : "No bots notified"}
+          </span>
+        </div>
         <Button variant="primary" disabled={busy || !value.trim()} onClick={send}>
-          <Send className="size-3.5" /> Send
+          <Send className="size-3.5" /> {target ? "Send task" : "Send"}
         </Button>
       </div>
     </div>
@@ -116,6 +149,11 @@ export function ChannelsPage() {
   const [description, setDescription] = useState("");
   const [members, setMembers] = useState<string[]>([]);
   const [drafts, setDrafts] = useState<Record<string, string>>({});
+  const [targets, setTargets] = useState<Record<string, string>>({});
+  const operations = useRef<Record<string, string>>({});
+  const submitting = useRef(false);
+  const refreshVersion = useRef(0);
+
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const history = useRef<HTMLDivElement>(null);
@@ -123,6 +161,7 @@ export function ChannelsPage() {
   const repliesPane = useRef<HTMLDivElement>(null);
   const room = channels.find((c) => c.id === selected);
   const locals = bots.filter((b) => b.workdir.kind !== "ssh");
+  const mentionable = locals.filter((b) => room?.participants.includes(b.id) && !b.paused);
   const botName = (id: string) => bots.find((b) => b.id === id)?.name ?? "Removed bot";
   const rootMessages = chronological((room?.messages ?? []).filter((m) => !m.parent_id));
   const parent = rootMessages.find((m) => m.id === thread);
@@ -131,8 +170,10 @@ export function ChannelsPage() {
   const change = (id: string, value: string) => setDrafts((old) => ({ ...old, [id]: value }));
 
   const refresh = async () => {
+    const version = ++refreshVersion.current;
     try {
       const rows = await invoke<Channel[]>("list_bot_channels");
+      if (submitting.current || version !== refreshVersion.current) return;
       setChannels(rows);
       setSelected((id) => (rows.some((c) => c.id === id) ? id : (rows[0]?.id ?? "")));
       setError("");
@@ -143,6 +184,12 @@ export function ChannelsPage() {
   useEffect(() => {
     void refresh();
   }, []);
+  useEffect(() => {
+    const timer = window.setInterval(() => {
+      if (!submitting.current && document.visibilityState === "visible") void refresh();
+    }, 3000);
+    return () => window.clearInterval(timer);
+  }, []);
   // Scroll when opening a different conversation, not while reading older messages.
   useEffect(() => {
     if (history.current) history.current.scrollTop = history.current.scrollHeight;
@@ -152,7 +199,9 @@ export function ChannelsPage() {
   }, [thread]);
 
   const run = async (operation: () => Promise<void>) => {
-    if (busy) return;
+    if (submitting.current) return;
+    submitting.current = true;
+    refreshVersion.current++;
     setBusy(true);
     setError("");
     try {
@@ -160,6 +209,7 @@ export function ChannelsPage() {
     } catch (e) {
       setError(String(e));
     } finally {
+      submitting.current = false;
       setBusy(false);
     }
   };
@@ -197,9 +247,32 @@ export function ChannelsPage() {
     run(async () => {
       if (!room) return;
       const key = parentId ?? room.id;
-      store(
-        await invoke<Channel>("post_bot_channel_note", { id: room.id, text: draft(key), parent_id: parentId ?? null }),
-      );
+      const target = targets[key] || null;
+      const operation = target
+        ? (operations.current[key] ??= Array.from(crypto.getRandomValues(new Uint8Array(16)), (b) =>
+            b.toString(16).padStart(2, "0"),
+          ).join(""))
+        : undefined;
+      try {
+        store(
+          await invoke<Channel>("post_bot_channel_note", {
+            id: room.id,
+            text: draft(key),
+            parent_id: parentId ?? null,
+            target,
+            send_as_task: !!target,
+            operation_id: operation,
+          }),
+        );
+      } catch (e) {
+        if (target)
+          throw new Error(
+            `${e} · Refresh/check existing task before taking action. Retrying the same request will not create another task.`,
+          );
+        throw e;
+      }
+      delete operations.current[key];
+      setTargets((old) => ({ ...old, [key]: "" }));
       change(key, "");
       requestAnimationFrame(() => {
         const pane = parentId ? repliesPane.current : history.current;
@@ -327,6 +400,9 @@ export function ChannelsPage() {
                   send={() => void post()}
                   label={`Message #${room.name}`}
                   busy={busy}
+                  members={mentionable}
+                  target={targets[room.id] ?? ""}
+                  pickTarget={(id) => setTargets((old) => ({ ...old, [room.id]: id }))}
                 />
               </div>
             </main>
@@ -361,6 +437,9 @@ export function ChannelsPage() {
                     send={() => void post(parent.id)}
                     label="Reply in thread"
                     busy={busy}
+                    members={mentionable}
+                    target={targets[parent.id] ?? ""}
+                    pickTarget={(id) => setTargets((old) => ({ ...old, [parent.id]: id }))}
                   />
                 </div>
               </aside>
@@ -431,7 +510,8 @@ export function ChannelsPage() {
               <div className="flex flex-col gap-2">
                 <span className="text-sm font-medium">Members</span>
                 <p className="m-0 text-xs text-text-3">
-                  You are always included. Local bot membership does not grant access or start tasks yet.
+                  You are always included. Local bot members can get explicitly assigned tasks; joining does not grant
+                  channel history or start work.
                 </p>
                 <div className="flex items-center justify-between rounded border border-border px-3 py-2 text-sm">
                   <span>You</span>

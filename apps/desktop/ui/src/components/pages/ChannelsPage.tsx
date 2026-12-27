@@ -315,7 +315,10 @@ function Composer({
           </Button>
         </Tip>
       </div>
-      <div id={helpId} className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 px-1.5 text-xs text-text-3">
+      <div
+        id={helpId}
+        className="flex min-h-7 min-w-0 flex-wrap items-center gap-x-2 gap-y-1 px-1.5 text-[12.5px] text-text-3"
+      >
         {recipients.targets.length ? (
           <>
             <span className="[overflow-wrap:anywhere] text-text-2">Notifying {names.join(", ")}</span>

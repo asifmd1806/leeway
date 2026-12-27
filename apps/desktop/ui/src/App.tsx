@@ -49,7 +49,7 @@ export function App() {
   return (
     <TipProvider>
       <MotionConfig reducedMotion={reduce ? "always" : "never"} transition={reduce ? still : slide}>
-        <div className="flex h-screen overflow-hidden bg-bg font-ui text-text">
+        <div className="appearance-shell flex h-screen overflow-hidden bg-bg font-ui text-text">
           <Rail />
           <AnimatePresence initial={false}>
             {sidebarOpen && !page && (
@@ -64,7 +64,7 @@ export function App() {
               </motion.div>
             )}
           </AnimatePresence>
-          <div className={cn("flex min-w-0 flex-1 flex-col", maximized && "hidden")}>
+          <div className={cn("appearance-pane flex min-w-0 flex-1 flex-col", maximized && "hidden")}>
             <TitleBar />
             <main className="relative flex min-h-0 min-w-0 flex-1 flex-col">
               {page ? (

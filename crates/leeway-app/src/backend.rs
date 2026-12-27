@@ -48,6 +48,7 @@ use std::time::Duration;
 mod artifacts;
 mod bot_tasks;
 mod bots;
+mod bot_channels;
 mod chat;
 mod dispatch;
 mod forks;

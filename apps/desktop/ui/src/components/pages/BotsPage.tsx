@@ -1,6 +1,5 @@
 import { Ellipsis, Laptop, Plus, Server, Settings, Star, Trash2 } from "lucide-react";
 import { useEffect, useState } from "react";
-import { BotChannels } from "@/components/bots/BotChannels";
 import { BotPicture } from "@/components/bots/BotPicture";
 import { Button } from "@/components/ui/button";
 import { Menu, MenuContent, MenuItem, MenuSep, MenuTrigger } from "@/components/ui/menu";
@@ -31,22 +30,17 @@ export function BotsPage() {
   const bots = useApp((s) => s.bots);
   const titles = useWorkbenchTitles();
   const [query, setQuery] = useState("");
-  const [showChannels, setShowChannels] = useState(false);
   const q = query.trim().toLowerCase();
   // The primary bot comes first.
   const shown = bots
     .filter((b) => !q || b.name.toLowerCase().includes(q) || b.purpose.toLowerCase().includes(q))
     .sort((a, b) => Number(!!b.primary) - Number(!!a.primary));
-  if (showChannels) return <BotChannels bots={bots} onBack={() => setShowChannels(false)} />;
   return (
     <PageWrap>
       <PageHead
         title="Bots"
         sub={<p className="m-0 text-[12.5px] text-text-3">{plural(bots.length, "bot", "bots")}</p>}
       >
-        <Button variant="ghost" onClick={() => setShowChannels((shown) => !shown)}>
-          Channels
-        </Button>
         <Button variant="primary" onClick={openBotDialog}>
           <Plus />
           New bot

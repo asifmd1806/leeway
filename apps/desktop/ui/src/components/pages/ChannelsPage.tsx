@@ -1,10 +1,10 @@
-import { ArrowLeft, Hash, MessageSquare, Plus, RefreshCw, Send, Users, X } from "lucide-react";
+import { Hash, MessageSquare, Plus, RefreshCw, Send, Users, X } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { BotPicture } from "@/components/bots/BotPicture";
 import { Button } from "@/components/ui/button";
 import { Dialog } from "@/components/ui/dialog";
 import { invoke } from "@/lib/transport";
-import type { Bot } from "@/lib/types";
+import { useApp } from "@/store/app";
 
 interface ChannelMessage {
   id: string;
@@ -19,6 +19,7 @@ interface ChannelMessage {
 interface Channel {
   id: string;
   name: string;
+  description?: string;
   participants: string[];
   messages: ChannelMessage[];
 }
@@ -105,12 +106,14 @@ function Composer({
   );
 }
 
-export function BotChannels({ bots, onBack }: { bots: Bot[]; onBack: () => void }) {
+export function ChannelsPage() {
+  const bots = useApp((s) => s.bots);
   const [channels, setChannels] = useState<Channel[]>([]);
   const [selected, setSelected] = useState("");
   const [thread, setThread] = useState("");
   const [editor, setEditor] = useState<"create" | "participants" | null>(null);
   const [name, setName] = useState("");
+  const [description, setDescription] = useState("");
   const [members, setMembers] = useState<string[]>([]);
   const [drafts, setDrafts] = useState<Record<string, string>>({});
   const [busy, setBusy] = useState(false);
@@ -175,6 +178,7 @@ export function BotChannels({ bots, onBack }: { bots: Bot[]; onBack: () => void 
   const edit = (mode: "create" | "participants") => {
     setEditor(mode);
     setName("");
+    setDescription("");
     setMembers(
       mode === "participants" ? (room?.participants.filter((id) => locals.some((b) => b.id === id)) ?? []) : [],
     );
@@ -184,7 +188,7 @@ export function BotChannels({ bots, onBack }: { bots: Bot[]; onBack: () => void 
       if (editor === "participants" && room) {
         store(await invoke<Channel>("update_bot_channel_participants", { id: room.id, participants: members }));
       } else if (editor === "create") {
-        store(await invoke<Channel>("create_bot_channel", { name, participants: members }));
+        store(await invoke<Channel>("create_bot_channel", { name, description }));
         setThread("");
       }
       setEditor(null);
@@ -205,17 +209,6 @@ export function BotChannels({ bots, onBack }: { bots: Bot[]; onBack: () => void 
 
   return (
     <section className="flex min-h-0 flex-1 flex-col bg-bg">
-      <div className="flex flex-wrap items-center gap-3 border-b border-border px-5 py-3">
-        <Button variant="ghost" size="icon" aria-label="Back to bots" onClick={onBack}>
-          <ArrowLeft />
-        </Button>
-        <h1 className="m-0 text-lg font-semibold">Channels</h1>
-        <span className="hidden text-xs text-text-3 sm:inline">Local discussion workspace</span>
-        <div className="flex-1" />
-        <Button variant="ghost" onClick={() => void refresh()} disabled={busy}>
-          <RefreshCw /> Refresh
-        </Button>
-      </div>
       {error && (
         <p role="alert" className="m-0 border-b border-border bg-side px-5 py-2 text-sm">
           {error}
@@ -227,16 +220,27 @@ export function BotChannels({ bots, onBack }: { bots: Bot[]; onBack: () => void 
           className="flex max-h-40 shrink-0 flex-col gap-2 overflow-y-auto border-b border-border bg-side p-3 md:max-h-none md:w-52 md:border-b-0 md:border-r lg:w-60"
         >
           <div className="flex items-center justify-between px-2">
-            <h2 className="m-0 text-xs font-semibold text-text-2">Channels</h2>
-            <Button
-              variant="ghost"
-              size="icon"
-              aria-label="Create channel"
-              onClick={() => edit("create")}
-              disabled={busy}
-            >
-              <Plus />
-            </Button>
+            <h2 className="m-0 text-sm font-semibold text-text-2">Channels</h2>
+            <div className="flex items-center gap-0.5">
+              <Button
+                variant="ghost"
+                size="icon"
+                aria-label="Refresh channels"
+                onClick={() => void refresh()}
+                disabled={busy}
+              >
+                <RefreshCw />
+              </Button>
+              <Button
+                variant="ghost"
+                size="icon"
+                aria-label="Create channel"
+                onClick={() => edit("create")}
+                disabled={busy}
+              >
+                <Plus />
+              </Button>
+            </div>
           </div>
           <nav aria-label="Channels" className="flex flex-col gap-1">
             {channels.map((c) => (
@@ -253,9 +257,6 @@ export function BotChannels({ bots, onBack }: { bots: Bot[]; onBack: () => void 
               </button>
             ))}
           </nav>
-          <Button variant="ghost" onClick={() => edit("create")} disabled={busy} className="justify-start">
-            <Plus /> Add channel
-          </Button>
           <p className="mt-auto px-2 text-xs leading-relaxed text-text-3">
             Named conversations and threads are saved on this computer.
           </p>
@@ -265,7 +266,7 @@ export function BotChannels({ bots, onBack }: { bots: Bot[]; onBack: () => void 
             <Hash className="size-8 text-text-3" />
             <h2 className="m-0 font-semibold">Start a conversation</h2>
             <p className="m-0 max-w-sm text-sm text-text-3">
-              Create a channel to collect messages and reply in threads. Add local bot participants when you’re ready.
+              Create a channel to organize a discussion. Post messages and reply in threads.
             </p>
             <Button variant="primary" onClick={() => edit("create")}>
               Create channel
@@ -278,24 +279,12 @@ export function BotChannels({ bots, onBack }: { bots: Bot[]; onBack: () => void 
                 <div className="min-w-0">
                   <h2 className="m-0 truncate text-base font-semibold"># {room.name}</h2>
                   <p className="m-0 text-xs text-text-3">
-                    {rootMessages.length} {rootMessages.length === 1 ? "message" : "messages"}
+                    {room.description || `${rootMessages.length} ${rootMessages.length === 1 ? "message" : "messages"}`}
                   </p>
                 </div>
                 <Button variant="ghost" onClick={() => edit("participants")} disabled={busy}>
-                  <Users /> {room.participants.length + 1} participants
+                  <Users /> {room.participants.length + 1} {room.participants.length === 0 ? "member" : "members"}
                 </Button>
-              </div>
-              <div className="flex flex-wrap items-center gap-2 border-b border-border px-5 py-2 text-xs text-text-3">
-                <span className="font-medium text-text-2">You</span>
-                {room.participants.map((id) => {
-                  const bot = bots.find((b) => b.id === id);
-                  return (
-                    <span key={id} className="flex items-center gap-1.5 rounded-md border border-border px-2 py-1">
-                      {bot && <BotPicture name={bot.name} picture={bot.picture} size="sm" />}
-                      {botName(id)}
-                    </span>
-                  );
-                })}
               </div>
               <div ref={history} className="min-h-0 flex-1 overflow-y-auto px-3 py-4">
                 {!rootMessages.length && (
@@ -384,7 +373,7 @@ export function BotChannels({ bots, onBack }: { bots: Bot[]; onBack: () => void 
         onClose={() => {
           if (!busy) setEditor(null);
         }}
-        title={editor === "create" ? "Create channel" : "Manage participants"}
+        title={editor === "create" ? "Create channel" : "Channel details"}
         initialFocus={editor === "create" ? nameInput : undefined}
         footer={
           <>
@@ -396,45 +385,82 @@ export function BotChannels({ bots, onBack }: { bots: Bot[]; onBack: () => void 
               disabled={busy || (editor === "create" && !name.trim())}
               onClick={() => void saveEditor()}
             >
-              {editor === "create" ? "Create channel" : "Save participants"}
+              {editor === "create" ? "Create channel" : "Save members"}
             </Button>
           </>
         }
       >
         <div className="flex flex-col gap-4">
-          {editor === "create" && (
-            <label className="flex flex-col gap-1 text-sm font-medium">
-              Channel name
-              <input
-                ref={nameInput}
-                aria-label="Channel name"
-                className={field}
-                value={name}
-                maxLength={80}
-                onChange={(e) => setName(e.target.value)}
-                placeholder="project-updates"
-              />
-            </label>
-          )}
-          <div className="flex flex-col gap-2">
-            <span className="text-sm font-medium">Local bot participants</span>
-            <p className="m-0 text-xs text-text-3">
-              You are always included. Adding bots only records membership for now; it does not give them access or
-              start tasks.
-            </p>
-            {locals.map((b) => (
-              <label key={b.id} className="flex items-center gap-2 rounded border border-border px-3 py-2 text-sm">
+          {editor === "create" ? (
+            <>
+              <label className="flex flex-col gap-1 text-sm font-medium">
+                Channel name
                 <input
-                  type="checkbox"
-                  checked={members.includes(b.id)}
-                  onChange={(e) =>
-                    setMembers((old) => (e.target.checked ? [...old, b.id] : old.filter((id) => id !== b.id)))
-                  }
+                  ref={nameInput}
+                  aria-label="Channel name"
+                  className={field}
+                  value={name}
+                  maxLength={80}
+                  onChange={(e) => setName(e.target.value)}
+                  placeholder="project-updates"
                 />
-                {b.name}
               </label>
-            ))}
-          </div>
+              <label className="flex flex-col gap-1 text-sm font-medium">
+                <span>
+                  Description <span className="font-normal text-text-3">(optional)</span>
+                </span>
+                <textarea
+                  aria-label="Channel description"
+                  className={field}
+                  value={description}
+                  maxLength={500}
+                  rows={3}
+                  onChange={(e) => setDescription(e.target.value)}
+                  placeholder="What is this channel for?"
+                />
+              </label>
+            </>
+          ) : (
+            <div className="flex flex-col gap-4">
+              <div className="border-b border-border pb-3">
+                <h3 className="m-0 text-sm font-semibold"># {room?.name}</h3>
+                <p className="my-1 whitespace-pre-wrap break-words text-sm text-text-3">
+                  {room?.description || "No description."}
+                </p>
+              </div>
+              <div className="flex flex-col gap-2">
+                <span className="text-sm font-medium">Members</span>
+                <p className="m-0 text-xs text-text-3">
+                  You are always included. Local bot membership does not grant access or start tasks yet.
+                </p>
+                <div className="flex items-center justify-between rounded border border-border px-3 py-2 text-sm">
+                  <span>You</span>
+                  <span className="text-xs text-text-3">Owner</span>
+                </div>
+                {locals.map((b) => (
+                  <label key={b.id} className="flex items-center gap-2 rounded border border-border px-3 py-2 text-sm">
+                    <BotPicture name={b.name} picture={b.picture} size="sm" />
+                    <span className="flex-1">{b.name}</span>
+                    <input
+                      type="checkbox"
+                      checked={members.includes(b.id)}
+                      onChange={(e) =>
+                        setMembers((old) => (e.target.checked ? [...old, b.id] : old.filter((id) => id !== b.id)))
+                      }
+                      aria-label={b.name}
+                    />
+                  </label>
+                ))}
+                {(room?.participants ?? [])
+                  .filter((id) => !locals.some((b) => b.id === id))
+                  .map((id) => (
+                    <p key={id} className="m-0 text-xs text-text-3">
+                      {botName(id)} · unavailable
+                    </p>
+                  ))}
+              </div>
+            </div>
+          )}
           {error && (
             <p role="alert" className="m-0 text-xs text-text-2">
               {error}

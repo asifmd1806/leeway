@@ -10,6 +10,8 @@ const MAX_BYTES: usize = 8 * 1024 * 1024;
 pub(super) struct Channel {
     id: String,
     name: String,
+    #[serde(default)]
+    description: String,
     participants: Vec<String>,
     messages: Vec<ChannelMessage>,
 }
@@ -32,6 +34,9 @@ struct ChannelMessage {
 #[derive(Deserialize)]
 pub(super) struct ChannelDraft {
     name: String,
+    #[serde(default)]
+    description: String,
+    #[serde(default)]
     participants: Vec<String>,
 }
 
@@ -113,7 +118,7 @@ fn local_bot(store: &Projects, id: &str) -> bool {
     store.projects.iter().any(|p| p.id == id && p.is_bot() && p.workdir.is_local())
 }
 
-fn create(channels: &mut Vec<Channel>, store: &Projects, draft: ChannelDraft) -> Res<Channel> {
+fn create(channels: &mut Vec<Channel>, draft: ChannelDraft) -> Res<Channel> {
     let name = draft.name.trim();
     if name.is_empty() || name.chars().count() > 80 {
         return Err("Use a channel name of 1–80 characters.".into());
@@ -121,13 +126,17 @@ fn create(channels: &mut Vec<Channel>, store: &Projects, draft: ChannelDraft) ->
     if channels.iter().any(|c| c.name.eq_ignore_ascii_case(name)) {
         return Err("A channel with that name already exists.".into());
     }
-    let mut participants = draft.participants;
-    participants.sort();
-    participants.dedup();
-    if participants.iter().any(|id| !local_bot(store, id)) {
-        return Err("Only existing local bots can join a channel.".into());
+    if !draft.participants.is_empty() {
+        return Err("Create the channel first, then manage participants from its details.".into());
     }
-    let channel = Channel { id: new_session_id(), name: name.into(), participants, messages: vec![] };
+    let description = draft.description.trim();
+    if description.chars().count() > 500 {
+        return Err("Use a description of at most 500 characters.".into());
+    }
+    let channel = Channel {
+        id: new_session_id(), name: name.into(), description: description.into(),
+        participants: vec![], messages: vec![],
+    };
     channels.push(channel.clone());
     Ok(channel)
 }
@@ -162,8 +171,7 @@ impl Backend {
     }
 
     pub(super) fn create_bot_channel(&self, draft: ChannelDraft) -> Res<Channel> {
-        let store = Projects::load(&project::default_path()).map_err(err)?;
-        update(&home().join("bot-channels.json"), |channels| create(channels, &store, draft))
+        update(&home().join("bot-channels.json"), |channels| create(channels, draft))
     }
 
     pub(super) fn update_bot_channel_participants(&self, draft: ParticipantsEdit) -> Res<Channel> {
@@ -186,7 +194,7 @@ mod tests {
     fn notes_round_trip_and_failed_mutation_is_not_written() {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("rooms.json");
-        let room = Channel { id: "room".into(), name: "Research".into(), participants: vec![], messages: vec![] };
+        let room = Channel { id: "room".into(), name: "Research".into(), description: String::new(), participants: vec![], messages: vec![] };
         update(&path, |channels| { channels.push(room); Ok(()) }).unwrap();
         let store = Projects::default();
         let note = ChannelPost { id: "room".into(), target: None, text: "Keep this".into(), send_as_task: false, parent_id: None };
@@ -207,6 +215,7 @@ mod tests {
         let store = Projects::default();
         let old = read(&path).unwrap();
         assert!(old[0].messages[0].parent_id.is_none());
+        assert!(old[0].description.is_empty());
         let reply = ChannelPost {
             id: "room".into(), target: None, text: "Reply".into(), send_as_task: false,
             parent_id: Some("m1".into()),
@@ -231,10 +240,11 @@ mod tests {
     fn unknown_roster_rejected_but_empty_allowed() {
         let store = Projects::default();
         let mut channels = vec![];
-        assert!(create(&mut channels, &store, ChannelDraft { name: "Research".into(), participants: vec!["unknown".into()] }).is_err());
+        assert!(create(&mut channels, ChannelDraft { name: "Research".into(), description: "Notes".into(), participants: vec!["unknown".into()] }).is_err());
         assert!(channels.is_empty());
-        let c = create(&mut channels, &store, ChannelDraft { name: "Research".into(), participants: vec![] }).unwrap();
+        let c = create(&mut channels, ChannelDraft { name: "Research".into(), description: "Notes".into(), participants: vec![] }).unwrap();
         assert!(c.participants.is_empty());
+        assert_eq!(c.description, "Notes");
         assert!(update_participants(&mut channels, &store, ParticipantsEdit { id: c.id, participants: vec!["unknown".into()] }).is_err());
     }
 }

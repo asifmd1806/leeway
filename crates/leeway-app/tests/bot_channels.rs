@@ -28,7 +28,10 @@ fn channels_and_threads_are_persistent_without_starting_bot_tasks() {
     let call = |cmd: &str, args: Value| app.call(cmd, args);
     let a = call("create_bot", json!({"name":"Scout", "purpose":"Research."})).unwrap();
     let b = call("create_bot", json!({"name":"Writer", "purpose":"Write."})).unwrap();
-    let room = call("create_bot_channel", json!({"name":"Research", "participants":[]})).unwrap();
+    let room = call("create_bot_channel", json!({"name":"Research", "description":"Independent research discussion"})).unwrap();
+    assert_eq!(room["description"], "Independent research discussion");
+    assert!(room["participants"].as_array().unwrap().is_empty());
+    assert!(call("create_bot_channel", json!({"name":"Assigned at creation","participants":[a["id"]]})).is_err());
     let id = &room["id"];
     let room = call("update_bot_channel_participants", json!({"id":id,"participants":[a["id"],b["id"],a["id"]]})).unwrap();
     assert_eq!(room["participants"].as_array().unwrap().len(), 2);

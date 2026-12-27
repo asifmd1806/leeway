@@ -271,50 +271,130 @@ fn inbox_path(parent: &Path) -> PathBuf {
     parent.join(".state").join("inbox.jsonl")
 }
 
-/// Held while the inbox is written or taken, so a report sent while the parent takes its inbox is neither lost nor
-/// read twice.
-fn inbox_lock(parent: &Path) -> Option<std::fs::File> {
+/// An inbox envelope. Flattening preserves compatibility with older readers of Delivery JSON lines.
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub(crate) struct InboxEntry {
+    #[serde(default)]
+    pub id: String,
+    #[serde(flatten)]
+    pub delivery: Delivery,
+}
+
+fn inbox_entry(line: &str) -> Option<InboxEntry> {
+    let mut entry: InboxEntry = serde_json::from_str(line).ok()?;
+    // Older persisted inboxes have no ID. Keep their original serialized record as a stable receipt.
+    if entry.id.is_empty() {
+        entry.id = format!("legacy:{line}");
+    }
+    Some(entry)
+}
+
+/// Held while the inbox is read or changed. Never proceed unlocked when acquiring the lock fails.
+fn inbox_lock(parent: &Path) -> anyhow::Result<std::fs::File> {
     let f = std::fs::OpenOptions::new()
         .create(true)
         .truncate(false)
         .write(true)
-        .open(parent.join(".state").join("inbox.lock"))
-        .ok()?;
-    f.lock().ok()?;
-    Some(f)
+        .open(parent.join(".state").join("inbox.lock"))?;
+    f.lock()?;
+    Ok(f)
 }
 
-/// Add `d` to the inbox of the session in `parent`.
+/// Replace a small state file without exposing a partially written record to another process.
+pub(crate) fn durable_write(path: &Path, bytes: &[u8]) -> anyhow::Result<()> {
+    let tmp = path.with_extension(format!("tmp-{}", crate::util::new_session_id()));
+    let result = (|| -> anyhow::Result<()> {
+        let mut f = std::fs::OpenOptions::new().create_new(true).write(true).open(&tmp)?;
+        if let Ok(metadata) = std::fs::metadata(path) {
+            f.set_permissions(metadata.permissions())?;
+        }
+        f.write_all(bytes)?;
+        f.sync_all()?;
+        drop(f);
+        std::fs::rename(&tmp, path)?;
+        #[cfg(unix)]
+        if let Some(parent) = path.parent() {
+            std::fs::File::open(parent)?.sync_all()?;
+        }
+        Ok(())
+    })();
+    if result.is_err() {
+        let _ = std::fs::remove_file(&tmp);
+    }
+    result
+}
+
+fn inbox_raw(parent: &Path) -> anyhow::Result<String> {
+    match std::fs::read_to_string(inbox_path(parent)) {
+        Ok(raw) => Ok(raw),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(String::new()),
+        Err(e) => Err(e.into()),
+    }
+}
+
+/// Add a report durably, preserving the existing records if its write fails.
 pub fn deliver(parent: &Path, d: &Delivery) -> anyhow::Result<()> {
-    let _held = inbox_lock(parent);
-    let mut f = std::fs::OpenOptions::new().create(true).append(true).open(inbox_path(parent))?;
-    writeln!(f, "{}", serde_json::to_string(d)?)?;
+    let _held = inbox_lock(parent)?;
+    let mut raw = inbox_raw(parent)?;
+    if !raw.is_empty() && !raw.ends_with('\n') {
+        raw.push('\n');
+    }
+    let mut id = crate::util::new_session_id();
+    while raw.lines().filter_map(inbox_entry).any(|entry| entry.id == id) {
+        id = crate::util::new_session_id();
+    }
+    let entry = InboxEntry { id, delivery: d.clone() };
+    raw.push_str(&serde_json::to_string(&entry)?);
+    raw.push('\n');
+    durable_write(&inbox_path(parent), raw.as_bytes())
+}
+
+/// Read pending inbox records without acknowledging them.
+pub(crate) fn peek_inbox(parent: &Path) -> anyhow::Result<Vec<InboxEntry>> {
+    let _held = inbox_lock(parent)?;
+    Ok(inbox_raw(parent)?.lines().filter_map(inbox_entry).collect())
+}
+
+/// Acknowledge only records whose receipt was durably committed. A concurrently arriving record is retained.
+/// Leave unparseable records intact for diagnosis instead of dropping the entire mailbox.
+pub(crate) fn ack_inbox(parent: &Path, ids: &[String]) -> anyhow::Result<()> {
+    if ids.is_empty() {
+        return Ok(());
+    }
+    let _held = inbox_lock(parent)?;
+    let raw = inbox_raw(parent)?;
+    let remaining: String = raw.split_inclusive('\n').filter(|line| {
+        inbox_entry(line.trim_end_matches(['\r', '\n'])).is_none_or(|e| !ids.contains(&e.id))
+    }).collect();
+    if remaining != raw {
+        durable_write(&inbox_path(parent), remaining.as_bytes())?;
+    }
     Ok(())
 }
 
-/// Take everything in the inbox of the session in `parent`, oldest first, leaving it empty.
+/// Legacy destructive helper for callers that explicitly consume all records. The agent uses peek/ack instead.
 pub fn take_inbox(parent: &Path) -> Vec<Delivery> {
-    let _held = inbox_lock(parent);
-    let path = inbox_path(parent);
-    let Ok(raw) = std::fs::read_to_string(&path) else { return vec![] };
-    let _ = std::fs::remove_file(&path);
-    raw.lines().filter_map(|l| serde_json::from_str(l).ok()).collect()
+    let Ok(_held) = inbox_lock(parent) else { return vec![] };
+    let Ok(raw) = inbox_raw(parent) else { return vec![] };
+    let entries: Vec<_> = raw.lines().filter_map(inbox_entry).collect();
+    if entries.is_empty() {
+        return vec![];
+    }
+    let remaining: String = raw.split_inclusive('\n')
+        .filter(|line| inbox_entry(line.trim_end_matches(['\r', '\n'])).is_none())
+        .collect();
+    if durable_write(&inbox_path(parent), remaining.as_bytes()).is_err() {
+        return vec![];
+    }
+    entries.into_iter().map(|e| e.delivery).collect()
 }
 
-/// Whether the inbox of the session in `parent` holds a report (something that wakes it).
 pub fn has_reports(parent: &Path) -> bool {
-    let _held = inbox_lock(parent);
-    std::fs::read_to_string(inbox_path(parent))
-        .map(|raw| raw.lines().filter_map(|l| serde_json::from_str::<Delivery>(l).ok()).any(|d| d.wakes()))
-        .unwrap_or(false)
+    peek_inbox(parent).is_ok_and(|entries| entries.iter().any(|e| e.delivery.wakes()))
 }
 
-/// Whether the inbox of the session in `parent` holds a note about a finished media job.
 pub fn has_media(parent: &Path) -> bool {
-    let _held = inbox_lock(parent);
-    std::fs::read_to_string(inbox_path(parent))
-        .map(|raw| raw.lines().filter_map(|l| serde_json::from_str::<Delivery>(l).ok()).any(|d| d.kind == "media"))
-        .unwrap_or(false)
+    peek_inbox(parent).is_ok_and(|entries| entries.iter().any(|e| e.delivery.kind == "media"))
 }
 
 /// The text of one report, as the parent's transcript holds it.
@@ -1079,6 +1159,33 @@ mod tests {
         let off = crate::Config { artifacts: false, artifacts_auto: false, ..parent.clone() };
         let c = thread_config(&off, Some(&other), Path::new("/work"));
         assert!(!c.artifacts && !c.artifacts_auto);
+    }
+
+    #[test]
+    fn peek_survives_restart_and_ack_preserves_new_arrivals_and_legacy_records() {
+        let dir = tempfile::tempdir().unwrap();
+        let parent = dir.path();
+        std::fs::create_dir_all(parent.join(".state")).unwrap();
+        let d = Delivery {
+            t: 1.0, thread: "t".into(), title: "x".into(),
+            kind: "report".into(), state: "done".into(), text: "first".into(),
+        };
+        // A legacy delivery is still readable and has a stable receipt across reads.
+        std::fs::write(inbox_path(parent), format!("{}\n", serde_json::to_string(&d).unwrap())).unwrap();
+        let before = peek_inbox(parent).unwrap();
+        let idem = peek_inbox(parent).unwrap();
+        assert_eq!(before[0].id, idem[0].id);
+        // A crash before acknowledging cannot remove it; new messages don't get removed by its ack.
+        let next = Delivery { text: "next".into(), ..d.clone() };
+        deliver(parent, &next).unwrap();
+        ack_inbox(parent, &[before[0].id.clone()]).unwrap();
+        let after = peek_inbox(parent).unwrap();
+        assert_eq!(after.len(), 1);
+        assert_eq!(after[0].delivery, next);
+        ack_inbox(parent, &[before[0].id.clone()]).unwrap();
+        assert_eq!(peek_inbox(parent).unwrap()[0].id, after[0].id);
+        ack_inbox(parent, &[after[0].id.clone()]).unwrap();
+        assert!(peek_inbox(parent).unwrap().is_empty());
     }
 
     #[test]

@@ -36,7 +36,16 @@ pub const TONES: u8 = 3;
 pub const IMAGE_MAX: usize = 300_000;
 
 /// The built-in icons a bot's picture can be, by name (the window draws each).
-pub const AVATAR_ICONS: &[&str] = &["avatar-atlas", "avatar-lumen", "avatar-ember", "avatar-sprout", "avatar-orbit", "avatar-echo", "avatar-prism", "avatar-bolt"];
+pub const AVATAR_ICONS: &[&str] = &[
+    "avatar-atlas",
+    "avatar-lumen",
+    "avatar-ember",
+    "avatar-sprout",
+    "avatar-orbit",
+    "avatar-echo",
+    "avatar-prism",
+    "avatar-bolt",
+];
 
 pub const ICONS: &[&str] = &["bot", "search", "book", "code", "chart", "shield", "mail", "calendar"];
 
@@ -297,7 +306,9 @@ pub fn checked_purpose(purpose: &str) -> anyhow::Result<String> {
 fn checked_picture(p: Option<Picture>) -> anyhow::Result<Picture> {
     match p.unwrap_or_default() {
         Picture::Letter { tone } if tone >= TONES => anyhow::bail!("a picture's tone is 0 to {}", TONES - 1),
-        Picture::Icon { name } if !ICONS.contains(&name.as_str()) && !AVATAR_ICONS.contains(&name.as_str()) => anyhow::bail!("there's no icon called {name:?}"),
+        Picture::Icon { name } if !ICONS.contains(&name.as_str()) && !AVATAR_ICONS.contains(&name.as_str()) => {
+            anyhow::bail!("there's no icon called {name:?}")
+        }
         Picture::Image { data } => {
             let kind =
                 ["png", "jpeg", "webp", "gif"].iter().any(|k| data.starts_with(&format!("data:image/{k};base64,")));

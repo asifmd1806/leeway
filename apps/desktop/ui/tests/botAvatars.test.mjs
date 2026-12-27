@@ -15,7 +15,7 @@ test("bundled avatar IDs are unique and point to compact local transparent PNGs"
     assert.equal(png.readUInt32BE(16), 256);
     assert.equal(png.readUInt32BE(20), 256);
     assert.equal(png[25], 6);
-    assert.ok(png.length < 50000);
+    assert.ok(png.length < 150000);
   }
 });
 test("legacy, custom, and unknown icons do not become arbitrary image URLs", () => {

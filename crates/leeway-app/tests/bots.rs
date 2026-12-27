@@ -42,7 +42,7 @@ fn bots_are_projects_of_kind_bot() {
     let id = scout["id"].as_str().unwrap().to_string();
     assert_eq!(scout["kind"], "bot");
     assert_eq!(scout["purpose"], "Watches pricing pages.");
-    assert_eq!(scout["picture"], json!({"kind": "letter", "tone": 1}));
+    assert_eq!(scout["picture"], json!({"kind": "icon", "name": "avatar-atlas"}));
     assert_eq!(scout["model"], "scripted/m");
     let folder = tmp.path().join("leeway-bots").join("scout");
     assert!(folder.is_dir());

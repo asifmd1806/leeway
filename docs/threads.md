@@ -106,5 +106,23 @@ transcript and last-good transcript. A crash before the receipt retains the inbo
 transcript persistence but before acknowledgement, the next read recognizes the receipt instead of inserting the report
 again. Each inbox write and acknowledgement uses atomic replacement and a file lock. This protects delivery into the
 local transcript, not exactly-once model or tool execution. A process stopping after acknowledgement can still require
-resuming the chat to act on its saved report. Cross-host outbox relay, retry of remote requests, and cross-host
-deduplication are separate work; they do not acquire end-to-end delivery guarantees from this local change.
+resuming the chat to act on its saved report. The cross-host report relay below extends local receipt handling; requests do not acquire those guarantees.
+
+### Cross-host report delivery
+
+With an upgraded app and relay, a report remains in its source outbox until the recipient durably accepts it into
+its inbox. An operation ID (distinct from the task ticket) is carried across retries and namespaced by the source
+relay key. Recipient transcript saves retain those IDs, so a repeat after a lost acknowledgement does not add the
+same report or trigger another model turn. This is durable receipt, not exactly-once execution. A crash after receipt
+and before model execution can still require a user to resume the chat. Deliberate session deletion, transcript
+rewinds, changing relay identity, or files restored independently are outside these guarantees.
+
+Offline hosts and failed receipts are retried by the existing polling loop after reconnect. Reports for missing
+chats remain in the source outbox with a warning for diagnosis; they no longer expire silently after seven days.
+Old held reports are imported into the durable outbox. Old relays must be upgraded before the new app delivers
+mail; the app does not fall back to the old destructive take endpoint. An old app using that endpoint still has
+the old loss window.
+
+Initial and follow-up remote requests still use the old destructive handoff and are not automatically replayed:
+a request may already have started even if the reply was lost. A failure report means delivery could not be
+confirmed, not that no work happened. Durable, idempotent remote request acceptance remains separate work.

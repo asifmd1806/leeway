@@ -316,3 +316,11 @@ pub fn deliver_report(host: &dyn ThreadHost, session: &str, d: &thread::Delivery
     host.wake(session);
     Ok(true)
 }
+
+/// Accept a cross-host report under its stable transport operation ID. The inbox receipt is durable before returning.
+pub fn deliver_report_with_id(host: &dyn ThreadHost, session: &str, d: &thread::Delivery, id: &str) -> Result<bool, String> {
+    let Some(s) = Session::find_exact(&Session::root(), session) else { return Ok(false) };
+    thread::deliver_with_id(&s.dir, d, &format!("bot-mail:{id}")).map_err(|e| format!("{e:#}"))?;
+    host.wake(session);
+    Ok(true)
+}

@@ -14,9 +14,9 @@
 
 use crate::thread::Delivery;
 use serde::{Deserialize, Serialize};
-use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
+use std::sync::atomic::{AtomicU64, Ordering};
 
 /// Where an asking bot's chat is, as the app on the person's computer knows it.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -61,14 +61,39 @@ pub fn outbox_path() -> PathBuf {
     crate::config::home().join("bot-mail.jsonl")
 }
 
-fn lock(path: &Path) -> Option<std::fs::File> {
+/// A stable operation ID, distinct from the task ticket. Old JSONL records remain readable.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct MailEntry {
+    #[serde(default)]
+    pub id: String,
+    #[serde(flatten)]
+    pub letter: Letter,
+}
+
+fn entry(line: &str) -> Option<MailEntry> {
+    let mut entry: MailEntry = serde_json::from_str(line).ok()?;
+    if entry.id.is_empty() {
+        entry.id = format!("legacy:{line}");
+    }
+    Some(entry)
+}
+
+fn lock(path: &Path) -> anyhow::Result<std::fs::File> {
     if let Some(dir) = path.parent() {
-        std::fs::create_dir_all(dir).ok()?;
+        std::fs::create_dir_all(dir)?;
     }
     let f =
-        std::fs::OpenOptions::new().create(true).truncate(false).write(true).open(path.with_extension("lock")).ok()?;
-    f.lock().ok()?;
-    Some(f)
+        std::fs::OpenOptions::new().create(true).truncate(false).write(true).open(path.with_extension("lock"))?;
+    f.lock()?;
+    Ok(f)
+}
+
+fn raw(path: &Path) -> anyhow::Result<String> {
+    match std::fs::read_to_string(path) {
+        Ok(raw) => Ok(raw),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(String::new()),
+        Err(e) => Err(e.into()),
+    }
 }
 
 type Hook = Arc<dyn Fn() + Send + Sync>;
@@ -91,22 +116,83 @@ pub fn post(letter: &Letter) -> anyhow::Result<()> {
 }
 
 fn post_to(path: &Path, letter: &Letter) -> anyhow::Result<()> {
-    let _held = lock(path);
-    let mut f = std::fs::OpenOptions::new().create(true).append(true).open(path)?;
-    writeln!(f, "{}", serde_json::to_string(letter)?)?;
-    Ok(())
+    static NEXT: AtomicU64 = AtomicU64::new(0);
+    let nanos = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap_or_default().as_nanos();
+    let id = format!("{nanos:x}-{:x}-{:x}", std::process::id(), NEXT.fetch_add(1, Ordering::Relaxed));
+    post_entry(path, &MailEntry { id, letter: letter.clone() })
 }
 
-/// Take every letter in this computer's outbox, oldest first, leaving it empty.
+fn post_entry(path: &Path, e: &MailEntry) -> anyhow::Result<()> {
+    let _held = lock(path)?;
+    let mut raw = raw(path)?;
+    if let Some(old) = raw.lines().filter_map(entry).find(|old| old.id == e.id) {
+        anyhow::ensure!(old.letter == e.letter, "mail operation ID reused with different content");
+        return Ok(());
+    }
+    if !raw.is_empty() && !raw.ends_with('\n') {
+        raw.push('\n');
+    }
+    raw.push_str(&serde_json::to_string(e)?);
+    raw.push('\n');
+    crate::thread::durable_write(path, raw.as_bytes())
+}
+
+/// Import a report with its original operation ID (e.g. from an older held-report store).
+pub fn import(e: &MailEntry) -> anyhow::Result<()> {
+    post_entry(&outbox_path(), e)
+}
+
+/// Legacy destructive endpoint, retained for older apps.
 pub fn take() -> Vec<Letter> {
     take_from(&outbox_path())
 }
 
 fn take_from(path: &Path) -> Vec<Letter> {
-    let _held = lock(path);
-    let Ok(raw) = std::fs::read_to_string(path) else { return vec![] };
-    let _ = std::fs::remove_file(path);
-    raw.lines().filter_map(|l| serde_json::from_str(l).ok()).collect()
+    drain(path, |_| true).unwrap_or_default()
+}
+
+/// Requests deliberately retain their old at-most-once handoff until request acceptance is idempotent.
+pub fn take_requests() -> anyhow::Result<Vec<Letter>> {
+    drain(&outbox_path(), |e| matches!(&e.letter, Letter::Request(_)))
+}
+
+fn drain(path: &Path, take: impl Fn(&MailEntry) -> bool) -> anyhow::Result<Vec<Letter>> {
+    let _held = lock(path)?;
+    let raw = raw(path)?;
+    let mut letters = Vec::new();
+    let remaining: String = raw.split_inclusive('\n').filter(|line| {
+        if let Some(e) = entry(line.trim_end_matches(['\r', '\n'])) {
+            if take(&e) {
+                letters.push(e.letter);
+                return false;
+            }
+        }
+        true
+    }).collect();
+    if remaining != raw {
+        crate::thread::durable_write(path, remaining.as_bytes())?;
+    }
+    Ok(letters)
+}
+
+/// Read pending reports without removing them.
+pub fn peek_reports() -> anyhow::Result<Vec<MailEntry>> {
+    peek_reports_from(&outbox_path())
+}
+
+fn peek_reports_from(path: &Path) -> anyhow::Result<Vec<MailEntry>> {
+    let _held = lock(path)?;
+    Ok(raw(path)?.lines().filter_map(entry).filter(|e| matches!(&e.letter, Letter::Report { .. })).collect())
+}
+
+/// Acknowledge a report only after the recipient has durably accepted it.
+pub fn ack_report(id: &str) -> anyhow::Result<()> {
+    ack_report_from(&outbox_path(), id)
+}
+
+fn ack_report_from(path: &Path, id: &str) -> anyhow::Result<()> {
+    drain(path, |e| e.id == id && matches!(&e.letter, Letter::Report { .. }))?;
+    Ok(())
 }
 
 #[cfg(test)]
@@ -141,6 +227,51 @@ mod tests {
         post_to(&path, &report).unwrap();
         assert_eq!(take_from(&path), vec![Letter::Request(req), report]);
         assert!(take_from(&path).is_empty());
+    }
+
+    #[test]
+    fn reports_survive_request_drain_and_failed_handoff() {
+        let tmp = tempfile::tempdir().unwrap();
+        let path = tmp.path().join("bot-mail.jsonl");
+        let report = Letter::Report {
+            route: Route { machine: None, session: "s".into() },
+            delivery: Delivery {
+                t: 1.0, thread: "same-ticket".into(), title: "work".into(),
+                kind: "report".into(), state: "done".into(), text: "done".into(),
+            },
+        };
+        post_to(&path, &report).unwrap();
+        post_to(&path, &Letter::Request(Request { ticket: "same-ticket".into(), ..Request::default() })).unwrap();
+        post_to(&path, &report).unwrap();
+        let before = peek_reports_from(&path).unwrap();
+        assert_eq!(before.len(), 2);
+        assert_ne!(before[0].id, before[1].id);
+        assert_eq!(drain(&path, |e| matches!(&e.letter, Letter::Request(_))).unwrap().len(), 1);
+        assert_eq!(peek_reports_from(&path).unwrap(), before);
+        post_to(&path, &report).unwrap(); // new report arrives while earlier report is in transit
+        ack_report_from(&path, &before[0].id).unwrap();
+        ack_report_from(&path, &before[0].id).unwrap(); // acknowledgment reply lost
+        let remaining = peek_reports_from(&path).unwrap();
+        assert_eq!(remaining.len(), 2);
+        assert_eq!(remaining[0], before[1]);
+    }
+
+    #[test]
+    fn legacy_report_identity_is_repeatable() {
+        let tmp = tempfile::tempdir().unwrap();
+        let path = tmp.path().join("bot-mail.jsonl");
+        let report = Letter::Report {
+            route: Route { machine: None, session: "s".into() },
+            delivery: Delivery {
+                t: 1.0, thread: "t".into(), title: "work".into(),
+                kind: "report".into(), state: "done".into(), text: "done".into(),
+            },
+        };
+        std::fs::write(&path, format!("{}\n", serde_json::to_string(&report).unwrap())).unwrap();
+        let before = peek_reports_from(&path).unwrap();
+        assert_eq!(before, peek_reports_from(&path).unwrap());
+        ack_report_from(&path, &before[0].id).unwrap();
+        assert!(peek_reports_from(&path).unwrap().is_empty());
     }
 
     #[test]

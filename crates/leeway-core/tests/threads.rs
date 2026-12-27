@@ -186,3 +186,36 @@ fn saved_inbox_receipt_is_not_inserted_twice_after_restart() {
     assert!(!thread::has_reports(&session.dir));
     assert!(recovered.wake().unwrap().is_none());
 }
+
+#[test]
+fn cross_host_report_replay_after_later_transcript_save_is_not_a_new_turn() {
+    let tmp = tempfile::tempdir().unwrap();
+    let work = tmp.path().join("work");
+    std::fs::create_dir_all(&work).unwrap();
+    let cfg = Config::layered(&[json!({"provider": "main", "model": "big", "status_line": false})]).unwrap();
+    let reg = Registry::core(&cfg, &work);
+    let session = Session::create(&tmp.path().join("sessions"), &work, &cfg).unwrap();
+    let mut original = Agent::with_provider(
+        cfg.clone(), session.clone(), reg.clone(),
+        Box::new(ScriptedProvider::new(vec![reply("ready"), reply("received"), reply("next")])),
+    ).unwrap();
+    original.submit("start", vec![]).unwrap();
+    let d = thread::Delivery {
+        t: 1.0, thread: "thread".into(), title: "test".into(), kind: "report".into(),
+        state: "done".into(), text: "cross-host durable report".into(),
+    };
+    thread::deliver_with_id(&session.dir, &d, "bot-mail:operation").unwrap();
+    thread::deliver_with_id(&session.dir, &d, "bot-mail:operation").unwrap();
+    assert!(original.wake().unwrap().is_some());
+    original.submit("next", vec![]).unwrap();
+    drop(original);
+    // Retry after sender lost its acknowledgment and after the recipient saved later transcript turns.
+    thread::deliver_with_id(&session.dir, &d, "bot-mail:operation").unwrap();
+    let model = ScriptedProvider::new(vec![]);
+    let mut recovered = Agent::with_provider(cfg, session.clone(), reg, Box::new(model.clone())).unwrap();
+    assert!(recovered.wake().unwrap().is_none());
+    assert!(model.requests().is_empty());
+    assert!(!thread::has_reports(&session.dir));
+    let raw = std::fs::read_to_string(session.transcript_path()).unwrap();
+    assert_eq!(raw.matches("cross-host durable report").count(), 1);
+}

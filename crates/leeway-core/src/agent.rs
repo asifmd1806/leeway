@@ -626,7 +626,9 @@ impl Agent {
             crate::thread::durable_write(&self.session.last_good_path(), &self.saved)?;
             // Last-good must retain the same receipt, or a model rejection could restore an earlier transcript.
             crate::thread::ack_inbox(&self.session.dir, &self.inbox_receipts)?;
-            self.inbox_receipts.clear();
+            // A cross-host sender may retry even after local acknowledgment (e.g. its reply was lost).
+            // Keep those IDs in later transcript saves; local inbox IDs need no long-lived tombstone.
+            self.inbox_receipts.retain(|id| id.starts_with("bot-mail:"));
         }
         Ok(())
     }
@@ -886,7 +888,11 @@ impl Agent {
         self.hook_stats = HookStats::default();
         self.load_transcript_if_edited("between turns");
         let reports = self.take_thread_news()?;
-        if reports.is_none() && self.inbox_receipts.is_empty() {
+        if reports.is_none() && !self.inbox_receipts.iter().any(|id| !id.starts_with("bot-mail:")) {
+            // A replay of a cross-host receipt must be acknowledged without starting another model turn.
+            // If the first turn crashed after saving the transcript, its report remains visible for resumption.
+            self.flush_notes();
+            self.save_transcript(true)?;
             return Ok(None);
         }
         self.plan_unseen = false;

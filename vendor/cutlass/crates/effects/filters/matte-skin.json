@@ -1,8 +1,0 @@
-{
-  "version": 1,
-  "id": "matte-skin",
-  "name": "Matte Skin",
-  "category": "Portrait",
-  "adjust": {"saturation": -0.1},
-  "curves": {"rgb": [[0, 0.1], [0.3, 0.3], [1, 0.95]]}
-}

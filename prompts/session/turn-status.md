@@ -1,1 +1,0 @@
-[harness] turn {{ turn }} | context {{ context }}{% if window is not none %} / {{ window }}{% endif %} tokens | total in {{ input }} (cached {{ cached }}) out {{ output }}{% if cost is not none %} | ${{ cost }}{% endif %} | {{ minutes }} min elapsed

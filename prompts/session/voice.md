@@ -1,5 +1,0 @@
-{{ prompt }}
-
-{{ context }}
-
-{{ spoken }}

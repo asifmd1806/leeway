@@ -1,1 +1,0 @@
-Commit changes in the working folder's repository on the checked-out branch. With `files`, commits exactly those files (changes, new files and deletions); without, commits every change. Stages them itself. Optionally pushes the branch afterwards.

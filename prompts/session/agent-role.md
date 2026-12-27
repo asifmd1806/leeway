@@ -1,3 +1,0 @@
-# Your role: {{ name }}
-
-{{ instructions }}

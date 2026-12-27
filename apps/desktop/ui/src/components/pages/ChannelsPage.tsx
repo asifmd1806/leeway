@@ -1,7 +1,10 @@
-import { ArrowUpRight, Hash, MessageSquare, Plus, RefreshCw, Send, Users, X } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
+import { ArrowUp, ArrowUpRight, Hash, MessageSquare, Plus, RefreshCw, Users, X } from "lucide-react";
+import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import { BotPicture } from "@/components/bots/BotPicture";
 import { Button } from "@/components/ui/button";
+import { composerInput, composerShell } from "@/components/ui/composer";
+import { Tip } from "@/components/ui/tip";
+import { cn } from "@/lib/cn";
 import { Dialog } from "@/components/ui/dialog";
 import { Menu, MenuContent, MenuItem, MenuTrigger } from "@/components/ui/menu";
 import { invoke } from "@/lib/transport";
@@ -170,6 +173,14 @@ function Composer({
   members: { id: string; name: string }[];
 }) {
   const input = useRef<HTMLTextAreaElement>(null);
+  const suggestionsId = useId();
+  const helpId = useId();
+  useLayoutEffect(() => {
+    const box = input.current;
+    if (!box) return;
+    box.style.height = "auto";
+    box.style.height = `${Math.min(box.scrollHeight, window.innerHeight * 0.4)}px`;
+  }, [draft.text]);
   const before = useRef({ start: 0, end: 0 });
   const [caret, setCaret] = useState(0);
   const [dismissed, setDismissed] = useState(false);
@@ -211,100 +222,117 @@ function Composer({
     recipients.targets.some((id) => !members.some((m) => m.id === id)) ||
     (recipients.channel && members.some((m) => !recipients.targets.includes(m.id)));
   return (
-    <div className="control-field relative rounded-lg">
-      {active && (
-        <div
-          role="listbox"
-          aria-label="Mention suggestions"
-          className="absolute bottom-full left-2 z-20 mb-1 max-h-60 w-[min(280px,calc(100%-16px))] overflow-auto rounded-md border border-border bg-bg p-1 shadow-lg"
-        >
-          {options.map((option, i) => (
-            <button
-              key={option.id + String(option.channel)}
-              role="option"
-              aria-selected={i === highlight}
-              type="button"
-              className={`block w-full rounded px-3 py-2 text-left text-sm ${i === highlight ? "bg-side" : "hover:bg-side"}`}
-              onMouseDown={(e) => e.preventDefault()}
-              onClick={() => choose(option)}
-            >
-              <div className="font-medium">@{option.name}</div>
-              {option.channel && <p className="m-0 text-xs text-text-3">{members.map((m) => m.name).join(", ")}</p>}
-            </button>
-          ))}
+    <div className="measure flex w-full min-w-0 flex-col gap-1.5">
+      <div className={composerShell}>
+        {active && (
+          <div
+            id={suggestionsId}
+            role="listbox"
+            aria-label="Mention suggestions"
+            className="absolute bottom-full left-2 z-20 mb-1 max-h-60 w-[min(280px,calc(100%-16px))] overflow-auto rounded-md border border-border bg-bg p-1 shadow-lg"
+          >
+            {options.map((option, i) => (
+              <button
+                key={option.id + String(option.channel)}
+                id={`${suggestionsId}-${i}`}
+                role="option"
+                aria-selected={i === highlight}
+                type="button"
+                className={`block w-full rounded px-3 py-2 text-left text-sm ${i === highlight ? "bg-side" : "hover:bg-side"}`}
+                onMouseDown={(e) => e.preventDefault()}
+                onClick={() => choose(option)}
+              >
+                <div className="font-medium">@{option.name}</div>
+                {option.channel && <p className="m-0 text-xs text-text-3">{members.map((m) => m.name).join(", ")}</p>}
+              </button>
+            ))}
+          </div>
+        )}
+        <div className="relative flex min-w-0 flex-1 self-center">
+          <textarea
+            ref={input}
+            aria-label={label}
+            role="combobox"
+            aria-autocomplete="list"
+            aria-expanded={active}
+            aria-controls={active ? suggestionsId : undefined}
+            aria-activedescendant={active ? `${suggestionsId}-${Math.min(highlight, options.length - 1)}` : undefined}
+            aria-describedby={helpId}
+            placeholder={label}
+            rows={1}
+            value={draft.text}
+            disabled={busy}
+            onSelect={() => {
+              readSelection();
+              setDismissed(false);
+              setHighlight(0);
+            }}
+            onBeforeInput={readSelection}
+            onPaste={readSelection}
+            onChange={(e) => {
+              const next = e.target.selectionStart;
+              change(editMentions(draft, e.target.value, before.current, next));
+              before.current = { start: next, end: next };
+              setCaret(next);
+              setDismissed(false);
+              setHighlight(0);
+            }}
+            onKeyDown={(e) => {
+              readSelection();
+              if (e.nativeEvent.isComposing) return;
+              if (active && (e.key === "ArrowDown" || e.key === "ArrowUp")) {
+                e.preventDefault();
+                setHighlight((old) => (old + options.length + (e.key === "ArrowDown" ? 1 : -1)) % options.length);
+                return;
+              }
+              if (active && (e.key === "Enter" || e.key === "Tab") && !e.ctrlKey && !e.metaKey && !e.shiftKey) {
+                e.preventDefault();
+                choose(options[Math.min(highlight, options.length - 1)]);
+                return;
+              }
+              if (active && e.key === "Escape") {
+                e.preventDefault();
+                setDismissed(true);
+                return;
+              }
+              if ((e.ctrlKey || e.metaKey) && e.key === "Enter" && draft.text.trim() && !busy && !rosterChanged) {
+                e.preventDefault();
+                send();
+              }
+            }}
+            className={cn(composerInput, "px-2")}
+          />
         </div>
-      )}
-      <textarea
-        ref={input}
-        aria-label={label}
-        aria-autocomplete="list"
-        aria-expanded={active}
-        placeholder={label}
-        rows={3}
-        value={draft.text}
-        disabled={busy}
-        onSelect={() => {
-          readSelection();
-          setDismissed(false);
-          setHighlight(0);
-        }}
-        onBeforeInput={readSelection}
-        onPaste={readSelection}
-        onChange={(e) => {
-          const next = e.target.selectionStart;
-          change(editMentions(draft, e.target.value, before.current, next));
-          before.current = { start: next, end: next };
-          setCaret(next);
-          setDismissed(false);
-          setHighlight(0);
-        }}
-        onKeyDown={(e) => {
-          readSelection();
-          if (active && (e.key === "ArrowDown" || e.key === "ArrowUp")) {
-            e.preventDefault();
-            setHighlight((old) => (old + options.length + (e.key === "ArrowDown" ? 1 : -1)) % options.length);
-            return;
-          }
-          if (active && (e.key === "Enter" || e.key === "Tab") && !e.ctrlKey && !e.metaKey && !e.shiftKey) {
-            e.preventDefault();
-            choose(options[Math.min(highlight, options.length - 1)]);
-            return;
-          }
-          if (active && e.key === "Escape") {
-            e.preventDefault();
-            setDismissed(true);
-            return;
-          }
-          if ((e.ctrlKey || e.metaKey) && e.key === "Enter" && draft.text.trim() && !busy && !rosterChanged) {
-            e.preventDefault();
-            send();
-          }
-        }}
-        className="block w-full resize-y rounded-t-lg bg-transparent px-3 py-3 text-message outline-none"
-      />
-      <div className="flex flex-wrap items-center justify-between gap-2 border-t border-border px-3 py-2">
-        <div className="flex min-w-0 flex-1 flex-wrap items-center gap-2 text-xs text-text-3">
-          {recipients.targets.length ? (
-            <>
-              <span className="[overflow-wrap:anywhere] text-text-2">Notifying {names.join(", ")}</span>
-              <label className="flex items-center gap-1">
-                <input
-                  type="checkbox"
-                  checked={draft.required}
-                  disabled={busy}
-                  onChange={(e) => change({ ...draft, required: e.target.checked })}
-                />
-                Require response
-              </label>
-              {rosterChanged && <span role="status">Membership changed. Remove and reselect the mention.</span>}
-            </>
-          ) : (
-            <span>Type @ to mention members · otherwise discussion only</span>
-          )}
-        </div>
-        <Button variant="primary" disabled={busy || !draft.text.trim() || rosterChanged} onClick={send}>
-          <Send className="size-3.5" /> Send
-        </Button>
+        <Tip label="Send">
+          <Button
+            size="round"
+            variant="primary"
+            aria-label="Send"
+            disabled={busy || !draft.text.trim() || rosterChanged}
+            onClick={send}
+          >
+            <ArrowUp />
+          </Button>
+        </Tip>
+      </div>
+      <div id={helpId} className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 px-1.5 text-xs text-text-3">
+        {recipients.targets.length ? (
+          <>
+            <span className="[overflow-wrap:anywhere] text-text-2">Notifying {names.join(", ")}</span>
+            <label className="flex items-center gap-1">
+              <input
+                type="checkbox"
+                checked={draft.required}
+                disabled={busy}
+                onChange={(e) => change({ ...draft, required: e.target.checked })}
+              />
+              Require response
+            </label>
+            {rosterChanged && <span role="status">Membership changed. Remove and reselect the mention.</span>}
+          </>
+        ) : (
+          <span>Type @ to mention members · otherwise discussion only</span>
+        )}
       </div>
     </div>
   );
@@ -564,7 +592,7 @@ export function ChannelsPage() {
                   );
                 })}
               </div>
-              <div className="p-4">
+              <div className="flex shrink-0 flex-col items-center px-6 pb-3 pt-1.5 max-sm:px-3">
                 <Composer
                   draft={draft(room.id)}
                   change={(v) => change(room.id, v)}
@@ -599,7 +627,7 @@ export function ChannelsPage() {
                     <Message key={m.id} message={m} name={botName} bot={bots.find((b) => b.id === m.author)} />
                   ))}
                 </div>
-                <div className="p-4">
+                <div className="flex shrink-0 flex-col items-center px-3 pb-3 pt-1.5">
                   <Composer
                     draft={draft(parent.id)}
                     change={(v) => change(parent.id, v)}
@@ -660,7 +688,7 @@ export function ChannelsPage() {
                   className={field}
                   value={description}
                   maxLength={500}
-                  rows={3}
+                  rows={1}
                   onChange={(e) => setDescription(e.target.value)}
                   placeholder="What is this channel for?"
                 />

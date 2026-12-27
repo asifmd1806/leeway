@@ -1,5 +1,6 @@
 import { Ellipsis, Laptop, Plus, Server, Settings, Star, Trash2 } from "lucide-react";
 import { useEffect, useState } from "react";
+import { BotChannels } from "@/components/bots/BotChannels";
 import { BotPicture } from "@/components/bots/BotPicture";
 import { Button } from "@/components/ui/button";
 import { Menu, MenuContent, MenuItem, MenuSep, MenuTrigger } from "@/components/ui/menu";
@@ -30,6 +31,7 @@ export function BotsPage() {
   const bots = useApp((s) => s.bots);
   const titles = useWorkbenchTitles();
   const [query, setQuery] = useState("");
+  const [showChannels, setShowChannels] = useState(false);
   const q = query.trim().toLowerCase();
   // The primary bot comes first.
   const shown = bots
@@ -41,11 +43,15 @@ export function BotsPage() {
         title="Bots"
         sub={<p className="m-0 text-[12.5px] text-text-3">{plural(bots.length, "bot", "bots")}</p>}
       >
+        <Button variant="ghost" onClick={() => setShowChannels((shown) => !shown)}>
+          {showChannels ? "Hide channels" : "Channels"}
+        </Button>
         <Button variant="primary" onClick={openBotDialog}>
           <Plus />
           New bot
         </Button>
       </PageHead>
+      {showChannels && <BotChannels bots={bots} />}
       {!!bots.length && <SearchBox value={query} onChange={setQuery} label="Search bots" />}
       {q && !shown.length ? (
         <p className="m-0 p-1.5 text-text-3">No bots match.</p>

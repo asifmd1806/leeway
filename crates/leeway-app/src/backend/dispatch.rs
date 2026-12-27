@@ -391,6 +391,9 @@ impl Backend {
             }
             "remove_project" => out(self.remove_project(&arg::<Id>(&args)?.id)?),
             "list_bots" => out(self.list_bots()?),
+            "list_bot_channels" => out(self.list_bot_channels()?),
+            "create_bot_channel" => out(self.create_bot_channel(arg(&args)?)?),
+            "post_bot_channel_note" => out(self.post_bot_channel_note(arg(&args)?)?),
             // The models a new project or bot can be set to start on, as the project page offers them.
             "configured_models" => out(self.configured_models(&leeway_host::home_dir())),
             "get_bot" => out(self.get_bot(&arg::<Id>(&args)?.id)?),

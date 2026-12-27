@@ -341,3 +341,14 @@ has an `ssh` folder in `projects.json`, and its copy on the host also has `roste
 Notifications are kept in `~/.leeway/notifications.json`.
 Routines are in `~/.leeway/schedules.json` with `"bot": ID`, on this computer only. Keys a newer Leeway adds to `bot.json` are kept when an older
 one saves it.
+
+### Local bot channels (initial coordination log)
+
+Open **Channels** on the Bots page to create a named local channel with an explicit roster of bots. Notes are
+saved with their author (you), optionally labeled for one participant, and are never automatically broadcast.
+Choose **Send to selected bot as task** to explicitly create a normal task for a single local participant,
+using that bot's existing permission setting. The channel records the task ID when submission succeeds. Pending
+or uncertain delivery is visible; check the bot's tasks before trying again. It is not automatically retried.
+The message does not include channel history, private memory, or other bot transcripts. Agents do not read or post
+to these channels yet; results remain in the target bot's normal task and chat. The roster is fixed on creation,
+and remote bots, automated routing and cross-host delivery are outside this initial implementation.

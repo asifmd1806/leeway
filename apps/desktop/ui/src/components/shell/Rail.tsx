@@ -133,17 +133,14 @@ export function Rail() {
           them, so they get their own corner of the bar; expanded, they fit in it. */}
       <div
         data-tauri-drag-region="deep"
-        className={cn(
-          "flex h-11 shrink-0 items-center border-b border-border",
-          expanded ? "px-[17px]" : "justify-center",
-        )}
+        className={cn("flex h-11 shrink-0 items-center border-b border-border", expanded ? "px-4" : "justify-center")}
       >
         {lights ? expanded ? null : <LightsPlate /> : <Mark />}
       </div>
       <nav
         aria-label="Leeway"
         className={cn(
-          "flex min-h-0 flex-1 flex-col gap-1 overflow-y-auto overflow-x-hidden py-2.5",
+          "flex min-h-0 flex-1 flex-col gap-1 overflow-y-auto overflow-x-hidden py-2",
           expanded ? "items-stretch px-2" : "items-center",
         )}
       >

@@ -42,7 +42,7 @@ const chronological = (messages: ChannelMessage[]) => [...messages].sort((a, b) 
 const clock = (t: number) =>
   new Intl.DateTimeFormat(undefined, { hour: "numeric", minute: "2-digit" }).format(t * 1000);
 const day = (t: number) => new Intl.DateTimeFormat(undefined, { dateStyle: "medium" }).format(t * 1000);
-const field = "rounded-md border border-border bg-bg px-3 py-2 text-sm outline-none focus:border-text-2";
+const field = "control-field px-3 py-2 text-sm outline-none";
 
 function Message({
   message,
@@ -70,9 +70,9 @@ function Message({
       message.task_status === "stopped" ||
       message.task_status === "turn finished · no channel result");
   return (
-    <article className="group flex gap-3 rounded-md px-3 py-2.5 hover:bg-side">
+    <article className="group flex gap-3 rounded-md px-3 py-2 hover:bg-side">
       {person ? (
-        <span className="flex size-9 shrink-0 items-center justify-center rounded-md bg-text text-xs font-semibold text-bg">
+        <span className="flex size-9 shrink-0 items-center justify-center rounded-full bg-text text-sm font-semibold text-bg">
           Y
         </span>
       ) : (
@@ -81,7 +81,7 @@ function Message({
       <div className="min-w-0 flex-1">
         <div className="flex flex-wrap items-baseline gap-2">
           <span className="text-sm font-semibold">{author}</span>
-          <time className="text-[11px] text-text-3" dateTime={new Date(message.t * 1000).toISOString()}>
+          <time className="text-[12px] text-text-3" dateTime={new Date(message.t * 1000).toISOString()}>
             {clock(message.t)}
           </time>
           {person && message.mentions && !!message.assignments?.length && (
@@ -211,12 +211,12 @@ function Composer({
     recipients.targets.some((id) => !members.some((m) => m.id === id)) ||
     (recipients.channel && members.some((m) => !recipients.targets.includes(m.id)));
   return (
-    <div className="relative rounded-lg border border-border-strong bg-bg focus-within:border-text-2">
+    <div className="control-field relative rounded-lg">
       {active && (
         <div
           role="listbox"
           aria-label="Mention suggestions"
-          className="absolute bottom-full left-2 z-20 mb-1 max-h-60 min-w-[220px] max-w-[calc(100%-16px)] overflow-auto rounded-md border border-border bg-bg p-1 shadow-lg"
+          className="absolute bottom-full left-2 z-20 mb-1 max-h-60 w-[min(280px,calc(100%-16px))] overflow-auto rounded-md border border-border bg-bg p-1 shadow-lg"
         >
           {options.map((option, i) => (
             <button
@@ -282,11 +282,11 @@ function Composer({
         }}
         className="block w-full resize-y rounded-t-lg bg-transparent px-3 py-3 text-sm outline-none"
       />
-      <div className="flex items-center justify-between gap-2 border-t border-border px-3 py-2">
-        <div className="flex min-w-0 flex-wrap items-center gap-2 text-xs text-text-3">
+      <div className="flex flex-wrap items-center justify-between gap-2 border-t border-border px-3 py-2">
+        <div className="flex min-w-0 flex-1 flex-wrap items-center gap-2 text-xs text-text-3">
           {recipients.targets.length ? (
             <>
-              <span className="break-words text-text-2">Notifying {names.join(", ")}</span>
+              <span className="[overflow-wrap:anywhere] text-text-2">Notifying {names.join(", ")}</span>
               <label className="flex items-center gap-1">
                 <input
                   type="checkbox"
@@ -452,9 +452,9 @@ export function ChannelsPage() {
     });
 
   return (
-    <section className="flex min-h-0 flex-1 flex-col bg-bg">
+    <section className="flex min-h-0 min-w-0 flex-1 flex-col bg-bg">
       {error && (
-        <p role="alert" className="m-0 border-b border-border bg-side px-5 py-2 text-sm">
+        <p role="alert" className="m-0 border-b border-border bg-side px-4 py-2 text-sm">
           {error}
         </p>
       )}
@@ -463,7 +463,7 @@ export function ChannelsPage() {
           aria-label="Channel list"
           className="flex max-h-40 shrink-0 flex-col gap-2 overflow-y-auto border-b border-border bg-side p-3 md:max-h-none md:w-52 md:border-b-0 md:border-r lg:w-60"
         >
-          <div className="flex items-center justify-between px-2">
+          <div className="flex items-center justify-between px-1">
             <h2 className="m-0 text-sm font-semibold text-text-2">Channels</h2>
             <div className="flex items-center gap-0.5">
               <Button
@@ -494,14 +494,14 @@ export function ChannelsPage() {
                 aria-current={c.id === selected ? "page" : undefined}
                 onClick={() => select(c.id)}
                 disabled={busy}
-                className={`flex items-center gap-2 truncate rounded-md px-3 py-2 text-left text-sm hover:bg-bg ${c.id === selected ? "bg-bg font-semibold text-text" : "text-text-2"}`}
+                className={`flex items-center gap-2 truncate rounded-md px-3 py-2 text-left text-sm hover:bg-bg ${c.id === selected ? "bg-surface-2 font-semibold text-text" : "text-text-2"}`}
               >
                 <Hash className="size-4 shrink-0 text-text-3" />
                 <span className="truncate">{c.name}</span>
               </button>
             ))}
           </nav>
-          <p className="mt-auto px-2 text-xs leading-relaxed text-text-3">
+          <p className="mt-auto px-1 text-xs leading-relaxed text-text-3">
             Named conversations and threads are saved on this computer.
           </p>
         </aside>
@@ -518,10 +518,10 @@ export function ChannelsPage() {
           </div>
         ) : (
           <>
-            <main className={`flex min-h-0 min-w-0 flex-1 flex-col ${parent ? "max-md:hidden" : ""}`}>
-              <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border px-5 py-3">
-                <div className="min-w-0">
-                  <h2 className="m-0 truncate text-base font-semibold"># {room.name}</h2>
+            <main className={`flex min-h-0 min-w-0 flex-1 flex-col ${parent ? "max-lg:hidden" : ""}`}>
+              <div className="flex min-h-16 flex-wrap items-center justify-between gap-2 border-b border-border px-4 py-2">
+                <div className="min-w-0 flex-1">
+                  <h2 className="m-0 truncate text-base font-semibold leading-snug"># {room.name}</h2>
                   <p className="m-0 text-xs text-text-3">
                     {room.description || `${rootMessages.length} ${rootMessages.length === 1 ? "message" : "messages"}`}
                   </p>
@@ -530,7 +530,7 @@ export function ChannelsPage() {
                   <Users /> {room.participants.length + 1} {room.participants.length === 0 ? "member" : "members"}
                 </Button>
               </div>
-              <div ref={history} className="min-h-0 flex-1 overflow-y-auto px-3 py-4">
+              <div ref={history} className="min-h-0 flex-1 overflow-y-auto px-4 py-4">
                 {!rootMessages.length && (
                   <div className="p-4 text-sm text-text-3">
                     This is the beginning of #{room.name}. Write the first message below.
@@ -541,7 +541,7 @@ export function ChannelsPage() {
                   return (
                     <div key={m.id}>
                       {(i === 0 || day(rootMessages[i - 1].t) !== day(m.t)) && (
-                        <div className="my-3 flex items-center gap-2 text-xs text-text-3">
+                        <div className="my-3 flex items-center gap-3 px-3 text-xs text-text-3">
                           <span className="h-px flex-1 bg-border" />
                           {day(m.t)}
                           <span className="h-px flex-1 bg-border" />
@@ -550,7 +550,7 @@ export function ChannelsPage() {
                       <Message message={m} name={botName} bot={bots.find((b) => b.id === m.author)}>
                         <Button
                           variant="ghost"
-                          className="mt-1 h-auto gap-1.5 px-1 py-1 text-xs text-text-2"
+                          className="mt-1 h-auto gap-2 px-2 py-1 text-xs text-text-2"
                           onClick={() => setThread(m.id)}
                           aria-label={
                             count ? `Open thread with ${count} ${count === 1 ? "reply" : "replies"}` : "Reply in thread"
@@ -578,18 +578,18 @@ export function ChannelsPage() {
             {parent && (
               <aside
                 aria-label="Thread"
-                className="flex min-h-0 min-w-0 flex-1 shrink-0 flex-col border-t border-border md:flex-none md:w-[340px] md:border-l md:border-t-0 lg:w-[400px]"
+                className="flex min-h-0 min-w-0 flex-1 shrink-0 flex-col border-t border-border lg:flex-none lg:w-[400px] md:border-l md:border-t-0"
               >
-                <div className="flex items-center justify-between border-b border-border px-4 py-3">
-                  <div>
-                    <h2 className="m-0 text-sm font-semibold">Thread</h2>
-                    <p className="m-0 text-xs text-text-3"># {room.name}</p>
+                <div className="flex min-h-16 items-center justify-between border-b border-border px-4 py-2">
+                  <div className="min-w-0">
+                    <h2 className="m-0 text-base font-semibold leading-snug">Thread</h2>
+                    <p className="m-0 truncate text-xs text-text-3"># {room.name}</p>
                   </div>
                   <Button variant="ghost" size="icon" aria-label="Close thread" onClick={() => setThread("")}>
                     <X />
                   </Button>
                 </div>
-                <div ref={repliesPane} className="min-h-0 flex-1 overflow-y-auto p-3">
+                <div ref={repliesPane} className="min-h-0 flex-1 overflow-y-auto p-4">
                   <Message message={parent} name={botName} bot={bots.find((b) => b.id === parent.author)} />
                   <div className="my-2 flex items-center gap-2 px-3 text-xs text-text-3">
                     {replies.length} {replies.length === 1 ? "reply" : "replies"}
@@ -599,7 +599,7 @@ export function ChannelsPage() {
                     <Message key={m.id} message={m} name={botName} bot={bots.find((b) => b.id === m.author)} />
                   ))}
                 </div>
-                <div className="p-3">
+                <div className="p-4">
                   <Composer
                     draft={draft(parent.id)}
                     change={(v) => change(parent.id, v)}

@@ -119,7 +119,7 @@ export function BotTasks({ b }: { b: Bot }) {
         search={() => (setSearching(!searching), setQuery(""))}
         add={() => (setAdding(true), setBotTasksView("all"))}
       />
-      <div className="flex items-center gap-0.5 px-2 pt-3" role="tablist" aria-label="Tasks">
+      <div className="flex items-center gap-1 px-3 pt-3" role="tablist" aria-label="Tasks">
         {VIEWS.map((v) => (
           <button
             key={v.id}
@@ -128,7 +128,7 @@ export function BotTasks({ b }: { b: Bot }) {
             aria-selected={view === v.id}
             onClick={() => setBotTasksView(v.id)}
             className={cn(
-              "rounded-md px-2.5 py-1 text-[13px]",
+              "rounded-md px-3 py-1 text-[13px]",
               view === v.id ? "bg-surface-2 font-medium text-text" : "text-text-2 hover:text-text",
             )}
           >
@@ -165,7 +165,7 @@ export function BotTasks({ b }: { b: Bot }) {
           onKeyDown={(e) => e.key === "Escape" && (setSearching(false), setQuery(""))}
           placeholder="Search"
           aria-label="Search tasks"
-          className="mx-3 mt-2 rounded-sm border border-border-strong bg-bg px-2 py-[5px] text-[12.5px] outline-none placeholder:text-text-3 focus:border-text"
+          className="control-field mx-3 mt-2 px-3 py-2 text-[12.5px] outline-none placeholder:text-text-3 focus:border-text"
         />
       )}
       {view === "all" && (
@@ -441,7 +441,7 @@ function TaskBoard({
   return (
     <section
       aria-label="Task board"
-      className="flex min-w-0 max-w-full shrink-0 items-start gap-2.5 overflow-x-auto px-3 pb-2 pt-4 [scrollbar-width:thin]"
+      className="flex min-w-0 max-w-full shrink-0 items-stretch gap-3 overflow-x-auto px-3 pb-2 pt-4 [scrollbar-width:thin]"
     >
       {STANDS.filter((s) => !only.length || only.includes(s.key)).map((s) => {
         const rows = grouped.get(s.key) || [];
@@ -450,14 +450,14 @@ function TaskBoard({
           <section
             key={s.key}
             aria-label={s.word}
-            className="flex max-h-[60vh] w-[220px] shrink-0 flex-col rounded-md border border-border bg-surface p-2"
+            className="flex max-h-[60vh] w-[232px] shrink-0 flex-col rounded-md border border-border bg-surface p-2"
           >
-            <h3 className="mb-2 mt-0 flex shrink-0 items-center gap-1.5 text-[12.5px] font-medium text-text">
+            <h3 className="mb-2 mt-0 flex shrink-0 items-center gap-2 text-[13px] font-semibold text-text">
               <Icon className={cn("size-3.5 shrink-0", s.ring)} />
               <span className="min-w-0 flex-1">{s.word}</span>
               <span className="text-text-3">{rows.length}</span>
             </h3>
-            <ul className="m-0 flex min-h-0 list-none flex-col gap-1.5 overflow-y-auto p-0 [scrollbar-width:thin]">
+            <ul className="m-0 flex min-h-0 list-none flex-col gap-2 overflow-y-auto p-0 [scrollbar-width:thin]">
               {rows.map((t) => (
                 <TaskRow key={t.id} t={t} arts={byTask.get(t.id)} card />
               ))}
@@ -482,20 +482,25 @@ function TaskRow({ t, arts, card = false }: { t: ThreadInfo; arts?: Artifact[]; 
         type="button"
         onClick={() => openChatTab(t.id, t.title)}
         className={cn(
-          "flex w-full items-start gap-2.5 text-left",
-          card ? "px-2" : "px-1.5",
-          arts?.length ? "pb-1.5 pt-2" : "py-2",
+          "flex w-full items-start gap-2 rounded-sm text-left focus-visible:outline-offset-[-2px]",
+          card ? "px-3" : "px-2",
+          arts?.length ? "pb-1 pt-2" : "py-2",
         )}
       >
         <Icon
           strokeWidth={2.25}
           className={cn("mt-[1px] size-[18px] shrink-0", s.ring, s.spin && "animate-[spin_3s_linear_infinite]")}
         />
-        <span className="flex min-w-0 flex-1 flex-col gap-0.5">
-          <span className={cn("text-[13.5px] text-text", card ? "line-clamp-3 [overflow-wrap:anywhere]" : "truncate")}>
+        <span className="flex min-w-0 flex-1 flex-col gap-1">
+          <span
+            className={cn(
+              "text-[13px] font-medium text-text",
+              card ? "line-clamp-3 [overflow-wrap:anywhere]" : "truncate",
+            )}
+          >
             {t.title || t.id}
           </span>
-          <span className="truncate text-[12px] text-text-3">
+          <span className={cn("text-[12px] text-text-3", !card && "truncate")}>
             <span className={s.tone}>{s.word}</span>
             {` · ${agoWords(t.updated)}`}
             {!card && line && ` · ${line}`}
@@ -513,7 +518,7 @@ function TaskRow({ t, arts, card = false }: { t: ThreadInfo; arts?: Artifact[]; 
         </span>
       </button>
       {!!arts?.length && (
-        <div className="pb-2 pl-[34px] pr-1.5">
+        <div className="pb-2 pl-8 pr-2">
           <ArtifactThumbs arts={arts} size="sm" max={4} />
         </div>
       )}

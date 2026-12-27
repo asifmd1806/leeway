@@ -70,7 +70,7 @@ export function TitleBar() {
     <header
       data-tauri-drag-region="deep"
       className={cn(
-        "flex h-11 shrink-0 select-none items-center gap-2 border-b border-border bg-side pr-1.5",
+        "appearance-chrome flex h-11 shrink-0 select-none items-center gap-2 border-b border-border bg-side pr-1.5",
         lights ? LIGHTS_PAD : "pl-4",
       )}
     >
@@ -112,8 +112,12 @@ function PageName() {
     if (!p) return "";
     if (p.kind === "project") return s.projects.find((x) => x.id === p.id)?.name || "Project";
     return (
-      ({ all: "Projects", bots: "Bots", bookmarks: "Bookmarks", review: "Review" } as Record<string, string>)[p.kind] ||
-      ""
+      (
+        { all: "Projects", bots: "Bots", channels: "Channels", bookmarks: "Bookmarks", review: "Review" } as Record<
+          string,
+          string
+        >
+      )[p.kind] || ""
     );
   });
   return <span className="truncate text-[13px] font-semibold text-text-2">{name}</span>;

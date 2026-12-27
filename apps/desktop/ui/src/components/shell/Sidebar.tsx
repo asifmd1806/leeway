@@ -167,7 +167,7 @@ export function Sidebar() {
     <aside
       aria-label="Chats and projects"
       className={cn(
-        "relative flex h-full w-[272px] flex-col gap-2.5 border-r border-border bg-side pb-2",
+        "appearance-pane relative flex h-full w-[272px] flex-col gap-2.5 border-r border-border bg-side pb-2",
         !width && "max-[860px]:w-[236px]",
       )}
       style={width ? { width } : undefined}

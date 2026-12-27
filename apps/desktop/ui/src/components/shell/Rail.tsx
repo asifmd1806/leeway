@@ -13,6 +13,7 @@ import {
   FolderKanban,
   FolderTree,
   GitCompare,
+  Hash,
   LayoutPanelLeft,
   Library,
   ListChecks,
@@ -124,7 +125,7 @@ export function Rail() {
   return (
     <div
       className={cn(
-        "flex shrink-0 flex-col border-r border-border bg-side transition-[width] duration-150",
+        "appearance-pane flex shrink-0 flex-col border-r border-border bg-side transition-[width] duration-150",
         expanded ? "w-[184px]" : "w-[52px]",
       )}
     >
@@ -171,6 +172,14 @@ export function Rail() {
           onClick={() => railPage("bots")}
         >
           <Bot />
+        </RailButton>
+        <RailButton
+          name="Channels"
+          expanded={expanded}
+          active={page === "channels"}
+          onClick={() => railPage("channels")}
+        >
+          <Hash />
         </RailButton>
         <RailButton
           name="Scheduled"

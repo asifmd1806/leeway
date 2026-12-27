@@ -558,6 +558,11 @@ Appearance shows its choices on the left and, on the right, a preview of a sessi
 a reply with a heading, a list and code, a terminal and the message box) drawn in the look being picked; its own
 Light and Dark switch shows the other mode without changing the window. It has:
 
+- **Appearance style:** Classic (the default) uses the existing solid UI, with an optional warm, slate or plum
+  background. Glassmorphism uses translucent rounded panels over a choice of local Mauve sunset, Blue hour or
+  Forest mist wallpapers. Each layout remembers its own background. The palette, accent and fonts remain separate
+  choices. Increase contrast, Reduce transparency, or the system's reduced transparency preference turns off
+  the glass effect without forgetting that choice; browsers that cannot blur use solid panes instead.
 - **Theme:** Mode is Light, Dark or Sync with OS (follows the computer's light or dark mode); the button near the
   bottom of the rail steps through the three. **Light theme** (Leeway Light, Paper, Mist, Solarized Light) and
   **Dark theme** (Leeway Dark, Graphite, Midnight, Nord, Solarized Dark) pick the colors for each mode. **Accent**

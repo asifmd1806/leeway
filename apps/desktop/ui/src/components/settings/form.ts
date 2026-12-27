@@ -49,6 +49,10 @@ export const schema = z.object({
   // Settings > Session > Worktrees folder; empty is ~/.leeway/worktrees.
   worktrees: z.string(),
   theme: z.enum(["system", "light", "dark"]),
+  style: z.enum(["classic", "glass"]),
+  classic_background: z.string(),
+  glass_background: z.string(),
+  reduce_transparency: z.boolean(),
   light_theme: z.string(),
   dark_theme: z.string(),
   accent: z.string(),
@@ -219,6 +223,10 @@ export function fromInfo(info: AppInfo, ui: UiPrefs): Form {
     start_at_login: p.start_at_login !== false,
     worktrees: p.worktrees || "",
     theme: a.theme as Form["theme"],
+    style: a.style,
+    classic_background: a.classic_background,
+    glass_background: a.glass_background,
+    reduce_transparency: a.reduce_transparency,
     light_theme: a.light_theme,
     dark_theme: a.dark_theme,
     accent: a.accent,
@@ -265,6 +273,10 @@ export function lookFrom(f: Partial<Form>): Appearance {
   };
   return {
     theme: f.theme || "system",
+    style: f.style || DEFAULT_LOOK.style,
+    classic_background: f.classic_background || DEFAULT_LOOK.classic_background,
+    glass_background: f.glass_background || DEFAULT_LOOK.glass_background,
+    reduce_transparency: !!f.reduce_transparency,
     light_theme: f.light_theme || DEFAULT_LOOK.light_theme,
     dark_theme: f.dark_theme || DEFAULT_LOOK.dark_theme,
     accent: f.accent || DEFAULT_LOOK.accent,

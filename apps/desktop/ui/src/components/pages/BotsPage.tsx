@@ -50,7 +50,7 @@ export function BotsPage() {
       {q && !shown.length ? (
         <p className="m-0 p-1.5 text-text-3">No bots match.</p>
       ) : (
-        <div className="grid grid-cols-[repeat(auto-fill,minmax(260px,1fr))] gap-3">
+        <div className="grid grid-cols-[repeat(auto-fill,minmax(min(100%,260px),1fr))] gap-3">
           {shown.map((b) => (
             <BotCard key={b.id} b={b} workbench={b.workbench ? titles[b.workbench] || b.workbench : "None"} />
           ))}
@@ -58,7 +58,7 @@ export function BotsPage() {
             <button
               type="button"
               onClick={openBotDialog}
-              className="flex min-h-[150px] flex-col items-center justify-center gap-1.5 rounded-md border border-dashed border-border-strong bg-transparent text-[13px] text-text-2 transition-colors hover:border-text-3 hover:text-text"
+              className="flex min-h-[150px] flex-col items-center justify-center gap-2 rounded-md border border-dashed border-border-strong bg-transparent text-[13px] text-text-2 transition-colors hover:border-text-3 hover:text-text"
             >
               <Plus className="size-4" />
               New bot
@@ -80,12 +80,12 @@ function BotCard({ b, workbench }: { b: Bot; workbench: string }) {
       onKeyDown={(e) => {
         if (e.key === "Enter" && e.target === e.currentTarget) open();
       }}
-      className="flex min-w-0 cursor-pointer flex-col gap-3 rounded-md border border-border bg-bg px-4 pb-3 pt-4 transition-colors hover:border-border-strong hover:bg-side"
+      className="flex min-w-0 cursor-pointer flex-col gap-3 rounded-md border border-border bg-bg p-4 transition-colors hover:border-border-strong hover:bg-side"
     >
       <div className="flex min-w-0 items-center gap-3">
         <BotPicture name={b.name} picture={b.picture} dim={b.paused || b.offline} />
-        <span className="flex min-w-0 flex-1 items-center gap-1.5">
-          <span className="truncate text-[14.5px] font-semibold">{b.name}</span>
+        <span className="flex min-w-0 flex-1 items-center gap-2">
+          <span className="truncate text-[14px] font-semibold">{b.name}</span>
           {b.primary && (
             <Tip label="Primary bot">
               <Star role="img" aria-label="Primary bot" className="size-[13px] shrink-0 fill-current text-text-2" />
@@ -96,8 +96,8 @@ function BotCard({ b, workbench }: { b: Bot; workbench: string }) {
         {b.paused && <Tag>paused</Tag>}
         <BotMenu b={b} />
       </div>
-      <p className="m-0 line-clamp-3 text-[13px] leading-[1.5] text-text-2">{b.purpose}</p>
-      <dl className="m-0 grid grid-cols-[96px_1fr] gap-x-2 gap-y-1.5 text-[12.5px]">
+      <p className="m-0 line-clamp-3 text-[13px] leading-normal text-text-2">{b.purpose}</p>
+      <dl className="m-0 mt-auto grid grid-cols-[96px_minmax(0,1fr)] gap-x-2 gap-y-2 text-[12px]">
         <dt className="text-text-3">Runs on</dt>
         <dd className="m-0 flex min-w-0 items-center gap-1.5" title={folderLabel(b.workdir)}>
           {b.workdir.kind === "ssh" ? (
@@ -110,7 +110,7 @@ function BotCard({ b, workbench }: { b: Bot; workbench: string }) {
         <dt className="text-text-3">Workbench</dt>
         <dd className="m-0 truncate">{workbench}</dd>
       </dl>
-      <div className="border-t border-border pt-2.5 text-[12px] text-text-3">Active {ago(b.last_active)}</div>
+      <div className="border-t border-border pt-3 text-[12px] text-text-3">Active {ago(b.last_active)}</div>
     </div>
   );
 }

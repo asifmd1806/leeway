@@ -418,6 +418,24 @@
   --shadow-pop: var(--shadow);
 }
 
+/* Shared high-frequency layout patterns. Keep Tailwind’s 4px spacing unit and theme tokens. */
+@utility text-page-title {
+  font-size: 22px;
+  font-weight: 600;
+  line-height: 1.25;
+  letter-spacing: -0.015em;
+}
+
+@utility control-field {
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-sm);
+  background-color: var(--bg);
+  &:focus-within {
+    border-color: var(--accent);
+    box-shadow: 0 0 0 1px var(--accent);
+  }
+}
+
 @utility font-ui {
   font-family: var(--font-ui);
 }

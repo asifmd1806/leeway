@@ -38,7 +38,7 @@ export const Help = ({ children, className }: { children: ReactNode; className?:
 // One setting: its name, the control and a line of help.
 export function Setting({ label, htmlFor, children }: { label?: string; htmlFor?: string; children: ReactNode }) {
   return (
-    <div className="flex flex-col gap-1.5 border-b border-border py-3.5 last:border-b-0">
+    <div className="flex flex-col gap-2 border-b border-border py-4 last:border-b-0">
       {label &&
         (htmlFor ? (
           <label htmlFor={htmlFor} className="font-semibold">
@@ -53,7 +53,7 @@ export function Setting({ label, htmlFor, children }: { label?: string; htmlFor?
 }
 
 export const PaneHead = ({ children }: { children: ReactNode }) => (
-  <h3 className="mb-0 mt-5 text-[11px] font-semibold uppercase tracking-[.07em] text-text-3 first:mt-0">{children}</h3>
+  <h3 className="mb-0 mt-6 text-[12px] font-semibold uppercase tracking-[.07em] text-text-3 first:mt-0">{children}</h3>
 );
 
 // A labelled field in the Model pane's grid.
@@ -134,7 +134,7 @@ export function Choices<T extends string>({
       {options.map((o) => (
         <label key={o.value} className="cursor-pointer">
           <input type="radio" value={o.value} {...register(name)} className="peer sr-only" />
-          <span className="flex h-full flex-col gap-1 rounded-md border border-border-strong p-2.5 peer-checked:border-text peer-checked:shadow-[0_0_0_1px_var(--text)] peer-focus-visible:outline peer-focus-visible:outline-2 peer-focus-visible:outline-offset-2 peer-focus-visible:outline-text hover:bg-surface">
+          <span className="flex h-full flex-col gap-1 rounded-md border border-border-strong p-3 peer-checked:border-text peer-checked:shadow-[0_0_0_1px_var(--text)] peer-focus-visible:outline peer-focus-visible:outline-2 peer-focus-visible:outline-offset-2 peer-focus-visible:outline-text hover:bg-surface">
             {o.picture}
             <strong className="text-[13px]">{o.title}</strong>
             <span className="text-[12px] leading-snug text-text-2">{o.help}</span>

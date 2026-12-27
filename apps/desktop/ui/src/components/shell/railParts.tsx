@@ -46,7 +46,7 @@ export function railTip(name: string, extra?: string): ReactNode {
 
 /** The look of a rail button: an icon in a square, or with the rail expanded, a row with the icon and its name. */
 export const railButtonClass = (expanded: boolean, active?: boolean) =>
-  cn("rounded-sm", expanded && "w-full justify-start gap-2.5 px-[9px] font-normal", active && "bg-surface-2 text-text");
+  cn("rounded-sm", expanded && "w-full justify-start gap-2 px-3 font-normal", active && "bg-surface-2 text-text");
 
 /** The name beside a rail icon, shown only while the rail is expanded. */
 export function RailName({ name, extra }: { name: string; extra?: ReactNode }) {

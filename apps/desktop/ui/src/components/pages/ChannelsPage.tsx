@@ -1,9 +1,10 @@
-import { Hash, MessageSquare, Plus, RefreshCw, Send, Users, X } from "lucide-react";
+import { ArrowUpRight, Hash, MessageSquare, Plus, RefreshCw, Send, Users, X } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { BotPicture } from "@/components/bots/BotPicture";
 import { Button } from "@/components/ui/button";
 import { Dialog } from "@/components/ui/dialog";
 import { invoke } from "@/lib/transport";
+import type { Bot } from "@/lib/types";
 import { resume, useApp } from "@/store/app";
 
 interface ChannelMessage {
@@ -35,40 +36,73 @@ const field = "rounded-md border border-border bg-bg px-3 py-2 text-sm outline-n
 function Message({
   message,
   name,
+  bot,
   children,
 }: {
   message: ChannelMessage;
   name: (id: string) => string;
+  bot?: Bot;
   children?: React.ReactNode;
 }) {
+  const person = message.author === "person";
+  const author = person ? "You" : name(message.author);
+  const uncertain =
+    person &&
+    (message.delivery === "pending" ||
+      message.delivery === "uncertain" ||
+      message.task_status?.startsWith("uncertain"));
+  const needsAttention = person && message.task_status === "waiting on you";
+  const active = person && message.task_status === "working";
+  const stopped =
+    person &&
+    (message.task_status === "failed" ||
+      message.task_status === "stopped" ||
+      message.task_status === "turn finished · no channel result");
   return (
     <article className="group flex gap-3 rounded-md px-3 py-2.5 hover:bg-side">
-      <span className="flex size-8 shrink-0 items-center justify-center rounded-md bg-text text-xs font-semibold text-bg">
-        {message.author === "person" ? "Y" : name(message.author).slice(0, 1).toUpperCase()}
-      </span>
+      {person ? (
+        <span className="flex size-9 shrink-0 items-center justify-center rounded-md bg-text text-xs font-semibold text-bg">
+          Y
+        </span>
+      ) : (
+        <BotPicture name={author} picture={bot?.picture} size="pick" />
+      )}
       <div className="min-w-0 flex-1">
         <div className="flex flex-wrap items-baseline gap-2">
-          <span className="text-sm font-semibold">{message.author === "person" ? "You" : name(message.author)}</span>
+          <span className="text-sm font-semibold">{author}</span>
           <time className="text-[11px] text-text-3" dateTime={new Date(message.t * 1000).toISOString()}>
             {clock(message.t)}
           </time>
-          {message.target && <span className="text-xs text-text-3">→ @{name(message.target)}</span>}
-        </div>
-        <p className="my-1 whitespace-pre-wrap break-words text-sm leading-relaxed">{message.text}</p>
-        {message.task_id && (
-          <div className="my-1 flex flex-wrap items-center gap-2 rounded-md border border-border bg-side px-2.5 py-1.5 text-xs text-text-2">
-            <span>
-              {message.operation_id ? "Channel task" : message.author === "person" ? "Earlier task" : "Bot result"}
-            </span>
-            {message.task_status && <span className="font-medium">{message.task_status}</span>}
-            {message.delivery && message.delivery !== "submitted" && (
-              <span>Delivery uncertain; check task before sending again.</span>
-            )}
-            <Button variant="ghost" className="h-auto py-1 text-xs" onClick={() => void resume(message.task_id!)}>
-              Open task
+          {person && message.task_id && (
+            <Button
+              variant="ghost"
+              size="icon"
+              className="ml-auto size-6 text-text-3"
+              title="Open linked task"
+              aria-label="Open linked task"
+              onClick={() => void resume(message.task_id!)}
+            >
+              <ArrowUpRight className="size-3.5" />
             </Button>
-          </div>
-        )}
+          )}
+        </div>
+        <p className="my-1 whitespace-pre-wrap break-words text-sm leading-relaxed">
+          {message.target && (
+            <>
+              <span className="font-medium text-text-2">@{name(message.target)}</span>{" "}
+            </>
+          )}
+          {message.text}
+        </p>
+        {uncertain ? (
+          <p className="my-1 text-xs text-text-2" role="status">
+            Delivery uncertain. Check linked task before sending again.
+          </p>
+        ) : needsAttention || active || stopped ? (
+          <p className="my-1 text-xs text-text-3" role="status">
+            {message.task_status}
+          </p>
+        ) : null}
         {children}
       </div>
     </article>
@@ -376,7 +410,7 @@ export function ChannelsPage() {
                           <span className="h-px flex-1 bg-border" />
                         </div>
                       )}
-                      <Message message={m} name={botName}>
+                      <Message message={m} name={botName} bot={bots.find((b) => b.id === m.author)}>
                         <Button
                           variant="ghost"
                           className="mt-1 h-auto gap-1.5 px-1 py-1 text-xs text-text-2"
@@ -421,13 +455,13 @@ export function ChannelsPage() {
                   </Button>
                 </div>
                 <div ref={repliesPane} className="min-h-0 flex-1 overflow-y-auto p-3">
-                  <Message message={parent} name={botName} />
+                  <Message message={parent} name={botName} bot={bots.find((b) => b.id === parent.author)} />
                   <div className="my-2 flex items-center gap-2 px-3 text-xs text-text-3">
                     {replies.length} {replies.length === 1 ? "reply" : "replies"}
                     <span className="h-px flex-1 bg-border" />
                   </div>
                   {replies.map((m) => (
-                    <Message key={m.id} message={m} name={botName} />
+                    <Message key={m.id} message={m} name={botName} bot={bots.find((b) => b.id === m.author)} />
                   ))}
                 </div>
                 <div className="p-3">

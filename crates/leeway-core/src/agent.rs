@@ -196,6 +196,8 @@ pub struct Agent {
     pub meta: Meta,
     prompt: String,
     notes: Vec<String>,
+    // IDs of inbox records staged in the transcript, retained until its durable receipt is acknowledged.
+    inbox_receipts: Vec<String>,
     saved: Vec<u8>,
     saved_len: usize,
     edited_pending: bool,
@@ -361,6 +363,7 @@ impl Agent {
             meta,
             prompt,
             notes: Vec::new(),
+            inbox_receipts: Vec::new(),
             saved: Vec::new(),
             saved_len: 0,
             edited_pending: false,
@@ -599,6 +602,7 @@ impl Agent {
         match std::fs::read(&p) {
             Ok(raw) => {
                 self.items = parse_transcript(&raw).map_err(|e| anyhow::anyhow!("{}: {e}", p.display()))?;
+                self.inbox_receipts = inbox_receipts(&raw);
                 self.saved = raw;
                 self.saved_len = self.items.len();
             }
@@ -610,12 +614,19 @@ impl Agent {
 
     /// Write transcript.json. `good`: the API accepted it (or it holds no unaccepted edit), so it can be restored.
     pub fn save_transcript(&mut self, good: bool) -> anyhow::Result<()> {
-        let raw = serde_json::to_vec_pretty(&json!({"items": self.items}))?;
-        std::fs::write(self.session.transcript_path(), &raw)?;
+        let mut transcript = json!({"items": self.items});
+        if !self.inbox_receipts.is_empty() {
+            transcript["inbox_receipts"] = json!(self.inbox_receipts);
+        }
+        let raw = serde_json::to_vec_pretty(&transcript)?;
+        crate::thread::durable_write(&self.session.transcript_path(), &raw)?;
         self.saved = raw;
         self.saved_len = self.items.len();
         if good && !self.edited_pending {
-            std::fs::copy(self.session.transcript_path(), self.session.last_good_path())?;
+            crate::thread::durable_write(&self.session.last_good_path(), &self.saved)?;
+            // Last-good must retain the same receipt, or a model rejection could restore an earlier transcript.
+            crate::thread::ack_inbox(&self.session.dir, &self.inbox_receipts)?;
+            self.inbox_receipts.clear();
         }
         Ok(())
     }
@@ -809,7 +820,7 @@ impl Agent {
             if self.meta.thread_of.is_some() && !crate::thread::from_a_session(text) {
                 crate::thread::note_person_message(&self.session, &self.meta, text);
             }
-            let reports = self.take_thread_news();
+            let reports = self.take_thread_news()?;
             self.plan_unseen = false;
             self.plan_note("");
             self.flush_notes();
@@ -874,13 +885,23 @@ impl Agent {
         self.cancel.store(false, Ordering::SeqCst);
         self.hook_stats = HookStats::default();
         self.load_transcript_if_edited("between turns");
-        let Some(reports) = self.take_thread_news() else { return Ok(None) };
+        let reports = self.take_thread_news()?;
+        if reports.is_none() && self.inbox_receipts.is_empty() {
+            return Ok(None);
+        }
         self.plan_unseen = false;
         self.plan_note("");
         self.flush_notes();
-        self.add_reports(reports.clone());
+        let first = if let Some(reports) = reports {
+            let first = reports.lines().next().unwrap_or("").to_string();
+            self.add_reports(reports);
+            first
+        } else {
+            // A previous process saved these reports but crashed before acknowledging the inbox.
+            // Continue the pending report turn without inserting its message a second time.
+            "Continue from the thread reports already in the transcript.".to_string()
+        };
         self.save_transcript(true)?;
-        let first: String = reports.lines().next().unwrap_or("").to_string();
         self.interactive_turn(&first).map(Some)
     }
 
@@ -930,21 +951,18 @@ impl Agent {
     /// Take in what the session's threads sent: notes about what the person wrote to them become notes, the status
     /// note is added when their state changed, and the reports are returned as one message. Notes about media jobs
     /// that finished become notes too, in a thread as well.
-    fn take_thread_news(&mut self) -> Option<String> {
+    fn take_thread_news(&mut self) -> anyhow::Result<Option<String>> {
         let dir = self.session.dir.clone();
-        if self.meta.thread_of.is_some() {
-            // A thread's inbox holds only notes about the media jobs it started.
-            for d in crate::thread::take_inbox(&dir) {
-                if d.kind == "media" {
-                    self.notes.push(format!("[harness] {}", d.text));
-                }
-            }
-            return None;
-        }
         let mut reports = vec![];
-        for d in crate::thread::take_inbox(&dir) {
+        for entry in crate::thread::peek_inbox(&dir)? {
+            if self.inbox_receipts.contains(&entry.id) {
+                continue;
+            }
+            let d = entry.delivery;
+            if self.meta.thread_of.is_some() && d.kind != "media" {
+                continue;
+            }
             if d.kind == "media" {
-                // A media job the session started finished (see the studio workbench's jobs).
                 self.notes.push(format!("[harness] {}", d.text));
             } else if d.wakes() {
                 reports.push(crate::thread::report_text(&d));
@@ -955,11 +973,14 @@ impl Agent {
                 let note = context! { title => &d.title, thread => &d.thread, text => &d.text };
                 self.notes.push(render("session/thread-wrote.md", note));
             }
+            self.inbox_receipts.push(entry.id);
         }
-        if let Some(n) = crate::thread::status_note(&dir) {
-            self.notes.push(n);
+        if self.meta.thread_of.is_none() {
+            if let Some(n) = crate::thread::status_note(&dir) {
+                self.notes.push(n);
+            }
         }
-        (!reports.is_empty()).then(|| reports.join("\n\n"))
+        Ok((!reports.is_empty()).then(|| reports.join("\n\n")))
     }
 
     /// The session's plan, if it has one (see [`crate::plan`]).
@@ -1308,7 +1329,7 @@ impl Agent {
             if self.cancel.load(Ordering::SeqCst) {
                 return self.interrupted();
             }
-            self.take_steering();
+            self.take_steering()?;
             self.load_transcript_if_edited("before the call");
             if std::mem::take(&mut self.plan_unseen) {
                 self.plan_note(", shown again because the conversation before it changed");
@@ -1519,23 +1540,26 @@ impl Agent {
 
     /// Add messages sent while the turn ran (see [`Agent::steer_handle`]). While a tool call is open (one waiting
     /// for the person's yes) they wait, kept with the session (see [`Session::sent`]).
-    fn take_steering(&mut self) {
+    fn take_steering(&mut self) -> anyhow::Result<()> {
         let open = !item::open_calls(&self.items).is_empty();
         // Reports from threads, and notes about finished media jobs, that arrived while the turn runs are taken in
         // before the next model call too.
         let reports = self.meta.thread_of.is_none() && crate::thread::has_reports(&self.session.dir);
         if !open && (reports || crate::thread::has_media(&self.session.dir)) {
-            if let Some(r) = self.take_thread_news() {
-                self.flush_notes();
+            let reports = self.take_thread_news()?;
+            self.flush_notes();
+            if let Some(r) = reports {
                 self.add_reports(r);
             }
+            // Commit the receipt before the model sees it. Do not ack a pending edited transcript.
+            self.save_transcript(true)?;
         }
         if open {
-            return;
+            return Ok(());
         }
         let queued: Vec<String> = self.steer.lock().unwrap_or_else(|e| e.into_inner()).drain(..).collect();
         if queued.is_empty() {
-            return;
+            return Ok(());
         }
         self.notes.push(steered_note());
         self.flush_notes();
@@ -1547,6 +1571,7 @@ impl Agent {
         let _ = self.save_transcript(false);
         let q = self.steer.lock().unwrap_or_else(|e| e.into_inner());
         self.session.save_sent(&q);
+        Ok(())
     }
 
     /// Try to repair the transcript after a failed call. Returns whether to call again.
@@ -1556,6 +1581,7 @@ impl Agent {
         if self.edited_pending && matches!(status, 400 | 422) && self.session.last_good_path().is_file() {
             let raw = std::fs::read(self.session.last_good_path())?;
             self.items = parse_transcript(&raw).map_err(|err| anyhow::anyhow!("last good transcript: {err}"))?;
+            self.inbox_receipts = inbox_receipts(&raw);
             let short: String = e.body().chars().take(1500).collect();
             self.notes.push(render("session/transcript-rejected.md", context! { status, error => &short }));
             self.session.journal("transcript_revert", json!({"error": short}));
@@ -1970,6 +1996,12 @@ pub fn context_block(config: &Config, workdir: &Path, registry: &Registry) -> St
 /// The note that brings what a hook gave as additional context to the model.
 fn hook_context(event: &str, context: &str) -> String {
     render("session/hook-context.md", context! { event, context })
+}
+
+fn inbox_receipts(raw: &[u8]) -> Vec<String> {
+    serde_json::from_slice::<Value>(raw).ok()
+        .and_then(|v| serde_json::from_value(v["inbox_receipts"].clone()).ok())
+        .unwrap_or_default()
 }
 
 /// Parse transcript.json: `{"items": [...]}` or a bare list.

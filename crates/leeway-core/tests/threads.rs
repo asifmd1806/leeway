@@ -148,3 +148,41 @@ fn a_thread_runs_apart_and_its_report_wakes_the_parent() {
 fn parent_model_push(p: &ScriptedProvider, more: Vec<Result<leeway_core::Response, leeway_core::ProviderError>>) {
     p.push(more);
 }
+
+
+#[test]
+fn saved_inbox_receipt_is_not_inserted_twice_after_restart() {
+    let tmp = tempfile::tempdir().unwrap();
+    let work = tmp.path().join("work");
+    std::fs::create_dir_all(&work).unwrap();
+    let cfg = Config::layered(&[json!({"provider": "main", "model": "big", "status_line": false})]).unwrap();
+    let reg = Registry::core(&cfg, &work);
+    let session = Session::create(&tmp.path().join("sessions"), &work, &cfg).unwrap();
+    let mut original = Agent::with_provider(
+        cfg.clone(), session.clone(), reg.clone(),
+        Box::new(ScriptedProvider::new(vec![reply("ready")])),
+    ).unwrap();
+    original.submit("start", vec![]).unwrap();
+    drop(original);
+    let d = thread::Delivery {
+        t: 1.0, thread: "thread".into(), title: "test".into(), kind: "report".into(),
+        state: "done".into(), text: "durable report".into(),
+    };
+    thread::deliver(&session.dir, &d).unwrap();
+    // Simulate a process that saved its transcript receipt but died before acknowledging the queue.
+    let raw = std::fs::read_to_string(session.state_dir().join("inbox.jsonl")).unwrap();
+    let entry: serde_json::Value = serde_json::from_str(raw.trim()).unwrap();
+    let path = session.transcript_path();
+    let mut transcript: serde_json::Value = serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
+    transcript["items"].as_array_mut().unwrap().push(json!(Item::user_text(thread::report_text(&d))));
+    transcript["inbox_receipts"] = json!([entry["id"].as_str().unwrap()]);
+    std::fs::write(&path, serde_json::to_vec(&transcript).unwrap()).unwrap();
+    let model = ScriptedProvider::new(vec![reply("received the report")]);
+    let mut recovered = Agent::with_provider(cfg, session.clone(), reg, Box::new(model.clone())).unwrap();
+    assert!(recovered.wake().unwrap().is_some());
+    let request = model.requests();
+    let count = request.last().unwrap().iter().filter(|item| item.text().contains("durable report")).count();
+    assert_eq!(count, 1);
+    assert!(!thread::has_reports(&session.dir));
+    assert!(recovered.wake().unwrap().is_none());
+}

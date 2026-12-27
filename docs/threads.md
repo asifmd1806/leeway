@@ -97,3 +97,14 @@ The parent is told not to give two threads the same files.
 
 Opening another session no longer stops the one you leave: a turn that is running goes on in the background, and its
 session shows its live state when you open it again.
+
+
+### Local delivery durability
+
+A report or note is kept in the receiving session's inbox until its message and receipt ID have been written to the
+transcript and last-good transcript. A crash before the receipt retains the inbox record; if the process stops after
+transcript persistence but before acknowledgement, the next read recognizes the receipt instead of inserting the report
+again. Each inbox write and acknowledgement uses atomic replacement and a file lock. This protects delivery into the
+local transcript, not exactly-once model or tool execution. A process stopping after acknowledgement can still require
+resuming the chat to act on its saved report. Cross-host outbox relay, retry of remote requests, and cross-host
+deduplication are separate work; they do not acquire end-to-end delivery guarantees from this local change.

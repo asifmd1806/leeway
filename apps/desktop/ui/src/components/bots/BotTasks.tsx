@@ -1,7 +1,7 @@
 // A bot's tasks, in the side panel of its chat, under the bot's picture and name. A task is a thread of the bot's chat:
 // one its chat started, a routine run, work another bot asked for, or one the person added from the ⋯ menu.
 // - All: the tasks still open, the routines the bot suggested, and the tasks marked complete, each in a group that folds
-//   and shows its first few rows, then what the bot made.
+//   and shows its first few rows, then what the bot made. A board lays the same tasks out by status instead.
 // - Suggested: the routines the bot suggested in its chat that the person hasn't added or dismissed, and a button that
 //   asks the bot in its chat for a few more.
 // - Scheduled: the bot's routines.
@@ -16,7 +16,9 @@ import {
   CircleDotDashed,
   CircleX,
   Ellipsis,
+  Kanban,
   Lightbulb,
+  List,
   ListFilter,
   Pencil,
   Plus,
@@ -35,8 +37,10 @@ import { ArtifactRow } from "@/components/side/Artifacts";
 import { Button } from "@/components/ui/button";
 import { Menu, MenuCheck, MenuContent, MenuItem, MenuTrigger } from "@/components/ui/menu";
 import { Tip } from "@/components/ui/tip";
+import { tasksByStand, taskStand, visibleTasks, type TaskStand } from "@/lib/botTasks";
 import { cn } from "@/lib/cn";
 import { agoWords } from "@/lib/format";
+import { usePersisted, type Kept } from "@/lib/persisted";
 import type { Artifact, Bot, BotPictureValue, ProjectArtifact, SessionThreads, ThreadInfo } from "@/lib/types";
 import { call, openBot, refreshProjects, sendText, showPage, useApp, type BotView } from "@/store/app";
 import { invoke } from "@/lib/transport";
@@ -62,7 +66,7 @@ const VIEWS: { id: BotView; label: string }[] = [
 
 // Where a task stands: the word under its title, its icon and whether it's the one thing in color.
 // The ones waiting on the person are in the theme's one color; the rest stay grey.
-type Stand = { key: string; word: string; icon: typeof Circle; tone: string; ring: string; spin?: boolean };
+type Stand = { key: TaskStand; word: string; icon: typeof Circle; tone: string; ring: string; spin?: boolean };
 const STANDS: Stand[] = [
   { key: "working", word: "Working", icon: CircleDashed, tone: "text-text", ring: "text-text-2", spin: true },
   { key: "waiting", word: "Waiting on you", icon: CircleDot, tone: "text-unseen", ring: "text-unseen" },
@@ -71,16 +75,27 @@ const STANDS: Stand[] = [
   { key: "stopped", word: "Stopped", icon: CircleDotDashed, tone: "text-text-2", ring: "text-text-3" },
   { key: "complete", word: "Complete", icon: CircleCheck, tone: "text-text-2", ring: "text-text-3" },
 ];
-const standOf = (t: ThreadInfo): Stand =>
-  STANDS.find((s) => s.key === (t.complete ? "complete" : t.state === "starting" ? "working" : t.state)) ||
-  STANDS[STANDS.length - 1];
+const standOf = (t: ThreadInfo): Stand => STANDS.find((s) => s.key === taskStand(t)) || STANDS[STANDS.length - 1];
+
+// Each bot remembers its preferred task layout in this window.
+const BOARD_BOTS: Kept<string[]> = {
+  key: "leeway-bot-task-boards",
+  fallback: [],
+  read: (raw) => (Array.isArray(raw) ? raw.filter((id): id is string => typeof id === "string") : undefined),
+};
 
 export function BotTasks({ b }: { b: Bot }) {
   const view = useWb((s) => s.botTasks);
   const [searching, setSearching] = useState(false);
   const [adding, setAdding] = useState(false);
   const [query, setQuery] = useState("");
-  const [only, setOnly] = useState<string[]>([]);
+  const [only, setOnly] = useState<TaskStand[]>([]);
+  const [boardBots, setBoardBots] = usePersisted(BOARD_BOTS);
+  const board = boardBots.includes(b.id);
+  const toggleBoard = () => {
+    if (view === "all" || !board) setBoardBots((ids) => (board ? ids.filter((id) => id !== b.id) : [...ids, b.id]));
+    setBotTasksView("all");
+  };
   const { tasks, loaded, again } = useTasks(b.chat);
   const suggested = useSuggested(b);
   const made = useArtifacts();
@@ -88,19 +103,19 @@ export function BotTasks({ b }: { b: Bot }) {
   useFreshArtifacts(tasks.reduce((n, t) => Math.max(n, t.updated), 0));
   const q = query.trim().toLowerCase();
   const match = (title: string) => !q || title.toLowerCase().includes(q);
-  const shown = tasks
-    .filter((t) => match(t.title || t.id) && (!only.length || only.includes(standOf(t).key)))
-    .sort((x, y) => y.updated - x.updated);
+  const shown = visibleTasks(tasks, query, only);
   const open = shown.filter((t) => !t.complete);
   const resolved = shown.filter((t) => t.complete);
   const ideas = (suggested || []).filter((r) => match(r.name));
   const needYou = open.filter((t) => t.state === "waiting" || t.state === "done").length;
-  const toggle = (key: string) => setOnly((o) => (o.includes(key) ? o.filter((k) => k !== key) : [...o, key]));
+  const toggle = (key: TaskStand) => setOnly((o) => (o.includes(key) ? o.filter((k) => k !== key) : [...o, key]));
   return (
     <div className="scroll-hidden flex h-full flex-col overflow-y-auto pb-4" aria-live="polite">
       <Head
         b={b}
         searching={searching}
+        board={view === "all" && board}
+        toggleBoard={toggleBoard}
         search={() => (setSearching(!searching), setQuery(""))}
         add={() => (setAdding(true), setBotTasksView("all"))}
       />
@@ -156,7 +171,8 @@ export function BotTasks({ b }: { b: Bot }) {
       {view === "all" && (
         <>
           {adding && <AddTask b={b} added={again} done={() => setAdding(false)} />}
-          {!!open.length && (
+          {board && <TaskBoard tasks={shown} only={only} byTask={byTask} />}
+          {!board && !!open.length && (
             <Group label="Important" count={open.length} note={needYou ? `${needYou} need you` : ""}>
               {open.map((t) => (
                 <TaskRow key={t.id} t={t} arts={byTask.get(t.id)} />
@@ -170,7 +186,7 @@ export function BotTasks({ b }: { b: Bot }) {
               ))}
             </Group>
           )}
-          {!!resolved.length && (
+          {!board && !!resolved.length && (
             <Group label="Resolved" count={resolved.length} folded>
               {resolved.map((t) => (
                 <TaskRow key={t.id} t={t} arts={byTask.get(t.id)} />
@@ -178,6 +194,7 @@ export function BotTasks({ b }: { b: Bot }) {
             </Group>
           )}
           {loaded && !tasks.length && <Empty>No tasks yet.</Empty>}
+          {loaded && !!tasks.length && !shown.length && board && <Empty>No tasks match these filters.</Empty>}
           {!q && !!made.length && <MadeHere arts={made} />}
         </>
       )}
@@ -205,9 +222,23 @@ export function BotTasks({ b }: { b: Bot }) {
   );
 }
 
-// The bot itself on top of its tasks: its picture, with a pencil to change it, and its name; search and a menu at
-// the top right.
-function Head({ b, searching, search, add }: { b: Bot; searching: boolean; search: () => void; add: () => void }) {
+// The bot itself on top of its tasks: its picture, with a pencil to change it, and its name; search, task layout
+// and a menu at the top right.
+function Head({
+  b,
+  searching,
+  search,
+  board,
+  toggleBoard,
+  add,
+}: {
+  b: Bot;
+  searching: boolean;
+  search: () => void;
+  board: boolean;
+  toggleBoard: () => void;
+  add: () => void;
+}) {
   return (
     <div className="relative flex flex-col items-center px-3 pt-4">
       <span className="absolute right-2 top-2 flex items-center">
@@ -221,6 +252,18 @@ function Head({ b, searching, search, add }: { b: Bot; searching: boolean; searc
             onClick={search}
           >
             <Search />
+          </Button>
+        </Tip>
+        <Tip label={board ? "List view" : "Board view"}>
+          <Button
+            variant="ghost"
+            size="act"
+            aria-label="Board view"
+            aria-pressed={board}
+            className={cn("p-[5px] [&_svg]:size-4", board && "text-text")}
+            onClick={toggleBoard}
+          >
+            {board ? <List /> : <Kanban />}
           </Button>
         </Tip>
         <Menu>
@@ -383,30 +426,90 @@ const Empty = ({ children }: { children: ReactNode }) => (
   <p className="m-0 px-3 py-3 text-[12.5px] text-text-3">{children}</p>
 );
 
+// A view of the same tasks, ordered newest first within each real status. Columns scroll sideways in a narrow panel.
+// Cards open the same task as a list row; nothing on the board changes a task's status.
+function TaskBoard({
+  tasks,
+  only,
+  byTask,
+}: {
+  tasks: ThreadInfo[];
+  only: TaskStand[];
+  byTask: Map<string, Artifact[]>;
+}) {
+  const grouped = tasksByStand(tasks);
+  return (
+    <section
+      aria-label="Task board"
+      className="flex min-w-0 max-w-full shrink-0 items-start gap-2.5 overflow-x-auto px-3 pb-2 pt-4 [scrollbar-width:thin]"
+    >
+      {STANDS.filter((s) => !only.length || only.includes(s.key)).map((s) => {
+        const rows = grouped.get(s.key) || [];
+        const Icon = s.icon;
+        return (
+          <section
+            key={s.key}
+            aria-label={s.word}
+            className="flex max-h-[60vh] w-[220px] shrink-0 flex-col rounded-md border border-border bg-surface p-2"
+          >
+            <h3 className="mb-2 mt-0 flex shrink-0 items-center gap-1.5 text-[12.5px] font-medium text-text">
+              <Icon className={cn("size-3.5 shrink-0", s.ring)} />
+              <span className="min-w-0 flex-1">{s.word}</span>
+              <span className="text-text-3">{rows.length}</span>
+            </h3>
+            <ul className="m-0 flex min-h-0 list-none flex-col gap-1.5 overflow-y-auto p-0 [scrollbar-width:thin]">
+              {rows.map((t) => (
+                <TaskRow key={t.id} t={t} arts={byTask.get(t.id)} card />
+              ))}
+            </ul>
+            {!rows.length && <p className="m-0 py-3 text-center text-[12px] text-text-3">No tasks</p>}
+          </section>
+        );
+      })}
+    </section>
+  );
+}
+
 // One task: its ring and title, then where it stands, how long ago it last moved and its latest line, and the first
 // few things it made. It opens in a tab beside the list; a picture opens beside the task's conversation.
-function TaskRow({ t, arts }: { t: ThreadInfo; arts?: Artifact[] }) {
+function TaskRow({ t, arts, card = false }: { t: ThreadInfo; arts?: Artifact[]; card?: boolean }) {
   const s = standOf(t);
   const line = taskLine(t);
   const Icon = s.icon;
   return (
-    <li className="rounded-sm hover:bg-surface-2">
+    <li className={cn("rounded-sm hover:bg-surface-2", card && "shrink-0 border border-border bg-bg")}>
       <button
         type="button"
         onClick={() => openChatTab(t.id, t.title)}
-        className={cn("flex w-full items-start gap-2.5 px-1.5 text-left", arts?.length ? "pb-1.5 pt-2" : "py-2")}
+        className={cn(
+          "flex w-full items-start gap-2.5 text-left",
+          card ? "px-2" : "px-1.5",
+          arts?.length ? "pb-1.5 pt-2" : "py-2",
+        )}
       >
         <Icon
           strokeWidth={2.25}
           className={cn("mt-[1px] size-[18px] shrink-0", s.ring, s.spin && "animate-[spin_3s_linear_infinite]")}
         />
         <span className="flex min-w-0 flex-1 flex-col gap-0.5">
-          <span className="truncate text-[13.5px] text-text">{t.title || t.id}</span>
+          <span className={cn("text-[13.5px] text-text", card ? "line-clamp-3 [overflow-wrap:anywhere]" : "truncate")}>
+            {t.title || t.id}
+          </span>
           <span className="truncate text-[12px] text-text-3">
             <span className={s.tone}>{s.word}</span>
             {` · ${agoWords(t.updated)}`}
-            {line && ` · ${line}`}
+            {!card && line && ` · ${line}`}
           </span>
+          {card && line && (
+            <span className="line-clamp-3 text-[12px] text-text-3 [overflow-wrap:anywhere]" title={line}>
+              {line}
+            </span>
+          )}
+          {card && t.waiting?.reason && (
+            <span title={t.waiting.reason} className="line-clamp-3 text-[12px] text-text-3 [overflow-wrap:anywhere]">
+              {t.waiting.reason}
+            </span>
+          )}
         </span>
       </button>
       {!!arts?.length && (

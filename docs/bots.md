@@ -231,7 +231,11 @@ chat opens on it however you open it, and it can't be closed.
   the bot suggested, with **Start**) and **Resolved** (the tasks marked complete, folded at first). Each task shows
   its title, how long ago it last changed, where it stands (Working, Waiting on you, Ready for review, Failed or
   Stopped) and its latest line. Clicking one opens it in a tab beside the list. The filter button shows only the
-  tasks in the states you tick, and the search button finds tasks by title.
+  tasks in the states you tick, and the search button finds tasks by title. The Board view button next to Search
+  switches between this list and columns for Working, Waiting on you, Ready for review, Failed, Stopped and Complete.
+  Each card opens the same task, and both layouts use the same search and filter. The board is a view, not another
+  task workflow: cards follow the task's live status and aren't moved by dragging. The window remembers each bot's
+  layout.
 - **Suggested:** the routines the bot suggested in its chat that you haven't added or dismissed, with **Start** and a
   cross to dismiss.
 - **Scheduled:** the bot's routines, with **New routine** (see below).

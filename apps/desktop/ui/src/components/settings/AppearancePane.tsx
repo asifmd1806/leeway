@@ -3,6 +3,9 @@ import { Controller, useFormContext } from "react-hook-form";
 import { Markdown } from "@/lib/markdown";
 import {
   ACCENTS,
+  appearanceStyle,
+  CLASSIC_BACKGROUNDS,
+  GLASS_BACKGROUNDS,
   CHARSETS,
   CODE_THEMES,
   DARK_THEMES,
@@ -140,6 +143,13 @@ function Preview() {
   // Picking Light or Dark (or Sync with OS) shows that in the preview; its own switch shows the other.
   useEffect(() => setScheme(resolvedScheme(theme)), [theme]);
   const look = { light_theme: watch("light_theme"), dark_theme: watch("dark_theme") };
+  const style = appearanceStyle({
+    style: watch("style"),
+    classic_background: watch("classic_background"),
+    glass_background: watch("glass_background"),
+    reduce_transparency: watch("reduce_transparency"),
+    high_contrast: watch("high_contrast"),
+  });
   const code = scheme === "dark" ? watch("code_dark") : watch("code_light");
   const accent = watch("accent");
   const termFont = watch("terminal_font");
@@ -165,14 +175,15 @@ function Preview() {
         data-scheme={scheme}
         data-accent={accent}
         data-code={code}
-        className="flex flex-col overflow-hidden rounded-md border border-border-strong bg-bg text-text shadow-pop"
+        {...style}
+        className="appearance-preview-shell flex flex-col overflow-hidden rounded-md border border-border-strong bg-bg text-text shadow-pop"
       >
         <div className="flex items-center gap-2 border-b border-border bg-side px-3 py-2 font-ui text-[12.5px]">
           <span className="size-2 rounded-full bg-unseen" />
           <span className="min-w-0 flex-1 truncate font-semibold">Fix the flaky retry test</span>
           <span className="rounded-sm border border-border px-1.5 py-px text-[11px] text-text-3">Dev</span>
         </div>
-        <div className="flex flex-col gap-2.5 px-4 pb-1 pt-3.5 font-chat text-chat leading-[var(--leading)]">
+        <div className="appearance-preview-pane flex flex-col gap-2.5 px-4 pb-1 pt-3.5 font-chat text-chat leading-[var(--leading)]">
           <div className="flex justify-end">
             <div className="max-w-[85%] rounded-[14px_14px_4px_14px] border border-border bg-surface px-3.5 py-2">
               Can you fix the failing retry test?
@@ -242,10 +253,40 @@ function TerminalRows() {
 }
 
 export function AppearancePane() {
+  const { watch } = useFormContext<Form>();
+  const style = watch("style");
   const codeThemes = CODE_THEMES.map((t) => ({ value: t.id, label: t.label }));
   return (
     <div className="grid grid-cols-[minmax(0,1fr)_minmax(0,1.1fr)] items-start gap-7 max-[960px]:grid-cols-1">
       <div className="flex min-w-0 flex-col">
+        <PaneHead>Appearance</PaneHead>
+        <Row label="Style">
+          <SegmentedField
+            name="style"
+            label="Appearance style"
+            options={[
+              { value: "classic", label: "Classic" },
+              { value: "glass", label: "Glassmorphism" },
+            ]}
+          />
+        </Row>
+        {style === "glass" ? (
+          <Row label="Glass wallpaper" htmlFor="a-glass-background">
+            <FormSelect<Form>
+              id="a-glass-background"
+              name="glass_background"
+              options={GLASS_BACKGROUNDS.map((b) => ({ value: b.id, label: b.label }))}
+            />
+          </Row>
+        ) : (
+          <Row label="Solid background" htmlFor="a-classic-background">
+            <FormSelect<Form>
+              id="a-classic-background"
+              name="classic_background"
+              options={CLASSIC_BACKGROUNDS.map((b) => ({ value: b.id, label: b.label }))}
+            />
+          </Row>
+        )}
         <PaneHead>Theme</PaneHead>
         <Row label="Mode">
           <SegmentedField
@@ -306,6 +347,12 @@ export function AppearancePane() {
         <PaneHead>Accessibility</PaneHead>
         <div className="py-2">
           <Check name="high_contrast">Increase contrast</Check>
+        </div>
+        <div className="py-2">
+          <Check name="reduce_transparency">Reduce transparency (including glass effects)</Check>
+          <p className="mt-1 text-[12px] text-text-2">
+            Glass also follows the system transparency setting and switches to solid surfaces with increased contrast.
+          </p>
         </div>
         <Row label="Reduce motion">
           <SegmentedField

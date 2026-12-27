@@ -68,8 +68,24 @@ export const SIZES = {
   terminal: [10, 11, 12, 13, 14, 15, 16, 18, 20],
 };
 
+export const CLASSIC_BACKGROUNDS = [
+  { id: "theme", label: "Follow theme" },
+  { id: "warm", label: "Warm" },
+  { id: "slate", label: "Slate" },
+  { id: "plum", label: "Plum" },
+];
+export const GLASS_BACKGROUNDS = [
+  { id: "sunset", label: "Mauve sunset" },
+  { id: "ocean", label: "Blue hour" },
+  { id: "forest", label: "Forest mist" },
+];
+
 export const DEFAULT_LOOK: Appearance = {
   theme: "system",
+  style: "classic",
+  classic_background: "theme",
+  glass_background: "sunset",
+  reduce_transparency: false,
   light_theme: "leeway",
   dark_theme: "leeway",
   accent: "mono",
@@ -153,6 +169,10 @@ const darkQuery =
   typeof window !== "undefined" && window.matchMedia ? window.matchMedia("(prefers-color-scheme: dark)") : null;
 const motionQuery =
   typeof window !== "undefined" && window.matchMedia ? window.matchMedia("(prefers-reduced-motion: reduce)") : null;
+const transparencyQuery =
+  typeof window !== "undefined" && window.matchMedia
+    ? window.matchMedia("(prefers-reduced-transparency: reduce)")
+    : null;
 let current: Appearance = DEFAULT_LOOK;
 
 // Reduce motion was a tick box before it had System, On and Off: ticked reads as On, unticked as System.
@@ -196,6 +216,10 @@ export function cleanLook(look?: Partial<Appearance> | null): Appearance {
   const d = DEFAULT_LOOK;
   return {
     theme: a.theme === "light" || a.theme === "dark" ? a.theme : "system",
+    style: a.style === "glass" ? "glass" : "classic",
+    classic_background: oneOf(a.classic_background, CLASSIC_BACKGROUNDS, d.classic_background),
+    glass_background: oneOf(a.glass_background, GLASS_BACKGROUNDS, d.glass_background),
+    reduce_transparency: !!a.reduce_transparency,
     light_theme: oneOf(a.light_theme, LIGHT_THEMES, d.light_theme),
     dark_theme: oneOf(a.dark_theme, DARK_THEMES, d.dark_theme),
     accent: oneOf(a.accent, ACCENTS, d.accent),
@@ -225,8 +249,19 @@ export function resolvedScheme(theme: string): "light" | "dark" {
   return theme === "light" || theme === "dark" ? theme : darkQuery?.matches ? "dark" : "light";
 }
 
+// Only supported, curated backgrounds are applied. A requested glass mode falls back to Classic when
+// contrast or transparency preferences demand it, without overwriting the stored selection.
+export function appearanceStyle(look?: Partial<Appearance> | null, osReduced = !!transparencyQuery?.matches) {
+  const a = cleanLook(look);
+  const glass = a.style === "glass" && !a.reduce_transparency && !a.high_contrast && !osReduced;
+  return {
+    "data-appearance": glass ? "glass" : "classic",
+    "data-background": glass ? a.glass_background : a.style === "classic" ? a.classic_background : "theme",
+  };
+}
+
 export function applyAppearance(look?: Partial<Appearance> | null) {
-  const a = lookOf(look);
+  const a = cleanLook(look);
   current = a;
   const root = document.documentElement;
   if (a.theme === "light" || a.theme === "dark") root.dataset.theme = a.theme;
@@ -234,6 +269,9 @@ export function applyAppearance(look?: Partial<Appearance> | null) {
   // The theme in use (System resolved), so the code palette for that theme applies.
   const scheme = resolvedScheme(a.theme);
   root.dataset.scheme = scheme;
+  const style = appearanceStyle(a);
+  root.dataset.appearance = style["data-appearance"];
+  root.dataset.background = style["data-background"];
   root.dataset.palette = paletteOf(scheme, a);
   root.dataset.accent = oneOf(a.accent, ACCENTS, "mono");
   root.dataset.code = scheme === "dark" ? a.code_dark : a.code_light;
@@ -256,6 +294,7 @@ export const currentLook = () => current;
 
 darkQuery?.addEventListener?.("change", () => applyAppearance(current));
 motionQuery?.addEventListener?.("change", () => applyAppearance(current));
+transparencyQuery?.addEventListener?.("change", () => applyAppearance(current));
 
 // How wide the chat runs.
 export function applyWidth(prefs?: Partial<ViewPrefs> | null) {

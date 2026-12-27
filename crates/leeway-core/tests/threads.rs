@@ -246,7 +246,7 @@ fn a_channel_result_is_only_the_first_explicit_submission_and_preserves_parent_r
     pm.project = Some("bot-id".into());
     parent.save_meta(&pm).unwrap();
 
-    let make_task = || {
+    let make_task = |required: Option<bool>| {
         let task = Session::create(&root, tmp.path(), &cfg).unwrap();
         thread::adopt(&parent.dir, &pm, &task, "Channel task", leeway_core::title::TitleSource::Person).unwrap();
         let origin = thread::ChannelOrigin {
@@ -256,11 +256,12 @@ fn a_channel_result_is_only_the_first_explicit_submission_and_preserves_parent_r
             bot: "bot-id".into(),
             task: task.load_meta().unwrap().session_id,
             submitted_text: "Explicit request".into(),
+            response_required: required,
         };
         thread::set_channel_origin(&task, &origin).unwrap();
         (task, origin)
     };
-    let (task, origin) = make_task();
+    let (task, origin) = make_task(None);
     let model = ScriptedProvider::new(vec![reply("Channel answer"), reply("Private answer")]);
     let mut agent = Agent::with_provider(cfg.clone(), task.clone(), reg.clone(), Box::new(model)).unwrap();
     agent.submit("Explicit request", vec![]).unwrap();
@@ -271,10 +272,20 @@ fn a_channel_result_is_only_the_first_explicit_submission_and_preserves_parent_r
     agent.submit("Private follow-up", vec![]).unwrap();
     assert_eq!(thread::channel_report(&task).unwrap().unwrap().text, "Channel answer");
 
-    let (other, _) = make_task();
+    let (other, _) = make_task(None);
     let model = ScriptedProvider::new(vec![reply("Private first"), reply("Later matching request")]);
-    let mut agent = Agent::with_provider(cfg, other.clone(), reg, Box::new(model)).unwrap();
+    let mut agent = Agent::with_provider(cfg.clone(), other.clone(), reg.clone(), Box::new(model)).unwrap();
     agent.submit("Private first input", vec![]).unwrap();
     agent.submit("Explicit request", vec![]).unwrap();
     assert!(thread::channel_report(&other).unwrap().is_none());
+    for (required, expected) in [(false, "no reply"), (true, "required response missing")] {
+        let (task, _) = make_task(Some(required));
+        let model = ScriptedProvider::new(vec![reply("NO_CHANNEL_REPLY")]);
+        let mut agent = Agent::with_provider(cfg.clone(), task.clone(), reg.clone(), Box::new(model)).unwrap();
+        agent.submit("Explicit request", vec![]).unwrap();
+        let report = thread::channel_report(&task).unwrap().unwrap();
+        assert!(!report.publish);
+        assert!(report.text.is_empty());
+        assert_eq!(report.state, expected);
+    }
 }

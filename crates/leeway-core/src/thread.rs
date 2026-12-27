@@ -255,6 +255,8 @@ pub struct ChannelOrigin {
     pub bot: String,
     pub task: String,
     pub submitted_text: String,
+    #[serde(default)]
+    pub response_required: Option<bool>,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -263,6 +265,12 @@ pub struct ChannelReport {
     pub t: f64,
     pub state: String,
     pub text: String,
+    #[serde(default = "publish_by_default")]
+    pub publish: bool,
+}
+
+fn publish_by_default() -> bool {
+    true
 }
 
 fn channel_origin_path(s: &Session) -> PathBuf {
@@ -313,6 +321,7 @@ pub(crate) fn record_channel_report(
     input: &str,
     state: State,
     reply: &str,
+    private: bool,
 ) -> anyhow::Result<()> {
     let Some(origin) = channel_origin(s)? else { return Ok(()) };
     if meta.session_id != origin.task
@@ -323,22 +332,29 @@ pub(crate) fn record_channel_report(
     {
         return Ok(());
     }
-    let text = match state {
-        State::Done => {
-            let mut text: String = reply.chars().take(4000).collect();
-            if reply.chars().count() > 4000 {
-                text.push_str("\n… (Open task for the full response.)");
-            }
-            if text.trim().is_empty() {
-                "(The task's turn ended without a reply.)".into()
-            } else {
-                text
-            }
+    let mut outcome = state.as_str().to_string();
+    // A scoped sentinel is an explicit choice not to post, never a human-visible bot reply.
+    let no_reply = reply.trim().is_empty() || reply.trim() == "NO_CHANNEL_REPLY";
+    let publish = !private && state == State::Done && !no_reply;
+    if private {
+        outcome = "result withheld · private input".into();
+    } else if state == State::Done && no_reply {
+        outcome = if origin.response_required == Some(false) {
+            "no reply".into()
+        } else {
+            "required response missing".into()
+        };
+    }
+    let text = if publish {
+        let mut text: String = reply.chars().take(4000).collect();
+        if reply.chars().count() > 4000 {
+            text.push_str("\n… (Open task for the full response.)");
         }
-        State::Stopped => "The task stopped. Open the task for details.".into(),
-        _ => "The task failed. Open the task for details.".into(),
+        text
+    } else {
+        String::new()
     };
-    let report = ChannelReport { origin, t: now(), state: state.as_str().into(), text };
+    let report = ChannelReport { origin, t: now(), state: outcome, text, publish };
     durable_write(&channel_report_path(s), &serde_json::to_vec(&report)?)
 }
 

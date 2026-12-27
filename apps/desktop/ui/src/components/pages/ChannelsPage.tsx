@@ -3,8 +3,17 @@ import { useEffect, useRef, useState } from "react";
 import { BotPicture } from "@/components/bots/BotPicture";
 import { Button } from "@/components/ui/button";
 import { Dialog } from "@/components/ui/dialog";
+import { Menu, MenuContent, MenuItem, MenuTrigger } from "@/components/ui/menu";
 import { invoke } from "@/lib/transport";
 import type { Bot } from "@/lib/types";
+import {
+  editMentions,
+  emptyMentionDraft,
+  mentionQuery,
+  mentionRecipients,
+  selectMention,
+  type MentionDraft,
+} from "@/lib/channelMentions";
 import { resume, useApp } from "@/store/app";
 
 interface ChannelMessage {
@@ -18,6 +27,8 @@ interface ChannelMessage {
   task_id?: string | null;
   operation_id?: string | null;
   task_status?: string | null;
+  mentions?: { targets: string[]; channel: boolean; required: boolean } | null;
+  assignments?: { bot: string; task: string; delivery: string; status?: string; outcome?: string }[];
 }
 interface Channel {
   id: string;
@@ -73,6 +84,28 @@ function Message({
           <time className="text-[11px] text-text-3" dateTime={new Date(message.t * 1000).toISOString()}>
             {clock(message.t)}
           </time>
+          {person && message.mentions && !!message.assignments?.length && (
+            <Menu>
+              <MenuTrigger asChild>
+                <Button
+                  variant="ghost"
+                  size="icon"
+                  className="ml-auto size-6 text-text-3"
+                  title="Linked tasks"
+                  aria-label="Linked tasks"
+                >
+                  <ArrowUpRight className="size-3.5" />
+                </Button>
+              </MenuTrigger>
+              <MenuContent>
+                {message.assignments.map((a) => (
+                  <MenuItem key={a.task} onSelect={() => void resume(a.task)}>
+                    Open @{name(a.bot)}’s task
+                  </MenuItem>
+                ))}
+              </MenuContent>
+            </Menu>
+          )}
           {person && message.task_id && (
             <Button
               variant="ghost"
@@ -103,6 +136,18 @@ function Message({
             {message.task_status}
           </p>
         ) : null}
+        {person &&
+          message.assignments?.map((a) => {
+            const status = a.outcome ?? a.status ?? "";
+            const unresolved = a.delivery !== "submitted" || status.startsWith("uncertain");
+            if (!unresolved && ["done", "no reply", "turn finished", "completed"].includes(status)) return null;
+            if (!unresolved && !status) return null;
+            return (
+              <p key={a.task} className="my-1 text-xs text-text-3" role="status">
+                @{name(a.bot)} · {unresolved ? "Delivery uncertain. Check linked task before sending again." : status}
+              </p>
+            );
+          })}
         {children}
       </div>
     </article>
@@ -110,35 +155,127 @@ function Message({
 }
 
 function Composer({
-  value,
+  draft,
   change,
   send,
   label,
   busy,
   members,
-  target,
-  pickTarget,
 }: {
-  value: string;
-  change: (value: string) => void;
+  draft: MentionDraft;
+  change: (value: MentionDraft) => void;
   send: () => void;
   label: string;
   busy: boolean;
   members: { id: string; name: string }[];
-  target: string;
-  pickTarget: (id: string) => void;
 }) {
+  const input = useRef<HTMLTextAreaElement>(null);
+  const before = useRef({ start: 0, end: 0 });
+  const [caret, setCaret] = useState(0);
+  const [dismissed, setDismissed] = useState(false);
+  const [highlight, setHighlight] = useState(0);
+  const current = dismissed ? null : mentionQuery(draft, caret);
+  const recipients = mentionRecipients(draft);
+  const options = current
+    ? [
+        ...(members.length && "channel".startsWith(current.query)
+          ? [{ id: "channel", name: "channel", channel: true, targets: members.map((m) => m.id) }]
+          : []),
+        ...members
+          .filter((m) => m.name.toLowerCase().includes(current.query))
+          .map((m) => ({ ...m, channel: false, targets: [m.id] })),
+      ]
+    : [];
+  const active = options.length > 0;
+  const readSelection = () => {
+    if (!input.current) return;
+    before.current = { start: input.current.selectionStart, end: input.current.selectionEnd };
+    setCaret(input.current.selectionStart);
+  };
+  const choose = (option: (typeof options)[number]) => {
+    if (!current) return;
+    const selected = selectMention(draft, current.start, caret, option.name, option.targets, option.channel);
+    change(selected);
+    const next = current.start + option.name.length + 2;
+    setCaret(next);
+    setDismissed(true);
+    setHighlight(0);
+    requestAnimationFrame(() => {
+      input.current?.focus();
+      input.current?.setSelectionRange(next, next);
+      before.current = { start: next, end: next };
+    });
+  };
+  const names = recipients.targets.map((id) => members.find((m) => m.id === id)?.name ?? "Unavailable member");
+  const rosterChanged =
+    recipients.targets.some((id) => !members.some((m) => m.id === id)) ||
+    (recipients.channel && members.some((m) => !recipients.targets.includes(m.id)));
   return (
-    <div className="rounded-lg border border-border-strong bg-bg focus-within:border-text-2">
+    <div className="relative rounded-lg border border-border-strong bg-bg focus-within:border-text-2">
+      {active && (
+        <div
+          role="listbox"
+          aria-label="Mention suggestions"
+          className="absolute bottom-full left-2 z-20 mb-1 max-h-60 min-w-[220px] max-w-[calc(100%-16px)] overflow-auto rounded-md border border-border bg-bg p-1 shadow-lg"
+        >
+          {options.map((option, i) => (
+            <button
+              key={option.id + String(option.channel)}
+              role="option"
+              aria-selected={i === highlight}
+              type="button"
+              className={`block w-full rounded px-3 py-2 text-left text-sm ${i === highlight ? "bg-side" : "hover:bg-side"}`}
+              onMouseDown={(e) => e.preventDefault()}
+              onClick={() => choose(option)}
+            >
+              <div className="font-medium">@{option.name}</div>
+              {option.channel && <p className="m-0 text-xs text-text-3">{members.map((m) => m.name).join(", ")}</p>}
+            </button>
+          ))}
+        </div>
+      )}
       <textarea
+        ref={input}
         aria-label={label}
+        aria-autocomplete="list"
+        aria-expanded={active}
         placeholder={label}
         rows={3}
-        value={value}
+        value={draft.text}
         disabled={busy}
-        onChange={(e) => change(e.target.value)}
+        onSelect={() => {
+          readSelection();
+          setDismissed(false);
+          setHighlight(0);
+        }}
+        onBeforeInput={readSelection}
+        onPaste={readSelection}
+        onChange={(e) => {
+          const next = e.target.selectionStart;
+          change(editMentions(draft, e.target.value, before.current, next));
+          before.current = { start: next, end: next };
+          setCaret(next);
+          setDismissed(false);
+          setHighlight(0);
+        }}
         onKeyDown={(e) => {
-          if ((e.ctrlKey || e.metaKey) && e.key === "Enter" && value.trim() && !busy) {
+          readSelection();
+          if (active && (e.key === "ArrowDown" || e.key === "ArrowUp")) {
+            e.preventDefault();
+            setHighlight((old) => (old + options.length + (e.key === "ArrowDown" ? 1 : -1)) % options.length);
+            return;
+          }
+          if (active && (e.key === "Enter" || e.key === "Tab") && !e.ctrlKey && !e.metaKey && !e.shiftKey) {
+            e.preventDefault();
+            choose(options[Math.min(highlight, options.length - 1)]);
+            return;
+          }
+          if (active && e.key === "Escape") {
+            e.preventDefault();
+            setDismissed(true);
+            return;
+          }
+          if ((e.ctrlKey || e.metaKey) && e.key === "Enter" && draft.text.trim() && !busy && !rosterChanged) {
             e.preventDefault();
             send();
           }
@@ -146,27 +283,27 @@ function Composer({
         className="block w-full resize-y rounded-t-lg bg-transparent px-3 py-3 text-sm outline-none"
       />
       <div className="flex items-center justify-between gap-2 border-t border-border px-3 py-2">
-        <div className="flex min-w-0 flex-wrap items-center gap-2">
-          <select
-            aria-label="Mention a bot"
-            className="max-w-full rounded border border-border bg-bg px-2 py-1 text-xs"
-            value={target}
-            disabled={busy}
-            onChange={(e) => pickTarget(e.target.value)}
-          >
-            <option value="">Discussion only</option>
-            {members.map((bot) => (
-              <option key={bot.id} value={bot.id}>
-                @{bot.name}
-              </option>
-            ))}
-          </select>
-          <span className="text-xs text-text-3">
-            {target ? "Assign one bot · first result posted here" : "No bots notified"}
-          </span>
+        <div className="flex min-w-0 flex-wrap items-center gap-2 text-xs text-text-3">
+          {recipients.targets.length ? (
+            <>
+              <span className="break-words text-text-2">Notifying {names.join(", ")}</span>
+              <label className="flex items-center gap-1">
+                <input
+                  type="checkbox"
+                  checked={draft.required}
+                  disabled={busy}
+                  onChange={(e) => change({ ...draft, required: e.target.checked })}
+                />
+                Require response
+              </label>
+              {rosterChanged && <span role="status">Membership changed. Remove and reselect the mention.</span>}
+            </>
+          ) : (
+            <span>Type @ to mention members · otherwise discussion only</span>
+          )}
         </div>
-        <Button variant="primary" disabled={busy || !value.trim()} onClick={send}>
-          <Send className="size-3.5" /> {target ? "Send task" : "Send"}
+        <Button variant="primary" disabled={busy || !draft.text.trim() || rosterChanged} onClick={send}>
+          <Send className="size-3.5" /> Send
         </Button>
       </div>
     </div>
@@ -182,8 +319,7 @@ export function ChannelsPage() {
   const [name, setName] = useState("");
   const [description, setDescription] = useState("");
   const [members, setMembers] = useState<string[]>([]);
-  const [drafts, setDrafts] = useState<Record<string, string>>({});
-  const [targets, setTargets] = useState<Record<string, string>>({});
+  const [drafts, setDrafts] = useState<Record<string, MentionDraft>>({});
   const operations = useRef<Record<string, string>>({});
   const submitting = useRef(false);
   const refreshVersion = useRef(0);
@@ -195,13 +331,13 @@ export function ChannelsPage() {
   const repliesPane = useRef<HTMLDivElement>(null);
   const room = channels.find((c) => c.id === selected);
   const locals = bots.filter((b) => b.workdir.kind !== "ssh");
-  const mentionable = locals.filter((b) => room?.participants.includes(b.id) && !b.paused);
+  const mentionable = locals.filter((b) => room?.participants.includes(b.id) && !b.paused && !!b.chat);
   const botName = (id: string) => bots.find((b) => b.id === id)?.name ?? "Removed bot";
   const rootMessages = chronological((room?.messages ?? []).filter((m) => !m.parent_id));
   const parent = rootMessages.find((m) => m.id === thread);
   const replies = chronological((room?.messages ?? []).filter((m) => m.parent_id === thread));
-  const draft = (id: string) => drafts[id] ?? "";
-  const change = (id: string, value: string) => setDrafts((old) => ({ ...old, [id]: value }));
+  const draft = (id: string) => drafts[id] ?? emptyMentionDraft;
+  const change = (id: string, value: MentionDraft) => setDrafts((old) => ({ ...old, [id]: value }));
 
   const refresh = async () => {
     const version = ++refreshVersion.current;
@@ -281,8 +417,10 @@ export function ChannelsPage() {
     run(async () => {
       if (!room) return;
       const key = parentId ?? room.id;
-      const target = targets[key] || null;
-      const operation = target
+      const current = draft(key);
+      const mentions = mentionRecipients(current);
+      const targeted = mentions.targets.length > 0;
+      const operation = targeted
         ? (operations.current[key] ??= Array.from(crypto.getRandomValues(new Uint8Array(16)), (b) =>
             b.toString(16).padStart(2, "0"),
           ).join(""))
@@ -291,23 +429,22 @@ export function ChannelsPage() {
         store(
           await invoke<Channel>("post_bot_channel_note", {
             id: room.id,
-            text: draft(key),
+            text: current.text,
             parent_id: parentId ?? null,
-            target,
-            send_as_task: !!target,
+            send_as_task: targeted,
+            mentions: targeted ? mentions : undefined,
             operation_id: operation,
           }),
         );
       } catch (e) {
-        if (target)
+        if (targeted)
           throw new Error(
             `${e} · Refresh/check existing task before taking action. Retrying the same request will not create another task.`,
           );
         throw e;
       }
       delete operations.current[key];
-      setTargets((old) => ({ ...old, [key]: "" }));
-      change(key, "");
+      change(key, emptyMentionDraft);
       requestAnimationFrame(() => {
         const pane = parentId ? repliesPane.current : history.current;
         if (pane) pane.scrollTop = pane.scrollHeight;
@@ -429,14 +566,12 @@ export function ChannelsPage() {
               </div>
               <div className="p-4">
                 <Composer
-                  value={draft(room.id)}
+                  draft={draft(room.id)}
                   change={(v) => change(room.id, v)}
                   send={() => void post()}
                   label={`Message #${room.name}`}
                   busy={busy}
                   members={mentionable}
-                  target={targets[room.id] ?? ""}
-                  pickTarget={(id) => setTargets((old) => ({ ...old, [room.id]: id }))}
                 />
               </div>
             </main>
@@ -466,14 +601,12 @@ export function ChannelsPage() {
                 </div>
                 <div className="p-3">
                   <Composer
-                    value={draft(parent.id)}
+                    draft={draft(parent.id)}
                     change={(v) => change(parent.id, v)}
                     send={() => void post(parent.id)}
                     label="Reply in thread"
                     busy={busy}
                     members={mentionable}
-                    target={targets[parent.id] ?? ""}
-                    pickTarget={(id) => setTargets((old) => ({ ...old, [parent.id]: id }))}
                   />
                 </div>
               </aside>

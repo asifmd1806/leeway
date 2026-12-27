@@ -948,14 +948,14 @@ impl Agent {
                 _ => (crate::thread::State::Failed, summary.clone()),
             };
             if first_submission {
-                let channel_reply = if self.channel_output_private {
-                    "The task was privately steered or edited; open the task for its result."
-                } else {
-                    &reply
-                };
-                if let Err(e) =
-                    crate::thread::record_channel_report(&self.session, &self.meta, text, state, channel_reply)
-                {
+                if let Err(e) = crate::thread::record_channel_report(
+                    &self.session,
+                    &self.meta,
+                    text,
+                    state,
+                    &reply,
+                    self.channel_output_private,
+                ) {
                     self.session.journal("channel_report_error", json!({"error": format!("{e:#}")}));
                 }
             }

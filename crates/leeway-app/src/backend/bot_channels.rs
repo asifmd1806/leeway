@@ -1,4 +1,4 @@
-//! Named local discussion and explicit one-bot channel tasks. A plain note never starts an agent.
+//! Named local discussion and explicit inline channel mentions. A plain note never starts an agent.
 
 use super::*;
 use leeway_core::thread::{self, ChannelOrigin, State};
@@ -33,6 +33,28 @@ struct ChannelMessage {
     operation_id: Option<String>,
     #[serde(default)]
     task_status: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    mentions: Option<MentionRequest>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    assignments: Vec<ChannelAssignment>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+struct MentionRequest {
+    targets: Vec<String>,
+    channel: bool,
+    required: bool,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+struct ChannelAssignment {
+    bot: String,
+    task: String,
+    delivery: String,
+    #[serde(default)]
+    status: Option<String>,
+    #[serde(default)]
+    outcome: Option<String>,
 }
 
 #[derive(Deserialize)]
@@ -55,6 +77,8 @@ pub(super) struct ChannelPost {
     parent_id: Option<String>,
     #[serde(default)]
     operation_id: Option<String>,
+    #[serde(default)]
+    mentions: Option<MentionRequest>,
 }
 
 #[derive(Deserialize)]
@@ -159,8 +183,8 @@ fn post(channels: &mut [Channel], store: &Projects, draft: ChannelPost) -> Res<C
     if draft.target.as_ref().is_some_and(|id| !channel.participants.contains(id) || !local_bot(store, id)) {
         return Err("The target must be an existing local participant.".into());
     }
-    if draft.send_as_task {
-        return Err("Channel task dispatch is not enabled; post a discussion message instead.".into());
+    if draft.send_as_task || draft.mentions.is_some() {
+        return Err("A structured mention must be explicitly sent.".into());
     }
     if let Some(parent) = draft.parent_id.as_deref() {
         if !channel.messages.iter().any(|m| m.id == parent && m.parent_id.is_none()) {
@@ -178,6 +202,8 @@ fn post(channels: &mut [Channel], store: &Projects, draft: ChannelPost) -> Res<C
         parent_id: draft.parent_id,
         operation_id: None,
         task_status: None,
+        mentions: None,
+        assignments: vec![],
     });
     Ok(channel.clone())
 }
@@ -185,6 +211,9 @@ fn post(channels: &mut [Channel], store: &Projects, draft: ChannelPost) -> Res<C
 /// Reserve one immutable request and task id under the channel lock. Duplicate operations merely
 /// return the original record, even if its dispatch outcome is uncertain. No retry is scheduled.
 fn reserve(channels: &mut [Channel], store: &Projects, draft: ChannelPost) -> Res<(Channel, Option<String>)> {
+    if draft.mentions.is_some() {
+        return reserve_mentions(channels, store, draft);
+    }
     let operation = draft.operation_id.as_deref().ok_or("A channel task needs an operation ID.")?;
     if !(8..=80).contains(&operation.len()) || !operation.chars().all(|c| c.is_ascii_alphanumeric() || c == '-') {
         return Err("Invalid operation ID.".into());
@@ -192,7 +221,7 @@ fn reserve(channels: &mut [Channel], store: &Projects, draft: ChannelPost) -> Re
     let channel = channels.iter_mut().find(|c| c.id == draft.id).ok_or("Unknown channel.")?;
     let text = draft.text.trim();
     if let Some(m) = channel.messages.iter().find(|m| m.operation_id.as_deref() == Some(operation)) {
-        if m.text != text || m.target != draft.target || m.parent_id != draft.parent_id {
+        if m.mentions.is_some() || m.text != text || m.target != draft.target || m.parent_id != draft.parent_id {
             return Err("This operation already belongs to a different request.".into());
         }
         return Ok((channel.clone(), None));
@@ -228,6 +257,110 @@ fn reserve(channels: &mut [Channel], store: &Projects, draft: ChannelPost) -> Re
         parent_id: draft.parent_id,
         operation_id: Some(operation.into()),
         task_status: None,
+        mentions: None,
+        assignments: vec![],
+    });
+    Ok((channel.clone(), Some(id)))
+}
+
+fn eligible(store: &Projects, id: &str) -> bool {
+    let Some(p) = store.projects.iter().find(|p| p.id == id && p.is_bot() && p.workdir.is_local()) else {
+        return false;
+    };
+    let Ok(b) = bot::Bot::load(p) else { return false };
+    !b.paused && b.chat.is_some()
+}
+
+/// Explicit recipient snapshot; no text parsing grants authority. The client supplies the exact
+/// expanded @channel recipients, so a changed roster cannot silently add new recipients.
+fn reserve_mentions(
+    channels: &mut [Channel],
+    store: &Projects,
+    mut draft: ChannelPost,
+) -> Res<(Channel, Option<String>)> {
+    let operation = draft.operation_id.as_deref().ok_or("A mention needs an operation ID.")?;
+    if !(8..=80).contains(&operation.len()) || !operation.chars().all(|c| c.is_ascii_alphanumeric() || c == '-') {
+        return Err("Invalid operation ID.".into());
+    }
+    if draft.target.is_some() {
+        return Err("Use only the structured mention recipients.".into());
+    }
+    let mut mentions = draft.mentions.take().ok_or("Missing mentions.")?;
+    mentions.targets.sort();
+    mentions.targets.dedup();
+    let channel = channels.iter_mut().find(|c| c.id == draft.id).ok_or("Unknown channel.")?;
+    let text = draft.text.trim();
+    if let Some(m) = channel.messages.iter().find(|m| m.operation_id.as_deref() == Some(operation)) {
+        if m.text != text || m.parent_id != draft.parent_id || m.mentions.as_ref() != Some(&mentions) {
+            return Err("This operation already belongs to a different request.".into());
+        }
+        return Ok((channel.clone(), None));
+    }
+    if mentions.targets.is_empty() {
+        return Err("Choose at least one eligible channel member.".into());
+    }
+    let mut active: Vec<String> = channel.participants.iter().filter(|id| eligible(store, id)).cloned().collect();
+    active.sort();
+    active.dedup();
+    if mentions.targets.iter().any(|id| !active.contains(id))
+        || (mentions.channel && (mentions.targets != active || !text.contains("@channel")))
+    {
+        return Err(
+            "Channel membership changed or a selected member is unavailable. Refresh and select mentions again.".into(),
+        );
+    }
+    if !mentions.channel {
+        // The structured selection grants authority, but each selected recipient must also be
+        // represented in the actual visible message. A renamed member requires reselection.
+        for target in &mentions.targets {
+            let p = store.projects.iter().find(|p| p.id == *target).ok_or("Unknown member.")?;
+            let token = format!("@{}", p.name);
+            if !text.match_indices(&token).any(|(start, found)| {
+                let end = start + found.len();
+                (start == 0 || text[..start].chars().next_back().is_some_and(char::is_whitespace))
+                    && (end == text.len()
+                        || text[end..].chars().next().is_some_and(|c| c.is_whitespace() || ",.;:!?)".contains(c)))
+            }) {
+                return Err(
+                    "Every selected member must have a visible mention in the message. Select the mention again."
+                        .into(),
+                );
+            }
+        }
+    }
+    if text.is_empty() || text.len() > 8192 {
+        return Err("Write a message of 1–8192 bytes.".into());
+    }
+    if draft.parent_id.as_ref().is_some_and(|id| !channel.messages.iter().any(|m| m.id == *id && m.parent_id.is_none()))
+    {
+        return Err("Reply to an existing top-level message in this channel.".into());
+    }
+    // All target task IDs and pending receipts are saved in one channel update before any worker starts.
+    let assignments = mentions
+        .targets
+        .iter()
+        .map(|bot| ChannelAssignment {
+            bot: bot.clone(),
+            task: new_session_id(),
+            delivery: "pending".into(),
+            status: None,
+            outcome: None,
+        })
+        .collect();
+    let id = new_session_id();
+    channel.messages.push(ChannelMessage {
+        id: id.clone(),
+        author: "person".into(),
+        target: None,
+        text: text.into(),
+        t: now(),
+        delivery: None,
+        task_id: None,
+        parent_id: draft.parent_id,
+        operation_id: Some(operation.into()),
+        task_status: None,
+        mentions: Some(mentions),
+        assignments,
     });
     Ok((channel.clone(), Some(id)))
 }
@@ -238,81 +371,116 @@ fn origin(channel: &Channel, message: &ChannelMessage) -> Option<ChannelOrigin> 
         channel: channel.id.clone(), root_message: message.parent_id.clone().unwrap_or_else(|| message.id.clone()),
         request_message: message.id.clone(), bot: message.target.clone()?, task: message.task_id.clone()?,
         submitted_text: format!("Channel task: your first final response will be posted in the originating channel thread. Do not include private memory or unrelated information.\n\n{}", message.text),
+        response_required: None,
     })
 }
 
-/// Read only the dedicated task's typed origin/report, never its transcript. A matching result is
-/// persisted as a single reply in the channel log when it is observed. A missing task is visible.
+fn assignment_origin(channel: &Channel, m: &ChannelMessage, a: &ChannelAssignment) -> Option<ChannelOrigin> {
+    let required = m.mentions.as_ref()?.required;
+    let policy = if required {
+        "The sender requires a response. Answer their message directly; if you cannot, explain why."
+    } else {
+        "A response is optional. If you have no useful contribution or are not being asked to act, return exactly NO_CHANNEL_REPLY and take no unrelated action."
+    };
+    Some(ChannelOrigin {
+        channel: channel.id.clone(), root_message: m.parent_id.clone().unwrap_or_else(|| m.id.clone()),
+        request_message: m.id.clone(), bot: a.bot.clone(), task: a.task.clone(), response_required: Some(required),
+        submitted_text: format!("Channel mention: {policy} Any first final response other than NO_CHANNEL_REPLY is posted in the originating thread. Do not include private memory or unrelated information.\n\n{}", m.text),
+    })
+}
+
+fn origins(channel: &Channel, m: &ChannelMessage) -> Vec<ChannelOrigin> {
+    if m.mentions.is_some() {
+        m.assignments.iter().filter_map(|a| assignment_origin(channel, m, a)).collect()
+    } else {
+        origin(channel, m).into_iter().collect()
+    }
+}
+
+/// Read only each typed, matching result. Non-publication outcomes are persisted as status on the
+/// request, not as invented bot-authored messages.
 fn reconcile(channel: &mut Channel) -> bool {
-    let mut reports = vec![];
+    let links: Vec<_> = channel.messages.iter().flat_map(|m| origins(channel, m)).collect();
     let mut changed = false;
-    for message in &channel.messages {
-        let Some(origin) = origin(channel, message) else { continue };
-        let id = format!("channel-result-{}", origin.task);
-        if channel.messages.iter().any(|m| m.id == id) {
-            continue;
-        }
-        let Some(task) = Session::find_exact(&Session::root(), &origin.task) else { continue };
+    for linked in links {
+        let Some(task) = Session::find_exact(&Session::root(), &linked.task) else { continue };
         let Ok(Some(report)) = thread::channel_report(&task) else { continue };
-        if report.origin != origin || thread::channel_origin(&task).ok().flatten().as_ref() != Some(&origin) {
+        if report.origin != linked || thread::channel_origin(&task).ok().flatten().as_ref() != Some(&linked) {
             continue;
         }
-        reports.push(ChannelMessage {
+        if linked.response_required.is_some() {
+            if let Some(a) = channel
+                .messages
+                .iter_mut()
+                .find(|m| m.id == linked.request_message)
+                .and_then(|m| m.assignments.iter_mut().find(|a| a.task == linked.task))
+            {
+                if a.outcome.as_deref() != Some(&report.state) || a.delivery != "submitted" {
+                    a.outcome = Some(report.state.clone());
+                    a.delivery = "submitted".into();
+                    changed = true;
+                }
+            }
+        }
+        let id = format!("channel-result-{}", linked.task);
+        if !report.publish || channel.messages.iter().any(|m| m.id == id) {
+            continue;
+        }
+        channel.messages.push(ChannelMessage {
             id,
-            author: origin.bot,
+            author: linked.bot,
             target: None,
             text: report.text,
             t: report.t,
             delivery: None,
-            task_id: Some(origin.task),
-            parent_id: Some(origin.root_message),
+            task_id: Some(linked.task),
+            parent_id: Some(linked.root_message),
             operation_id: None,
             task_status: Some(report.state),
+            mentions: None,
+            assignments: vec![],
         });
         changed = true;
     }
-    channel.messages.extend(reports);
     changed
 }
 
+fn linked_status(linked: &ChannelOrigin) -> String {
+    let Some(task) = Session::find_exact(&Session::root(), &linked.task) else {
+        return "uncertain · task unavailable".into();
+    };
+    let Ok(meta) = task.load_meta() else { return "uncertain".into() };
+    if meta.project.as_deref() != Some(linked.bot.as_str())
+        || meta.thread_of.is_none()
+        || thread::channel_origin(&task).ok().flatten().as_ref() != Some(linked)
+    {
+        return "uncertain · task link incomplete".into();
+    }
+    if thread::is_complete(&task, &meta) {
+        return "completed".into();
+    }
+    match State::of(&task, &meta) {
+        State::Starting => "uncertain · not started".into(),
+        State::Done => match thread::channel_report(&task).ok().flatten() {
+            Some(report) if !report.publish => report.state,
+            Some(_) => "turn finished".into(),
+            None => "turn finished · no channel result".into(),
+        },
+        state => state.as_str().into(),
+    }
+}
+
 fn with_status(mut channel: Channel) -> Channel {
-    // Report projection is safe even if the channel reached its storage limit. The source report
-    // remains durable in its dedicated session and is not duplicated when eventually reconciled.
     reconcile(&mut channel);
-    let origins: Vec<_> = channel.messages.iter().map(|m| origin(&channel, m)).collect();
-    for (message, linked) in channel.messages.iter_mut().zip(origins) {
-        if message.operation_id.is_none() {
-            continue;
-        }
-        let Some(id) = message.task_id.as_deref() else { continue };
-        let Some(task) = Session::find_exact(&Session::root(), id) else {
-            message.task_status = Some("uncertain · task unavailable".into());
-            continue;
-        };
-        let Ok(meta) = task.load_meta() else {
-            message.task_status = Some("uncertain".into());
-            continue;
-        };
-        let expected = message.target.as_deref();
-        if meta.project.as_deref() != expected
-            || meta.thread_of.is_none()
-            || thread::channel_origin(&task).ok().flatten() != linked
-        {
-            message.task_status = Some("uncertain · task link incomplete".into());
-            continue;
-        }
-        message.task_status = Some(if thread::is_complete(&task, &meta) {
-            "completed".into()
-        } else {
-            match State::of(&task, &meta) {
-                State::Starting => "uncertain · not started".into(),
-                State::Done if thread::channel_report(&task).ok().flatten().is_none() => {
-                    "turn finished · no channel result".into()
-                }
-                State::Done => "turn finished".into(),
-                state => state.as_str().into(),
+    let links: Vec<_> = channel.messages.iter().map(|m| origins(&channel, m)).collect();
+    for (m, links) in channel.messages.iter_mut().zip(links) {
+        for linked in links {
+            if let Some(a) = m.assignments.iter_mut().find(|a| a.task == linked.task) {
+                a.status = Some(a.outcome.clone().unwrap_or_else(|| linked_status(&linked)));
+            } else {
+                m.task_status = Some(linked_status(&linked));
             }
-        });
+        }
     }
     channel
 }
@@ -355,19 +523,30 @@ impl Backend {
         let (channel, reserved) = update(&path, |channels| reserve(channels, &store, draft))?;
         let Some(id) = reserved else { return Ok(with_status(channel)) };
         let message = channel.messages.iter().find(|m| m.id == id).ok_or("Missing request.")?;
-        let origin = origin(&channel, message).ok_or("Missing task origin.")?;
-        let result = self.start_channel_task(&origin, &channel.name);
-        // Any failure after reservation is conservative: the worker may have accepted the send.
-        // No automatic retry even on an apparently new/unstarted session.
-        update(&path, |channels| {
-            let c = channels.iter_mut().find(|c| c.id == channel.id).ok_or("Unknown channel.")?;
-            let m = c.messages.iter_mut().find(|m| m.id == id).ok_or("Unknown request.")?;
-            m.delivery = Some(if result.is_ok() { "submitted" } else { "uncertain" }.into());
-            Ok(c.clone())
-        })
-        .map(with_status)
-        .map_err(|e| format!("Dispatch may have occurred; refresh before taking action: {e}"))
+        let links = origins(&channel, message);
+        if links.is_empty() {
+            return Err("Missing task origins.".into());
+        }
+        // A reservation is never dispatched again. Each normal task runs independently in the pool;
+        // its individual handoff state is durably written before moving to the next target.
+        for linked in links {
+            let result = self.start_channel_task(&linked, &channel.name);
+            update(&path, |channels| {
+                let c = channels.iter_mut().find(|c| c.id == channel.id).ok_or("Unknown channel.")?;
+                let m = c.messages.iter_mut().find(|m| m.id == id).ok_or("Unknown request.")?;
+                let outcome = if result.is_ok() { "submitted" } else { "uncertain" };
+                if let Some(a) = m.assignments.iter_mut().find(|a| a.task == linked.task) {
+                    a.delivery = outcome.into();
+                } else {
+                    m.delivery = Some(outcome.into());
+                }
+                Ok(())
+            })
+            .map_err(|e| format!("Dispatch may have occurred; refresh before taking action: {e}"))?;
+        }
+        read(&path)?.into_iter().find(|c| c.id == channel.id).map(with_status).ok_or("Unknown channel.".into())
     }
+
     fn start_channel_task(&self, origin: &ChannelOrigin, channel_name: &str) -> Res<()> {
         // Re-check opt-in and current settings just before creating work. Local only.
         let rows = read(&home().join("bot-channels.json"))?;
@@ -443,6 +622,7 @@ mod tests {
             send_as_task: false,
             parent_id: None,
             operation_id: None,
+            mentions: None,
         };
         update(&path, |channels| post(channels, &store, note)).unwrap();
         let invalid = ChannelPost {
@@ -452,6 +632,7 @@ mod tests {
             send_as_task: false,
             parent_id: None,
             operation_id: None,
+            mentions: None,
         };
         assert!(update(&path, |channels| post(channels, &store, invalid)).is_err());
         let saved = read(&path).unwrap();
@@ -476,6 +657,7 @@ mod tests {
             send_as_task: false,
             parent_id: Some("m1".into()),
             operation_id: None,
+            mentions: None,
         };
         update(&path, |channels| post(channels, &store, reply)).unwrap();
         let saved = read(&path).unwrap();

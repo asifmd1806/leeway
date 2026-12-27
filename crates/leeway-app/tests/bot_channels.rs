@@ -23,6 +23,7 @@ fn channels_and_threads_are_persistent_and_dispatch_only_explicit_tasks() {
         reply("Channel result: primary sources reviewed."),
         reply("Parent acknowledged."),
     ]);
+    let feed = model.clone();
     let registry: BaseRegistry = Arc::new(move |config, cwd, _| {
         let mut r = Registry::core(config, cwd);
         let m = model.clone();
@@ -143,4 +144,95 @@ fn channels_and_threads_are_persistent_and_dispatch_only_explicit_tasks() {
     assert!(!home.join("sessions/missing-task-0001").exists());
     assert_eq!(call("session_threads", json!({"id":a["chat"]})).unwrap()["threads"].as_array().unwrap().len(), 1);
     assert!(call("session_threads", json!({"id":b["chat"]})).unwrap()["threads"].as_array().unwrap().is_empty());
+    // Wait for parent reply before enqueueing responses for the optional and required flows.
+    let a_path = home.join("sessions").join(a["chat"].as_str().unwrap()).join("transcript.json");
+    let deadline = Instant::now() + Duration::from_secs(30);
+    while !std::fs::read_to_string(&a_path).unwrap_or_default().contains("Parent acknowledged.") {
+        assert!(Instant::now() < deadline);
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    feed.push(vec![reply("NO_CHANNEL_REPLY"), reply("Optional acknowledged.")]);
+    let opt = json!({"id":id,"text":"@Scout FYI","parent_id":root_id,"send_as_task":true,"operation_id":"optional-0001","mentions":{"targets":[a["id"]],"channel":false,"required":false}});
+    let opt_post = call("post_bot_channel_note", opt.clone()).unwrap();
+    let opt_task =
+        opt_post["messages"].as_array().unwrap().iter().find(|m| m["operation_id"] == "optional-0001").unwrap()
+            ["assignments"][0]["task"]
+            .clone();
+    let deadline = Instant::now() + Duration::from_secs(30);
+    loop {
+        let rows = call("list_bot_channels", json!({})).unwrap();
+        let m = rows[0]["messages"].as_array().unwrap().iter().find(|m| m["operation_id"] == "optional-0001").unwrap();
+        if m["assignments"][0]["outcome"] == "no reply" {
+            assert!(!rows[0]["messages"].as_array().unwrap().iter().any(|r| r["task_id"] == opt_task));
+            break;
+        }
+        assert!(Instant::now() < deadline, "optional reply not settled");
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    let deadline = Instant::now() + Duration::from_secs(30);
+    while !std::fs::read_to_string(&a_path).unwrap_or_default().contains("Optional acknowledged.") {
+        assert!(Instant::now() < deadline);
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    assert!(call("post_bot_channel_note", json!({"id":id,"text":"@channel review","send_as_task":true,"operation_id":"stale-channel-0001","mentions":{"targets":[a["id"]],"channel":true,"required":true}})).is_err());
+    // Both selected bots get independent tasks, with overlap deduped. Parent replies may
+    // interleave with work, so the scripted provider supplies identical actual answers.
+    feed.push(vec![
+        reply("Required channel answer."),
+        reply("Required channel answer."),
+        reply("Required channel answer."),
+        reply("Required channel answer."),
+    ]);
+    let fan = json!({"id":id,"text":"@channel @Scout please review","parent_id":root_id,"send_as_task":true,"operation_id":"fanout-0001","mentions":{"targets":[a["id"],b["id"],a["id"]],"channel":true,"required":true}});
+    let sent = call("post_bot_channel_note", fan.clone()).unwrap();
+    let m = sent["messages"].as_array().unwrap().iter().find(|m| m["operation_id"] == "fanout-0001").unwrap();
+    let assignments = m["assignments"].as_array().unwrap();
+    assert_eq!(assignments.len(), 2);
+    assert_ne!(assignments[0]["task"], assignments[1]["task"]);
+    let replay = call("post_bot_channel_note", fan).unwrap();
+    let repeated = replay["messages"].as_array().unwrap().iter().find(|m| m["operation_id"] == "fanout-0001").unwrap();
+    assert_eq!(repeated["assignments"][0]["task"], assignments[0]["task"]);
+    assert_eq!(repeated["assignments"][1]["task"], assignments[1]["task"]);
+    let deadline = Instant::now() + Duration::from_secs(30);
+    loop {
+        let rows = call("list_bot_channels", json!({})).unwrap();
+        let reports: Vec<_> = rows[0]["messages"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter(|r| assignments.iter().any(|a| r["task_id"] == a["task"]))
+            .collect();
+        if reports.len() == 2 {
+            assert!(reports.iter().all(|r| r["parent_id"] == *root_id && r["text"] == "Required channel answer."));
+            assert_ne!(reports[0]["author"], reports[1]["author"]);
+            break;
+        }
+        assert!(Instant::now() < deadline, "required fan-out replies not settled");
+        std::thread::sleep(Duration::from_millis(50));
+    }
+
+    // Simulate a crash after atomic fan-out reservation (neither target started): repeating the
+    // exact operation must retain both pending task IDs and never dispatch either of them.
+    let file = home.join("bot-channels.json");
+    let mut raw: Value = serde_json::from_str(&std::fs::read_to_string(&file).unwrap()).unwrap();
+    let mut ids = vec![a["id"].as_str().unwrap().to_string(), b["id"].as_str().unwrap().to_string()];
+    ids.sort();
+    raw[0]["messages"].as_array_mut().unwrap().push(json!({
+        "id":"interrupted-fanout","author":"person","target":null,"text":"@channel reserved","t":1.0,
+        "parent_id":root_id,"operation_id":"interrupted-fanout-0001",
+        "mentions":{"targets":ids,"channel":true,"required":false},
+        "assignments":[{"bot":ids[0],"task":"missing-fanout-001","delivery":"pending"},{"bot":ids[1],"task":"missing-fanout-002","delivery":"pending"}]
+    }));
+    std::fs::write(&file, serde_json::to_vec(&raw).unwrap()).unwrap();
+    let replay = call(
+        "post_bot_channel_note",
+        json!({"id":id,"parent_id":root_id,"text":"@channel reserved","send_as_task":true,
+        "operation_id":"interrupted-fanout-0001","mentions":{"targets":ids,"channel":true,"required":false}}),
+    )
+    .unwrap();
+    let previous = replay["messages"].as_array().unwrap().iter().find(|m| m["id"] == "interrupted-fanout").unwrap();
+    assert_eq!(previous["assignments"][0]["task"], "missing-fanout-001");
+    assert_eq!(previous["assignments"][1]["task"], "missing-fanout-002");
+    assert!(!home.join("sessions/missing-fanout-001").exists());
+    assert!(!home.join("sessions/missing-fanout-002").exists());
 }

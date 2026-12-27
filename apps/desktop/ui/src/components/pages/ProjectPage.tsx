@@ -82,7 +82,7 @@ export function ProjectPage({ p }: { p: Project }) {
         <BackButton onClick={() => showPage({ kind: "all" })}>All projects</BackButton>
         <header className="flex flex-wrap items-center gap-2">
           <div className="flex min-w-0 flex-col gap-1">
-            <h1 className="m-0 flex flex-wrap items-center gap-2 text-[22px] font-semibold tracking-[-.015em] [overflow-wrap:anywhere]">
+            <h1 className="m-0 flex flex-wrap items-center gap-2 text-page-title [overflow-wrap:anywhere]">
               {p.name}
               {p.pinned && <Pin aria-label="Pinned" className="size-4 text-text-3" />}
               {p.archived && <Tag>archived</Tag>}

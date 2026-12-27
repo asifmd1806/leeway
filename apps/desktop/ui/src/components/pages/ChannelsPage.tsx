@@ -80,8 +80,8 @@ function Message({
       )}
       <div className="min-w-0 flex-1">
         <div className="flex flex-wrap items-baseline gap-2">
-          <span className="text-sm font-semibold">{author}</span>
-          <time className="text-[12px] text-text-3" dateTime={new Date(message.t * 1000).toISOString()}>
+          <span className="text-[14px] font-[650]">{author}</span>
+          <time className="text-[12px] tabular-nums text-text-3" dateTime={new Date(message.t * 1000).toISOString()}>
             {clock(message.t)}
           </time>
           {person && message.mentions && !!message.assignments?.length && (
@@ -119,7 +119,7 @@ function Message({
             </Button>
           )}
         </div>
-        <p className="my-1 whitespace-pre-wrap break-words text-sm leading-relaxed">
+        <p className="my-1 whitespace-pre-wrap break-words text-message">
           {message.target && (
             <>
               <span className="font-medium text-text-2">@{name(message.target)}</span>{" "}
@@ -280,7 +280,7 @@ function Composer({
             send();
           }
         }}
-        className="block w-full resize-y rounded-t-lg bg-transparent px-3 py-3 text-sm outline-none"
+        className="block w-full resize-y rounded-t-lg bg-transparent px-3 py-3 text-message outline-none"
       />
       <div className="flex flex-wrap items-center justify-between gap-2 border-t border-border px-3 py-2">
         <div className="flex min-w-0 flex-1 flex-wrap items-center gap-2 text-xs text-text-3">
@@ -521,7 +521,7 @@ export function ChannelsPage() {
             <main className={`flex min-h-0 min-w-0 flex-1 flex-col ${parent ? "max-lg:hidden" : ""}`}>
               <div className="flex min-h-16 flex-wrap items-center justify-between gap-2 border-b border-border px-4 py-2">
                 <div className="min-w-0 flex-1">
-                  <h2 className="m-0 truncate text-base font-semibold leading-snug"># {room.name}</h2>
+                  <h2 className="m-0 truncate text-section-title"># {room.name}</h2>
                   <p className="m-0 text-xs text-text-3">
                     {room.description || `${rootMessages.length} ${rootMessages.length === 1 ? "message" : "messages"}`}
                   </p>
@@ -582,7 +582,7 @@ export function ChannelsPage() {
               >
                 <div className="flex min-h-16 items-center justify-between border-b border-border px-4 py-2">
                   <div className="min-w-0">
-                    <h2 className="m-0 text-base font-semibold leading-snug">Thread</h2>
+                    <h2 className="m-0 text-section-title">Thread</h2>
                     <p className="m-0 truncate text-xs text-text-3"># {room.name}</p>
                   </div>
                   <Button variant="ghost" size="icon" aria-label="Close thread" onClick={() => setThread("")}>

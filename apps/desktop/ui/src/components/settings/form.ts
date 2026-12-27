@@ -56,6 +56,8 @@ export const schema = z.object({
   light_theme: z.string(),
   dark_theme: z.string(),
   accent: z.string(),
+  ui_font: z.string(),
+  ui_custom: z.string(),
   chat_font: z.string(),
   chat_custom: z.string(),
   chat_size: z.string(),
@@ -200,6 +202,7 @@ export function fromInfo(info: AppInfo, ui: UiPrefs): Form {
   const a = cleanLook(ui.look);
   const v = viewOf(ui.view);
   const p = s.session || {};
+  const uiKnown = isKnownFont("ui", a.ui_font);
   const chatKnown = isKnownFont("chat", a.chat_font);
   const codeKnown = isKnownFont("code", a.code_font);
   const termKnown = isKnownFont("terminal", a.terminal_font);
@@ -230,6 +233,8 @@ export function fromInfo(info: AppInfo, ui: UiPrefs): Form {
     light_theme: a.light_theme,
     dark_theme: a.dark_theme,
     accent: a.accent,
+    ui_font: uiKnown ? a.ui_font : OTHER,
+    ui_custom: uiKnown ? "" : a.ui_font,
     chat_font: chatKnown ? a.chat_font : OTHER,
     chat_custom: chatKnown ? "" : a.chat_font,
     chat_size: String(a.chat_size),
@@ -267,7 +272,7 @@ export function fromInfo(info: AppInfo, ui: UiPrefs): Form {
 }
 
 export function lookFrom(f: Partial<Form>): Appearance {
-  const font = (kind: "chat" | "code" | "terminal") => {
+  const font = (kind: "ui" | "chat" | "code" | "terminal") => {
     const v = f[`${kind}_font`] || DEFAULT_LOOK[`${kind}_font`];
     return v === OTHER ? cleanFontName(f[`${kind}_custom`]) || DEFAULT_LOOK[`${kind}_font`] : v;
   };
@@ -280,6 +285,7 @@ export function lookFrom(f: Partial<Form>): Appearance {
     light_theme: f.light_theme || DEFAULT_LOOK.light_theme,
     dark_theme: f.dark_theme || DEFAULT_LOOK.dark_theme,
     accent: f.accent || DEFAULT_LOOK.accent,
+    ui_font: font("ui"),
     chat_font: font("chat"),
     chat_size: parseInt(f.chat_size || "", 10) || DEFAULT_LOOK.chat_size,
     code_font: font("code"),

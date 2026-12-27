@@ -285,7 +285,7 @@ function Head({
         </Menu>
       </span>
       <PictureEdit b={b} />
-      <h2 className="m-0 mt-2 max-w-full truncate text-[22px] font-semibold tracking-[-.01em] text-text">{b.name}</h2>
+      <h2 className="m-0 mt-2 max-w-full truncate text-page-title text-text">{b.name}</h2>
     </div>
   );
 }

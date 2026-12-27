@@ -85,7 +85,7 @@ function BotCard({ b, workbench }: { b: Bot; workbench: string }) {
       <div className="flex min-w-0 items-center gap-3">
         <BotPicture name={b.name} picture={b.picture} dim={b.paused || b.offline} />
         <span className="flex min-w-0 flex-1 items-center gap-2">
-          <span className="truncate text-[14px] font-semibold">{b.name}</span>
+          <span className="truncate text-card-title">{b.name}</span>
           {b.primary && (
             <Tip label="Primary bot">
               <Star role="img" aria-label="Primary bot" className="size-[13px] shrink-0 fill-current text-text-2" />
@@ -96,8 +96,8 @@ function BotCard({ b, workbench }: { b: Bot; workbench: string }) {
         {b.paused && <Tag>paused</Tag>}
         <BotMenu b={b} />
       </div>
-      <p className="m-0 line-clamp-3 text-[13px] leading-normal text-text-2">{b.purpose}</p>
-      <dl className="m-0 mt-auto grid grid-cols-[96px_minmax(0,1fr)] gap-x-2 gap-y-2 text-[12px]">
+      <p className="m-0 line-clamp-3 text-[14px] leading-[1.55] text-text-2">{b.purpose}</p>
+      <dl className="m-0 mt-auto grid grid-cols-[96px_minmax(0,1fr)] gap-x-2 gap-y-2 text-[13px]">
         <dt className="text-text-3">Runs on</dt>
         <dd className="m-0 flex min-w-0 items-center gap-1.5" title={folderLabel(b.workdir)}>
           {b.workdir.kind === "ssh" ? (

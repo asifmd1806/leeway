@@ -47,8 +47,8 @@ export function SearchBox({ value, onChange, label }: { value: string; onChange:
   );
 }
 
-export const PageWrap = ({ children }: { children: ReactNode }) => (
+export const PageWrap = ({ children, wide = false }: { children: ReactNode; wide?: boolean }) => (
   <div className="flex-1 overflow-y-auto px-8 pb-10 pt-7" aria-live="polite">
-    <div className="mx-auto flex max-w-[860px] flex-col gap-[18px]">{children}</div>
+    <div className={`mx-auto flex flex-col gap-[18px] ${wide ? "max-w-[1440px]" : "max-w-[860px]"}`}>{children}</div>
   </div>
 );

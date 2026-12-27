@@ -1,5 +1,6 @@
-import { Ellipsis, Laptop, Plus, Server, Settings, Star, Trash2 } from "lucide-react";
+import { Activity, Ellipsis, LayoutGrid, Laptop, Plus, Server, Settings, Star, Trash2 } from "lucide-react";
 import { useEffect, useState } from "react";
+import { MissionControl } from "@/components/bots/MissionControl";
 import { BotPicture } from "@/components/bots/BotPicture";
 import { Button } from "@/components/ui/button";
 import { Menu, MenuContent, MenuItem, MenuSep, MenuTrigger } from "@/components/ui/menu";
@@ -30,24 +31,31 @@ export function BotsPage() {
   const bots = useApp((s) => s.bots);
   const titles = useWorkbenchTitles();
   const [query, setQuery] = useState("");
+  const [overview, setOverview] = useState(false);
   const q = query.trim().toLowerCase();
   // The primary bot comes first.
   const shown = bots
     .filter((b) => !q || b.name.toLowerCase().includes(q) || b.purpose.toLowerCase().includes(q))
     .sort((a, b) => Number(!!b.primary) - Number(!!a.primary));
   return (
-    <PageWrap>
+    <PageWrap wide={overview}>
       <PageHead
-        title="Bots"
+        title={overview ? "Mission Control" : "Bots"}
         sub={<p className="m-0 text-[12.5px] text-text-3">{plural(bots.length, "bot", "bots")}</p>}
       >
+        <Button variant="ghost" aria-pressed={overview} onClick={() => setOverview(!overview)}>
+          {overview ? <LayoutGrid /> : <Activity />}
+          {overview ? "Bot gallery" : "Mission Control"}
+        </Button>
         <Button variant="primary" onClick={openBotDialog}>
           <Plus />
           New bot
         </Button>
       </PageHead>
-      {!!bots.length && <SearchBox value={query} onChange={setQuery} label="Search bots" />}
-      {q && !shown.length ? (
+      {!overview && !!bots.length && <SearchBox value={query} onChange={setQuery} label="Search bots" />}
+      {overview ? (
+        <MissionControl bots={bots} />
+      ) : q && !shown.length ? (
         <p className="m-0 p-1.5 text-text-3">No bots match.</p>
       ) : (
         <div className="grid grid-cols-[repeat(auto-fill,minmax(260px,1fr))] gap-3">

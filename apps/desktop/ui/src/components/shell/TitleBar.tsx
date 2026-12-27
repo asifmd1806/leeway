@@ -70,7 +70,7 @@ export function TitleBar() {
     <header
       data-tauri-drag-region="deep"
       className={cn(
-        "flex h-11 shrink-0 select-none items-center gap-2 border-b border-border bg-side pr-1.5",
+        "appearance-chrome flex h-11 shrink-0 select-none items-center gap-2 border-b border-border bg-side pr-1.5",
         lights ? LIGHTS_PAD : "pl-4",
       )}
     >

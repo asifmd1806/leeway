@@ -1586,3 +1586,92 @@ html.island #root {
   right: -12px;
   background: radial-gradient(circle at 100% 0, transparent 11.5px, #000 12px);
 }
+
+/* Optional appearance style. Only major panes get glass; menus, dialogs, code and interactive surfaces
+   retain the user's opaque palette. Presets are local CSS, with no remote image or GPU animation. */
+[data-appearance="classic"][data-background="warm"][data-scheme="light"] {
+  --window-solid: #f6eee4;
+}
+[data-appearance="classic"][data-background="warm"][data-scheme="dark"] {
+  --window-solid: #25201e;
+}
+[data-appearance="classic"][data-background="slate"][data-scheme="light"] {
+  --window-solid: #edf2f6;
+}
+[data-appearance="classic"][data-background="slate"][data-scheme="dark"] {
+  --window-solid: #1d252d;
+}
+[data-appearance="classic"][data-background="plum"][data-scheme="light"] {
+  --window-solid: #f3edf4;
+}
+[data-appearance="classic"][data-background="plum"][data-scheme="dark"] {
+  --window-solid: #28212d;
+}
+:root[data-appearance="classic"] .appearance-shell,
+[data-appearance="classic"].appearance-preview-shell {
+  background-color: var(--window-solid, var(--bg));
+}
+
+[data-appearance="glass"] {
+  --wallpaper:
+    radial-gradient(ellipse at 75% 15%, #ce8a8d 0%, transparent 45%),
+    radial-gradient(ellipse at 15% 53%, #945d92 0%, transparent 48%),
+    linear-gradient(155deg, #241b42 10%, #543654 55%, #6d3447 78%, #30213e);
+  --frost: rgba(250, 247, 252, 0.91);
+  --frost-border: rgba(255, 255, 255, 0.65);
+}
+[data-appearance="glass"][data-background="ocean"] {
+  --wallpaper:
+    radial-gradient(ellipse at 65% 12%, #71a8c0, transparent 44%),
+    linear-gradient(150deg, #102541, #45588c 54%, #65496e);
+}
+[data-appearance="glass"][data-background="forest"] {
+  --wallpaper:
+    radial-gradient(ellipse at 20% 15%, #97a98a, transparent 48%),
+    linear-gradient(145deg, #173a33, #527d76 56%, #354648);
+}
+[data-appearance="glass"][data-scheme="dark"] {
+  --frost: rgba(23, 20, 31, 0.92);
+  --frost-border: rgba(255, 255, 255, 0.16);
+}
+:root[data-appearance="glass"] .appearance-shell {
+  gap: 6px;
+  padding: 6px;
+}
+:root[data-appearance="glass"] .appearance-shell,
+[data-appearance="glass"].appearance-preview-shell {
+  background-image: var(--wallpaper);
+  background-size: cover;
+}
+:root[data-appearance="glass"] .appearance-pane,
+[data-appearance="glass"].appearance-preview-shell .appearance-preview-pane {
+  background-color: var(--side);
+  border: 1px solid var(--border-strong);
+  border-radius: 13px;
+}
+[data-appearance="glass"] .appearance-chrome {
+  background-color: transparent;
+}
+@supports (backdrop-filter: blur(12px)) or (-webkit-backdrop-filter: blur(12px)) {
+  :root[data-appearance="glass"] .appearance-pane,
+  [data-appearance="glass"].appearance-preview-shell .appearance-preview-pane {
+    background-color: var(--frost);
+    border-color: var(--frost-border);
+    -webkit-backdrop-filter: blur(12px);
+    backdrop-filter: blur(12px);
+  }
+}
+/* A solid panel remains readable with OS forced colors, even if the OS lacks a transparency media query. */
+@media (forced-colors: active) {
+  :root[data-appearance="glass"] .appearance-shell,
+  [data-appearance="glass"].appearance-preview-shell {
+    background: Canvas;
+  }
+  :root[data-appearance="glass"] .appearance-pane,
+  [data-appearance="glass"].appearance-preview-shell .appearance-preview-pane {
+    background: Canvas;
+    border-color: CanvasText;
+    backdrop-filter: none;
+    -webkit-backdrop-filter: none;
+  }
+}

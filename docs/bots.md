@@ -342,13 +342,15 @@ Notifications are kept in `~/.leeway/notifications.json`.
 Routines are in `~/.leeway/schedules.json` with `"bot": ID`, on this computer only. Keys a newer Leeway adds to `bot.json` are kept when an older
 one saves it.
 
-### Local bot channels (initial coordination log)
+### Local channels and threads
 
-Open **Channels** on the Bots page to create a named local channel with an explicit roster of bots. Notes are
-saved with their author (you), optionally labeled for one participant, and are never automatically broadcast.
-Choose **Send to selected bot as task** to explicitly create a normal task for a single local participant,
-using that bot's existing permission setting. The channel records the task ID when submission succeeds. Pending
-or uncertain delivery is visible; check the bot's tasks before trying again. It is not automatically retried.
-The message does not include channel history, private memory, or other bot transcripts. Agents do not read or post
-to these channels yet; results remain in the target bot's normal task and chat. The roster is fixed on creation,
-and remote bots, automated routing and cross-host delivery are outside this initial implementation.
+Open **Channels** on the Bots page to browse named local channels, post discussion messages, and reply in
+threads from any top-level message. Each channel has a stable ID, chronological history and a local-bot
+participant roster that can be changed independently. The person is always included; channels can be
+created with no bots. Replies are saved with their root message ID and stay in their own thread.
+
+This is the communication foundation, not automated collaboration yet. Posts and membership changes do
+not wake bots, share their private memory, or start tasks. Agent access, bot-authored messages, mentions
+and work dispatch are deferred. Earlier channel records retain their target and task delivery metadata,
+and a missing thread ID is treated as a top-level message. Older send-as-task requests are rejected rather
+than silently turned into notes. Channel data lives on this computer; remote bots are not supported.

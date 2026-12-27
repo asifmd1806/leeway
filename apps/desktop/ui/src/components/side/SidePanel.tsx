@@ -53,7 +53,7 @@ export function PanelFrame({
     <aside
       aria-label={label}
       className={cn(
-        "relative flex h-full flex-col border-l border-border bg-side",
+        "appearance-pane relative flex h-full flex-col border-l border-border bg-side",
         maximized ? "w-full" : "w-[340px]",
         !maximized && sidebarOpen && !width && "max-[1100px]:w-[290px]",
         !maximized && "max-[900px]:shadow-[0_0_24px_var(--backdrop)]",

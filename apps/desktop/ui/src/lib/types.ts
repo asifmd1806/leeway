@@ -9,6 +9,10 @@ export type Motion = "system" | "on" | "off";
 
 export interface Appearance {
   theme: Theme;
+  style: "classic" | "glass";
+  classic_background: string;
+  glass_background: string;
+  reduce_transparency: boolean;
   /** The colors while the window is light, and while it is dark (index.css's palettes). */
   light_theme: string;
   dark_theme: string;

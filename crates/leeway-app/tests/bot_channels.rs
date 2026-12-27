@@ -1,4 +1,4 @@
-//! A user's explicit channel task targets only one local bot; notes never start tasks.
+//! Person-authored channel histories and reply threads use the same persistent backend as the window.
 #![allow(clippy::unwrap_used)]
 
 use leeway_app::{Backend, BaseRegistry, PluginInfo, Sink};
@@ -7,17 +7,16 @@ use leeway_core::provider::Provider;
 use leeway_core::testing::{reply, ScriptedProvider};
 use serde_json::{Value, json};
 use std::sync::Arc;
-use std::time::{Duration, Instant};
 
 #[test]
-fn channel_notes_and_tasks_use_the_persons_authority() {
+fn channels_and_threads_are_persistent_without_starting_bot_tasks() {
     let tmp = tempfile::tempdir().unwrap();
     let home = tmp.path().join("home");
     std::env::set_var("LEEWAY_HOME", &home);
     std::env::set_var("HOME", tmp.path());
     std::fs::create_dir_all(&home).unwrap();
     std::fs::write(home.join("config.json"), r#"{"provider":"scripted","model":"m","undo_files":false}"#).unwrap();
-    let model = ScriptedProvider::new(vec![reply("Hello"), reply("Second hello"), reply("Task answered")]);
+    let model = ScriptedProvider::new(vec![reply("Hello"), reply("Second hello")]);
     let registry: BaseRegistry = Arc::new(move |config, cwd, _| {
         let mut r = Registry::core(config, cwd);
         let m = model.clone();
@@ -25,32 +24,30 @@ fn channel_notes_and_tasks_use_the_persons_authority() {
         Ok(r)
     });
     let sink: Sink = Arc::new(|_: Value| {});
-    let b = Backend::new(registry, vec![PluginInfo { name: "none".into(), description: String::new() }], sink);
-    let call = |cmd: &str, args: Value| b.call(cmd, args);
+    let app = Backend::new(registry, vec![PluginInfo { name: "none".into(), description: String::new() }], sink);
+    let call = |cmd: &str, args: Value| app.call(cmd, args);
     let a = call("create_bot", json!({"name":"Scout", "purpose":"Research."})).unwrap();
     let b = call("create_bot", json!({"name":"Writer", "purpose":"Write."})).unwrap();
-    let channel = call("create_bot_channel", json!({"name":"Research", "participants":[a["id"], b["id"]]})).unwrap();
-    let id = &channel["id"];
-    let note = call("post_bot_channel_note", json!({"id":id, "target":a["id"], "text":"A note, not a task"})).unwrap();
-    assert_eq!(note["messages"][0]["author"], "person");
-    assert!(note["messages"][0]["task_id"].is_null());
-    let task_count = |chat: &Value| call("session_threads", json!({"id":chat})).unwrap()["threads"].as_array().unwrap().len();
-    assert_eq!(task_count(&a["chat"]), 0);
-    assert_eq!(task_count(&b["chat"]), 0);
-    assert!(call("post_bot_channel_note", json!({"id":id, "target":"unknown", "text":"Reject", "send_as_task":true})).is_err());
-    let sent = call("post_bot_channel_note", json!({"id":id, "target":a["id"], "text":"Research the topic", "send_as_task":true})).unwrap();
-    let message = &sent["messages"][1];
-    assert_eq!(message["delivery"], "submitted");
-    let sid = message["task_id"].as_str().unwrap();
-    assert_eq!(task_count(&a["chat"]), 1);
-    assert_eq!(task_count(&b["chat"]), 0);
-    let deadline = Instant::now() + Duration::from_secs(30);
-    let path = home.join("sessions").join(sid).join("transcript.json");
-    while !std::fs::read_to_string(&path).unwrap_or_default().contains("Research the topic") {
-        assert!(Instant::now() < deadline, "task's message was not written");
-        std::thread::sleep(Duration::from_millis(50));
+    let room = call("create_bot_channel", json!({"name":"Research", "participants":[]})).unwrap();
+    let id = &room["id"];
+    let room = call("update_bot_channel_participants", json!({"id":id,"participants":[a["id"],b["id"],a["id"]]})).unwrap();
+    assert_eq!(room["participants"].as_array().unwrap().len(), 2);
+    let root = call("post_bot_channel_note", json!({"id":id,"text":"Research the topic"})).unwrap();
+    let root_id = &root["messages"][0]["id"];
+    let replied = call("post_bot_channel_note", json!({"id":id,"text":"Use primary sources","parent_id":root_id})).unwrap();
+    let reply_id = &replied["messages"][1]["id"];
+    assert_eq!(replied["messages"][1]["parent_id"], *root_id);
+    assert_eq!(replied["messages"][1]["author"], "person");
+    assert!(call("post_bot_channel_note", json!({"id":id,"text":"No nesting","parent_id":reply_id})).is_err());
+    let another = call("create_bot_channel", json!({"name":"Other","participants":[]})).unwrap();
+    assert!(call("post_bot_channel_note", json!({"id":another["id"],"text":"Cross-channel reply","parent_id":root_id})).is_err());
+    assert!(call("post_bot_channel_note", json!({"id":id,"text":"Not routed","target":a["id"],"send_as_task":true})).is_err());
+    for chat in [&a["chat"], &b["chat"]] {
+        assert!(call("session_threads", json!({"id":chat})).unwrap()["threads"].as_array().unwrap().is_empty());
     }
-    assert!(!std::fs::read_to_string(path).unwrap().contains("A note, not a task"));
     let saved = call("list_bot_channels", json!({})).unwrap();
-    assert_eq!(saved[0]["messages"][1]["task_id"], sid);
+    assert_eq!(saved[0]["messages"].as_array().unwrap().len(), 2);
+    assert_eq!(saved[0]["messages"][1]["parent_id"], *root_id);
+    let raw: Value = serde_json::from_str(&std::fs::read_to_string(home.join("bot-channels.json")).unwrap()).unwrap();
+    assert_eq!(raw, saved);
 }

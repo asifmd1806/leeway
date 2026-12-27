@@ -37,6 +37,7 @@ export function BotsPage() {
   const shown = bots
     .filter((b) => !q || b.name.toLowerCase().includes(q) || b.purpose.toLowerCase().includes(q))
     .sort((a, b) => Number(!!b.primary) - Number(!!a.primary));
+  if (showChannels) return <BotChannels bots={bots} onBack={() => setShowChannels(false)} />;
   return (
     <PageWrap>
       <PageHead
@@ -44,14 +45,13 @@ export function BotsPage() {
         sub={<p className="m-0 text-[12.5px] text-text-3">{plural(bots.length, "bot", "bots")}</p>}
       >
         <Button variant="ghost" onClick={() => setShowChannels((shown) => !shown)}>
-          {showChannels ? "Hide channels" : "Channels"}
+          Channels
         </Button>
         <Button variant="primary" onClick={openBotDialog}>
           <Plus />
           New bot
         </Button>
       </PageHead>
-      {showChannels && <BotChannels bots={bots} />}
       {!!bots.length && <SearchBox value={query} onChange={setQuery} label="Search bots" />}
       {q && !shown.length ? (
         <p className="m-0 p-1.5 text-text-3">No bots match.</p>

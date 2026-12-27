@@ -1,5 +1,5 @@
-//! Named local coordination logs. These are not agent chats: messages are authored by the person and
-//! an explicit person-authorized task dispatch can target one local participant. Notes alone wake no bot.
+//! Named local channels and threaded discussion, authored by the person. No channel post starts an agent.
+//! Retain earlier task metadata for compatibility, but new dispatch is deferred.
 
 use super::*;
 use leeway_core::util::{new_session_id, now};
@@ -25,6 +25,8 @@ struct ChannelMessage {
     delivery: Option<String>,
     #[serde(default)]
     task_id: Option<String>,
+    #[serde(default)]
+    parent_id: Option<String>,
 }
 
 #[derive(Deserialize)]
@@ -40,6 +42,26 @@ pub(super) struct ChannelPost {
     text: String,
     #[serde(default)]
     send_as_task: bool,
+    #[serde(default)]
+    parent_id: Option<String>,
+}
+
+#[derive(Deserialize)]
+pub(super) struct ParticipantsEdit {
+    id: String,
+    participants: Vec<String>,
+}
+
+fn update_participants(channels: &mut [Channel], store: &Projects, draft: ParticipantsEdit) -> Res<Channel> {
+    let channel = channels.iter_mut().find(|c| c.id == draft.id).ok_or("Unknown channel.")?;
+    let mut participants = draft.participants;
+    participants.sort();
+    participants.dedup();
+    if participants.iter().any(|id| !local_bot(store, id)) {
+        return Err("Only existing local bots can join a channel.".into());
+    }
+    channel.participants = participants;
+    Ok(channel.clone())
 }
 
 fn read(path: &Path) -> Res<Vec<Channel>> {
@@ -102,8 +124,8 @@ fn create(channels: &mut Vec<Channel>, store: &Projects, draft: ChannelDraft) ->
     let mut participants = draft.participants;
     participants.sort();
     participants.dedup();
-    if participants.is_empty() || participants.iter().any(|id| !local_bot(store, id)) {
-        return Err("Select at least one existing local bot. Remote bots are not supported.".into());
+    if participants.iter().any(|id| !local_bot(store, id)) {
+        return Err("Only existing local bots can join a channel.".into());
     }
     let channel = Channel { id: new_session_id(), name: name.into(), participants, messages: vec![] };
     channels.push(channel.clone());
@@ -119,12 +141,17 @@ fn post(channels: &mut [Channel], store: &Projects, draft: ChannelPost) -> Res<C
     if draft.target.as_ref().is_some_and(|id| !channel.participants.contains(id) || !local_bot(store, id)) {
         return Err("The target must be an existing local participant.".into());
     }
-    if draft.send_as_task && draft.target.is_none() {
-        return Err("Select a single target to send a task.".into());
+    if draft.send_as_task {
+        return Err("Channel task dispatch is not enabled; post a discussion message instead.".into());
+    }
+    if let Some(parent) = draft.parent_id.as_deref() {
+        if !channel.messages.iter().any(|m| m.id == parent && m.parent_id.is_none()) {
+            return Err("Reply to an existing top-level message in this channel.".into());
+        }
     }
     channel.messages.push(ChannelMessage {
         id: new_session_id(), author: "person".into(), target: draft.target, text: text.into(), t: now(),
-        delivery: draft.send_as_task.then(|| "pending".into()), task_id: None,
+        delivery: None, task_id: None, parent_id: draft.parent_id,
     });
     Ok(channel.clone())
 }
@@ -139,44 +166,14 @@ impl Backend {
         update(&home().join("bot-channels.json"), |channels| create(channels, &store, draft))
     }
 
+    pub(super) fn update_bot_channel_participants(&self, draft: ParticipantsEdit) -> Res<Channel> {
+        let store = Projects::load(&project::default_path()).map_err(err)?;
+        update(&home().join("bot-channels.json"), |channels| update_participants(channels, &store, draft))
+    }
+
     pub(super) fn post_bot_channel_note(&self, draft: ChannelPost) -> Res<Channel> {
         let store = Projects::load(&project::default_path()).map_err(err)?;
-        // Validate the existing local chat before recording intent. Never bootstrap a different bot,
-        // route via a remote host, impersonate a peer, or retry dispatch automatically.
-        let chat = if draft.send_as_task {
-            let id = draft.target.as_deref().ok_or("Select a target.")?;
-            let p = store.projects.iter().find(|p| p.id == id && p.is_bot() && p.workdir.is_local())
-                .ok_or("The target is not a local bot.")?;
-            let bot = bot::Bot::load(p).map_err(err)?;
-            if bot.paused {
-                return Err("The target bot is paused.".into());
-            }
-            let chat = bot.chat.ok_or("Open the target bot's chat first.")?;
-            let session = Session::find_exact(&Session::root(), &chat).ok_or("Open the target bot's chat first.")?;
-            let meta = session.load_meta().map_err(err)?;
-            if meta.project.as_deref() != Some(id) || meta.thread_of.is_some() || self.session_on_host(&chat).is_some() {
-                return Err("The target has no valid local chat.".into());
-            }
-            Some(chat)
-        } else {
-            None
-        };
-        let path = home().join("bot-channels.json");
-        let channel = update(&path, |channels| post(channels, &store, draft))?;
-        let Some(chat) = chat else { return Ok(channel) };
-        let message = channel.messages.last().ok_or("No message recorded.")?;
-        // The pending record survives a crash. A failed add_task may already have created a
-        // task, so failure is uncertain, not a reason to replay. Only this person's text is sent.
-        let result = self.add_task(&chat, &message.text);
-        update(&path, |channels| {
-            let channel = channels.iter_mut().find(|c| c.id == channel.id).ok_or("Unknown channel.")?;
-            let saved = channel.messages.iter_mut().find(|m| m.id == message.id).ok_or("Unknown message.")?;
-            match result {
-                Ok(id) => { saved.delivery = Some("submitted".into()); saved.task_id = Some(id); }
-                Err(_) => saved.delivery = Some("uncertain".into()),
-            }
-            Ok(channel.clone())
-        }).map_err(|e| format!("Task dispatch may have occurred. Refresh and check the bot task list before retrying: {e}"))
+        update(&home().join("bot-channels.json"), |channels| post(channels, &store, draft))
     }
 }
 
@@ -192,14 +189,33 @@ mod tests {
         let room = Channel { id: "room".into(), name: "Research".into(), participants: vec![], messages: vec![] };
         update(&path, |channels| { channels.push(room); Ok(()) }).unwrap();
         let store = Projects::default();
-        let note = ChannelPost { id: "room".into(), target: None, text: "Keep this".into(), send_as_task: false };
+        let note = ChannelPost { id: "room".into(), target: None, text: "Keep this".into(), send_as_task: false, parent_id: None };
         update(&path, |channels| post(channels, &store, note)).unwrap();
-        let invalid = ChannelPost { id: "room".into(), target: Some("outsider".into()), text: "No".into(), send_as_task: false };
+        let invalid = ChannelPost { id: "room".into(), target: Some("outsider".into()), text: "No".into(), send_as_task: false, parent_id: None };
         assert!(update(&path, |channels| post(channels, &store, invalid)).is_err());
         let saved = read(&path).unwrap();
         assert_eq!(saved[0].messages.len(), 1);
         assert_eq!(saved[0].messages[0].author, "person");
         assert_eq!(saved[0].messages[0].text, "Keep this");
+    }
+
+    #[test]
+    fn legacy_task_records_survive_thread_posting() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("rooms.json");
+        std::fs::write(&path, r#"[{"id":"room","name":"Research","participants":["bot"],"messages":[{"id":"m1","author":"person","target":"bot","text":"Earlier task","t":1.0,"delivery":"submitted","task_id":"task1"}]}]"#).unwrap();
+        let store = Projects::default();
+        let old = read(&path).unwrap();
+        assert!(old[0].messages[0].parent_id.is_none());
+        let reply = ChannelPost {
+            id: "room".into(), target: None, text: "Reply".into(), send_as_task: false,
+            parent_id: Some("m1".into()),
+        };
+        update(&path, |channels| post(channels, &store, reply)).unwrap();
+        let saved = read(&path).unwrap();
+        assert_eq!(saved[0].messages[0].task_id.as_deref(), Some("task1"));
+        assert_eq!(saved[0].messages[0].delivery.as_deref(), Some("submitted"));
+        assert_eq!(saved[0].messages[1].parent_id.as_deref(), Some("m1"));
     }
 
     #[test]
@@ -212,12 +228,13 @@ mod tests {
     }
 
     #[test]
-    fn unknown_or_empty_roster_rejected() {
+    fn unknown_roster_rejected_but_empty_allowed() {
         let store = Projects::default();
         let mut channels = vec![];
-        for participants in [vec![], vec!["unknown".into()]] {
-            assert!(create(&mut channels, &store, ChannelDraft { name: "Research".into(), participants }).is_err());
-        }
+        assert!(create(&mut channels, &store, ChannelDraft { name: "Research".into(), participants: vec!["unknown".into()] }).is_err());
         assert!(channels.is_empty());
+        let c = create(&mut channels, &store, ChannelDraft { name: "Research".into(), participants: vec![] }).unwrap();
+        assert!(c.participants.is_empty());
+        assert!(update_participants(&mut channels, &store, ParticipantsEdit { id: c.id, participants: vec!["unknown".into()] }).is_err());
     }
 }

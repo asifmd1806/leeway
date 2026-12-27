@@ -15,6 +15,7 @@ import { asPerm, PERMS, permName, permOf, SCHEDULE_PERMS, type Perm } from "@/li
 import { DropdownMenu } from "radix-ui";
 import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
+import { composerInput, composerShell } from "@/components/ui/composer";
 import { MenuContent, MenuHeading, MenuItem, MenuSep } from "@/components/ui/menu";
 import { Tip } from "@/components/ui/tip";
 import { cn } from "@/lib/cn";
@@ -128,7 +129,7 @@ export function Composer({ side }: { side?: SideBox } = {}) {
       <div className="flex w-full max-w-[calc(var(--measure)*var(--size-chat))] flex-col gap-1.5">
         <QueueList queueKey={key} busy={busy} off={off} now={now} />
         <form
-          className="relative flex items-end gap-1.5 rounded-[22px] border border-border-strong bg-bg p-1.5 shadow-pop transition-colors focus-within:border-text-3"
+          className={composerShell}
           onSubmit={(e) => {
             e.preventDefault();
             submit();
@@ -149,10 +150,7 @@ export function Composer({ side }: { side?: SideBox } = {}) {
               aria-controls={menu.open ? "composer-suggest" : undefined}
               aria-activedescendant={menu.open && menu.rows.length ? `composer-suggest-${menu.active}` : undefined}
               aria-autocomplete="list"
-              className={cn(
-                "md-input relative max-h-[40vh] min-h-8 w-full resize-none overflow-y-auto border-0 bg-transparent px-0.5 py-[5px] font-chat text-chat leading-[1.55] outline-none disabled:cursor-not-allowed",
-                suggestion && "suggesting",
-              )}
+              className={cn(composerInput, "md-input px-0.5", suggestion && "suggesting")}
               onChange={(e) => {
                 put(e.target.value);
                 menu.onCaret(e.target.selectionStart ?? e.target.value.length);

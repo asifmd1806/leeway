@@ -342,6 +342,26 @@ impl Backend {
             "notifications_take" => out(self.notifications_take()?),
             // Work between bots on different computers, which the app carries (see crate::bot_post).
             "bot_mail_take" => out(leeway_core::bot_mail::take()),
+            "bot_mail_take_requests" => out(leeway_core::bot_mail::take_requests().map_err(err)?),
+            "bot_mail_peek_reports" => out(leeway_core::bot_mail::peek_reports().map_err(err)?),
+            "bot_mail_ack_report" => {
+                #[derive(Deserialize)]
+                struct A { id: String }
+                let a: A = arg(&args)?;
+                leeway_core::bot_mail::ack_report(&a.id).map_err(err)?;
+                out(true)
+            }
+            "bot_mail_deliver_report" => {
+                #[derive(Deserialize)]
+                struct A {
+                    id: String,
+                    session: String,
+                    delivery: leeway_core::thread::Delivery,
+                }
+                let a: A = arg(&args)?;
+                out(crate::bot_messages::deliver_report_with_id(&*self.thread_host(), &a.session, &a.delivery, &a.id)?)
+            }
+
             "bot_mail_request" => {
                 #[derive(Deserialize)]
                 struct A {

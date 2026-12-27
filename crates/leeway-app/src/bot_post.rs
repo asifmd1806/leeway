@@ -8,8 +8,9 @@
 //!   app takes the host's outbox and routes each request as above, to this computer or to another host. A request
 //!   that can't be routed goes back to the asking bot as a failed report.
 //! * A thread doing such work writes each answer to its own computer's outbox as a report, with where the asking
-//!   bot's chat is; the app hands it to that chat, which it wakes. A report for a host that isn't connected is kept
-//!   (in `~/.leeway/bot-mail-held.json`, so it outlasts a restart of the app) and tried again, for up to a week.
+//!   bot's chat is; the app hands it to that chat, which it wakes. A report stays in its source outbox until the
+//!   destination durably accepts it. Disconnected or missing destinations retain reports for retry/diagnosis;
+//!   there is no automatic expiry.
 //!
 //! The outboxes are also looked at every [`EVERY`], in case an event was missed. While the app isn't running, or a
 //! host isn't connected, the letters wait in their outbox.
@@ -19,7 +20,7 @@ use crate::backend::BaseRegistry;
 use crate::onhost::OnHost;
 use crate::remote::{Hosts, Relay};
 use crate::settings::KeyStore;
-use leeway_core::bot_mail::{self, Letter, Request, Route};
+use leeway_core::bot_mail::{self, Letter, MailEntry, Request, Route};
 use leeway_core::project::{self, Projects};
 use leeway_core::thread::{Delivery, ThreadHost};
 use serde::{Deserialize, Serialize};
@@ -33,8 +34,6 @@ use std::time::Duration;
 const EVERY: Duration = Duration::from_secs(30);
 /// How long a host may take to answer.
 const CALL: Duration = Duration::from_secs(60);
-/// How long a report for a host that isn't connected is kept.
-const KEEP: f64 = 7.0 * 24.0 * 3600.0;
 
 /// A report waiting for its host to connect.
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -51,7 +50,6 @@ pub struct PostOffice {
     threads: Arc<dyn ThreadHost>,
     poked: Mutex<bool>,
     wake: Condvar,
-    held: Mutex<Vec<Held>>,
 }
 
 static RUNNING: Mutex<Option<Arc<PostOffice>>> = Mutex::new(None);
@@ -83,7 +81,6 @@ pub fn start(
     if let Some(p) = running.as_ref() {
         return p.clone();
     }
-    let held = std::fs::read(held_path()).ok().and_then(|raw| serde_json::from_slice(&raw).ok()).unwrap_or_default();
     let p = Arc::new(PostOffice {
         hosts,
         on_host,
@@ -91,7 +88,6 @@ pub fn start(
         threads,
         poked: Mutex::new(true),
         wake: Condvar::new(),
-        held: Mutex::new(held),
     });
     *running = Some(p.clone());
     let me = p.clone();
@@ -122,11 +118,26 @@ impl PostOffice {
         *poked = false;
     }
 
-    /// Take this computer's outbox and each connected host's that has bots, and hand on what was in them; then try
-    /// the kept reports again.
+    /// Read each report without moving it until its destination has durably accepted it. Requests retain the
+    /// previous destructive handoff, since retrying a request could repeat a side effect.
     fn round(&self) {
-        for letter in bot_mail::take() {
-            self.handle(letter, None);
+        if let Err(e) = import_held() {
+            tracing::warn!(target: "hosts", "bot mail: could not import old held reports: {e:#}");
+        } else {
+            match bot_mail::take_requests() {
+                Ok(letters) => for letter in letters { self.handle_request(letter, None); },
+                Err(e) => tracing::warn!(target: "hosts", "bot mail: could not take requests: {e:#}"),
+            }
+            match bot_mail::peek_reports() {
+                Ok(entries) => for entry in entries {
+                    if self.report(&entry, None) {
+                        if let Err(e) = bot_mail::ack_report(&entry.id) {
+                            tracing::warn!(target: "hosts", "bot mail: could not acknowledge report: {e:#}");
+                        }
+                    }
+                },
+                Err(e) => tracing::warn!(target: "hosts", "bot mail: could not read reports: {e:#}"),
+            }
         }
         let store = Projects::load(&project::default_path()).unwrap_or_default();
         let machines: BTreeSet<String> =
@@ -135,87 +146,81 @@ impl PostOffice {
             if !machines.contains(&key) {
                 continue;
             }
-            let letters: Vec<Letter> = match relay.call("bot_mail_take", json!({}), CALL) {
-                Ok(v) => serde_json::from_value(v).unwrap_or_default(),
+            // No fallback to destructive legacy bot_mail_take: an older relay must be updated.
+            match relay.call("bot_mail_take_requests", json!({}), CALL)
+                .and_then(|v| serde_json::from_value::<Vec<Letter>>(v).map_err(|e| e.to_string())) {
+                Ok(letters) => for letter in letters { self.handle_request(letter, Some(&key)); },
+                Err(e) => tracing::warn!(target: "hosts", "{key}: bot mail requests: {e}"),
+            }
+            let entries = match relay.call("bot_mail_peek_reports", json!({}), CALL)
+                .and_then(|v| serde_json::from_value::<Vec<MailEntry>>(v).map_err(|e| e.to_string())) {
+                Ok(entries) => entries,
                 Err(e) => {
-                    tracing::warn!(target: "hosts", "{key}: bot mail: {e}");
+                    tracing::warn!(target: "hosts", "{key}: bot mail reports: {e}");
                     continue;
                 }
             };
-            for letter in letters {
-                self.handle(letter, Some(&key));
-            }
-        }
-        let held = std::mem::take(&mut *self.held.lock().unwrap_or_else(|e| e.into_inner()));
-        let now = leeway_core::util::now();
-        for h in held {
-            if now - h.since > KEEP {
-                tracing::warn!(target: "hosts", "bot mail: gave up on a report for {}", h.route.session);
-                continue;
-            }
-            self.report(h.route, h.delivery, h.since);
-        }
-        self.save_held();
-    }
-
-    fn save_held(&self) {
-        let held = self.held.lock().unwrap_or_else(|e| e.into_inner()).clone();
-        let path = held_path();
-        if held.is_empty() {
-            let _ = std::fs::remove_file(&path);
-        } else if let Ok(raw) = serde_json::to_vec_pretty(&held) {
-            let _ = std::fs::write(&path, raw);
-        }
-    }
-
-    /// Hand on a letter taken from the outbox of host `from` (None: this computer's).
-    fn handle(&self, letter: Letter, from: Option<&str>) {
-        match letter {
-            Letter::Request(req) => {
-                if let Err(e) = self.route(&req, from) {
-                    let back = Route { machine: from.map(str::to_string), session: req.session.clone() };
-                    let d = Delivery {
-                        t: leeway_core::util::now(),
-                        thread: req.ticket.clone(),
-                        title: format!("{}: {}", req.to, crate::bot_messages::work_title(&req.title, &req.message)),
-                        kind: "report".into(),
-                        state: "failed".into(),
-                        text: format!("This didn't reach {}: {e}.", req.to),
-                    };
-                    self.report(back, d, leeway_core::util::now());
+            for entry in entries {
+                if self.report(&entry, Some(&key)) {
+                    if let Err(e) = relay.call("bot_mail_ack_report", json!({"id": entry.id}), CALL) {
+                        tracing::warn!(target: "hosts", "{key}: could not acknowledge report: {e}");
+                    }
                 }
             }
-            Letter::Report { route, delivery } => self.report(route, delivery, leeway_core::util::now()),
         }
     }
 
-    /// Hand `d` to the chat `route` names, or keep it for when its host connects.
-    fn report(&self, route: Route, d: Delivery, since: f64) {
-        match self.deliver(&route, &d) {
-            Ok(()) => {}
-            Err(Fail::Later(e)) => {
-                tracing::info!(target: "hosts", "bot mail: kept a report for later: {e}");
-                self.held.lock().unwrap_or_else(|e| e.into_inner()).push(Held { since, route, delivery: d });
-                self.save_held();
+    fn handle_request(&self, letter: Letter, from: Option<&str>) {
+        if let Letter::Request(req) = letter {
+            if let Err(e) = self.route(&req, from) {
+                let back = Route { machine: from.map(str::to_string), session: req.session.clone() };
+                let d = Delivery {
+                    t: leeway_core::util::now(),
+                    thread: req.ticket.clone(),
+                    title: format!("{}: {}", req.to, crate::bot_messages::work_title(&req.title, &req.message)),
+                    kind: "report".into(),
+                    state: "failed".into(),
+                    text: format!("Delivery to {} could not be confirmed: {e}.", req.to),
+                };
+                if let Err(e) = bot_mail::post(&Letter::Report { route: back, delivery: d }) {
+                    tracing::warn!(target: "hosts", "bot mail: could not retain failed request report: {e:#}");
+                }
             }
-            Err(Fail::Never(e)) => tracing::warn!(target: "hosts", "bot mail: {e}"),
         }
     }
 
-    fn deliver(&self, route: &Route, d: &Delivery) -> Result<(), Fail> {
+    /// Return true only for a confirmed recipient receipt; missing chats are retained for diagnosis, not discarded.
+    fn report(&self, entry: &MailEntry, source: Option<&str>) -> bool {
+        let Letter::Report { route, delivery } = &entry.letter else { return false };
+        // A report ID is local to its source computer. Include the stable relay key to avoid cross-host collisions.
+        let id = json!([source, entry.id]).to_string();
+        match self.deliver(route, delivery, &id) {
+            Ok(()) => true,
+            Err(Fail::Later(e)) => {
+                tracing::info!(target: "hosts", "bot mail: report retained for retry: {e}");
+                false
+            }
+            Err(Fail::Never(e)) => {
+                tracing::warn!(target: "hosts", "bot mail: undeliverable report retained: {e}");
+                false
+            }
+        }
+    }
+
+    fn deliver(&self, route: &Route, d: &Delivery, id: &str) -> Result<(), Fail> {
         let Some(key) = &route.machine else {
-            return match crate::bot_messages::deliver_report(&*self.threads, &route.session, d) {
+            return match crate::bot_messages::deliver_report_with_id(&*self.threads, &route.session, d, id) {
                 Ok(true) => Ok(()),
                 Ok(false) => Err(Fail::Never(format!("no chat {} for a report", route.session))),
                 Err(e) => Err(Fail::Later(e)),
             };
         };
         let relay = self.hosts.relay(key).ok_or_else(|| Fail::Later(format!("{key} isn't connected")))?;
-        // Waking the chat there runs a turn, which needs this computer's settings and keys.
         hand_settings(&relay).map_err(Fail::Later)?;
-        match relay.call("bot_mail_deliver", json!({"session": route.session, "delivery": d}), CALL) {
+        match relay.call("bot_mail_deliver_report", json!({"session": route.session, "delivery": d, "id": id}), CALL) {
+            Ok(Value::Bool(true)) => Ok(()),
             Ok(Value::Bool(false)) => Err(Fail::Never(format!("{key} has no chat {} for a report", route.session))),
-            Ok(_) => Ok(()),
+            Ok(_) => Err(Fail::Later(format!("{key}: invalid report receipt"))),
             Err(e) => Err(Fail::Later(format!("{key}: {e}"))),
         }
     }
@@ -248,6 +253,24 @@ impl PostOffice {
         self.on_host.note_session(&id, &key);
         Ok(id)
     }
+}
+
+/// Import the previous held-report store before delivering imported entries. A deterministic ID makes an
+/// interrupted import safe to repeat; only remove the old file after all entries are persisted.
+fn import_held() -> anyhow::Result<()> {
+    let path = held_path();
+    let raw = match std::fs::read(&path) {
+        Ok(raw) => raw,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(()),
+        Err(e) => return Err(e.into()),
+    };
+    let held: Vec<Held> = serde_json::from_slice(&raw)?;
+    for (index, h) in held.into_iter().enumerate() {
+        let id = format!("held:{index}:{}", serde_json::to_string(&h)?);
+        bot_mail::import(&MailEntry { id, letter: Letter::Report { route: h.route, delivery: h.delivery } })?;
+    }
+    std::fs::remove_file(path)?;
+    Ok(())
 }
 
 /// Hand a host's relay this computer's settings and keys, which it keeps in memory only.

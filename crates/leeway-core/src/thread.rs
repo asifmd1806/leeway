@@ -334,16 +334,23 @@ fn inbox_raw(parent: &Path) -> anyhow::Result<String> {
 
 /// Add a report durably, preserving the existing records if its write fails.
 pub fn deliver(parent: &Path, d: &Delivery) -> anyhow::Result<()> {
+    deliver_with_id(parent, d, &crate::util::new_session_id())
+}
+
+/// Accept a report with a stable transport ID. If it was already consumed, transcript receipts suppress replay.
+/// IDs from other transports must be namespaced by the caller.
+pub fn deliver_with_id(parent: &Path, d: &Delivery, id: &str) -> anyhow::Result<()> {
+    anyhow::ensure!(!id.is_empty(), "empty delivery ID");
     let _held = inbox_lock(parent)?;
     let mut raw = inbox_raw(parent)?;
+    if let Some(existing) = raw.lines().filter_map(inbox_entry).find(|entry| entry.id == id) {
+        anyhow::ensure!(existing.delivery == *d, "delivery ID reused with different content");
+        return Ok(());
+    }
     if !raw.is_empty() && !raw.ends_with('\n') {
         raw.push('\n');
     }
-    let mut id = crate::util::new_session_id();
-    while raw.lines().filter_map(inbox_entry).any(|entry| entry.id == id) {
-        id = crate::util::new_session_id();
-    }
-    let entry = InboxEntry { id, delivery: d.clone() };
+    let entry = InboxEntry { id: id.to_string(), delivery: d.clone() };
     raw.push_str(&serde_json::to_string(&entry)?);
     raw.push('\n');
     durable_write(&inbox_path(parent), raw.as_bytes())

@@ -38,10 +38,9 @@ import {
 import { dropQueued, editQueued, enqueue, setEditing, takeQueued, useQueue, type Queued } from "@/store/queue";
 import { toast } from "@/store/toast";
 import { useUi } from "@/store/ui";
-import { TalkButton } from "./TalkButton";
 import { SuggestList, useSuggest, type Suggest } from "./Suggest";
 
-// The message box: one bar with the plus menu, the message, voice mode in a bot's own chat (TalkButton.tsx) and Send
+// The message box: one bar with the plus menu, the message and Send
 // (or Stop while a turn runs). Enter sends,
 // Shift+Enter starts a new line, Ctrl/Cmd+Enter always sends, Tab takes a suggested message. The message is Markdown
 // typed as plain text (lib/mdinput.ts): its markers are drawn lighter under the see-through textarea, Enter carries a
@@ -97,9 +96,6 @@ export function Composer({ side }: { side?: SideBox } = {}) {
     return !!id && s.bots.some((b) => b.id === id);
   });
   const steer = enter === "steer" || bot;
-  // Voice mode is for a bot's own chat: not a project's chats, and not a bot's task threads.
-  const thread = useApp((s) => !!s.threadOf);
-  const talkBot = useApp((s) => (bot && !side && !thread ? s.projectId : null));
   const now = (text: string, spoken = false) => (side ? side.sendText(text, spoken) : void sendText(text, spoken));
   // Enter or Send: a new turn when the agent is free; while it works, to the queue or into the turn.
   const submit = () => {
@@ -187,7 +183,6 @@ export function Composer({ side }: { side?: SideBox } = {}) {
               }}
             />
           </div>
-          {talkBot && <TalkButton bot={talkBot} off={off} />}
           {busy && !draft.trim() ? (
             <Tip label="Stop this turn">
               <Button size="round" aria-label="Stop" onClick={() => (side ? side.stop() : void interrupt())}>

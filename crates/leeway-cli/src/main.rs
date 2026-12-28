@@ -1031,7 +1031,7 @@ fn run(cli: Cli) -> anyhow::Result<i32> {
             return secrets_cmd::run(action.as_ref().unwrap_or(&secrets_cmd::SecretsCmd::Status))
         }
         Some(Cmd::Sessions { all, limit }) => {
-            let rows = Session::list(&root);
+            let rows = Session::list_visible(&root);
             let rows: Vec<_> = rows.into_iter().filter(|(_, m)| *all || m.cwd == cwd).take(*limit).collect();
             if rows.is_empty() {
                 println!("No sessions{}.", if *all { "" } else { " in this directory (try --all)" });
@@ -1060,7 +1060,7 @@ fn run(cli: Cli) -> anyhow::Result<i32> {
                     if *all { "" } else { " (try --all)" }
                 );
             }
-            let sessions = Session::list(&root);
+            let sessions = Session::list_visible(&root);
             // Grouped as in the sidebar: each section in order, then the projects in none.
             let mut shown = shown;
             let place = |p: &leeway_core::project::Project| {
@@ -1287,7 +1287,8 @@ fn run(cli: Cli) -> anyhow::Result<i32> {
     let existing = if let Some(id) = &cli.resume {
         Some(Session::find(&root, id)?)
     } else if let Some(id) = &cli.fork {
-        let (fork, next) = fork(&Session::find(&root, id)?, cli.fork_at)?;
+        let source = Session::find(&root, id)?;
+        let (fork, next) = fork(&source, cli.fork_at)?;
         draft = next;
         Some(fork)
     } else if cli.cont {
@@ -1317,9 +1318,13 @@ fn run(cli: Cli) -> anyhow::Result<i32> {
                     anyhow::bail!("{}'s working folder {} is not there", p.name, dir.display());
                 }
                 let mut cfg = new_config(&cli)?;
-                cfg.workdir = Some(dir.to_path_buf());
-                cfg.source_dirs = p.source_dirs();
-                leeway_app::workbenches::catalog().settle(&mut cfg, p.workbench.as_deref());
+                apply_new_project_context(&mut cfg, p, dir);
+                // Explicit CLI model/provider choices win. Otherwise honor the project's preferred model,
+                // as the app does; an unavailable provider leaves the settings' model in place.
+                if cli.provider.is_none() && cli.model.is_none() && p.model.is_some() {
+                    let probe = registry(&cfg, dir, &cli.plugins)?;
+                    apply_project_model(&mut cfg, p, &cli, &probe.provider_names());
+                }
                 let s = Session::create_with(&root, dir, &cfg, cli.task.is_none())?;
                 s.save_meta(&leeway_core::session::Meta { project: Some(p.id.clone()), ..s.load_meta()? })?;
                 (s, cfg)
@@ -1411,16 +1416,75 @@ pub enum Next {
     Open(Session, Option<String>),
 }
 
-/// The settings of an existing session: the person's config.json, the session's own, then flags.
+/// New project sessions get current project context and the workbench chosen at creation.
+fn apply_new_project_context(config: &mut Config, project: &leeway_core::project::Project, dir: &Path) {
+    config.workdir = Some(dir.to_path_buf());
+    config.source_dirs = project.source_dirs();
+    project.apply(config);
+    leeway_app::workbenches::catalog().settle(config, project.workbench.as_deref());
+}
+
+fn apply_project_model(config: &mut Config, project: &leeway_core::project::Project, cli: &Cli, providers: &[String]) {
+    if cli.provider.is_some() || cli.model.is_some() {
+        return;
+    }
+    let Some((provider, model)) = project.model.as_deref().and_then(|v| v.split_once('/')) else { return };
+    let (provider, model) = (provider.trim(), model.trim());
+    if model.is_empty() || !providers.iter().any(|p| p == provider) {
+        return;
+    }
+    config.select_provider(provider);
+    config.model = model.into();
+    // Endpoint/key flags explicitly belong to the chosen model, even if its provider was chosen by the project.
+    if cli.api_base.is_some() {
+        config.api_base = cli.api_base.clone();
+    }
+    if cli.api_key_env.is_some() {
+        config.api_key_env = cli.api_key_env.clone();
+    }
+}
+
+fn ensure_visible_session(meta: &leeway_core::session::Meta) -> anyhow::Result<()> {
+    if meta.channel_interaction {
+        anyhow::bail!("This is an internal channel interaction; continue the conversation in its channel thread.");
+    }
+    Ok(())
+}
+
+/// Refresh project fields that are intentionally never serialized with a session. Saved model, workbench, and
+/// source folders still belong to that session and are not reselected. Deleted projects leave ordinary chats.
+fn apply_saved_project_context(config: &mut Config, meta: &leeway_core::session::Meta) -> anyhow::Result<()> {
+    apply_saved_project_context_from(config, meta, &leeway_core::project::default_path())
+}
+
+fn apply_saved_project_context_from(
+    config: &mut Config,
+    meta: &leeway_core::session::Meta,
+    projects_path: &Path,
+) -> anyhow::Result<()> {
+    ensure_visible_session(meta)?;
+    if let Some(id) = meta.project.as_deref() {
+        let store = leeway_core::project::Projects::load(projects_path)?;
+        if let Some(project) = store.get(id) {
+            project.apply(config);
+        }
+    }
+    Ok(())
+}
+
+/// The settings of an existing session: home, saved settings, flags, then the project's live context.
 fn session_config(s: &Session, cli: &Cli) -> anyhow::Result<Config> {
     let home = Config::read_layer(&leeway_core::config::home().join("config.json"))?;
     let own = Config::read_layer(&s.config_path())?;
-    Config::layered(&[home, own, flag_layer(cli)])
+    let mut config = Config::layered(&[home, own, flag_layer(cli)])?;
+    apply_saved_project_context(&mut config, &s.load_meta()?)?;
+    Ok(config)
 }
 
 /// A fork of `session` next to it: the whole conversation, or with `keep`, only its first `keep` messages and their
 /// replies, with the text of the message after them (to send again, changed).
 pub fn fork(session: &Session, keep: Option<usize>) -> anyhow::Result<(Session, Option<String>)> {
+    ensure_visible_session(&session.load_meta()?)?;
     let root = session.dir.parent().map(Path::to_path_buf).unwrap_or_else(Session::root);
     match keep {
         Some(n) => session.fork_before(&root, n),
@@ -1872,6 +1936,78 @@ mod tests {
             Cli::parse_from(["leeway", "bot", "add", "Scout", "--purpose", "Watches prices"]).command,
             Some(Cmd::Bot { action: Some(bot_cmd::BotCmd::Add { tone: 0, .. }) })
         ));
+    }
+
+    #[test]
+    fn project_context_refreshes_live_fields_without_replacing_saved_choices() {
+        use leeway_core::project::{Draft, Folder, Projects};
+        let tmp = tempfile::tempdir().unwrap();
+        let work = tmp.path().join("work");
+        let source = tmp.path().join("source");
+        std::fs::create_dir_all(&work).unwrap();
+        std::fs::create_dir_all(&source).unwrap();
+        let mut projects = Projects::default();
+        let mut p = projects
+            .create(Draft {
+                name: "Fixture".into(),
+                workdir: Some(Folder::local(work.clone())),
+                sources: vec![Folder::local(source.clone())],
+                ..Draft::default()
+            })
+            .unwrap();
+        p.model = Some("other/preferred".into());
+        p.mcp_servers.insert("fixture".into(), json!({"command": "never-started"}));
+        p.plugins.push("fixture@local".into());
+        p.network = Some(serde_json::from_value(json!({"mode": "allowlist", "allow": ["example.invalid"]})).unwrap());
+        let mut cfg = Config::layered(&[json!({
+            "provider": "base", "model": "default", "headers": {"X-Fake-Sentinel": "base"}
+        })])
+        .unwrap();
+        apply_new_project_context(&mut cfg, &p, &work);
+        assert_eq!(cfg.project.as_deref(), Some(p.id.as_str()));
+        assert_eq!(cfg.source_dirs, p.source_dirs());
+        assert_eq!(cfg.project_mcp_servers, p.mcp_servers);
+        assert_eq!(cfg.project_plugins, p.plugins);
+        assert_eq!(cfg.project_network, p.network);
+        assert_eq!(cfg.memory_dir, p.memory_dir());
+        let providers = vec!["base".into(), "other".into()];
+        let flags = Cli::parse_from(["leeway", "--provider", "base"]);
+        apply_project_model(&mut cfg, &p, &flags, &providers);
+        assert_eq!(cfg.model, "default");
+        assert_eq!(cfg.headers["X-Fake-Sentinel"], "base");
+        let flags = Cli::parse_from(["leeway", "--api-base", "https://new.invalid/v1"]);
+        apply_project_model(&mut cfg, &p, &flags, &providers);
+        assert_eq!((&*cfg.provider, &*cfg.model), ("other", "preferred"));
+        assert_eq!(cfg.api_base.as_deref(), Some("https://new.invalid/v1"));
+        assert!(cfg.headers.is_empty());
+        let saved_model = cfg.model.clone();
+        let saved_sources = cfg.source_dirs.clone();
+        let saved_workbench = cfg.workbenches.clone();
+        let root = tmp.path().join("sessions");
+        let s = Session::create(&root, &work, &cfg).unwrap();
+        let mut meta = s.load_meta().unwrap();
+        meta.project = Some(p.id.clone());
+        s.save_meta(&meta).unwrap();
+        p.model = Some("base/changed".into());
+        p.sources.clear();
+        p.mcp_servers.insert("new".into(), json!({"command":"also-never-started"}));
+        projects.projects[0] = p.clone();
+        let path = tmp.path().join("projects.json");
+        projects.save(&path).unwrap();
+        let mut resumed = Config::layered(&[Config::read_layer(&s.config_path()).unwrap()]).unwrap();
+        assert!(resumed.project.is_none());
+        apply_saved_project_context_from(&mut resumed, &meta, &path).unwrap();
+        assert_eq!(resumed.project_mcp_servers, p.mcp_servers);
+        assert_eq!(resumed.project_network, p.network);
+        assert_eq!(resumed.project_plugins, p.plugins);
+        assert_eq!(resumed.memory_dir, p.memory_dir());
+        assert_eq!(resumed.model, saved_model);
+        assert_eq!(resumed.source_dirs, saved_sources);
+        assert_eq!(resumed.workbenches, saved_workbench);
+        meta.channel_interaction = true;
+        s.save_meta(&meta).unwrap();
+        assert!(apply_saved_project_context_from(&mut resumed, &meta, &path).is_err());
+        assert!(fork(&s, None).is_err());
     }
 
     #[test]

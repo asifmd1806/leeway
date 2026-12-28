@@ -884,6 +884,7 @@ impl Server {
         let s =
             Session::find_exact(&self.setup.root, sid).ok_or_else(|| invalid(format!("session not found: {sid:?}")))?;
         let meta = s.load_meta().map_err(internal)?;
+        super::ensure_visible_session(&meta).map_err(|e| invalid(e.to_string()))?;
         if let Some(cwd) = params["cwd"].as_str() {
             if !Path::new(cwd).is_absolute() {
                 return Err(invalid(format!("cwd must be an absolute path, got {cwd:?}")));
@@ -915,6 +916,7 @@ impl Server {
         let base = serde_json::to_value(&self.setup.config).map_err(internal)?;
         let mut cfg = Config::layered(&[base, Value::Object(own), self.setup.flags.clone()]).map_err(internal)?;
         cfg.workdir = Some(meta.cwd.clone());
+        super::apply_saved_project_context(&mut cfg, &meta).map_err(internal)?;
         Ok((s, cfg, dirs))
     }
 
@@ -1042,10 +1044,16 @@ impl Server {
                     live.cancel.store(true, Ordering::SeqCst);
                 }
                 match Session::find_exact(&self.setup.root, sid) {
-                    Some(s) => match std::fs::remove_dir_all(&s.dir) {
-                        Ok(()) => conn.respond(&id, json!({})),
-                        Err(e) => conn.fail(&id, INTERNAL, &format!("could not delete session {sid}: {e}")),
-                    },
+                    Some(s) => {
+                        if s.load_meta().map(|m| m.channel_interaction).unwrap_or(true) {
+                            conn.fail(&id, INVALID_PARAMS, "This is an internal channel interaction.");
+                        } else {
+                            match std::fs::remove_dir_all(&s.dir) {
+                                Ok(()) => conn.respond(&id, json!({})),
+                                Err(e) => conn.fail(&id, INTERNAL, &format!("could not delete session {sid}: {e}")),
+                            }
+                        }
+                    }
                     None => conn.respond(&id, json!({})),
                 }
             }
@@ -1081,7 +1089,7 @@ impl Server {
             Some(c) => c.parse().map_err(|_| invalid(format!("invalid cursor {c:?}")))?,
             None => 0,
         };
-        let all: Vec<(Session, leeway_core::session::Meta)> = Session::list(&self.setup.root)
+        let all: Vec<(Session, leeway_core::session::Meta)> = Session::list_visible(&self.setup.root)
             .into_iter()
             .filter(|(s, m)| s.transcript_path().is_file() && cwd.as_deref().is_none_or(|c| same_dir(c, &m.cwd)))
             .collect();
@@ -1764,6 +1772,26 @@ mod tests {
         assert_eq!(saved.headers.get("X-New-Provider").map(String::as_str), Some("fake-new"));
         assert!(!saved.headers.contains_key("X-Old-Provider"));
         assert!(saved.request_extra.is_none());
+    }
+
+    #[test]
+    fn editor_cannot_list_resume_fork_or_delete_internal_channel_interactions() {
+        let mut h = Harness::new(vec![], false);
+        let root = h.tmp.path().join("sessions");
+        let hidden = Session::create_with(&root, &h.work, &script_config(), true).unwrap();
+        let mut meta = hidden.load_meta().unwrap();
+        meta.channel_interaction = true;
+        hidden.save_meta(&meta).unwrap();
+        std::fs::write(hidden.transcript_path(), "").unwrap();
+        let sid = meta.session_id;
+        let cwd = h.cwd();
+        let r = h.call("session/list", json!({"cwd": cwd}));
+        assert_eq!(r.last().unwrap()["result"]["sessions"], json!([]));
+        for method in ["session/resume", "session/load", "session/fork", "session/delete"] {
+            let r = h.call(method, json!({"sessionId": sid, "cwd": cwd, "mcpServers": []}));
+            assert_eq!(r.last().unwrap()["error"]["code"], INVALID_PARAMS, "{method}");
+        }
+        assert!(hidden.dir.exists());
     }
 
     #[test]

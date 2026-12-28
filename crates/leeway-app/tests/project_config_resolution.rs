@@ -23,7 +23,8 @@ fn desktop_switch_uses_only_destination_overrides_and_restores_text_connection()
     let old = Config::layered(&[json!({
         "provider": BASE, "model": "text", "api_base": "http://127.0.0.1:9/v1",
         "api_key_env": "FIXTURE_CONFIG_KEY", "headers": {"X-Fixture-Policy": "fixture-value"},
-        "request_extra": {"fixture": true}
+        "request_extra": {"fixture": true}, "context_window": 12345,
+        "pricing_per_token": {"input": 0.01, "cached_input": 0.001, "output": 0.02}
     })])
     .unwrap();
     let new = Config::layered(&[json!({
@@ -33,13 +34,18 @@ fn desktop_switch_uses_only_destination_overrides_and_restores_text_connection()
     .unwrap();
     let same = switched(&old, &Switch::for_model(&old, BASE, "another"));
     base_credentials(&same);
+    assert_eq!(same.context_window, old.context_window);
+    assert_eq!(same.pricing_per_token, old.pricing_per_token);
     let explicit_new = switched(&old, &Switch::for_model(&new, OTHER, "voice"));
     assert_eq!(explicit_new.api_key_env.as_deref(), Some("NEW_FAKE_KEY"));
     assert_eq!(explicit_new.headers.get("X-New").map(String::as_str), Some("new"));
     assert!(!explicit_new.headers.contains_key(HEADER));
     assert_eq!(explicit_new.request_extra, Some(json!({"new": true})));
+    assert!(explicit_new.context_window.is_none() && explicit_new.pricing_per_token.is_none());
     let back = switched(&explicit_new, &Switch::for_model(&old, BASE, "text"));
     base_credentials(&back);
+    assert_eq!(back.context_window, old.context_window);
+    assert_eq!(back.pricing_per_token, old.pricing_per_token);
     let implicit_new = switched(&old, &Switch::for_model(&old, OTHER, "another"));
     assert!(implicit_new.headers.is_empty() && implicit_new.request_extra.is_none());
 }

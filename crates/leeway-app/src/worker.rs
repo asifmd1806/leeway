@@ -462,11 +462,14 @@ pub struct Switch {
     pub api_key_env: Option<String>,
     pub headers: std::collections::BTreeMap<String, String>,
     pub request_extra: Option<Value>,
+    pub pricing_per_token: Option<leeway_core::meter::Pricing>,
+    pub context_window: Option<u64>,
 }
 
 impl Switch {
     /// Use settings only if they belong to the destination provider.
     pub fn for_model(config: &Config, provider: &str, model: &str) -> Self {
+        let same_model = config.provider == provider && config.model == model;
         let mut c = config.clone();
         c.select_provider(provider);
         Self {
@@ -476,6 +479,8 @@ impl Switch {
             api_key_env: c.api_key_env,
             headers: c.headers,
             request_extra: c.request_extra,
+            pricing_per_token: if same_model { c.pricing_per_token } else { None },
+            context_window: if same_model { c.context_window } else { None },
         }
     }
 }
@@ -489,6 +494,8 @@ pub fn switched(config: &Config, switch: &Switch) -> Config {
         c.api_key_env = switch.api_key_env.clone();
         c.headers = switch.headers.clone();
         c.request_extra = switch.request_extra.clone();
+        c.pricing_per_token = switch.pricing_per_token.clone();
+        c.context_window = switch.context_window;
     }
     c.model = switch.model.clone();
     c

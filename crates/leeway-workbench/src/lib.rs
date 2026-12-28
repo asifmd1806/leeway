@@ -500,10 +500,8 @@ impl Plugin for Installed {
     }
 }
 
-/// A name a workbench may have: 1 to 64 letters, digits, `_` or `-`.
-pub fn valid_name(s: &str) -> bool {
-    !s.is_empty() && s.len() <= 64 && s.chars().all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-')
-}
+/// A name a workbench may have: 1 to 64 ASCII letters, digits, underscores or hyphens.
+pub use leeway_core::util::valid_extension_name as valid_name;
 
 /// "just now", "5 min ago", "3 h ago", or the day, for times in panels.
 pub fn ago(t: f64) -> String {

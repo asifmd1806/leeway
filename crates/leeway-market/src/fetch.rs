@@ -106,9 +106,8 @@ pub fn download(url: &str) -> anyhow::Result<Vec<u8>> {
     Ok(buf)
 }
 
-pub fn sha256_hex(data: &[u8]) -> String {
-    ring::digest::digest(&ring::digest::SHA256, data).as_ref().iter().map(|b| format!("{b:02x}")).collect()
-}
+/// SHA-256 of downloaded bytes; kept as a public alias for existing callers.
+pub use leeway_core::util::sha256_hex;
 
 /// Fetch a zip archive into `dest` and unpack it. When `sha256` is given the archive must match it. Returns the
 /// plugin folder: the single top folder, when the archive has one.

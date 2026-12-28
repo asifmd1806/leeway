@@ -5,6 +5,7 @@
 //! of its secret, never the secret itself. A browser unused for [`IDLE_DAYS`] days is signed out. The file is read on
 //! every check, so signing a browser out from the desktop app's Settings takes effect at once in a running server.
 
+use leeway_core::util::sha256_hex;
 use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
@@ -51,10 +52,6 @@ fn now() -> i64 {
     jiff::Timestamp::now().as_second()
 }
 
-fn sha256_hex(s: &str) -> String {
-    ring::digest::digest(&ring::digest::SHA256, s.as_bytes()).as_ref().iter().map(|b| format!("{b:02x}")).collect()
-}
-
 /// The browsers in the file, without those unused for [`IDLE_DAYS`] days.
 fn load(home: &Path) -> Vec<Device> {
     let list: Vec<Device> =
@@ -80,7 +77,7 @@ pub fn add(home: &Path, name: &str) -> Result<String, String> {
         name: name.to_string(),
         signed_in: t,
         last_used: t,
-        secret_sha256: sha256_hex(&secret),
+        secret_sha256: sha256_hex(secret.as_bytes()),
     });
     save(home, &list)?;
     Ok(format!("{id}.{secret}"))
@@ -91,7 +88,7 @@ pub fn check(home: &Path, value: &str) -> Option<String> {
     let (id, secret) = value.split_once('.')?;
     let _g = LOCK.lock().unwrap_or_else(|e| e.into_inner());
     let mut list = load(home);
-    let d = list.iter_mut().find(|d| d.id == id && super::same(&d.secret_sha256, &sha256_hex(secret)))?;
+    let d = list.iter_mut().find(|d| d.id == id && super::same(&d.secret_sha256, &sha256_hex(secret.as_bytes())))?;
     let id = d.id.clone();
     let t = now();
     if t - d.last_used >= TOUCH_EVERY {
@@ -190,6 +187,25 @@ mod tests {
             use std::os::unix::fs::PermissionsExt;
             assert_eq!(std::fs::metadata(path(h)).unwrap().permissions().mode() & 0o777, 0o600);
         }
+    }
+
+    #[test]
+    fn persisted_sha256_device_secret_remains_compatible() {
+        let home = tempfile::tempdir().unwrap();
+        let h = home.path();
+        save(
+            h,
+            &[Device {
+                id: "existing".into(),
+                name: "Existing browser".into(),
+                signed_in: now(),
+                last_used: now(),
+                secret_sha256: "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad".into(),
+            }],
+        )
+        .unwrap();
+        assert_eq!(check(h, "existing.abc").as_deref(), Some("existing"));
+        assert_eq!(check(h, "existing.abd"), None);
     }
 
     #[test]

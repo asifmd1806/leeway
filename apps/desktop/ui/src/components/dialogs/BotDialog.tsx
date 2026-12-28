@@ -128,8 +128,11 @@ function BotForm({ step, onStep, onDone }: { step: number; onStep: (n: number) =
   };
 
   const heading = useRef<HTMLHeadingElement>(null);
+  const previousStep = useRef(step);
   useEffect(() => {
-    if (step > 0) heading.current?.focus();
+    // Leave initial modal autofocus to Dialog; announce every subsequent step, including Portrait.
+    if (step !== previousStep.current) heading.current?.focus();
+    previousStep.current = step;
   }, [step]);
 
   const save = handleSubmit(async (f) => {

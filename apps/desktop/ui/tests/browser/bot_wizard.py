@@ -7,7 +7,7 @@ from pathlib import Path
 from urllib.parse import urlparse
 import mimetypes,time,os,tempfile,json,threading
 from http.server import ThreadingHTTPServer,SimpleHTTPRequestHandler
-from playwright.sync_api import sync_playwright
+from playwright.sync_api import expect, sync_playwright
 root=Path(__file__).resolve().parents[2]/'dist'
 out=Path(os.environ.get('LEEWAY_SCREENSHOTS',tempfile.mkdtemp(prefix='leeway-wizard-')));out.mkdir(parents=True,exist_ok=True)
 now=int(time.time())
@@ -95,7 +95,8 @@ with sync_playwright() as p:
 
  # A manually edited name survives selection of another portrait, but its untouched purpose follows the new role.
  page.get_by_placeholder('Scout',exact=True).fill('Nimbus')
- page.get_by_role('button',name='Change portrait',exact=True).click()
+ page.get_by_role('button',name='Change portrait',exact=True).press('Enter')
+ expect(page.get_by_role('heading',name='Choose your bot’s portrait')).to_be_focused()
  page.get_by_role('searchbox',name='Search icons').fill('botanist')
  page.locator('label').filter(has=page.get_by_role('radio',name='Botanist avatar')).click()
  page.get_by_role('button',name='Next',exact=True).click()
@@ -106,7 +107,8 @@ with sync_playwright() as p:
  # Both deliberately edited fields survive selecting a different icon and navigating back and forth.
  purpose='Research emerging models and deliver clear, verified insights.'
  page.locator('textarea').fill(purpose)
- page.get_by_role('button',name='Back',exact=True).click()
+ page.get_by_role('button',name='Back',exact=True).press('Enter')
+ expect(page.get_by_role('heading',name='Choose your bot’s portrait')).to_be_focused()
  page.get_by_role('searchbox',name='Search icons').fill('developer laptop')
  page.locator('label').filter(has=page.get_by_role('radio',name='Echo avatar')).click()
  page.get_by_role('button',name='Next',exact=True).click()
@@ -120,7 +122,8 @@ with sync_playwright() as p:
  page.get_by_role('button',name='Back',exact=True).click()
  assert page.get_by_placeholder('Scout',exact=True).input_value()=='Nimbus'
  assert page.locator('textarea').input_value()==purpose
- page.get_by_role('button',name='Back',exact=True).click()
+ page.get_by_role('button',name='1 Portrait',exact=True).press('Enter')
+ expect(page.get_by_role('heading',name='Choose your bot’s portrait')).to_be_focused()
  assert page.get_by_role('radio',name='Echo avatar').is_checked()
  page.get_by_role('button',name='Next',exact=True).click()
  page.get_by_role('button',name='Next',exact=True).click()

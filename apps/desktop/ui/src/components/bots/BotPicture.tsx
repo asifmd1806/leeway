@@ -28,6 +28,7 @@ const SIZES = {
   sm: { box: "size-[18px] text-[10px]", icon: 11 },
   pick: { box: "size-9 text-[14px]", icon: 17 },
   md: { box: "size-11 text-[17px]", icon: 21 },
+  card: { box: "size-[76px] text-[30px]", icon: 34 },
   lg: { box: "size-[88px] text-[34px]", icon: 40 },
 };
 
@@ -48,7 +49,19 @@ export function BotPicture({
   const box = cn("shrink-0 rounded-full border", s.box, dim && "opacity-50");
   const avatar = avatarSource(picture);
   if (avatar)
-    return <img aria-hidden alt="" src={avatar} className={cn(box, "border-border bg-surface-2 object-contain")} />;
+    return (
+      <img
+        aria-hidden
+        alt=""
+        src={avatar}
+        className={cn(
+          box,
+          size === "card"
+            ? "rounded-none border-0 bg-transparent object-contain"
+            : "border-border bg-surface-2 object-contain",
+        )}
+      />
+    );
   if (picture?.kind === "image")
     return <img aria-hidden alt="" src={picture.data} className={cn(box, "border-border object-cover")} />;
   if (picture?.kind === "icon") {

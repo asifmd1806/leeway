@@ -2,22 +2,21 @@
 //! reminded about when it goes stale, reported to the display, and taken back by undo.
 #![allow(clippy::unwrap_used)]
 
+#[path = "common/scripted_agent.rs"]
+mod scripted_agent;
+use scripted_agent::{agent, bash, enter, fixture, Fixture};
+
 use leeway_core::agent::Event;
 use leeway_core::item::Item;
 use leeway_core::plan::{self, Plan, Status};
-use leeway_core::plugin::Registry;
 use leeway_core::session::Session;
 use leeway_core::testing::{call, reply, ScriptedProvider};
-use leeway_core::{Agent, Config, RunStatus};
+use leeway_core::{Agent, RunStatus};
 use serde_json::{json, Value};
 use std::sync::{Arc, Mutex};
 
 fn steps(list: &[(&str, &str)]) -> Value {
     json!({"steps": list.iter().map(|(t, s)| json!({"text": t, "status": s})).collect::<Vec<_>>()})
-}
-
-fn bash(cmd: &str) -> Value {
-    json!({"command": cmd, "description": "test"})
 }
 
 /// The notes that start with the plan note, in the items of one request.
@@ -28,16 +27,9 @@ fn plan_notes(items: &[Item]) -> Vec<String> {
 /// The plans the agent reported, in order.
 type Plans = Arc<Mutex<Vec<Option<Plan>>>>;
 
-fn setup(cfg: Value) -> (tempfile::TempDir, Agent, ScriptedProvider, Session, Plans) {
-    let tmp = tempfile::tempdir().unwrap();
-    std::env::set_var("LEEWAY_HOME", tmp.path().join("home"));
-    let work = tmp.path().join("work");
-    std::fs::create_dir_all(&work).unwrap();
-    let cfg = Config::layered(&[cfg]).unwrap();
-    let session = Session::create(&tmp.path().join("sessions"), &work, &cfg).unwrap();
-    let provider = ScriptedProvider::new(vec![]);
-    let reg = Registry::core(&cfg, &work);
-    let mut agent = Agent::with_provider(cfg, session.clone(), reg, Box::new(provider.clone())).unwrap();
+fn setup(cfg: Value) -> (Fixture, Agent, ScriptedProvider, Session, Plans) {
+    let f = fixture();
+    let (mut agent, provider, session) = agent(&f, cfg, vec![]);
     let seen: Plans = Arc::default();
     let s = seen.clone();
     agent.set_observer(move |ev| {
@@ -45,11 +37,14 @@ fn setup(cfg: Value) -> (tempfile::TempDir, Agent, ScriptedProvider, Session, Pl
             s.lock().unwrap().push(plan.clone());
         }
     });
-    (tmp, agent, provider, session, seen)
+    (f, agent, provider, session, seen)
 }
 
 #[test]
 fn the_plan_is_saved_shown_with_the_next_message_and_undone() {
+    if !enter("the_plan_is_saved_shown_with_the_next_message_and_undone") {
+        return;
+    }
     let (_tmp, mut agent, provider, session, seen) = setup(json!({"undo_files": false}));
     assert!(agent.tool_specs().iter().any(|t| t.name == plan::TOOL));
 
@@ -95,6 +90,9 @@ fn the_plan_is_saved_shown_with_the_next_message_and_undone() {
 
 #[test]
 fn a_plan_that_stays_open_through_many_calls_gets_a_reminder() {
+    if !enter("a_plan_that_stays_open_through_many_calls_gets_a_reminder") {
+        return;
+    }
     let (_tmp, mut agent, provider, _session, _seen) = setup(json!({"undo_files": false}));
     let mut script = vec![call("c0", plan::TOOL, steps(&[("Step one", "in_progress"), ("Step two", "pending")]))];
     for k in 0..plan::STALE_CALLS {
@@ -116,6 +114,9 @@ fn a_plan_that_stays_open_through_many_calls_gets_a_reminder() {
 
 #[test]
 fn an_edited_transcript_brings_the_plan_back_and_a_finished_plan_is_not_repeated() {
+    if !enter("an_edited_transcript_brings_the_plan_back_and_a_finished_plan_is_not_repeated") {
+        return;
+    }
     let (_tmp, mut agent, provider, session, _seen) = setup(json!({"undo_files": false}));
     provider.push(vec![call("c1", plan::TOOL, steps(&[("A", "in_progress"), ("B", "pending")])), reply("Started.")]);
     agent.submit("Go.", vec![]).unwrap();
@@ -143,13 +144,16 @@ fn an_edited_transcript_brings_the_plan_back_and_a_finished_plan_is_not_repeated
 
 #[test]
 fn the_plan_tool_can_be_turned_off_and_is_kept_by_a_fork() {
+    if !enter("the_plan_tool_can_be_turned_off_and_is_kept_by_a_fork") {
+        return;
+    }
     let (_tmp, agent, _provider, _session, _seen) = setup(json!({"plan": false}));
     assert!(!agent.tool_specs().iter().any(|t| t.name == plan::TOOL));
 
     let (tmp, mut agent, provider, session, _seen) = setup(json!({"undo_files": false}));
     provider.push(vec![call("c1", plan::TOOL, steps(&[("A", "pending")])), reply("Ok.")]);
     agent.submit("Go.", vec![]).unwrap();
-    let root = tmp.path().join("sessions");
+    let root = tmp.root.clone();
     let fork = session.fork(&root).unwrap();
     assert_eq!(Plan::load(&fork.dir).map(|p| p.steps.len()), Some(1));
     let at = session.fork_at(&root, 1).unwrap();

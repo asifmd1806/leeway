@@ -2,28 +2,24 @@
 //! model is told the ids, and `artifact_read` shows it images with the next call.
 #![allow(clippy::unwrap_used)]
 
+#[path = "common/scripted_agent.rs"]
+mod scripted_agent;
+use scripted_agent::{agent, bash, enter, fixture, Fixture};
+
 use leeway_core::agent::Event;
 use leeway_core::artifact::{self, Entry, Index};
 use leeway_core::item::{Item, Part};
-use leeway_core::plugin::Registry;
 use leeway_core::session::Session;
 use leeway_core::testing::{call, reply, ScriptedProvider};
-use leeway_core::{Agent, Config, RunStatus};
+use leeway_core::{Agent, RunStatus};
 use serde_json::{json, Value};
 use std::sync::{Arc, Mutex};
 
 const PNG: &str = r"\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR\x00\x00\x00\x02\x00\x00\x00\x03\x08\x06\x00\x00\x00";
 
-fn setup(cfg: Value) -> (tempfile::TempDir, Agent, ScriptedProvider, Session, Arc<Mutex<Vec<Entry>>>) {
-    let tmp = tempfile::tempdir().unwrap();
-    std::env::set_var("LEEWAY_HOME", tmp.path().join("home"));
-    let work = tmp.path().join("work");
-    std::fs::create_dir_all(&work).unwrap();
-    let cfg = Config::layered(&[cfg]).unwrap();
-    let session = Session::create(&tmp.path().join("sessions"), &work, &cfg).unwrap();
-    let provider = ScriptedProvider::new(vec![]);
-    let reg = Registry::core(&cfg, &work);
-    let mut agent = Agent::with_provider(cfg, session.clone(), reg, Box::new(provider.clone())).unwrap();
+fn setup(cfg: Value) -> (Fixture, Agent, ScriptedProvider, Session, Arc<Mutex<Vec<Entry>>>) {
+    let f = fixture();
+    let (mut agent, provider, session) = agent(&f, cfg, vec![]);
     let seen: Arc<Mutex<Vec<Entry>>> = Arc::default();
     let s = seen.clone();
     agent.set_observer(move |ev| {
@@ -31,15 +27,14 @@ fn setup(cfg: Value) -> (tempfile::TempDir, Agent, ScriptedProvider, Session, Ar
             s.lock().unwrap().extend(added.iter().cloned());
         }
     });
-    (tmp, agent, provider, session, seen)
-}
-
-fn bash(cmd: &str) -> Value {
-    json!({"command": cmd, "description": "test"})
+    (f, agent, provider, session, seen)
 }
 
 #[test]
 fn media_made_by_a_tool_call_is_kept_and_shown_on_request() {
+    if !enter("media_made_by_a_tool_call_is_kept_and_shown_on_request") {
+        return;
+    }
     let (_tmp, mut agent, provider, session, seen) = setup(json!({"undo_files": false}));
     let names: Vec<String> = agent.tool_specs().iter().map(|t| t.name.clone()).collect();
     for t in artifact::TOOLS {
@@ -85,6 +80,9 @@ fn media_made_by_a_tool_call_is_kept_and_shown_on_request() {
 
 #[test]
 fn nothing_is_kept_when_artifacts_are_off() {
+    if !enter("nothing_is_kept_when_artifacts_are_off") {
+        return;
+    }
     let (_tmp, mut agent, provider, session, _) = setup(json!({"undo_files": false, "artifacts_auto": false}));
     let shot = agent.workdir().join("x.png");
     provider.push(vec![call("c1", "bash", bash(&format!("printf '{PNG}' > '{}'", shot.display()))), reply("ok")]);
@@ -94,6 +92,9 @@ fn nothing_is_kept_when_artifacts_are_off() {
 
 #[test]
 fn a_document_the_agent_writes_is_kept_but_an_edit_to_one_is_not() {
+    if !enter("a_document_the_agent_writes_is_kept_but_an_edit_to_one_is_not") {
+        return;
+    }
     let (_tmp, mut agent, provider, session, seen) = setup(json!({"undo_files": false}));
     let work = agent.workdir().to_path_buf();
     std::fs::write(work.join("README.md"), "# Project\n").unwrap();
@@ -124,6 +125,9 @@ fn a_document_the_agent_writes_is_kept_but_an_edit_to_one_is_not() {
 
 #[test]
 fn a_canvas_is_shown_when_written_and_again_when_it_changes() {
+    if !enter("a_canvas_is_shown_when_written_and_again_when_it_changes") {
+        return;
+    }
     use leeway_core::canvas;
     let (_tmp, mut agent, provider, session, seen) = setup(json!({"undo_files": false}));
     let names: Vec<String> = agent.tool_specs().iter().map(|t| t.name.clone()).collect();
@@ -164,6 +168,9 @@ fn a_canvas_is_shown_when_written_and_again_when_it_changes() {
 
 #[test]
 fn no_canvas_tools_when_canvas_is_off() {
+    if !enter("no_canvas_tools_when_canvas_is_off") {
+        return;
+    }
     let (_tmp, agent, _provider, _session, _) = setup(json!({"undo_files": false, "canvas": false}));
     let names: Vec<String> = agent.tool_specs().iter().map(|t| t.name.clone()).collect();
     assert!(!names.iter().any(|n| n.starts_with("canvas_")), "{names:?}");

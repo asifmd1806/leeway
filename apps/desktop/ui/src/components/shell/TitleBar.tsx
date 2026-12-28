@@ -23,6 +23,7 @@ import { SpendMeter } from "@/components/shell/SpendMeter";
 import { ThreadOf, ThreadsButton, WaitingPill } from "@/components/shell/Threads";
 import { usePanelShown } from "@/components/side/SidePanel";
 import { Button } from "@/components/ui/button";
+import { VoiceCallButton } from "@/components/talk/VoiceCallButton";
 import { Menu, MenuCheck, MenuContent, MenuHeading, MenuItem, MenuSep, MenuTrigger } from "@/components/ui/menu";
 import { Tip } from "@/components/ui/tip";
 import { DETAILS } from "@/lib/appearance";
@@ -64,6 +65,12 @@ export function TitleBar() {
   const sidebarOpen = useApp((s) => s.sidebarOpen);
   const panel = usePanelShown();
   const session = worker && !page;
+  // Voice mode is for the local bot's own chat, not its background tasks or unrelated project chats.
+  const voiceBot = useApp((s) =>
+    s.worker && !s.page && !s.threadOf && s.sessionId
+      ? s.bots.find((b) => b.chat === s.sessionId && b.workdir.kind === "local")?.id
+      : undefined,
+  );
   // On a Mac the traffic lights spill past the rail; with no sidebar between, this bar starts past their corner.
   const lights = useLightsBesideRail() && (!sidebarOpen || !!page);
   return (
@@ -96,6 +103,7 @@ export function TitleBar() {
           <PageName />
         )}
       </div>
+      {voiceBot && <VoiceCallButton bot={voiceBot} />}
       <WaitingPill />
       {session ? <BotViewButtons /> : null}
       {session ? <SpendMeter /> : null}

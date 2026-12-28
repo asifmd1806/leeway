@@ -1,0 +1,20 @@
+/* The compact gallery remains solid in Classic. In Glass use the existing frost and border tokens; the
+   window's opacity slider still controls them, without imposing a second opaque pane over the wallpaper. */
+:root[data-appearance="glass"] .bot-gallery-card {
+  background-color: var(--frost);
+  border-color: var(--frost-border);
+}
+@supports (background-color: color-mix(in srgb, black, transparent)) {
+  :root[data-appearance="glass"] .bot-gallery-card {
+    background-color: color-mix(in srgb, var(--frost) 58%, transparent);
+  }
+  :root[data-appearance="glass"] .bot-gallery-card:hover {
+    background-color: color-mix(in srgb, var(--frost) 80%, transparent);
+  }
+}
+@media (forced-colors: active) {
+  :root[data-appearance="glass"] .bot-gallery-card {
+    background: Canvas;
+    border-color: CanvasText;
+  }
+}

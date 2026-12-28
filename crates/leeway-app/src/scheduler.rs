@@ -738,7 +738,7 @@ pub fn stop(path: &std::path::Path, schedule: &str, run: &str) -> anyhow::Result
 }
 
 /// The ids of the bots that are paused, whose routines don't run.
-fn paused_bots() -> std::collections::HashSet<String> {
+pub(crate) fn paused_bots() -> std::collections::HashSet<String> {
     let Ok(store) = Projects::load(&project::default_path()) else { return Default::default() };
     store
         .projects

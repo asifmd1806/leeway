@@ -3,7 +3,18 @@
 
 import { z } from "zod";
 import { settingsPerm } from "@/store/app";
-import { cleanFontName, cleanLook, DEFAULT_LOOK, isKnownFont, motionOf, OTHER, viewOf } from "@/lib/appearance";
+import {
+  cleanFontName,
+  cleanLook,
+  DEFAULT_LOOK,
+  glassTransparency,
+  glassSchemeOf,
+  isKnownFont,
+  motionOf,
+  OTHER,
+  viewOf,
+} from "@/lib/appearance";
+import { MAX_GLASS_IMAGE_CHARS } from "@/lib/glassWallpaper";
 import { chatOf, type UiPrefs } from "@/store/ui";
 import { isEffort } from "./efforts";
 import type {
@@ -19,6 +30,14 @@ import type {
   SpendLimits,
   ViewPrefs,
 } from "@/lib/types";
+
+const glassSchemeSchema = z.object({
+  mode: z.enum(["gradient", "solid", "image"]),
+  gradient: z.string(),
+  color: z.string(),
+  image: z.string().max(MAX_GLASS_IMAGE_CHARS).nullable(),
+  transparency: z.number().min(0).max(100),
+});
 
 export const schema = z.object({
   provider: z.string(),
@@ -52,6 +71,9 @@ export const schema = z.object({
   style: z.enum(["classic", "glass"]),
   classic_background: z.string(),
   glass_background: z.string(),
+  glass_transparency: z.number().min(0).max(100),
+  glass_light: glassSchemeSchema,
+  glass_dark: glassSchemeSchema,
   reduce_transparency: z.boolean(),
   light_theme: z.string(),
   dark_theme: z.string(),
@@ -229,6 +251,9 @@ export function fromInfo(info: AppInfo, ui: UiPrefs): Form {
     style: a.style,
     classic_background: a.classic_background,
     glass_background: a.glass_background,
+    glass_transparency: a.glass_transparency,
+    glass_light: a.glass_light,
+    glass_dark: a.glass_dark,
     reduce_transparency: a.reduce_transparency,
     light_theme: a.light_theme,
     dark_theme: a.dark_theme,
@@ -277,10 +302,19 @@ export function lookFrom(f: Partial<Form>): Appearance {
     return v === OTHER ? cleanFontName(f[`${kind}_custom`]) || DEFAULT_LOOK[`${kind}_font`] : v;
   };
   return {
-    theme: f.theme || "system",
+    theme: f.theme || DEFAULT_LOOK.theme,
     style: f.style || DEFAULT_LOOK.style,
     classic_background: f.classic_background || DEFAULT_LOOK.classic_background,
     glass_background: f.glass_background || DEFAULT_LOOK.glass_background,
+    glass_transparency: glassTransparency(f.glass_transparency),
+    glass_light: glassSchemeOf(
+      { glass_light: f.glass_light, glass_background: f.glass_background, glass_transparency: f.glass_transparency },
+      "light",
+    ),
+    glass_dark: glassSchemeOf(
+      { glass_dark: f.glass_dark, glass_background: f.glass_background, glass_transparency: f.glass_transparency },
+      "dark",
+    ),
     reduce_transparency: !!f.reduce_transparency,
     light_theme: f.light_theme || DEFAULT_LOOK.light_theme,
     dark_theme: f.dark_theme || DEFAULT_LOOK.dark_theme,

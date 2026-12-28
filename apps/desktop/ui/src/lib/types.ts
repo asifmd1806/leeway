@@ -7,11 +7,24 @@ export type Leading = "compact" | "normal" | "relaxed";
 
 export type Motion = "system" | "on" | "off";
 
+export type GlassBackgroundMode = "gradient" | "solid" | "image";
+export interface GlassSchemePrefs {
+  mode: GlassBackgroundMode;
+  gradient: string;
+  color: string;
+  image: string | null; // Bounded, locally re-encoded JPEG data, not a path or network URL.
+  transparency: number;
+}
+
 export interface Appearance {
   theme: Theme;
   style: "classic" | "glass";
   classic_background: string;
   glass_background: string;
+  glass_transparency: number;
+  /** Independent selections; the earlier shared values above are retained as migration defaults. */
+  glass_light: GlassSchemePrefs;
+  glass_dark: GlassSchemePrefs;
   reduce_transparency: boolean;
   /** The colors while the window is light, and while it is dark (index.css's palettes). */
   light_theme: string;
@@ -549,6 +562,25 @@ export interface Schedule {
   describe: string;
   /** The permission mode in words. */
   allows: string;
+}
+
+/** Read-only scheduler projection, not an actual run or a predicted duration. */
+export interface UpcomingOccurrence {
+  schedule: string;
+  due: number;
+}
+
+export interface UpcomingDay {
+  date: string; // YYYY-MM-DD on the scheduler computer's clock
+  occurrences: UpcomingOccurrence[];
+  truncated: boolean;
+}
+
+export interface UpcomingWeek {
+  offset: number;
+  today: string;
+  timezone: string;
+  days: UpcomingDay[];
 }
 
 export interface ScheduleRunner {

@@ -17,9 +17,9 @@ import {
   type ContextFile,
   type PluginRow,
   type ProjectContext,
-  type ProjectMemory,
   type SkillRow,
 } from "@/store/projectPage";
+import { projectMemoryFile, useProjectMemory } from "@/store/projectMemory";
 import { toast } from "@/store/toast";
 
 // One action's answer for a project, loaded when the page opens and again on reload().
@@ -46,16 +46,6 @@ const List = ({ children }: { children: ReactNode }) => (
     {children}
   </ul>
 );
-
-const memoryFile = (p: Project, path: string, editNow = false, facts = "Memory"): OpenFile => ({
-  name: path,
-  path,
-  facts,
-  editNow,
-  text: editNow ? "" : undefined,
-  read: () => (editNow ? Promise.resolve("") : projectPage<string>(p.id, "memory_read", { path })),
-  write: (text) => projectPage(p.id, "memory_save", { path, text }).then(() => undefined),
-});
 
 // ---- Skills ----
 
@@ -194,12 +184,13 @@ export function ProjectPlugins({ p }: { p: Project }) {
 
 // ---- Memory ----
 
-function useMemory(p: Project) {
-  return usePage<ProjectMemory>(p, "memory");
+export function ProjectMemoryTab({ p }: { p: Project }) {
+  // Changing project closes its edit dialog and draft; a previous project's file cannot be saved in this view.
+  return <MemoryTab key={p.id} p={p} />;
 }
 
-export function ProjectMemoryTab({ p }: { p: Project }) {
-  const { data, error, reload } = useMemory(p);
+function MemoryTab({ p }: { p: Project }) {
+  const { data, error, reload } = useProjectMemory(p.id);
   const [file, setFile] = useState<OpenFile | null>(null);
   const [naming, setNaming] = useState<string | null>(null);
   if (error) return <Note>{error}</Note>;
@@ -227,7 +218,7 @@ export function ProjectMemoryTab({ p }: { p: Project }) {
             if (!name) return;
             const path = /\.[a-z0-9]+$/i.test(name) ? name : `${name}.md`;
             setNaming(null);
-            setFile(memoryFile(p, path, true));
+            setFile(projectMemoryFile(p.id, path, true));
           }}
         >
           <input
@@ -255,7 +246,7 @@ export function ProjectMemoryTab({ p }: { p: Project }) {
               <li key={f.path}>
                 <button
                   type="button"
-                  onClick={() => setFile(memoryFile(p, f.path, false, `Memory · ${tokens(f.tokens)} tokens`))}
+                  onClick={() => setFile(projectMemoryFile(p.id, f.path, false, `Memory · ${tokens(f.tokens)} tokens`))}
                   className="flex w-full items-center gap-3 px-3.5 py-2.5 text-left hover:bg-side"
                 >
                   <FileText className="size-[16px] shrink-0 text-text-2" />
@@ -279,6 +270,10 @@ export function ProjectMemoryTab({ p }: { p: Project }) {
 // The right column's Context section: the model new chats start on, the project's AGENTS.md and the memory index
 // (MEMORY.md) every chat reads first, each with its size. A file opens to read or edit.
 export function ContextCard({ p }: { p: Project }) {
+  return <ProjectContextCard key={p.id} p={p} />;
+}
+
+function ProjectContextCard({ p }: { p: Project }) {
   const { data, error, reload, setData } = usePage<ProjectContext>(p, "context");
   const [file, setFile] = useState<OpenFile | null>(null);
   // The project's own model changes what the section shows.
@@ -347,7 +342,7 @@ export function ContextCard({ p }: { p: Project }) {
         <FileLine
           name="MEMORY.md"
           file={mem}
-          onOpen={() => setFile({ ...memoryFile(p, "MEMORY.md", !mem.exists, mem.path), name: "MEMORY.md" })}
+          onOpen={() => setFile({ ...projectMemoryFile(p.id, "MEMORY.md", !mem.exists, mem.path), name: "MEMORY.md" })}
         />
       ) : (
         <div className="flex items-center gap-2 text-[13px]">

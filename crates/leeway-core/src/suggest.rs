@@ -6,7 +6,7 @@
 
 use crate::catalog::HelperModel;
 use crate::item::Item;
-use crate::provider::{Provider, ProviderError, Request, Usage};
+use crate::provider::{Provider, ProviderError, Usage};
 
 /// The cheapest of the person's selected models (see [`crate::models_file`]) when it costs less than the session's
 /// own, with its lowest effort level; the faster one on a tie. None means the session's model.
@@ -39,21 +39,6 @@ fn pick(config: &crate::Config, entries: &[crate::models_file::Entry]) -> Option
     })
 }
 
-/// Where the recent part of `items` starts: about `chars` characters from the end, at a message from the person if
-/// one is that close.
-fn tail_start(items: &[Item], chars: usize) -> usize {
-    let mut total = 0;
-    let mut start = items.len();
-    for (i, it) in items.iter().enumerate().rev() {
-        total += it.text().chars().count();
-        start = i;
-        if total > chars {
-            break;
-        }
-    }
-    start
-}
-
 /// Clean the model's answer into one suggestion, or None.
 pub fn clean(answer: &str) -> Option<String> {
     let line = answer.lines().map(str::trim).find(|l| !l.is_empty())?;
@@ -78,25 +63,11 @@ pub fn suggest(
     if items.is_empty() {
         return Ok((None, Usage::default()));
     }
-    let recent = crate::compaction::render(&items[tail_start(items, 12_000)..], 16_000);
-    let ask =
-        vec![Item::user_text(leeway_prompts::render("helpers/suggest-next.md", leeway_prompts::context! { recent }))];
+    let recent = crate::compaction::render(&items[crate::helper_call::tail_start(items, 12_000)..], 16_000);
+    let prompt = leeway_prompts::render("helpers/suggest-next.md", leeway_prompts::context! { recent });
     let system = leeway_prompts::render("helpers/suggest-next-system.md", ());
-    let mut cfg = config.clone();
-    cfg.stream = false;
-    cfg.max_output_tokens = Some(cfg.max_output_tokens.map_or(1024, |m| m.min(1024)));
-    let req = Request { system: &system, items: &ask, tools: &[], config: &cfg, session_id };
-    let resp = provider.complete(&req)?;
-    let text: String = resp
-        .items
-        .iter()
-        .filter_map(|i| match i {
-            Item::Assistant { text } => Some(text.as_str()),
-            _ => None,
-        })
-        .collect::<Vec<_>>()
-        .join("\n");
-    Ok((clean(&text), resp.usage))
+    let reply = crate::helper_call::complete(provider, config, &system, prompt, 1024, session_id)?;
+    Ok((clean(&reply.text), reply.usage))
 }
 
 #[cfg(test)]
@@ -169,7 +140,24 @@ mod tests {
     #[test]
     fn the_tail_starts_near_the_end() {
         let items: Vec<Item> = (0..10).map(|i| Item::Assistant { text: format!("{i}{}", "a".repeat(99)) }).collect();
-        assert_eq!(tail_start(&items, 250), 7);
-        assert_eq!(tail_start(&items, 100_000), 0);
+        assert_eq!(crate::helper_call::tail_start(&items, 250), 7);
+        assert_eq!(crate::helper_call::tail_start(&items, 100_000), 0);
     }
+    #[test]
+    fn suggestion_keeps_its_cap_parser_and_empty_short_circuit() {
+        use crate::testing::{ScriptedProvider, reply};
+        let p = ScriptedProvider::new(vec![reply("“继续检查”"), reply("none.")]);
+        let items = [Item::user_text("Fix login")];
+        let cfg = crate::Config { stream: true, max_output_tokens: Some(2048), ..Default::default() };
+        assert_eq!(suggest(&p, &cfg, &items, "suggest-session").unwrap().0.as_deref(), Some("继续检查"));
+        let small = crate::Config { max_output_tokens: Some(20), ..cfg };
+        assert_eq!(suggest(&p, &small, &items, "suggest-session").unwrap().0, None);
+        assert_eq!(suggest(&p, &small, &[], "suggest-session").unwrap(), (None, Usage::default()));
+        let calls = p.configs.lock().unwrap();
+        assert_eq!(calls.len(), 2);
+        assert_eq!(calls[0].max_output_tokens, Some(1024));
+        assert_eq!(calls[1].max_output_tokens, Some(20));
+        assert!(calls.iter().all(|c| !c.stream));
+    }
+
 }

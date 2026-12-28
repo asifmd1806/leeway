@@ -3,7 +3,7 @@
 //! person types wins over both and is never replaced (see [`TitleSource`]).
 
 use crate::item::{Item, Part};
-use crate::provider::{Provider, ProviderError, Request, Usage};
+use crate::provider::{Provider, ProviderError, Usage};
 use serde::{Deserialize, Serialize};
 
 /// Where a session's title came from.
@@ -114,23 +114,10 @@ pub fn generate(
     if start.is_empty() {
         return Ok((None, Usage::default()));
     }
-    let ask = vec![Item::user_text(leeway_prompts::render("helpers/title.md", leeway_prompts::context! { start }))];
+    let prompt = leeway_prompts::render("helpers/title.md", leeway_prompts::context! { start });
     let system = leeway_prompts::render("helpers/title-system.md", ());
-    let mut cfg = config.clone();
-    cfg.stream = false;
-    cfg.max_output_tokens = Some(cfg.max_output_tokens.map_or(1024, |m| m.min(1024)));
-    let req = Request { system: &system, items: &ask, tools: &[], config: &cfg, session_id };
-    let resp = provider.complete(&req)?;
-    let text: String = resp
-        .items
-        .iter()
-        .filter_map(|i| match i {
-            Item::Assistant { text } => Some(text.as_str()),
-            _ => None,
-        })
-        .collect::<Vec<_>>()
-        .join("\n");
-    Ok((clean(&text), resp.usage))
+    let reply = crate::helper_call::complete(provider, config, &system, prompt, 1024, session_id)?;
+    Ok((clean(&reply.text), reply.usage))
 }
 
 #[cfg(test)]
@@ -180,4 +167,21 @@ mod tests {
         assert!(p.requests()[0][0].text().contains("the build is red"));
         assert_eq!(generate(&p, &crate::Config::default(), &[], "s").unwrap().0, None);
     }
+    #[test]
+    fn title_keeps_its_cap_parser_and_empty_short_circuit() {
+        use crate::testing::{ScriptedProvider, reply};
+        let p = ScriptedProvider::new(vec![reply("Title: **修复登录**"), reply("NONE")]);
+        let items = [Item::user_text("Fix login")];
+        let cfg = crate::Config { stream: true, max_output_tokens: Some(2048), ..Default::default() };
+        assert_eq!(generate(&p, &cfg, &items, "title-session").unwrap().0.as_deref(), Some("修复登录"));
+        let small = crate::Config { max_output_tokens: Some(20), ..cfg };
+        assert_eq!(generate(&p, &small, &items, "title-session").unwrap().0, None);
+        assert_eq!(generate(&p, &small, &[], "title-session").unwrap(), (None, Usage::default()));
+        let calls = p.configs.lock().unwrap();
+        assert_eq!(calls.len(), 2);
+        assert_eq!(calls[0].max_output_tokens, Some(1024));
+        assert_eq!(calls[1].max_output_tokens, Some(20));
+        assert!(calls.iter().all(|c| !c.stream));
+    }
+
 }

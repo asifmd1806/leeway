@@ -1,6 +1,6 @@
 // Voice mode: talking to a bot out loud on a speech-to-speech model. In the desktop app the conversation always runs in
 // the island, the small window over the whole screen (components/talk/Island.tsx), whether it starts from the pill at
-// the top of the window, the Talk button in a bot's own chat, the shortcut or the menu bar's menu; the main window
+// the top of the window, the voice-call button in a bot's chat header, the shortcut or the menu bar's menu; the main window
 // follows it through "leeway://talk-state" for its buttons. The web app has no island and runs it in its own page.
 // One conversation runs at a time in the whole app.
 //

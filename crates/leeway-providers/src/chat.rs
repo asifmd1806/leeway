@@ -41,6 +41,8 @@ impl Chat {
 /// OpenAI's newer models do (HTTP 400: "use /v1/responses or set reasoning_effort to 'none'").
 #[derive(Clone, Copy, Debug, PartialEq)]
 enum Route {
+    /// Ordinary Chat Completions, before any compatibility fallback. Never cached.
+    Chat,
     /// The Responses API at the same address, which keeps the effort.
     Responses,
     /// Chat Completions with `reasoning_effort` set to `none`, where the address has no Responses API.
@@ -83,9 +85,126 @@ pub fn without_effort(body: &mut Value) {
 }
 
 /// Whether a failed call through the Responses API means the address doesn't offer it (as opposed to a failure
-/// that would hit Chat Completions too, like a rate limit or a dropped connection).
+/// that would hit Chat Completions too, like a rate limit, an access error or a dropped connection).
 fn no_responses_api(e: &ProviderError) -> bool {
-    !e.retryable() && !matches!(e, ProviderError::Cancelled)
+    if e.retryable() || matches!(e, ProviderError::Cancelled | ProviderError::Http { status: 401 | 402 | 403, .. }) {
+        return false;
+    }
+    if let ProviderError::Other(text) = e {
+        // Keep the original error class; these are local credential failures or explicit SSE access errors, not
+        // evidence that the endpoint cannot speak Responses. Other gateway/parse errors retain the old fallback.
+        if text.starts_with("couldn't get the API key") || text.starts_with("couldn't get the headers") {
+            return false;
+        }
+        if text
+            .strip_prefix("the API reported an error during the stream: ")
+            .and_then(|body| body.split_once(':'))
+            .is_some_and(|(kind, _)| {
+                let kind = kind.to_ascii_lowercase();
+                kind.contains("authentication")
+                    || kind.contains("authorization")
+                    || kind.contains("permission")
+                    || matches!(
+                        kind.as_str(),
+                        "invalid_api_key" | "access_denied" | "insufficient_quota" | "billing_error"
+                    )
+            })
+        {
+            return false;
+        }
+    }
+    true
+}
+
+/// A compatibility attempt: the result, and whether the transport already published any part of its response.
+/// A streamed response that has begun must never be replayed through another endpoint or with lower effort.
+pub(crate) struct Attempt {
+    result: Result<Response, ProviderError>,
+    emitted: bool,
+}
+
+impl Attempt {
+    pub(crate) fn complete(result: Result<Response, ProviderError>) -> Self {
+        Self { result, emitted: false }
+    }
+
+    pub(crate) fn stream(
+        sink: &mut StreamSink<'_>,
+        call: impl FnOnce(&mut StreamSink<'_>) -> Result<Response, ProviderError>,
+    ) -> Self {
+        if sink.cancelled() {
+            return Self::complete(Err(ProviderError::Cancelled));
+        }
+        let cancel = sink.cancel;
+        let mut emitted = false;
+        let mut on_delta = |d| {
+            emitted = true;
+            sink.emit(d);
+        };
+        let mut tracked = StreamSink { on_delta: &mut on_delta, cancel };
+        let result = call(&mut tracked);
+        Self { result, emitted }
+    }
+}
+
+/// One bounded decision policy for both transports. An unknown compatible route can go from ordinary Chat to
+/// Responses (when available), then to Chat with no effort; a fixed Chat endpoint can only go to no effort.
+fn fallback(route: Route, e: &ProviderError, has_responses: bool) -> Option<Route> {
+    match route {
+        Route::Chat if refuses_effort_with_tools(e) => {
+            Some(if has_responses { Route::Responses } else { Route::NoEffort })
+        }
+        Route::Responses if no_responses_api(e) => Some(Route::NoEffort),
+        _ => None,
+    }
+}
+
+/// Keep compatibility policy independent of the transport and its authentication. A cache key means the endpoint
+/// can try Responses and cache a successful discovery. Fixed Chat endpoints (Azure) supply no key.
+fn compatible_call(
+    req: &Request<'_>,
+    mut body: Value,
+    key: Option<(String, String)>,
+    mut call: impl FnMut(Route, &Value) -> Attempt,
+) -> Result<Response, ProviderError> {
+    if !sends_effort_with_tools(req, &body) {
+        return call(Route::Chat, &body).result;
+    }
+    let cached = key.as_ref().and_then(remembered);
+    let mut route = cached.unwrap_or(Route::Chat);
+    loop {
+        if route == Route::NoEffort {
+            without_effort(&mut body);
+        }
+        let Attempt { result, emitted } = call(route, &body);
+        match result {
+            Ok(r) => {
+                if let Some(key) = key.filter(|_| cached.is_none() && route != Route::Chat) {
+                    remember(key, route);
+                }
+                return Ok(r);
+            }
+            Err(e) => {
+                // A remembered route is already selected, and an attempt with output is not safe to replay.
+                if cached.is_some() || emitted {
+                    return Err(e);
+                }
+                match fallback(route, &e, key.is_some()) {
+                    Some(next) => route = next,
+                    None => return Err(e),
+                }
+            }
+        }
+    }
+}
+
+/// Same policy for a provider configured to use Chat Completions only; it cannot switch protocols or cache routes.
+pub(crate) fn fixed_chat_call(
+    req: &Request<'_>,
+    body: Value,
+    mut call: impl FnMut(&Value) -> Attempt,
+) -> Result<Response, ProviderError> {
+    compatible_call(req, body, None, |_, body| call(body))
 }
 
 fn user_content(content: &[Part]) -> Value {
@@ -378,36 +497,12 @@ impl Provider for Chat {
         let post = |body: &Value| http::post_json(&url, &headers, body, timeout).and_then(|v| parse_response(&v));
         let mut body = request_body(req);
         add_cache_fields(&self.base, req, &mut body);
-        if !sends_effort_with_tools(req, &body) {
-            return post(&body);
-        }
-        let key = self.key(req);
-        match remembered(&key) {
-            Some(Route::Responses) => return self.responses.complete(req),
-            Some(Route::NoEffort) => {
-                without_effort(&mut body);
-                return post(&body);
-            }
-            None => {}
-        }
-        match post(&body) {
-            Err(e) if refuses_effort_with_tools(&e) => match self.responses.complete(req) {
-                Ok(r) => {
-                    remember(key, Route::Responses);
-                    Ok(r)
-                }
-                Err(r) if no_responses_api(&r) => {
-                    without_effort(&mut body);
-                    let out = post(&body);
-                    if out.is_ok() {
-                        remember(key, Route::NoEffort);
-                    }
-                    out
-                }
-                Err(r) => Err(r),
-            },
-            out => out,
-        }
+        compatible_call(req, body, Some(self.key(req)), |route, body| {
+            Attempt::complete(match route {
+                Route::Responses => self.responses.complete(req),
+                Route::Chat | Route::NoEffort => post(body),
+            })
+        })
     }
 
     fn stream(&self, req: &Request<'_>, sink: &mut StreamSink<'_>) -> Result<Response, ProviderError> {
@@ -419,42 +514,43 @@ impl Provider for Chat {
         add_cache_fields(&self.base, req, &mut body);
         body["stream"] = json!(true);
         body["stream_options"] = json!({"include_usage": true});
-        if !sends_effort_with_tools(req, &body) {
-            return read_stream(&url, &headers, &body, timeout, sink);
-        }
-        let key = self.key(req);
-        match remembered(&key) {
-            Some(Route::Responses) => return self.responses.stream(req, sink),
-            Some(Route::NoEffort) => {
-                without_effort(&mut body);
-                return read_stream(&url, &headers, &body, timeout, sink);
-            }
-            None => {}
-        }
-        match read_stream(&url, &headers, &body, timeout, sink) {
-            Err(e) if refuses_effort_with_tools(&e) => match self.responses.stream(req, sink) {
-                Ok(r) => {
-                    remember(key, Route::Responses);
-                    Ok(r)
-                }
-                Err(r) if no_responses_api(&r) => {
-                    without_effort(&mut body);
-                    let out = read_stream(&url, &headers, &body, timeout, sink);
-                    if out.is_ok() {
-                        remember(key, Route::NoEffort);
-                    }
-                    out
-                }
-                Err(r) => Err(r),
-            },
-            out => out,
-        }
+        compatible_call(req, body, Some(self.key(req)), |route, body| {
+            Attempt::stream(sink, |sink| match route {
+                Route::Responses => self.responses.stream(req, sink),
+                Route::Chat | Route::NoEffort => read_stream(&url, &headers, body, timeout, sink),
+            })
+        })
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn compatibility_decisions_do_not_confuse_transient_or_access_failures_with_missing_responses() {
+        let http = |status| ProviderError::Http { status, body: "not the endpoint".into(), retry_after: None };
+        for error in [
+            ProviderError::Cancelled,
+            ProviderError::Network("connection dropped".into()),
+            ProviderError::Other("couldn't get the API key: expired".into()),
+            ProviderError::Other("couldn't get the headers: failed".into()),
+            http(401),
+            http(402),
+            http(403),
+            http(408),
+            http(409),
+            http(429),
+            http(500),
+        ] {
+            assert_eq!(fallback(Route::Responses, &error, true), None, "{error}");
+        }
+        assert_eq!(fallback(Route::Responses, &http(404), true), Some(Route::NoEffort));
+        // Preserve compatibility with gateways returning a non-Responses payload instead of a status code.
+        let parse_error = ProviderError::Other("the response has no output".into());
+        assert_eq!(fallback(Route::Responses, &parse_error, true), Some(Route::NoEffort));
+        assert_eq!(fallback(Route::NoEffort, &http(404), true), None);
+    }
 
     #[test]
     fn reads_the_cost_the_api_reports() {

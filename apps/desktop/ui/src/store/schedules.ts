@@ -15,6 +15,8 @@ interface Sched {
   runners: ScheduleRunner[];
   /** The computer's time zone (the server's, for the web app). */
   timezone: string;
+  /** Difference from this window's clock, for server-relative labels. */
+  clockOffset: number;
   loaded: boolean;
   /** The schedule dialog: a new schedule (null) or the one being edited; `bot` makes a new one a routine of it;
    * `draft` fills a new one in (a recommended schedule). */
@@ -36,6 +38,7 @@ export const useSched = create<Sched>(() => ({
   list: [],
   runners: [],
   timezone: "",
+  clockOffset: 0,
   loaded: false,
   dialog: null,
   recommending: false,
@@ -49,10 +52,17 @@ export const sched = <T = unknown>(action: string, args: Record<string, unknown>
 let pending: ReturnType<typeof setTimeout> | null = null;
 
 export async function refreshSchedules() {
-  const r = await sched<{ schedules: Schedule[]; runners: ScheduleRunner[]; timezone: string }>("list").catch(
-    () => null,
-  );
-  if (r) set({ list: r.schedules, runners: r.runners, timezone: r.timezone, loaded: true });
+  const r = await sched<{ schedules: Schedule[]; runners: ScheduleRunner[]; timezone: string; now?: number }>(
+    "list",
+  ).catch(() => null);
+  if (r)
+    set({
+      list: r.schedules,
+      runners: r.runners,
+      timezone: r.timezone,
+      clockOffset: typeof r.now === "number" ? r.now - Date.now() / 1000 : 0,
+      loaded: true,
+    });
 }
 
 // A `schedules` event: read the list again (once for a burst of events), and the sessions when a run started or ended.
@@ -142,7 +152,10 @@ export function describeWhen(w: Recurrence): string {
     return w.minute ? `Every hour at ${String(w.minute).padStart(2, "0")} past` : "Every hour, on the hour";
   const at = `at ${list(w.times.map(clock))}`;
   if (w.every === "daily") return `Every day ${at}`;
-  if (w.every === "monthly") return `Monthly on the ${list([...w.days].sort((a, b) => a - b).map(nth))} ${at}`;
+  if (w.every === "monthly") {
+    const last = w.days.some((d) => d >= 29) ? " (or the month's last day)" : "";
+    return `Monthly on the ${list([...w.days].sort((a, b) => a - b).map(nth))}${last} ${at}`;
+  }
   const order = Object.keys(DAY_NAMES).filter((d) => w.days.includes(d));
   const key = order.join(",");
   if (key === "mon,tue,wed,thu,fri") return `Weekdays ${at}`;

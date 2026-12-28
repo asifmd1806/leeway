@@ -35,7 +35,7 @@ impl Backend {
             .filter(|(_, m)| want.as_ref().is_none_or(|w| &m.cwd == w || m.worktree_of.as_ref() == Some(w)))
             .filter(|(_, m)| q.project.as_ref().is_none_or(|p| m.project.as_ref() == Some(p)))
             .filter(|(_, m)| q.include_archived || !store.is_archived(&m.session_id))
-            .filter(|(_, m)| q.include_threads || m.thread_of.is_none())
+            .filter(|(_, m)| !m.channel_interaction && (q.include_threads || m.thread_of.is_none()))
             .collect();
         // Pinned sessions first; each part stays newest first (the sort is stable).
         found.sort_by_key(|(_, m)| !store.is_pinned(&m.session_id));
@@ -295,6 +295,13 @@ impl Backend {
         let mut n = 0;
         for t in v["turns"].as_array().into_iter().flatten() {
             let Some(session) = t["session"].as_str() else { continue };
+            // A claimed channel interaction might already have used tools. Never replay it after interruption.
+            if Session::find_exact(&Session::root(), session)
+                .and_then(|s| s.load_meta().ok())
+                .is_some_and(|m| m.channel_interaction)
+            {
+                continue;
+            }
             if let Some(mode) = t["mode"].as_str().and_then(leeway_core::permission::Mode::parse) {
                 self.pool.pick_mode(session, mode);
             }

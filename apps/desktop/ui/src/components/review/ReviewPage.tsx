@@ -3,16 +3,7 @@
 // whether to start from where the two parted (as a pull request does) and a unified or split layout. The list on the
 // left jumps to a file; each file's diff loads when it comes into view.
 
-import {
-  ArrowLeftRight,
-  ChevronDown,
-  ChevronRight,
-  FoldVertical,
-  GitCompareArrows,
-  RotateCw,
-  UnfoldVertical,
-  X,
-} from "lucide-react";
+import { ArrowLeftRight, ChevronDown, ChevronRight, GitCompareArrows, RotateCw, X } from "lucide-react";
 import { useEffect, useMemo, useRef } from "react";
 import { Button } from "@/components/ui/button";
 import { CopyButton, Segmented, Tag } from "@/components/ui/misc";
@@ -38,6 +29,8 @@ import { useReviewAddons, type ReviewContext } from "./addons";
 import { DiffView } from "./DiffView";
 import { RefPicker } from "./RefPicker";
 import { Select } from "@/components/ui/select";
+import { FileCounts, WholeFileButton } from "./ReviewFileControls";
+import { useLazyReviewFile } from "./useLazyReviewFile";
 
 export const STATUS_WORD: Record<string, string> = {
   added: "added",
@@ -48,16 +41,6 @@ export const STATUS_WORD: Record<string, string> = {
   type: "kind changed",
   untracked: "new",
 };
-
-export function Counts({ f }: { f: Pick<FileChange, "additions" | "deletions" | "binary"> }) {
-  if (f.binary) return <span className="text-[11.5px] text-text-3">binary</span>;
-  return (
-    <span className="whitespace-nowrap font-code text-[11.5px]">
-      {f.additions != null && <span className="review-plus">+{f.additions}</span>}
-      {f.deletions != null && f.deletions > 0 && <span className="review-minus ml-1.5">−{f.deletions}</span>}
-    </span>
-  );
-}
 
 export function useReviewContext(): ReviewContext | null {
   const c = useReview((s) => s.compared);
@@ -164,7 +147,10 @@ export function ReviewPage() {
             <span className="mb-1.5 text-[12.5px] text-text-2">
               {plural(files.length, "file", "files")}
               {s.compared.truncated && " (first ones)"} ·{" "}
-              <Counts f={{ additions: s.compared.additions, deletions: s.compared.deletions, binary: false }} />
+              <FileCounts
+                variant="page"
+                f={{ additions: s.compared.additions, deletions: s.compared.deletions, binary: false }}
+              />
             </span>
           )}
         </div>
@@ -203,7 +189,7 @@ export function ReviewPage() {
                 <span className="tail-cut min-w-0 flex-1 font-code text-[12px]">
                   <bdi>{f.path}</bdi>
                 </span>
-                <Counts f={f} />
+                <FileCounts variant="page" f={f} />
               </button>
             ))}
           </nav>
@@ -261,31 +247,10 @@ function FileCard({
   ctx: ReviewContext;
   root: React.RefObject<HTMLDivElement | null>;
 }) {
-  const state = useReview((s) => s.files[f.path]);
+  const { state, ref: el } = useLazyReviewFile(f.path, root);
   const collapsed = useReview((s) => !!s.collapsed[f.path]);
   const layout = useReview((s) => s.layout);
   const addons = useReviewAddons();
-  const el = useRef<HTMLElement>(null);
-  // Read the diff when the card first comes near the screen.
-  useEffect(() => {
-    const node = el.current;
-    if (!node || state?.diff || state?.loading || state?.error) return;
-    if (typeof IntersectionObserver !== "function") {
-      void loadFile(f.path);
-      return;
-    }
-    const io = new IntersectionObserver(
-      (entries) => {
-        if (entries.some((e) => e.isIntersecting)) {
-          io.disconnect();
-          void loadFile(f.path);
-        }
-      },
-      { root: root.current, rootMargin: "600px 0px" },
-    );
-    io.observe(node);
-    return () => io.disconnect();
-  }, [f.path, state?.diff, state?.loading, state?.error, root]);
   const whole = !!state?.whole;
   return (
     <section ref={el} data-file={f.path} className="min-w-0 rounded-md border border-border bg-bg">
@@ -309,20 +274,9 @@ function FileCard({
           )}
         </span>
         <Tag>{STATUS_WORD[f.status] || f.status}</Tag>
-        <Counts f={f} />
+        <FileCounts variant="page" f={f} />
         {addons.map((a) => (a.fileHeader ? <span key={a.id}>{a.fileHeader(f.path, ctx)}</span> : null))}
-        {!f.binary && (
-          <Tip label={whole ? "Show only the lines around the changes" : "Show the whole file"}>
-            <Button
-              variant="ghost"
-              size="act"
-              aria-label={whole ? "Show only the changes" : "Show the whole file"}
-              onClick={() => void loadFile(f.path, !whole)}
-            >
-              {whole ? <FoldVertical /> : <UnfoldVertical />}
-            </Button>
-          </Tip>
-        )}
+        <WholeFileButton f={f} whole={whole} variant="page" />
         <CopyButton value={f.path} what="path" />
       </div>
       {!collapsed && (

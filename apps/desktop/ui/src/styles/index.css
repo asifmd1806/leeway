@@ -1761,7 +1761,7 @@ html.island #root {
     radial-gradient(ellipse at 75% 15%, #ce8a8d 0%, transparent 45%),
     radial-gradient(ellipse at 15% 53%, #945d92 0%, transparent 48%),
     linear-gradient(155deg, #241b42 10%, #543654 55%, #6d3447 78%, #30213e);
-  --frost: rgba(250, 247, 252, 0.91);
+  --frost: rgba(250, 247, 252, var(--frost-alpha-light, 0.916));
   --frost-border: rgba(255, 255, 255, 0.65);
 }
 [data-appearance="glass"][data-background="ocean"] {
@@ -1774,18 +1774,105 @@ html.island #root {
     radial-gradient(ellipse at 20% 15%, #97a98a, transparent 48%),
     linear-gradient(145deg, #173a33, #527d76 56%, #354648);
 }
+[data-appearance="glass"][data-background="midnight"] {
+  --wallpaper:
+    radial-gradient(ellipse at 70% 8%, #354c74, transparent 50%), linear-gradient(145deg, #080e25, #172940 58%, #24233d);
+}
+[data-appearance="glass"][data-background="violet"] {
+  --wallpaper:
+    radial-gradient(ellipse at 17% 20%, #75659b, transparent 47%),
+    linear-gradient(150deg, #252039, #55406a 60%, #342a43);
+}
+[data-appearance="glass"][data-background="charcoal"] {
+  --wallpaper:
+    radial-gradient(ellipse at 65% 13%, #68707c, transparent 47%),
+    linear-gradient(145deg, #1b2028, #373d45 58%, #22262e);
+}
+[data-appearance="glass"][data-background="dusk"] {
+  --wallpaper:
+    radial-gradient(ellipse at 73% 12%, #c3997c, transparent 48%),
+    linear-gradient(150deg, #392a39, #80594c 57%, #46333b);
+}
+[data-appearance="glass"][data-background="aurora"] {
+  --wallpaper:
+    radial-gradient(ellipse at 18% 20%, #5a9c91, transparent 52%),
+    radial-gradient(ellipse at 86% 55%, #6b588c, transparent 50%),
+    linear-gradient(145deg, #142836, #203844 63%, #282039);
+}
+[data-appearance="glass"][data-background="glacier"] {
+  --wallpaper:
+    radial-gradient(ellipse at 76% 16%, #9ab6c5, transparent 48%),
+    linear-gradient(145deg, #263d53, #607a92 65%, #3a526c);
+}
+[data-appearance="glass"][data-background="rosewood"] {
+  --wallpaper:
+    radial-gradient(ellipse at 20% 15%, #af7d88, transparent 45%),
+    linear-gradient(147deg, #392333, #704354 58%, #3d2638);
+}
+[data-appearance="glass"][data-background="jade"] {
+  --wallpaper:
+    radial-gradient(ellipse at 67% 13%, #78a8a0, transparent 48%),
+    linear-gradient(150deg, #133d3a, #30675e 60%, #224749);
+}
+[data-appearance="glass"][data-background="lavender"] {
+  --wallpaper:
+    radial-gradient(ellipse at 68% 8%, #b2a7ce, transparent 45%), linear-gradient(145deg, #343552, #736c9a 59%, #494965);
+}
+[data-appearance="glass"][data-background="custom-solid"] {
+  --wallpaper: linear-gradient(var(--glass-custom-color), var(--glass-custom-color));
+}
+[data-appearance="glass"][data-background="custom-image"] {
+  --wallpaper: var(--glass-custom-image);
+}
+.appearance-wallpaper-swatch {
+  background-image: var(--wallpaper);
+  background-size: cover;
+  background-position: center;
+  background-repeat: no-repeat;
+}
 [data-appearance="glass"][data-scheme="dark"] {
-  --frost: rgba(23, 20, 31, 0.92);
+  --frost: rgba(10, 8, 14, var(--frost-alpha-dark, 0.906));
   --frost-border: rgba(255, 255, 255, 0.16);
 }
 :root[data-appearance="glass"] .appearance-shell {
   gap: 6px;
   padding: 6px;
 }
+/* In a normal macOS window, AppKit draws traffic lights in window coordinates, not pane coordinates.
+   A dedicated window-wide strip leaves their native location untouched and avoids bisecting them with
+   rounded pane edges or an opaque plate inside a backdrop-filter containing block. */
+:root[data-appearance="glass"] .appearance-shell--mac-glass {
+  --mac-glass-titlebar-height: 38px;
+  position: relative;
+  padding-top: calc(var(--mac-glass-titlebar-height) + 6px);
+}
+.glass-window-titlebar {
+  position: absolute;
+  inset: 0 0 auto;
+  height: var(--mac-glass-titlebar-height);
+  background-color: var(--side);
+  border-bottom: 1px solid var(--border-strong);
+  user-select: none;
+  z-index: 20;
+}
+@supports (backdrop-filter: blur(12px)) or (-webkit-backdrop-filter: blur(12px)) {
+  .glass-window-titlebar {
+    background-color: var(--frost);
+    border-color: var(--frost-border);
+  }
+}
+@media (max-width: 900px) {
+  .appearance-shell--mac-glass .appearance-floating-panel {
+    top: calc(var(--mac-glass-titlebar-height) + 6px);
+    bottom: 6px;
+  }
+}
 :root[data-appearance="glass"] .appearance-shell,
 [data-appearance="glass"].appearance-preview-shell {
   background-image: var(--wallpaper);
   background-size: cover;
+  background-position: center;
+  background-repeat: no-repeat;
 }
 :root[data-appearance="glass"] .appearance-pane,
 [data-appearance="glass"].appearance-preview-shell .appearance-preview-pane {
@@ -1811,6 +1898,7 @@ html.island #root {
   [data-appearance="glass"].appearance-preview-shell {
     background: Canvas;
   }
+  .glass-window-titlebar,
   :root[data-appearance="glass"] .appearance-pane,
   [data-appearance="glass"].appearance-preview-shell .appearance-preview-pane {
     background: Canvas;
@@ -1822,11 +1910,23 @@ html.island #root {
 
 /* Bot setup: a restrained transition, not a moving modal. */
 @keyframes bot-wizard-enter {
-  from { opacity: 0; transform: translateY(5px); }
-  to { opacity: 1; transform: translateY(0); }
+  from {
+    opacity: 0;
+    transform: translateY(5px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
 }
-.bot-wizard-step { animation: bot-wizard-enter 180ms ease-out both; }
+.bot-wizard-step {
+  animation: bot-wizard-enter 180ms ease-out both;
+}
 @media (prefers-reduced-motion: reduce) {
-  .bot-wizard-step { animation: none; }
+  .bot-wizard-step {
+    animation: none;
+  }
 }
-:root.reduce-motion .bot-wizard-step { animation: none; }
+:root.reduce-motion .bot-wizard-step {
+  animation: none;
+}

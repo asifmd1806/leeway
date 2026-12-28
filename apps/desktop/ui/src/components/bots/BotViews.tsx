@@ -11,7 +11,8 @@ import { bytes } from "@/lib/format";
 import type { Bot, ProjectArtifact } from "@/lib/types";
 import { showPage } from "@/store/app";
 import { refreshOthers, useArt } from "@/store/artifacts";
-import { projectPage, type ProjectMemory } from "@/store/projectPage";
+import { projectMemoryFile, useProjectMemory } from "@/store/projectMemory";
+import type { ProjectMemory } from "@/store/projectPage";
 import { nextLabel, openScheduleDialog, refreshSchedules, repeatsLabel, stateWord, useSched } from "@/store/schedules";
 
 // Routines, with a row at the end to add one.
@@ -37,10 +38,10 @@ export function BotRoutines({ b }: { b: Bot }) {
 }
 
 export function BotMemoryView({ b }: { b: Bot }) {
-  const mem = useMemory(b);
+  const { data: mem } = useProjectMemory(b.id);
   return (
     <View>
-      <MemoryList b={b} mem={mem} />
+      <MemoryList key={b.id} b={b} mem={mem} />
     </View>
   );
 }
@@ -48,11 +49,7 @@ export function BotMemoryView({ b }: { b: Bot }) {
 // Bots keep many artifacts: the list scrolls with no scroll bar.
 export function BotArtifacts() {
   const arts = useArtifacts();
-  return (
-    <View>
-      <ArtifactList arts={arts} />
-    </View>
-  );
+  return <View>{arts.length ? <BotArtifactRows arts={arts} /> : <Empty>Nothing kept yet.</Empty>}</View>;
 }
 
 const View = ({ children }: { children: ReactNode }) => (
@@ -62,12 +59,6 @@ const View = ({ children }: { children: ReactNode }) => (
 const Empty = ({ children }: { children: ReactNode }) => (
   <p className="m-0 px-3 py-1.5 text-[12.5px] text-text-3">{children}</p>
 );
-
-function useMemory(b: Bot) {
-  const [mem, setMem] = useState<ProjectMemory | null>(null);
-  useEffect(() => void projectPage<ProjectMemory>(b.id, "memory").then(setMem, () => setMem(null)), [b.id]);
-  return mem;
-}
 
 export function useArtifacts() {
   const list = useArt((s) => s.list);
@@ -88,14 +79,7 @@ function MemoryList({ b, mem }: { b: Bot; mem: ProjectMemory | null }) {
   if (!mem) return null;
   if (!mem.enabled) return <Empty>Memory is off in Settings.</Empty>;
   if (!mem.files.length) return <Empty>Nothing kept yet.</Empty>;
-  const open = (path: string) =>
-    setFile({
-      name: path,
-      path,
-      facts: "Memory",
-      read: () => projectPage<string>(b.id, "memory_read", { path }),
-      write: (text) => projectPage(b.id, "memory_save", { path, text }).then(() => undefined),
-    });
+  const open = (path: string) => setFile(projectMemoryFile(b.id, path));
   return (
     <>
       <ul className="m-0 list-none p-0 px-1.5">
@@ -118,9 +102,9 @@ function MemoryList({ b, mem }: { b: Bot; mem: ProjectMemory | null }) {
   );
 }
 
-function ArtifactList({ arts }: { arts: ReturnType<typeof useArtifacts> }) {
+/** Shared rows for the full artifact view and the latest-three task summary. */
+export function BotArtifactRows({ arts }: { arts: ReturnType<typeof useArtifacts> }) {
   const session = useArt((s) => s.session);
-  if (!arts.length) return <Empty>Nothing kept yet.</Empty>;
   return (
     <ul className="m-0 list-none p-0 px-1.5">
       {arts.map((a) => {

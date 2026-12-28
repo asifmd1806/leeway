@@ -16,6 +16,7 @@ import { SettingsDialog } from "@/components/settings/SettingsDialog";
 import { Rail } from "@/components/shell/Rail";
 import { Sidebar } from "@/components/shell/Sidebar";
 import { TitleBar } from "@/components/shell/TitleBar";
+import { useGlassWindowChrome } from "@/components/shell/WindowButtons";
 import { Toast } from "@/components/shell/Toast";
 import { ActivityDrawer } from "@/components/side/Activity";
 import { RightPanel, usePanelShown } from "@/components/side/SidePanel";
@@ -36,6 +37,7 @@ const still = { duration: 0 } as const;
 
 export function App() {
   const sidebarOpen = useApp((s) => s.sidebarOpen);
+  const glassWindowChrome = useGlassWindowChrome();
   const showRight = usePanelShown();
   // A maximised side panel takes the chat's place (the bar over the chat goes with it).
   const maximized = useApp((s) => s.panelMaximized) && showRight;
@@ -49,7 +51,15 @@ export function App() {
   return (
     <TipProvider>
       <MotionConfig reducedMotion={reduce ? "always" : "never"} transition={reduce ? still : slide}>
-        <div className="appearance-shell flex h-screen overflow-hidden bg-bg font-ui text-text">
+        <div
+          className={cn(
+            "appearance-shell flex h-screen overflow-hidden bg-bg font-ui text-text",
+            glassWindowChrome && "appearance-shell--mac-glass",
+          )}
+        >
+          {glassWindowChrome ? (
+            <div className="glass-window-titlebar" data-tauri-drag-region="deep" aria-hidden />
+          ) : null}
           <Rail />
           <AnimatePresence initial={false}>
             {sidebarOpen && !page && (
@@ -92,7 +102,7 @@ export function App() {
               <motion.div
                 key="side"
                 className={cn(
-                  "overflow-hidden",
+                  "appearance-floating-panel overflow-hidden",
                   maximized
                     ? "min-w-0 flex-1"
                     : "shrink-0 max-[900px]:fixed max-[900px]:bottom-0 max-[900px]:right-0 max-[900px]:top-0 max-[900px]:z-30",

@@ -15,8 +15,6 @@ jiff.workspace = true
 libc.workspace = true
 leeway-host.workspace = true
 leeway-sandbox.workspace = true
-
-[dev-dependencies]
 tempfile.workspace = true
 
 [lints]

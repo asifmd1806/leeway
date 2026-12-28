@@ -1,4 +1,4 @@
-import { ArrowUp, ArrowUpRight, Hash, MessageSquare, Plus, RefreshCw, Users, X } from "lucide-react";
+import { ArrowUp, ArrowUpRight, Hash, MessageSquare, Plus, RefreshCw, SmilePlus, Users, X } from "lucide-react";
 import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import { BotPicture } from "@/components/bots/BotPicture";
 import { Button } from "@/components/ui/button";
@@ -31,7 +31,15 @@ interface ChannelMessage {
   operation_id?: string | null;
   task_status?: string | null;
   mentions?: { targets: string[]; channel: boolean; required: boolean } | null;
-  assignments?: { bot: string; task: string; delivery: string; status?: string; outcome?: string }[];
+  assignments?: {
+    bot: string;
+    task: string;
+    delivery: string;
+    status?: string;
+    outcome?: string;
+    interaction?: boolean;
+  }[];
+  reactions?: { bot: string; emoji: string }[];
 }
 interface Channel {
   id: string;
@@ -52,13 +60,22 @@ function Message({
   name,
   bot,
   children,
+  react,
 }: {
   message: ChannelMessage;
   name: (id: string) => string;
   bot?: Bot;
   children?: React.ReactNode;
+  react?: (emoji: string) => void;
 }) {
   const person = message.author === "person";
+  const tasks = (message.assignments ?? []).filter((a) => !a.interaction);
+  const reactions = Object.entries(
+    (message.reactions ?? []).reduce<Record<string, string[]>>((all, r) => {
+      (all[r.emoji] ??= []).push(r.bot);
+      return all;
+    }, {}),
+  );
   const author = person ? "You" : name(message.author);
   const uncertain =
     person &&
@@ -87,7 +104,7 @@ function Message({
           <time className="text-[12px] tabular-nums text-text-3" dateTime={new Date(message.t * 1000).toISOString()}>
             {clock(message.t)}
           </time>
-          {person && message.mentions && !!message.assignments?.length && (
+          {person && message.mentions && !!tasks.length && (
             <Menu>
               <MenuTrigger asChild>
                 <Button
@@ -101,9 +118,31 @@ function Message({
                 </Button>
               </MenuTrigger>
               <MenuContent>
-                {message.assignments.map((a) => (
+                {tasks.map((a) => (
                   <MenuItem key={a.task} onSelect={() => void resume(a.task)}>
                     Open @{name(a.bot)}’s task
+                  </MenuItem>
+                ))}
+              </MenuContent>
+            </Menu>
+          )}
+          {react && (
+            <Menu>
+              <MenuTrigger asChild>
+                <Button
+                  variant="ghost"
+                  size="icon"
+                  className="ml-auto size-6 text-text-3"
+                  title="Add reaction"
+                  aria-label="Add reaction"
+                >
+                  <SmilePlus className="size-4" />
+                </Button>
+              </MenuTrigger>
+              <MenuContent>
+                {["👍", "👎", "✅", "❤️", "🎉", "👀"].map((emoji) => (
+                  <MenuItem key={emoji} onSelect={() => react(emoji)}>
+                    {emoji}
                   </MenuItem>
                 ))}
               </MenuContent>
@@ -142,6 +181,16 @@ function Message({
         {person &&
           message.assignments?.map((a) => {
             const status = a.outcome ?? a.status ?? "";
+            if (a.interaction) {
+              if (["done", "no reply", "reacted"].includes(status)) return null;
+              if (a.delivery === "queued" || status === "working") return null;
+              return status ? (
+                <p key={a.task} className="my-1 text-xs text-text-3" role="status">
+                  @{name(a.bot)} ·{" "}
+                  {a.delivery === "uncertain" ? "Delivery uncertain. Review before sending again." : status}
+                </p>
+              ) : null;
+            }
             const unresolved = a.delivery !== "submitted" || status.startsWith("uncertain");
             if (!unresolved && ["done", "no reply", "turn finished", "completed"].includes(status)) return null;
             if (!unresolved && !status) return null;
@@ -151,6 +200,33 @@ function Message({
               </p>
             );
           })}
+        {!!reactions.length && (
+          <div className="flex flex-wrap gap-1 pt-1">
+            {reactions.map(([emoji, actors]) => (
+              <button
+                type="button"
+                key={emoji}
+                aria-label={
+                  emoji +
+                  " reaction, " +
+                  actors.length +
+                  " " +
+                  (actors.length === 1 ? "person or bot" : "people or bots")
+                }
+                aria-pressed={actors.includes("person")}
+                title={actors.map((id) => (id === "person" ? "You" : name(id))).join(", ")}
+                disabled={!react}
+                onClick={() => react?.(emoji)}
+                className={cn(
+                  "rounded-full border px-2 py-0.5 text-xs",
+                  actors.includes("person") ? "border-text bg-surface-2" : "border-border bg-side hover:bg-surface-2",
+                )}
+              >
+                {emoji} {actors.length}
+              </button>
+            ))}
+          </div>
+        )}
         {children}
       </div>
     </article>
@@ -444,6 +520,10 @@ export function ChannelsPage() {
       }
       setEditor(null);
     });
+  const react = (message: string, emoji: string) =>
+    run(async () => {
+      if (room) store(await invoke<Channel>("toggle_bot_channel_reaction", { id: room.id, message, emoji }));
+    });
   const post = (parentId?: string) =>
     run(async () => {
       if (!room) return;
@@ -470,7 +550,7 @@ export function ChannelsPage() {
       } catch (e) {
         if (targeted)
           throw new Error(
-            `${e} · Refresh/check existing task before taking action. Retrying the same request will not create another task.`,
+            `${e} · Refresh/check the message before taking action. Retrying the same request does not enqueue it again.`,
           );
         throw e;
       }
@@ -578,7 +658,12 @@ export function ChannelsPage() {
                           <span className="h-px flex-1 bg-border" />
                         </div>
                       )}
-                      <Message message={m} name={botName} bot={bots.find((b) => b.id === m.author)}>
+                      <Message
+                        message={m}
+                        name={botName}
+                        bot={bots.find((b) => b.id === m.author)}
+                        react={(emoji) => void react(m.id, emoji)}
+                      >
                         <Button
                           variant="ghost"
                           className="mt-1 h-auto gap-2 px-2 py-1 text-xs text-text-2"
@@ -621,13 +706,24 @@ export function ChannelsPage() {
                   </Button>
                 </div>
                 <div ref={repliesPane} className="min-h-0 flex-1 overflow-y-auto p-4">
-                  <Message message={parent} name={botName} bot={bots.find((b) => b.id === parent.author)} />
+                  <Message
+                    message={parent}
+                    name={botName}
+                    bot={bots.find((b) => b.id === parent.author)}
+                    react={(emoji) => void react(parent.id, emoji)}
+                  />
                   <div className="my-2 flex items-center gap-2 px-3 text-xs text-text-3">
                     {replies.length} {replies.length === 1 ? "reply" : "replies"}
                     <span className="h-px flex-1 bg-border" />
                   </div>
                   {replies.map((m) => (
-                    <Message key={m.id} message={m} name={botName} bot={bots.find((b) => b.id === m.author)} />
+                    <Message
+                      key={m.id}
+                      message={m}
+                      name={botName}
+                      bot={bots.find((b) => b.id === m.author)}
+                      react={(emoji) => void react(m.id, emoji)}
+                    />
                   ))}
                 </div>
                 <div className="flex shrink-0 flex-col items-center px-3 pb-3 pt-1.5">

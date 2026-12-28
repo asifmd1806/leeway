@@ -199,7 +199,11 @@ impl DirPlugin {
     /// The plugin's command tools. A malformed entry is an error naming it.
     pub fn tools(&self) -> anyhow::Result<Vec<CommandTool>> {
         let mut out = vec![];
-        for (i, t) in self.manifest.get("tools").and_then(Value::as_array).into_iter().flatten().enumerate() {
+        let entries = match self.manifest.get("tools") {
+            None => return Ok(out),
+            Some(v) => v.as_array().ok_or_else(|| anyhow::anyhow!("plugin {}: tools must be an array", self.name))?,
+        };
+        for (i, t) in entries.iter().enumerate() {
             let at = format!("plugin {}: tools[{i}]", self.name);
             let name = t.get("name").and_then(Value::as_str).ok_or_else(|| anyhow::anyhow!("{at}: needs \"name\""))?;
             if !valid_extension_name(name) {
@@ -209,12 +213,19 @@ impl DirPlugin {
                 Some(Value::String(s)) if !s.trim().is_empty() => Run::Shell(self.local_shell(s)),
                 Some(Value::Array(a)) if !a.is_empty() => {
                     let parts: Option<Vec<String>> = a.iter().map(|x| x.as_str().map(|s| self.local(s))).collect();
-                    Run::Direct(parts.ok_or_else(|| anyhow::anyhow!("{at}: \"command\" must be strings"))?)
+                    let parts = parts.ok_or_else(|| anyhow::anyhow!("{at}: \"command\" must be strings"))?;
+                    if parts[0].trim().is_empty() {
+                        anyhow::bail!("{at}: \"command\" needs a program");
+                    }
+                    Run::Direct(parts)
                 }
                 _ => anyhow::bail!("{at}: needs \"command\" (a list, or a shell string)"),
             };
             let mut parameters =
                 t.get("parameters").cloned().unwrap_or_else(|| json!({"type": "object", "properties": {}}));
+            if !parameters.is_object() {
+                anyhow::bail!("{at}: \"parameters\" must be a JSON object");
+            }
             if parameters.get("type").is_none() {
                 parameters["type"] = json!("object");
             }
@@ -229,29 +240,72 @@ impl DirPlugin {
         Ok(out)
     }
 
-    /// The instructions file sent to the model at the start of a session (`"instructions"` in the `workbench`
-    /// object, or at the top of `plugin.json`), when it exists.
-    pub fn instructions_file(&self) -> Option<PathBuf> {
-        let rel = self
-            .manifest
+    /// Resolve a manifest-owned resource without letting a relative path or link lead outside the plugin.
+    /// This checks files read by the harness, not the arbitrary commands a trusted plugin may run.
+    fn resource_path(&self, field: &str, value: &Value, directory: bool) -> anyhow::Result<PathBuf> {
+        let rel = value
+            .as_str()
+            .filter(|s| !s.trim().is_empty())
+            .ok_or_else(|| anyhow::anyhow!("plugin {}: {field} must name a relative path", self.name))?;
+        let path = Path::new(rel);
+        if path.components().any(|c| !matches!(c, std::path::Component::Normal(_) | std::path::Component::CurDir)) {
+            anyhow::bail!("plugin {}: {field} must stay inside the plugin folder", self.name);
+        }
+        let candidate = self.dir.join(path);
+        let root = self.dir.canonicalize()?;
+        let real = candidate
+            .canonicalize()
+            .map_err(|e| anyhow::anyhow!("plugin {}: {field} {rel:?}: {e}", self.name))?;
+        if !real.starts_with(&root) {
+            anyhow::bail!("plugin {}: {field} must stay inside the plugin folder", self.name);
+        }
+        if (directory && !real.is_dir()) || (!directory && !real.is_file()) {
+            anyhow::bail!(
+                "plugin {}: {field} {rel:?} must be a {}",
+                self.name,
+                if directory { "directory" } else { "file" }
+            );
+        }
+        Ok(candidate)
+    }
+
+    fn checked_instructions(&self) -> anyhow::Result<Option<PathBuf>> {
+        self.manifest
             .get("workbench")
             .and_then(|w| w.get("instructions"))
             .or_else(|| self.manifest.get("instructions"))
-            .and_then(Value::as_str)?;
-        let rel = Path::new(rel.trim_start_matches("./"));
-        if rel.components().any(|c| !matches!(c, std::path::Component::Normal(_))) {
-            return None;
+            .map(|v| self.resource_path("instructions", v, false))
+            .transpose()
+    }
+
+    fn checked_skills(&self) -> anyhow::Result<Option<PathBuf>> {
+        if let Some(v) = self.manifest.get("skills") {
+            return self.resource_path("skills", v, true).map(Some);
         }
-        let f = self.dir.join(rel);
-        f.is_file().then_some(f)
+        // The conventional skills directory is optional.
+        if self.dir.join("skills").is_dir() {
+            self.resource_path("skills", &json!("skills"), true).map(Some)
+        } else {
+            Ok(None)
+        }
+    }
+
+    /// Preflight the manifest parts used by the registry without running plugin code.
+    /// Marketplace bundles validate before replacing an installed copy and when loading it for a session.
+    pub fn validate(&self) -> anyhow::Result<()> {
+        self.tools()?;
+        self.checked_instructions()?;
+        self.checked_skills()?;
+        Ok(())
+    }
+
+    /// The instructions file sent to the model at the start of a session.
+    pub fn instructions_file(&self) -> Option<PathBuf> {
+        self.checked_instructions().ok().flatten()
     }
 
     pub fn skills_dir(&self) -> Option<PathBuf> {
-        let d = match self.manifest.get("skills").and_then(Value::as_str) {
-            Some(s) => self.dir.join(s.trim_start_matches("./")),
-            None => self.dir.join("skills"),
-        };
-        d.is_dir().then_some(d)
+        self.checked_skills().ok().flatten()
     }
 }
 
@@ -558,5 +612,65 @@ mod tests {
         assert!(DirPlugin::load(&d).is_err());
         std::fs::write(tmp.path().join("y/plugin.json"), "{").unwrap();
         assert!(DirPlugin::load(&tmp.path().join("y")).unwrap_err().to_string().contains("not valid JSON"));
+    }
+
+    #[test]
+    fn preflight_rejects_bad_tool_shapes_without_running_commands() {
+        let tmp = tempfile::tempdir().unwrap();
+        for tools in [
+            json!({"name": "tool"}),
+            json!([{"name": "tool"}]),
+            json!([{"name": "tool", "command": ["", "args"]}]),
+            json!([{"name": "tool", "command": "echo hi", "parameters": []}]),
+        ] {
+            let d = write_plugin(tmp.path(), "invalid", json!({"tools": tools}));
+            assert!(DirPlugin::load(&d).unwrap().validate().is_err());
+        }
+    }
+
+    #[test]
+    fn preflight_accepts_contained_resources_and_rejects_outside_paths() {
+        let tmp = tempfile::tempdir().unwrap();
+        let d = tmp.path().join("plugin");
+        std::fs::create_dir_all(d.join("skills")).unwrap();
+        std::fs::write(d.join("INSTRUCTIONS.md"), "Local instructions").unwrap();
+        let make = |v| DirPlugin::from_value(&d, v).unwrap();
+        let p = make(json!({"skills": "./skills", "instructions": "./INSTRUCTIONS.md"}));
+        assert!(p.validate().is_ok());
+        assert!(p.skills_dir().unwrap().ends_with("skills"));
+        assert!(p.instructions_file().unwrap().ends_with("INSTRUCTIONS.md"));
+
+        std::fs::create_dir_all(tmp.path().join("outside")).unwrap();
+        std::fs::write(tmp.path().join("outside.md"), "Not plugin instructions").unwrap();
+        for v in [
+            json!({"skills": "../outside"}),
+            json!({"skills": tmp.path().join("outside")}),
+            json!({"instructions": "../outside.md"}),
+            json!({"instructions": tmp.path().join("outside.md")}),
+            json!({"workbench": {"instructions": "../outside.md"}}),
+        ] {
+            let p = make(v);
+            assert!(p.validate().unwrap_err().to_string().contains("inside the plugin folder"));
+            assert!(p.instructions_file().is_none());
+        }
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn preflight_rejects_symlink_resources_leaving_the_plugin() {
+        let tmp = tempfile::tempdir().unwrap();
+        let d = tmp.path().join("plugin");
+        let outside = tmp.path().join("outside");
+        std::fs::create_dir_all(&d).unwrap();
+        std::fs::create_dir_all(&outside).unwrap();
+        std::fs::write(outside.join("INSTRUCTIONS.md"), "Not plugin instructions").unwrap();
+        std::os::unix::fs::symlink(&outside, d.join("skills")).unwrap();
+        std::os::unix::fs::symlink(outside.join("INSTRUCTIONS.md"), d.join("INSTRUCTIONS.md")).unwrap();
+        let p = DirPlugin::from_value(&d, json!({"instructions": "INSTRUCTIONS.md"})).unwrap();
+        assert!(p.validate().is_err());
+        assert!(p.skills_dir().is_none());
+        assert!(p.instructions_file().is_none());
+        let p = DirPlugin::from_value(&d, json!({})).unwrap();
+        assert!(p.validate().is_err());
     }
 }

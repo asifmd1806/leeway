@@ -229,3 +229,58 @@ fn a_folder_with_another_marketplace_file_is_not_a_marketplace() {
     let row = store.add_marketplace(file.to_str().unwrap(), tmp.path()).unwrap();
     assert_eq!(row.name, "fixture-market");
 }
+
+
+#[test]
+fn malformed_install_and_update_do_not_replace_a_working_plugin() {
+    let tmp = tempfile::tempdir().unwrap();
+    let src = tmp.path().join("demo");
+    std::fs::create_dir_all(&src).unwrap();
+    let manifest = src.join("plugin.json");
+    let store = Store::at(tmp.path().join("home"));
+    let spec = src.to_str().unwrap();
+    std::fs::write(&manifest, r#"{"name":"demo","tools":[{"name":"broken"}]}"#).unwrap();
+
+    assert!(store.install(spec, tmp.path()).unwrap_err().to_string().contains("tools[0]"));
+    assert!(store.installed().unwrap().is_empty());
+
+    let original = r#"{"name":"demo","version":"1","tools":[{"name":"safe_probe","command":"echo hello"}]}"#;
+    std::fs::write(&manifest, original).unwrap();
+    let installed = store.install(spec, tmp.path()).unwrap();
+    assert_eq!(installed.summary.tools, ["safe_probe"]);
+    let row = store.installed().unwrap().pop().unwrap();
+    let copy = Path::new(&row.dir).join("plugin.json");
+
+    // The update fails before changing either the old files or installed record.
+    std::fs::write(&manifest, r#"{"name":"demo","version":"2","tools":[{"name":"broken"}]}"#).unwrap();
+    assert!(store.update(&installed.id, tmp.path()).unwrap_err().to_string().contains("tools[0]"));
+    assert_eq!(std::fs::read_to_string(&copy).unwrap(), original);
+    let row = store.installed().unwrap().pop().unwrap();
+    assert_eq!(row.version.as_deref(), Some("1"));
+    assert!(row.enabled);
+    let mut registry = Registry::new();
+    let plugin = store.for_session(&[]).pop().unwrap().unwrap();
+    registry.install(&plugin, &leeway_core::Config::default()).unwrap();
+    assert!(registry.tools().iter().any(|tool| tool.spec().name == "safe_probe"));
+
+    // An already-installed broken manifest from an earlier version is reported, not loaded.
+    std::fs::write(&copy, r#"{"name":"demo","tools":[{"name":"broken"}]}"#).unwrap();
+    assert!(store.installed().unwrap().pop().unwrap().error.is_some());
+    assert!(store.for_session(&[]).pop().unwrap().is_err());
+}
+
+#[test]
+fn a_manifest_owned_path_outside_the_bundle_is_rejected_before_install() {
+    let tmp = tempfile::tempdir().unwrap();
+    let src = tmp.path().join("demo");
+    std::fs::create_dir_all(&src).unwrap();
+    std::fs::create_dir_all(tmp.path().join("outside")).unwrap();
+    let store = Store::at(tmp.path().join("home"));
+    std::fs::write(src.join("plugin.json"), r#"{"name":"demo","skills":"../outside"}"#).unwrap();
+    assert!(store
+        .install(src.to_str().unwrap(), tmp.path())
+        .unwrap_err()
+        .to_string()
+        .contains("inside the plugin folder"));
+    assert!(store.installed().unwrap().is_empty());
+}

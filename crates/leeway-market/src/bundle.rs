@@ -116,6 +116,9 @@ impl Bundle {
         } else {
             anyhow::bail!("{} is not a plugin: it has no plugin.json", dir.display())
         };
+        // Do not accept a bundle whose manifest will fail registry registration.
+        // Check manifest-owned paths before the summary or registry reads their files.
+        manifest.validate()?;
         let entry_name = entry.and_then(|e| e.get("name")).and_then(Value::as_str);
         let version = manifest
             .manifest

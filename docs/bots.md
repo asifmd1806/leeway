@@ -117,7 +117,8 @@ Voice mode talks to a bot out loud on a speech-to-speech model: OpenAI's Realtim
 models, from the providers added in Settings > Providers. Pick the model and its voice in Settings > Voice; the first
 time voice mode starts without one, the panel asks which to use. You can talk to a bot from anywhere:
 
-- **In a bot's chat:** the sound-wave button left of Send starts voice mode with that bot; press it again to stop.
+- **In a local bot's chat:** the phone button in the chat header starts a live voice call with that bot. The
+  tooltip notes that the conversation is saved in chat. Cancel while connecting or press the end-call button to stop.
 - **In the window:** the small pill at the top centre of the window, with the primary bot's picture, starts a
   conversation with it.
 - **From any app:** press the shortcut (⇧⌘L on a Mac, Ctrl+Shift+L elsewhere) to talk to the primary bot. Change the
@@ -138,7 +139,8 @@ Voice mode runs in the bot's one chat, the same conversation you type in: starti
 speech-to-speech model, both sides of the conversation show there as they are said, and the bot's tools run as in any
 turn. Anything you type while it runs is answered out loud. Stopping it switches the chat back to the model it used
 before, and you can pick any other model for it from the model menu under the message box. One conversation runs at
-a time.
+a time. See [Voice calls, typed messages and dictation](voice-call-sessions.md) for the planned separation of calls
+from ordinary chat.
 
 ### Who does the work
 

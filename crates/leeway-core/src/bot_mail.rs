@@ -82,10 +82,7 @@ fn lock(path: &Path) -> anyhow::Result<std::fs::File> {
     if let Some(dir) = path.parent() {
         std::fs::create_dir_all(dir)?;
     }
-    let f =
-        std::fs::OpenOptions::new().create(true).truncate(false).write(true).open(path.with_extension("lock"))?;
-    f.lock()?;
-    Ok(f)
+    Ok(crate::persistence::lock(&path.with_extension("lock"))?)
 }
 
 fn raw(path: &Path) -> anyhow::Result<String> {

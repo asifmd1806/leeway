@@ -369,6 +369,12 @@ for updates** under it looks for a newer release; **Install** downloads it, chec
 Leeway again. On Linux this works for the AppImage and the `.deb` (which asks for your password to install). An app
 built from source doesn't offer updates.
 
+If **Check for updates** is missing in an older macOS release, download and install a signed Leeway disk image built
+after the updater-key compilation fix ships, from the official GitHub releases, once. Older macOS builds were
+compiled without the updater verification key; they cannot bootstrap the fix through in-app updates. Updating the
+app this way does not require removing the `~/.leeway` data folder. The updater checks only when you choose
+**Check for updates**, and installs only when you choose **Install**.
+
 When you update or rebuild the app, the next one you open starts a daemon of its own build, and the old daemon hands
 its chats over to it. Each turn running in the old daemon finishes the step it is on (a command that runs, say), stops
 before its next model call, and goes on in the new daemon once the old one has ended; a turn waiting for your yes asks

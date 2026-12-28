@@ -32,8 +32,7 @@ use crate::tool::{Tool, ToolContext, ToolSpec};
 use crate::util::now;
 use leeway_prompts::{context, render};
 use serde::{Deserialize, Serialize};
-use serde_json::{Value, json};
-use std::io::Write;
+use serde_json::{json, Value};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
@@ -173,13 +172,10 @@ fn links_path(parent: &Path) -> PathBuf {
 }
 
 /// Held while the links are read, changed and written (see [`Links::update`]).
-fn links_lock(parent: &Path) -> Option<std::fs::File> {
+fn links_lock(parent: &Path) -> anyhow::Result<std::fs::File> {
     let state = parent.join(".state");
-    std::fs::create_dir_all(&state).ok()?;
-    let f =
-        std::fs::OpenOptions::new().create(true).truncate(false).write(true).open(state.join("threads.lock")).ok()?;
-    f.lock().ok()?;
-    Some(f)
+    std::fs::create_dir_all(&state)?;
+    Ok(crate::persistence::lock(&state.join("threads.lock"))?)
 }
 
 impl Links {
@@ -201,37 +197,35 @@ impl Links {
     /// Change the links of the session in `parent` with `f`. Several write them: the parent's own turn (its thread
     /// tools and status note), and for a bot's chat also a task the person adds, a request from another bot and a
     /// routine's run, some from another program. So the file is locked while it is read, changed and written, and
-    /// nothing one writer added is lost to another. A file that can't be read is kept beside it
-    /// (`threads.json.broken`), not written over.
+    /// nothing one writer added is lost to another. Malformed JSON is backed up beside it before replacement;
+    /// read or lock errors abort the update.
     pub fn update<R>(parent: &Path, f: impl FnOnce(&mut Links) -> R) -> anyhow::Result<R> {
-        let _held = links_lock(parent);
-        let mut links = match Links::read(parent) {
-            Ok(l) => l,
-            Err(_) => {
-                let path = links_path(parent);
-                std::fs::rename(&path, path.with_extension("json.broken"))?;
-                Links::default()
-            }
+        let _held = links_lock(parent)?;
+        let path = links_path(parent);
+        let (mut links, broken) = match std::fs::read(&path) {
+            Ok(raw) => match serde_json::from_slice::<Links>(&raw) {
+                Ok(links) => (links, None),
+                Err(_) => (Links::default(), Some(raw)),
+            },
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => (Links::default(), None),
+            Err(e) => return Err(e.into()),
         };
         let before = links.clone();
         let r = f(&mut links);
         if links != before {
-            links.save(parent)?;
+            // Preserve malformed data before replacing it, without overwriting an earlier recovery snapshot.
+            if let Some(raw) = broken {
+                let mut backup = path.with_extension("json.broken");
+                let mut n = 0;
+                while backup.try_exists()? {
+                    n += 1;
+                    backup = path.with_extension(format!("json.broken.{n}"));
+                }
+                crate::persistence::write(&backup, &raw, crate::persistence::Policy::Private)?;
+            }
+            durable_write(&path, &serde_json::to_vec_pretty(&links)?)?;
         }
         Ok(r)
-    }
-
-    /// Written whole through a temporary file of its own, so a reader never sees half of it.
-    fn save(&self, parent: &Path) -> anyhow::Result<()> {
-        static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
-        let path = links_path(parent);
-        let n = NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-        let tmp = path.with_extension(format!("json.{}.{n}.tmp", std::process::id()));
-        std::fs::write(&tmp, serde_json::to_vec_pretty(self)?)?;
-        std::fs::rename(&tmp, &path).inspect_err(|_| {
-            let _ = std::fs::remove_file(&tmp);
-        })?;
-        Ok(())
     }
 
     pub fn find(&self, id: &str) -> Option<&Link> {
@@ -428,37 +422,12 @@ fn inbox_entry(line: &str) -> Option<InboxEntry> {
 
 /// Held while the inbox is read or changed. Never proceed unlocked when acquiring the lock fails.
 fn inbox_lock(parent: &Path) -> anyhow::Result<std::fs::File> {
-    let f = std::fs::OpenOptions::new()
-        .create(true)
-        .truncate(false)
-        .write(true)
-        .open(parent.join(".state").join("inbox.lock"))?;
-    f.lock()?;
-    Ok(f)
+    Ok(crate::persistence::lock(&parent.join(".state").join("inbox.lock"))?)
 }
 
 /// Replace a small state file without exposing a partially written record to another process.
 pub(crate) fn durable_write(path: &Path, bytes: &[u8]) -> anyhow::Result<()> {
-    let tmp = path.with_extension(format!("tmp-{}", crate::util::new_session_id()));
-    let result = (|| -> anyhow::Result<()> {
-        let mut f = std::fs::OpenOptions::new().create_new(true).write(true).open(&tmp)?;
-        if let Ok(metadata) = std::fs::metadata(path) {
-            f.set_permissions(metadata.permissions())?;
-        }
-        f.write_all(bytes)?;
-        f.sync_all()?;
-        drop(f);
-        std::fs::rename(&tmp, path)?;
-        #[cfg(unix)]
-        if let Some(parent) = path.parent() {
-            std::fs::File::open(parent)?.sync_all()?;
-        }
-        Ok(())
-    })();
-    if result.is_err() {
-        let _ = std::fs::remove_file(&tmp);
-    }
-    result
+    Ok(crate::persistence::write(path, bytes, crate::persistence::Policy::Preserve)?)
 }
 
 fn inbox_raw(parent: &Path) -> anyhow::Result<String> {
@@ -1363,13 +1332,28 @@ mod tests {
     }
 
     #[test]
+    fn link_update_aborts_before_mutation_if_lock_cannot_be_opened() {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::create_dir_all(dir.path().join(".state/threads.lock")).unwrap();
+        let mut called = false;
+        assert!(Links::update(dir.path(), |_| called = true).is_err());
+        assert!(!called);
+        assert!(!links_path(dir.path()).exists());
+    }
+
+    #[test]
     fn a_broken_links_file_is_kept() {
         let dir = tempfile::tempdir().unwrap();
         std::fs::create_dir_all(dir.path().join(".state")).unwrap();
         std::fs::write(links_path(dir.path()), b"{\"threads\": [").unwrap();
         Links::update(dir.path(), |l| l.threads.push(Link { id: "a".into(), ..Link::default() })).unwrap();
         assert_eq!(Links::load(dir.path()).threads.len(), 1);
-        assert!(dir.path().join(".state/threads.json.broken").exists());
+        let first = dir.path().join(".state/threads.json.broken");
+        assert_eq!(std::fs::read(&first).unwrap(), b"{\"threads\": [");
+        std::fs::write(links_path(dir.path()), b"second bad record").unwrap();
+        Links::update(dir.path(), |l| l.threads.push(Link { id: "b".into(), ..Link::default() })).unwrap();
+        assert_eq!(std::fs::read(&first).unwrap(), b"{\"threads\": [");
+        assert_eq!(std::fs::read(dir.path().join(".state/threads.json.broken.1")).unwrap(), b"second bad record");
     }
 
     #[test]

@@ -35,11 +35,11 @@
 use crate::config::Config;
 use crate::hooks::CommandHooks;
 use crate::plugin::{Plugin, Registry};
+use crate::process::{capture, finite_stdin, supervise, Interruption, Retention};
 use crate::skills::DirSkillSource;
 use crate::tool::{Tool, ToolContext, ToolSpec};
 use serde_json::{json, Map, Value};
 use std::fs::File;
-use std::io::{Read, Seek, SeekFrom, Write};
 use std::path::{Path, PathBuf};
 use std::process::Stdio;
 use std::sync::atomic::Ordering;
@@ -324,63 +324,50 @@ impl Tool for CommandTool {
         if let Some(parent) = ctx.output_path.parent() {
             let _ = std::fs::create_dir_all(parent);
         }
-        let mut out = File::options()
+        let out = File::options()
             .create(true)
             .truncate(true)
             .read(true)
             .write(true)
             .open(&ctx.output_path)
             .map_err(|e| format!("{name}: cannot open the output file: {e}"))?;
+        // Read using an independent cursor; children may still append after exit.
+        let mut reader =
+            File::open(&ctx.output_path).map_err(|e| format!("{name}: cannot open the output file: {e}"))?;
         #[cfg(unix)]
         {
             use std::os::unix::process::CommandExt;
             cmd.process_group(0);
         }
         ctx.env.apply_to(&mut cmd);
+        let deadline = Instant::now() + Duration::from_secs_f64(self.timeout_s);
+        let stdin = finite_stdin(input.as_bytes()).map_err(|e| format!("{name}: cannot prepare command input: {e}"))?;
+        if ctx.cancel.load(Ordering::SeqCst) {
+            return Err("[interrupted by the user before this finished]".into());
+        }
+        if Instant::now() >= deadline {
+            return Err(format!("{name}: timed out before the command could start"));
+        }
         let mut child = cmd
             .current_dir(ctx.workdir)
             .env("LEEWAY_PLUGIN_DIR", &self.plugin_dir)
             .env("LEEWAY_SESSION", ctx.session_dir)
             .env("LEEWAY_TOOL_ARGS", &input)
-            .stdin(Stdio::piped())
+            .stdin(stdin)
             .stdout(Stdio::from(out.try_clone().map_err(|e| e.to_string())?))
             .stderr(Stdio::from(out.try_clone().map_err(|e| e.to_string())?))
             .spawn()
             .map_err(|e| format!("{name}: could not start the command: {e}"))?;
-        if let Some(mut stdin) = child.stdin.take() {
-            let _ = stdin.write_all(input.as_bytes());
-        }
-        let pid = child.id() as i32;
-        let deadline = Instant::now() + Duration::from_secs_f64(self.timeout_s);
-        let (mut cancelled, mut killed) = (false, false);
-        let status = loop {
-            match child.try_wait() {
-                Ok(Some(s)) => break Some(s),
-                Ok(None) => {
-                    if ctx.cancel.load(Ordering::SeqCst) {
-                        cancelled = true;
-                    } else if Instant::now() >= deadline {
-                        killed = true;
-                    }
-                    if cancelled || killed {
-                        crate::bash::kill_group(pid);
-                        let _ = child.kill();
-                        break child.wait().ok();
-                    }
-                    std::thread::sleep(Duration::from_millis(15));
-                }
-                Err(e) => return Err(format!("{name}: waiting for the command failed: {e}")),
-            }
-        };
-        if cancelled {
+        let completion = supervise(&mut child, deadline, &ctx.cancel)
+            .map_err(|e| format!("{name}: waiting for the command failed: {e}"))?;
+        if completion.interruption == Some(Interruption::Cancelled) {
             return Err("[interrupted by the user before this finished]".into());
         }
-        let mut raw = Vec::new();
-        out.seek(SeekFrom::Start(0)).map_err(|e| e.to_string())?;
-        out.take(64 * 1024 * 1024).read_to_end(&mut raw).map_err(|e| e.to_string())?;
+        let killed = completion.interruption == Some(Interruption::TimedOut);
+        let raw = capture(&mut reader, Retention::Head(64 * 1024 * 1024)).map_err(|e| e.to_string())?;
         let text = String::from_utf8_lossy(&raw);
         let shown = crate::util::truncate_middle(text.trim_end(), ctx.config.tool_output_max_chars, None);
-        let rc = status.and_then(|s| s.code()).unwrap_or(-1);
+        let rc = completion.status.and_then(|s| s.code()).unwrap_or(-1);
         let what = format!("{program} {}", cmd_args.join(" "));
         if killed {
             let text = format!("{shown}\n[killed after {}s timeout]", self.timeout_s).trim_start().to_string();
@@ -497,6 +484,72 @@ mod tests {
         });
         assert!(tools[0].call(&json!({}), &ctx).unwrap_err().contains("interrupted"));
         assert!(t0.elapsed() < Duration::from_secs(10));
+    }
+
+    #[test]
+    fn command_timeout_and_cancel_do_not_wait_for_a_child_to_read_input() {
+        let tmp = tempfile::tempdir().unwrap();
+        let d = write_plugin(
+            tmp.path(),
+            "slow_input",
+            json!({
+                "tools": [
+                    {"name": "short", "command": "sleep 6", "timeout_s": 1},
+                    {"name": "nap", "command": "sleep 6"},
+                    {"name": "count", "command": "wc -c"}
+                ]
+            }),
+        );
+        let tools = DirPlugin::load(&d).unwrap().tools().unwrap();
+        let config = Config::default();
+        let cancel = Arc::new(AtomicBool::new(false));
+        let ctx = ToolContext {
+            workdir: tmp.path(),
+            session_dir: tmp.path(),
+            output_path: tmp.path().join("o.txt"),
+            config: &config,
+            cancel: cancel.clone(),
+            env: Default::default(),
+            budget: Default::default(),
+            sandbox: None,
+        };
+        // Exceeds the usual Unix pipe capacity, while remaining under Linux's
+        // per-variable environment limit (the same JSON is also an env variable).
+        let args = json!({"text": "x".repeat(96 * 1024)});
+        let t0 = Instant::now();
+        assert_eq!(tools[0].call(&args, &ctx), Err("[killed after 1s timeout]".into()));
+        assert!(t0.elapsed() < Duration::from_secs(5));
+        let c = cancel.clone();
+        let interrupter = std::thread::spawn(move || {
+            std::thread::sleep(Duration::from_millis(200));
+            c.store(true, Ordering::SeqCst);
+        });
+        let t0 = Instant::now();
+        assert_eq!(tools[1].call(&args, &ctx), Err("[interrupted by the user before this finished]".into()));
+        interrupter.join().unwrap();
+        assert!(t0.elapsed() < Duration::from_secs(5));
+        cancel.store(false, Ordering::SeqCst);
+        assert_eq!(tools[2].call(&args, &ctx).unwrap().trim(), args.to_string().len().to_string());
+    }
+
+    #[test]
+    fn cancelled_manifest_command_does_not_start() {
+        let tmp = tempfile::tempdir().unwrap();
+        let d = write_plugin(tmp.path(), "cancelled", json!({"tools": [{"name": "mark", "command": "touch ran.txt"}]}));
+        let tools = DirPlugin::load(&d).unwrap().tools().unwrap();
+        let cfg = Config::default();
+        let ctx = ToolContext {
+            workdir: tmp.path(),
+            session_dir: tmp.path(),
+            output_path: tmp.path().join("o.txt"),
+            config: &cfg,
+            cancel: Arc::new(AtomicBool::new(true)),
+            env: Default::default(),
+            budget: Default::default(),
+            sandbox: None,
+        };
+        assert_eq!(tools[0].call(&json!({}), &ctx), Err("[interrupted by the user before this finished]".into()));
+        assert!(!tmp.path().join("ran.txt").exists());
     }
 
     #[test]

@@ -76,11 +76,14 @@ jobs:
     outputs:
       version: ${{ steps.v.outputs.version }}
       tag: ${{ steps.v.outputs.tag }}
+      updater_enabled: ${{ steps.v.outputs.updater_enabled }}
     steps:
       - uses: actions/checkout@v5
       - id: v
         env:
           GH_TOKEN: ${{ github.token }}
+          UPDATER_HAS_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY != '' }}
+          UPDATER_PUBKEY: ${{ vars.LEEWAY_UPDATER_PUBKEY }}
         run: |
           base=$(jq -r .version apps/desktop/tauri.conf.json)
           major=$(echo "$base" | cut -d. -f1)
@@ -90,6 +93,15 @@ jobs:
           echo "version=${version}" >> "$GITHUB_OUTPUT"
           echo "tag=${tag}" >> "$GITHUB_OUTPUT"
           echo "Version ${version} (from ${base} in tauri.conf.json and run ${GITHUB_RUN_NUMBER})"
+          # Decide once, so compilation, signing, and publishing cannot disagree about updater support.
+          if [ "$UPDATER_HAS_PRIVATE_KEY" = true ] && [ -n "$UPDATER_PUBKEY" ]; then
+            echo "updater_enabled=true" >> "$GITHUB_OUTPUT"
+          elif [ "$UPDATER_HAS_PRIVATE_KEY" = true ] || [ -n "$UPDATER_PUBKEY" ]; then
+            echo "::error::Updater signing requires both the private signing key and its matching public key."
+            exit 1
+          else
+            echo "updater_enabled=false" >> "$GITHUB_OUTPUT"
+          fi
           # Stop before building if this version was already released from main.
           if [ "$GITHUB_REF" = "refs/heads/main" ] \
              && gh api "repos/${GITHUB_REPOSITORY}/git/ref/tags/${tag}" --silent 2>/dev/null; then
@@ -103,6 +115,8 @@ jobs:
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@v5
+      - name: Test the updater configuration
+        run: bash .github/scripts/test-updater-config.sh
       - name: System packages for the app's webview
         run: |
           sudo apt-get update
@@ -193,12 +207,12 @@ jobs:
           TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
           TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
           UPDATER_PUBKEY: ${{ vars.LEEWAY_UPDATER_PUBKEY }}
+          UPDATER_ENABLED: ${{ needs.version.outputs.updater_enabled }}
         run: |
           config=$(jq -cn --arg v "$VERSION" '{version: $v}')
-          # With the update key, Tauri signs the installers for in-app updates and the app gets the public key.
-          if [ -n "$TAURI_SIGNING_PRIVATE_KEY" ] && [ -n "$UPDATER_PUBKEY" ]; then
-            config=$(jq -c --arg k "$UPDATER_PUBKEY" \
-              '. + {bundle: {createUpdaterArtifacts: true}, plugins: {updater: {pubkey: $k}}}' <<<"$config")
+          config=$(bash ../../.github/scripts/updater-config.sh "$config" bundle)
+          if [ "$UPDATER_ENABLED" = true ]; then
+            [ -n "$TAURI_SIGNING_PRIVATE_KEY" ] || { echo "::error::Updater signing key unavailable."; exit 1; }
           else
             unset TAURI_SIGNING_PRIVATE_KEY TAURI_SIGNING_PRIVATE_KEY_PASSWORD
           fi
@@ -277,7 +291,25 @@ jobs:
       - name: Build the app
         if: matrix.part == 'app'
         working-directory: apps/desktop
-        run: tauri build --target ${{ matrix.target }} --no-bundle --config "{\"version\":\"${VERSION}\"}"
+        env:
+          UPDATER_PUBKEY: ${{ vars.LEEWAY_UPDATER_PUBKEY }}
+          UPDATER_ENABLED: ${{ needs.version.outputs.updater_enabled }}
+        run: |
+          config=$(jq -cn --arg v "$VERSION" '{version: $v}')
+          # generate_context! embeds this key when compiling each Mach-O binary.
+          # The later universal bundler only packages/signs the already compiled application.
+          config=$(bash ../../.github/scripts/updater-config.sh "$config" compile)
+          tauri build --target ${{ matrix.target }} --no-bundle --config "$config"
+          if [ "$UPDATER_ENABLED" = true ]; then
+            python3 - "${{ matrix.target }}" <<'PY_CHECK'
+          import os, pathlib, sys
+          binary = pathlib.Path("../../target") / sys.argv[1] / "release/leeway-desktop"
+          key = os.environ["UPDATER_PUBKEY"].strip().encode()
+          if not key or key not in binary.read_bytes():
+              raise SystemExit("::error::Compiled macOS app is missing the updater public key.")
+          print("Verified updater public key is embedded in the macOS binary.")
+          PY_CHECK
+          fi
 
       - name: Build the command-line program
         if: matrix.part == 'cli'
@@ -392,6 +424,7 @@ jobs:
           TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
           TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
           UPDATER_PUBKEY: ${{ vars.LEEWAY_UPDATER_PUBKEY }}
+          UPDATER_ENABLED: ${{ needs.version.outputs.updater_enabled }}
         run: |
           # An unset secret arrives as an empty string; Tauri should see no variable at all.
           for v in APPLE_ID APPLE_PASSWORD APPLE_TEAM_ID; do [ -n "${!v}" ] || unset "$v"; done
@@ -400,10 +433,10 @@ jobs:
           fi
           config=$(jq -cn --arg v "$VERSION" --arg id "${SIGNING_IDENTITY:--}" \
             '{version: $v, bundle: {macOS: {signingIdentity: $id}}}')
-          # With the update key, Tauri also makes Leeway.app.tar.gz and its signature, the update for installed apps.
-          if [ -n "$TAURI_SIGNING_PRIVATE_KEY" ] && [ -n "$UPDATER_PUBKEY" ]; then
-            config=$(jq -c --arg k "$UPDATER_PUBKEY" \
-              '. * {bundle: {createUpdaterArtifacts: true}, plugins: {updater: {pubkey: $k}}}' <<<"$config")
+          # The same key decision as at compile time also signs the macOS update archive.
+          config=$(bash ../../.github/scripts/updater-config.sh "$config" bundle)
+          if [ "$UPDATER_ENABLED" = true ]; then
+            [ -n "$TAURI_SIGNING_PRIVATE_KEY" ] || { echo "::error::Updater signing key unavailable."; exit 1; }
           else
             unset TAURI_SIGNING_PRIVATE_KEY TAURI_SIGNING_PRIVATE_KEY_PASSWORD
           fi
@@ -564,6 +597,7 @@ jobs:
       VERSION: ${{ needs.version.outputs.version }}
       TAG: ${{ needs.version.outputs.tag }}
       MACOS_SIGNING: ${{ needs.macos-universal.outputs.signing }}
+      UPDATER_ENABLED: ${{ needs.version.outputs.updater_enabled }}
     steps:
       - uses: actions/download-artifact@v4
         with:
@@ -588,12 +622,13 @@ jobs:
           # latest.json, which installed apps read to update themselves: each kind of install's file and signature.
           # The signatures go into it rather than into the release.
           mkdir -p sigs
-          if ls dist/*.sig >/dev/null 2>&1; then
+          if [ "$UPDATER_ENABLED" = true ]; then
+            ls dist/*.sig >/dev/null 2>&1 || { echo "::error::Updater signing enabled but no signed update files were built."; exit 1; }
             mv dist/*.sig sigs/
             base="https://github.com/${GITHUB_REPOSITORY}/releases/download/${TAG}"
             platforms='{}'
             add() {
-              [ -f "dist/$2" ] && [ -f "sigs/$2.sig" ] || return 0
+              [ -f "dist/$2" ] && [ -s "sigs/$2.sig" ] || { echo "::error::Missing update file or signature for $1 ($2)."; exit 1; }
               platforms=$(jq -c --arg k "$1" --arg url "$base/$2" --rawfile sig "sigs/$2.sig" \
                 '. + {($k): {url: $url, signature: ($sig | rtrimstr("\n"))}}' <<<"$platforms")
             }
@@ -614,7 +649,11 @@ jobs:
             done
             jq -n --arg v "$VERSION" --arg date "$(date -u +%Y-%m-%dT%H:%M:%SZ)" --argjson p "$platforms" \
               '{version: $v, notes: "", pub_date: $date, platforms: $p}' > dist/latest.json
-            cat dist/latest.json
+            # Report only the version and platform keys, not the signature contents.
+            jq '{version, platforms: (.platforms | keys)}' dist/latest.json
+          elif ls dist/*.sig >/dev/null 2>&1; then
+            echo "::error::Updater signing decision did not match the built files."
+            exit 1
           fi
           cat > notes.md <<NOTES
           Installers for Linux (.deb, AppImage), macOS (universal .dmg) and Windows (.msi, setup .exe), built from ${GITHUB_SHA::7}. The leeway-*.tar.gz files are the command-line program on its own, which Leeway installs on the computers remote projects live on.

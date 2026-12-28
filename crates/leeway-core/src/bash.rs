@@ -1,10 +1,11 @@
 //! The one built-in tool: run a bash command with a timeout the model chooses.
 
+use crate::process::{capture, supervise, Interruption, Retention};
 use crate::tool::{Tool, ToolContext, ToolSpec};
 use crate::util::{now, truncate_middle};
 use serde_json::{json, Value};
 use std::fs::File;
-use std::io::{Read, Seek, SeekFrom, Write};
+use std::io::Write;
 #[cfg(unix)]
 use std::os::unix::process::CommandExt;
 use std::process::Stdio;
@@ -143,6 +144,10 @@ impl Tool for BashTool {
         // The file starts with the command, for the person; it is taken off again before the model sees the output.
         let prefix = format!("$ {cmd}\n");
         out.write_all(prefix.as_bytes()).map_err(|e| format!("bash: cannot write the output file: {e}"))?;
+        // Open a separate reader, not a clone of the writer shared by stdout/stderr.
+        // A descendant that keeps logging after the shell exits must not have its
+        // write position changed by our seeks while reading the snapshot.
+        let mut reader = File::open(&ctx.output_path).map_err(|e| format!("bash: cannot open the output file: {e}"))?;
         let base_env: std::collections::BTreeMap<String, String> = std::env::vars().collect();
         let mut env = crate::shellenv::filter_env(base_env, crate::sandbox::env_policy(ctx).as_ref());
         env.extend(crate::sandbox::env_vars(ctx));
@@ -163,6 +168,10 @@ impl Tool for BashTool {
         unsafe {
             command.pre_exec(|| if libc::setsid() == -1 { Err(std::io::Error::last_os_error()) } else { Ok(()) });
         }
+        let deadline = Instant::now() + Duration::from_secs_f64(timeout);
+        if ctx.cancel.load(Ordering::SeqCst) {
+            return Err("[interrupted by the user before this finished]".into());
+        }
         let mut child = command
             .current_dir(ctx.workdir)
             .env_clear()
@@ -172,47 +181,15 @@ impl Tool for BashTool {
             .stderr(Stdio::from(out.try_clone().map_err(|e| e.to_string())?))
             .spawn()
             .map_err(|e| format!("bash: could not start {shell}: {e}"))?;
-        let pid = child.id() as i32;
-        let deadline = Instant::now() + Duration::from_secs_f64(timeout);
-        let mut killed = false;
-        let mut cancelled = false;
-        let status = loop {
-            match child.try_wait() {
-                Ok(Some(s)) => break Some(s),
-                Ok(None) => {
-                    if ctx.cancel.load(Ordering::SeqCst) {
-                        cancelled = true;
-                    } else if Instant::now() >= deadline {
-                        killed = true;
-                    }
-                    if cancelled || killed {
-                        kill_group(pid);
-                        break child.wait().ok();
-                    }
-                    std::thread::sleep(Duration::from_millis(15));
-                }
-                Err(e) => return Err(format!("bash: waiting for the command failed: {e}")),
-            }
-        };
+        let completion = supervise(&mut child, deadline, &ctx.cancel)
+            .map_err(|e| format!("bash: waiting for the command failed: {e}"))?;
         let dur = now() - started;
-        if cancelled {
+        if completion.interruption == Some(Interruption::Cancelled) {
             return Err("[interrupted by the user before this finished]".into());
         }
-        let rc = status.and_then(|s| s.code()).unwrap_or(-1);
-        let size = out.metadata().map(|m| m.len()).unwrap_or(0);
-        let mut raw = Vec::new();
-        out.seek(SeekFrom::Start(0)).map_err(|e| e.to_string())?;
-        if size <= READ_LIMIT {
-            out.read_to_end(&mut raw).map_err(|e| e.to_string())?;
-        } else {
-            let half = READ_LIMIT / 2;
-            let mut head = vec![0u8; half as usize];
-            out.read_exact(&mut head).map_err(|e| e.to_string())?;
-            raw.extend(head);
-            raw.extend(format!("\n…[{} bytes omitted here]…\n", size - READ_LIMIT).into_bytes());
-            out.seek(SeekFrom::Start(size - half)).map_err(|e| e.to_string())?;
-            out.read_to_end(&mut raw).map_err(|e| e.to_string())?;
-        }
+        let killed = completion.interruption == Some(Interruption::TimedOut);
+        let rc = completion.status.and_then(|s| s.code()).unwrap_or(-1);
+        let raw = capture(&mut reader, Retention::HeadTail(READ_LIMIT)).map_err(|e| e.to_string())?;
         let text = String::from_utf8_lossy(&raw).to_string();
         let text = text.strip_prefix(prefix.as_str()).map(str::to_string).unwrap_or(text);
         let shown = truncate_middle(&text, ctx.config.tool_output_max_chars, None);
@@ -228,23 +205,8 @@ impl Tool for BashTool {
     }
 }
 
-#[cfg(unix)]
-pub fn kill_group(pid: i32) {
-    // SAFETY: kill(2) with a negative pid signals the process group the child leads; it has no memory effects.
-    unsafe {
-        libc::kill(-pid, libc::SIGKILL);
-    }
-}
-
-/// Windows has no process groups to signal; taskkill /T ends the shell and every process it started.
-#[cfg(windows)]
-pub fn kill_group(pid: i32) {
-    let _ = std::process::Command::new("taskkill")
-        .args(["/T", "/F", "/PID", &pid.to_string()])
-        .stdout(Stdio::null())
-        .stderr(Stdio::null())
-        .status();
-}
+// Keep the public path used by the workbench folder runner.
+pub use crate::process::kill_group;
 
 fn which(name: &str) -> Option<String> {
     let path = std::env::var_os("PATH")?;
@@ -406,6 +368,20 @@ mod tests {
             .starts_with("Run a bash command (bash -lc) as alice in the workdir from config.json."));
         assert_eq!(spec.parameters["required"], json!(["command", "description"]));
         assert!(!current_user().is_empty());
+    }
+
+    #[test]
+    #[cfg(unix)]
+    fn retains_head_and_tail_of_large_command_output() {
+        let cfg = Config { tool_output_max_chars: 120, ..Config::default() };
+        let out = run(
+            json!({"command": "printf HEAD; head -c 4100000 /dev/zero | tr '\\000' x; printf TAIL", "description": "x"}),
+            &cfg,
+        )
+        .unwrap();
+        assert!(out.starts_with("HEAD"), "{out}");
+        assert!(out.contains("TAIL\n[exit 0,"), "{out}");
+        assert!(out.contains("chars truncated]"), "{out}");
     }
 
     #[test]

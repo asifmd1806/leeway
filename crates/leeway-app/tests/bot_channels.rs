@@ -4,11 +4,11 @@
 use leeway_app::{Backend, BaseRegistry, PluginInfo, Sink};
 use leeway_core::plugin::Registry;
 use leeway_core::provider::{Provider, ProviderError, Request, Response};
-use leeway_core::testing::{reply, ScriptedProvider};
-use serde_json::{json, Value};
+use leeway_core::testing::{ScriptedProvider, reply};
+use serde_json::{Value, json};
 use std::sync::{
-    atomic::{AtomicBool, Ordering},
     Arc,
+    atomic::{AtomicBool, Ordering},
 };
 use std::time::{Duration, Instant};
 
@@ -95,13 +95,14 @@ fn channels_and_threads_are_persistent_and_dispatch_only_explicit_tasks() {
     assert_eq!(replied["messages"][1]["author"], "person");
     assert!(call("post_bot_channel_note", json!({"id":id,"text":"No nesting","parent_id":reply_id})).is_err());
     let another = call("create_bot_channel", json!({"name":"Other","participants":[]})).unwrap();
-    assert!(call(
-        "post_bot_channel_note",
-        json!({"id":another["id"],"text":"Cross-channel reply","parent_id":root_id})
-    )
-    .is_err());
-    assert!(call("post_bot_channel_note", json!({"id":id,"text":"Not routed","target":a["id"],"send_as_task":true}))
-        .is_err());
+    assert!(
+        call("post_bot_channel_note", json!({"id":another["id"],"text":"Cross-channel reply","parent_id":root_id}))
+            .is_err()
+    );
+    assert!(
+        call("post_bot_channel_note", json!({"id":id,"text":"Not routed","target":a["id"],"send_as_task":true}))
+            .is_err()
+    );
     for chat in [&a["chat"], &b["chat"]] {
         assert!(call("session_threads", json!({"id":chat})).unwrap()["threads"].as_array().unwrap().is_empty());
     }
@@ -248,18 +249,23 @@ fn channels_and_threads_are_persistent_and_dispatch_only_explicit_tasks() {
         other["messages"].as_array().unwrap().iter().find(|m| m["text"] == "Other distinct discussion").unwrap()["id"]
             .clone();
     let addressed=call("post_bot_channel_note",json!({"id":id,"text":"@Scout answer only this thread","parent_id":other_root,"send_as_task":true,"operation_id":"other-0001","mentions":{"targets":[a["id"]],"channel":false,"required":true}})).unwrap();
-    let other_session =
-        addressed["messages"].as_array().unwrap().iter().find(|m| m["operation_id"] == "other-0001").unwrap()
-            ["assignments"][0]["task"]
-            .as_str()
-            .unwrap()
-            .to_string();
-    let rows = wait_outcome("other-0001", "done");
-    assert!(rows["messages"]
+    let other_session = addressed["messages"]
         .as_array()
         .unwrap()
         .iter()
-        .any(|m| m["parent_id"] == other_root && m["text"] == "Other thread answer."));
+        .find(|m| m["operation_id"] == "other-0001")
+        .unwrap()["assignments"][0]["task"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    let rows = wait_outcome("other-0001", "done");
+    assert!(
+        rows["messages"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|m| m["parent_id"] == other_root && m["text"] == "Other thread answer.")
+    );
     let text = std::fs::read_to_string(home.join("sessions").join(other_session).join("transcript.json")).unwrap();
     assert!(
         !text.contains("First channel answer.")
@@ -332,18 +338,53 @@ fn channels_and_threads_are_persistent_and_dispatch_only_explicit_tasks() {
         reply("Found scoped work."),
     ]);
     let scoped_post = post_mention("list-0001", "@Scout which task is ongoing?", true);
-    let scoped_id =
-        scoped_post["messages"].as_array().unwrap().iter().find(|m| m["operation_id"] == "list-0001").unwrap()
-            ["assignments"][0]["task"]
-            .as_str()
-            .unwrap()
-            .to_string();
+    let scoped_id = scoped_post["messages"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|m| m["operation_id"] == "list-0001")
+        .unwrap()["assignments"][0]["task"]
+        .as_str()
+        .unwrap()
+        .to_string();
     wait_outcome("list-0001", "done");
     let scoped_log = std::fs::read_to_string(home.join("sessions").join(scoped_id).join("transcript.json")).unwrap();
     assert!(scoped_log.contains(&task));
     assert!(!scoped_log.contains(&sid), "legacy private task not exposed to channel lookup");
     let delegated_count =
         call("session_threads", json!({"id":a["chat"]})).unwrap()["threads"].as_array().unwrap().len();
+    // A follow-up in this same thread can update the existing normal task; it does not create a second one.
+    feed.push(vec![
+        leeway_core::testing::call(
+            "same-update",
+            "channel_task",
+            json!({"operation":"update","task":task,"message":"Requested extra validation"}),
+        ),
+        reply("Updated scoped work."),
+        reply("Updated scoped work."),
+        reply("Updated scoped work."),
+    ]);
+    post_mention("same-update-0001", "@Scout add validation to the existing task", true);
+    wait_outcome("same-update-0001", "done");
+    let deadline = Instant::now() + Duration::from_secs(30);
+    loop {
+        let running = call("running_sessions", json!({})).unwrap();
+        let logged =
+            std::fs::read_to_string(home.join("sessions").join(&task).join("transcript.json")).unwrap_or_default();
+        let parent = std::fs::read_to_string(&a_path).unwrap_or_default();
+        if logged.contains("Requested extra validation")
+            && parent.contains("Updated scoped work.")
+            && !running.as_array().unwrap().iter().any(|id| id == &task || id == &a["chat"])
+        {
+            break;
+        }
+        assert!(Instant::now() < deadline, "same-thread task update not settled");
+        std::thread::sleep(Duration::from_millis(30));
+    }
+    assert_eq!(
+        call("session_threads", json!({"id":a["chat"]})).unwrap()["threads"].as_array().unwrap().len(),
+        delegated_count
+    );
     // A different thread cannot update this work, even if it guesses the real task ID.
     feed.push(vec![
         leeway_core::testing::call(
@@ -354,18 +395,23 @@ fn channels_and_threads_are_persistent_and_dispatch_only_explicit_tasks() {
         reply("Cannot update work from another discussion."),
     ]);
     let wrong = call("post_bot_channel_note",json!({"id":id,"text":"@Scout update that task","parent_id":other_root,"send_as_task":true,"operation_id":"wrong-update-0001","mentions":{"targets":[a["id"]],"channel":false,"required":true}})).unwrap();
-    let wrong_id =
-        wrong["messages"].as_array().unwrap().iter().find(|m| m["operation_id"] == "wrong-update-0001").unwrap()
-            ["assignments"][0]["task"]
-            .as_str()
-            .unwrap()
-            .to_string();
+    let wrong_id = wrong["messages"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|m| m["operation_id"] == "wrong-update-0001")
+        .unwrap()["assignments"][0]["task"]
+        .as_str()
+        .unwrap()
+        .to_string();
     wait_outcome("wrong-update-0001", "done");
     let wrong_log = std::fs::read_to_string(home.join("sessions").join(wrong_id).join("transcript.json")).unwrap();
     assert!(wrong_log.contains("Choose existing work from this channel thread"));
-    assert!(!std::fs::read_to_string(home.join("sessions").join(&task).join("transcript.json"))
-        .unwrap()
-        .contains("Wrong discussion"));
+    assert!(
+        !std::fs::read_to_string(home.join("sessions").join(&task).join("transcript.json"))
+            .unwrap()
+            .contains("Wrong discussion")
+    );
     assert_eq!(
         call("session_threads", json!({"id":a["chat"]})).unwrap()["threads"].as_array().unwrap().len(),
         delegated_count
@@ -397,11 +443,13 @@ fn channels_and_threads_are_persistent_and_dispatch_only_explicit_tasks() {
     std::fs::write(&file, serde_json::to_vec(&disk).unwrap()).unwrap();
     feed.push(vec![reply("Durable queued answer.")]);
     let recovered = wait_outcome("durably-queued-0001", "done");
-    assert!(recovered["messages"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .any(|m| m["text"] == "Durable queued answer." && m["parent_id"] == *root_id));
+    assert!(
+        recovered["messages"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|m| m["text"] == "Durable queued answer." && m["parent_id"] == *root_id)
+    );
     assert!(!home.join("sessions/never-replay-claim").exists());
     assert_eq!(
         recovered["messages"].as_array().unwrap().iter().find(|m| m["id"] == "crashed-claim").unwrap()["assignments"]

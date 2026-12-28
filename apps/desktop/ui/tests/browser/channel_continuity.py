@@ -57,9 +57,11 @@ with sync_playwright() as p:
  assert chip.is_visible();chip.click()
  thread.get_by_role("button",name="👍 reaction, 2 people or bots").wait_for()
  assert toggles[-1]=={"id":"research","message":"follow-1","emoji":"👍"}
- page.screenshot(path=str(out/"channel-thread-continuity.png"),animations="disabled",timeout=90000)
  thread.get_by_role("button",name="👍 reaction, 2 people or bots").click()
  thread.get_by_role("button",name="👍 reaction, 1 person or bot").wait_for()
  assert not errors,errors
- print("Channel thread, hidden link, reaction toggle and isolation UI passed",toggles)
+ print("Channel thread, hidden link, reaction toggle and isolation UI passed",toggles,flush=True)
+ thread.get_by_role("button",name="👍 reaction, 1 person or bot").click()
+ thread.get_by_role("button",name="👍 reaction, 2 people or bots").wait_for()
+ page.screenshot(path=str(out/"channel-thread-continuity.png"),animations="disabled",timeout=180000)
  browser.close()

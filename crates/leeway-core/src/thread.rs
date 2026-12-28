@@ -32,7 +32,7 @@ use crate::tool::{Tool, ToolContext, ToolSpec};
 use crate::util::now;
 use leeway_prompts::{context, render};
 use serde::{Deserialize, Serialize};
-use serde_json::{json, Value};
+use serde_json::{Value, json};
 use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -344,12 +344,14 @@ pub(crate) fn record_channel_report(
                 .trim()
                 .strip_prefix("CHANNEL_REACTION:")
                 .map(str::trim)
+                .or_else(|| CHANNEL_REACTIONS.contains(&reply.trim()).then_some(reply.trim()))
                 .filter(|emoji| CHANNEL_REACTIONS.contains(emoji))
                 .map(str::to_string)
         } else {
             None
         };
-    let reaction_attempt = meta.channel_interaction && reply.trim().starts_with("CHANNEL_REACTION:");
+    let reaction_attempt = meta.channel_interaction
+        && (reply.trim().starts_with("CHANNEL_REACTION:") || CHANNEL_REACTIONS.contains(&reply.trim()));
     let no_reply = reply.trim().is_empty() || reply.trim() == "NO_CHANNEL_REPLY" || reaction_attempt;
     let publish = !private && state == State::Done && !no_reply;
     if private {
@@ -793,11 +795,7 @@ pub fn forget_status_note(parent: &Path) {
 
 fn one_line(text: &str, max: usize) -> String {
     let flat: String = text.split_whitespace().collect::<Vec<_>>().join(" ");
-    if flat.chars().count() <= max {
-        flat
-    } else {
-        format!("{}…", flat.chars().take(max).collect::<String>())
-    }
+    if flat.chars().count() <= max { flat } else { format!("{}…", flat.chars().take(max).collect::<String>()) }
 }
 
 /// The question a reply ends with, when its last line asks one: that line's last sentence.
@@ -984,7 +982,9 @@ impl Tool for ChannelTaskTool {
                 self.0
                     .send(&id, &format!("{FROM_PARENT}\n{message}"))
                     .map_err(|e| format!("Task {id} created; handoff uncertain: {e}"))?;
-                Ok(format!("Started task {id} on the bot's task board. It reports to the bot's chat. Do not claim its result until verified."))
+                Ok(format!(
+                    "Started task {id} on the bot's task board. It reports to the bot's chat. Do not claim its result until verified."
+                ))
             }
             "update" => {
                 let id = arg(args, "task");
@@ -1382,6 +1382,41 @@ mod tests {
         assert_eq!(question_of("Is this right? Done, 4 files changed.\n"), None);
         assert_eq!(question_of("All done."), None);
         assert_eq!(question_of(""), None);
+    }
+
+    #[test]
+    fn hidden_channel_reaction_is_scoped_and_not_a_required_text_reply() {
+        let dir = tempfile::tempdir().unwrap();
+        for (id, required, reply, private, expected, reaction) in [
+            ("optional-lane-1", false, "CHANNEL_REACTION:👍", false, "reacted", Some("👍")),
+            ("required-lane-1", true, "👍", false, "required response missing", None),
+            ("private-lane-1", false, "CHANNEL_REACTION:✅", true, "result withheld · private input", None),
+        ] {
+            let s = Session::create_as(dir.path(), id, dir.path(), &crate::Config::default(), true).unwrap();
+            let mut m = s.load_meta().unwrap();
+            m.channel_interaction = true;
+            m.project = Some("bot-id".into());
+            s.save_meta(&m).unwrap();
+            let origin = ChannelOrigin {
+                channel: "c".into(),
+                root_message: "r".into(),
+                request_message: "q".into(),
+                bot: "bot-id".into(),
+                task: id.into(),
+                submitted_text: "addressed".into(),
+                response_required: Some(required),
+            };
+            set_channel_origin(&s, &origin).unwrap();
+            record_channel_report(&s, &m, "other input", State::Done, reply, private).unwrap();
+            assert!(channel_report(&s).unwrap().is_none());
+            record_channel_report(&s, &m, "addressed", State::Done, reply, private).unwrap();
+            let report = channel_report(&s).unwrap().unwrap();
+            assert_eq!(report.state, expected);
+            assert_eq!(report.reaction.as_deref(), reaction);
+            assert!(!report.publish);
+            record_channel_report(&s, &m, "addressed", State::Done, "Later private reply", false).unwrap();
+            assert_eq!(channel_report(&s).unwrap().unwrap().state, expected);
+        }
     }
 
     #[test]

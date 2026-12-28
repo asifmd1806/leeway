@@ -420,9 +420,15 @@ fn reserve_mentions(
 fn origin(channel: &Channel, message: &ChannelMessage) -> Option<ChannelOrigin> {
     message.operation_id.as_ref()?;
     Some(ChannelOrigin {
-        channel: channel.id.clone(), root_message: message.parent_id.clone().unwrap_or_else(|| message.id.clone()),
-        request_message: message.id.clone(), bot: message.target.clone()?, task: message.task_id.clone()?,
-        submitted_text: format!("Channel task: your first final response will be posted in the originating channel thread. Do not include private memory or unrelated information.\n\n{}", message.text),
+        channel: channel.id.clone(),
+        root_message: message.parent_id.clone().unwrap_or_else(|| message.id.clone()),
+        request_message: message.id.clone(),
+        bot: message.target.clone()?,
+        task: message.task_id.clone()?,
+        submitted_text: format!(
+            "Channel task: your first final response will be posted in the originating channel thread. Do not include private memory or unrelated information.\n\n{}",
+            message.text
+        ),
         response_required: None,
     })
 }
@@ -452,7 +458,21 @@ fn origins(channel: &Channel, m: &ChannelMessage) -> Vec<ChannelOrigin> {
 /// Read only each typed, matching result. Non-publication outcomes are persisted as status on the
 /// request, not as invented bot-authored messages.
 fn reconcile(channel: &mut Channel) -> bool {
-    let links: Vec<_> = channel.messages.iter().flat_map(|m| origins(channel, m)).collect();
+    let links: Vec<_> = channel
+        .messages
+        .iter()
+        .flat_map(|m| {
+            if m.mentions.is_some() {
+                m.assignments
+                    .iter()
+                    .filter(|a| !a.interaction || a.outcome.is_none() || a.delivery == "uncertain")
+                    .filter_map(|a| assignment_origin(channel, m, a))
+                    .collect::<Vec<_>>()
+            } else {
+                origin(channel, m).into_iter().collect()
+            }
+        })
+        .collect();
     let mut changed = false;
     for linked in links {
         let Some(task) = Session::find_exact(&Session::root(), &linked.task) else { continue };
@@ -563,6 +583,17 @@ fn with_status(mut channel: Channel) -> Channel {
             }
         }
     }
+    // The channel UI needs delivery/status receipts, not the model's compiled public
+    // context or process bookkeeping. Keep these only in the persisted mailbox.
+    for m in &mut channel.messages {
+        for a in &mut m.assignments {
+            if a.interaction {
+                a.submitted_text = None;
+                a.owner = None;
+                a.claimed_at = None;
+            }
+        }
+    }
     channel
 }
 
@@ -598,6 +629,18 @@ fn channel_prompt(channel: &Channel, message: &ChannelMessage, required: bool) -
         })
         .collect();
     history.reverse();
+    // The root can contain the discussion guidelines; retain it even when the recent
+    // history window has moved past it.
+    if root != message.id && !history.iter().any(|m| m["id"] == root) {
+        if let Some(m) = earlier.iter().find(|m| m.id == root) {
+            history.insert(
+                0,
+                serde_json::json!({
+                    "id": m.id, "author": m.author, "text": m.text.chars().take(1200).collect::<String>()
+                }),
+            );
+        }
+    }
     let policy = if required {
         "A textual response is required; answer or explain the blocker."
     } else {
@@ -982,11 +1025,17 @@ mod tests {
     fn unknown_roster_rejected_but_empty_allowed() {
         let store = Projects::default();
         let mut channels = vec![];
-        assert!(create(
-            &mut channels,
-            ChannelDraft { name: "Research".into(), description: "Notes".into(), participants: vec!["unknown".into()] }
-        )
-        .is_err());
+        assert!(
+            create(
+                &mut channels,
+                ChannelDraft {
+                    name: "Research".into(),
+                    description: "Notes".into(),
+                    participants: vec!["unknown".into()]
+                }
+            )
+            .is_err()
+        );
         assert!(channels.is_empty());
         let c = create(
             &mut channels,
@@ -995,11 +1044,13 @@ mod tests {
         .unwrap();
         assert!(c.participants.is_empty());
         assert_eq!(c.description, "Notes");
-        assert!(update_participants(
-            &mut channels,
-            &store,
-            ParticipantsEdit { id: c.id, participants: vec!["unknown".into()] }
-        )
-        .is_err());
+        assert!(
+            update_participants(
+                &mut channels,
+                &store,
+                ParticipantsEdit { id: c.id, participants: vec!["unknown".into()] }
+            )
+            .is_err()
+        );
     }
 }

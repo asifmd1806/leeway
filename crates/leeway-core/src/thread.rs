@@ -20,8 +20,8 @@
 //! thread when anything changed since it last saw them, so the parent knows where its threads stand without keeping
 //! every report.
 //!
-//! Threads share the parent's working folder; the parent is told not to give two threads the same files. (A worktree
-//! per thread can replace that later: see [`ThreadHost`].)
+//! Threads start in the parent's working folder; independent coding threads create their own worktree before
+//! editing (see [`crate::worktree`]). Read-only threads can inspect the starting folder.
 
 use crate::catalog::{self, HelperModel};
 use crate::meter::Meter;

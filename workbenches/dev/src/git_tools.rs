@@ -5,7 +5,9 @@
 use leeway_core::git::commit_hooks::CommitCall;
 use leeway_core::git::{Local, Repo};
 use leeway_core::hooks::{Hook, ToolEvent};
+pub use leeway_core::shell_check::changes_git;
 use leeway_core::tool::{Tool, ToolContext, ToolSpec};
+use leeway_core::worktree::CreateWorktree;
 use serde_json::{json, Value};
 
 /// The git tools, in the order the model is told about them.
@@ -116,56 +118,6 @@ impl Tool for CreateBranch {
     }
 }
 
-pub struct CreateWorktree;
-
-impl Tool for CreateWorktree {
-    fn spec(&self) -> ToolSpec {
-        ToolSpec {
-            name: "git_create_worktree".into(),
-            description: leeway_prompts::render("workbenches/dev/tools/git_create_worktree.md", ()),
-            parameters: json!({
-                "type": "object",
-                "properties": {
-                    "branch": {"type": "string", "description": "The new branch, named for the work (fix/login-timeout)"},
-                    "from": {"type": "string", "description": "Branch or commit to start from; the checked-out commit when left out"}
-                },
-                "required": ["branch"],
-                "additionalProperties": false
-            }),
-        }
-    }
-
-    fn call(&self, args: &Value, ctx: &ToolContext<'_>) -> Result<String, String> {
-        const NAME: &str = "git_create_worktree";
-        let branch = text(args, "branch").ok_or("git_create_worktree: give the new branch a name")?;
-        if let Some(w) = &ctx.config.worktree {
-            return Err(format!(
-                "{NAME}: this session already works in its worktree {} on branch {}",
-                w.checkout.display(),
-                w.branch
-            ));
-        }
-        let owner = ctx.session_dir.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
-        let root = leeway_core::worktree::root_of(ctx.config.worktrees_folder.as_deref());
-        let scoped = args.get("scoped").and_then(Value::as_bool).unwrap_or(false);
-        let from = text(args, "from");
-        let made = leeway_core::worktree::make_scoped(ctx.workdir, &root, &owner, &branch, from.as_deref(), scoped)
-            .map_err(|e| fail(NAME, e))?;
-        let Some((w, workdir)) = made else {
-            return Err(format!("{NAME}: the working folder isn't in a git repository with a commit"));
-        };
-        leeway_core::worktree::ask_move(ctx.session_dir, &w, &workdir).map_err(|e| fail(NAME, e))?;
-        Ok(format!(
-            "Made a worktree on branch {} in {}. This session works there from now on; the project's own checkout, {}, \
-             is left as it is. Commit your work on {}; the person merges it.",
-            w.branch,
-            workdir.display(),
-            w.repo.display(),
-            w.branch
-        ))
-    }
-}
-
 pub struct Push;
 
 impl Tool for Push {
@@ -206,83 +158,6 @@ impl Hook for ShellGit {
         }
         let command = ev.args.get("command").and_then(Value::as_str)?;
         changes_git(command).then(|| REFUSED.to_string())
-    }
-}
-
-/// Whether a bash command line runs a git command that changes a repository (a commit, a branch, a checkout...).
-/// Commands handed to `sh -c` and the like are looked at too.
-pub fn changes_git(command: &str) -> bool {
-    let Some(commands) = leeway_core::shell_check::commands(command) else { return false };
-    commands.iter().any(|w| {
-        let program = w.first().map(|p| p.rsplit('/').next().unwrap_or(p)).unwrap_or("");
-        match program {
-            "git" => git_writes(w),
-            "sh" | "bash" | "zsh" | "dash" => w
-                .iter()
-                .position(|a| a == "-c" || a == "-lc")
-                .and_then(|i| w.get(i + 1))
-                .is_some_and(|c| changes_git(c)),
-            _ => false,
-        }
-    })
-}
-
-fn git_writes(w: &[String]) -> bool {
-    // Skip git's own options before the subcommand (`git -C dir commit`).
-    let mut i = 1;
-    while let Some(x) = w.get(i) {
-        if matches!(x.as_str(), "-C" | "-c" | "--git-dir" | "--work-tree" | "--namespace") {
-            i += 2;
-        } else if x.starts_with('-') {
-            i += 1;
-        } else {
-            break;
-        }
-    }
-    let Some(sub) = w.get(i) else { return false };
-    let rest = &w[i + 1..];
-    let any = |flags: &[&str]| rest.iter().any(|a| flags.contains(&a.as_str()));
-    let named = rest.iter().any(|a| !a.starts_with('-'));
-    match sub.as_str() {
-        "commit" | "add" | "rm" | "mv" | "restore" | "reset" | "checkout" | "switch" | "merge" | "rebase"
-        | "cherry-pick" | "revert" | "pull" | "push" | "am" | "clean" | "update-ref" | "filter-branch"
-        | "filter-repo" | "replace" => true,
-        "branch" => {
-            let lists = any(&["--list", "-l", "--contains", "--no-contains", "--merged", "--no-merged", "--points-at"]);
-            any(&[
-                "-d",
-                "-D",
-                "--delete",
-                "-m",
-                "-M",
-                "--move",
-                "-c",
-                "-C",
-                "--copy",
-                "-f",
-                "--force",
-                "-u",
-                "--unset-upstream",
-            ]) || rest.iter().any(|a| a.starts_with("--set-upstream-to") || a.starts_with("--edit-description"))
-                || (named && !lists)
-        }
-        "tag" => {
-            let lists = any(&[
-                "-l",
-                "--list",
-                "--contains",
-                "--no-contains",
-                "--merged",
-                "--no-merged",
-                "--points-at",
-                "-v",
-                "--verify",
-            ]);
-            any(&["-d", "--delete"]) || (named && !lists)
-        }
-        "stash" => !matches!(rest.first().map(String::as_str), Some("list" | "show")),
-        "worktree" => !matches!(rest.first().map(String::as_str), Some("list") | None),
-        _ => false,
     }
 }
 

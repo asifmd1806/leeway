@@ -6,7 +6,6 @@ use leeway_app::{Backend, BaseRegistry, PluginInfo, Sink};
 use leeway_core::plugin::Registry;
 use leeway_core::provider::Provider;
 use leeway_core::testing::{call as tool_call, reply, ScriptedProvider};
-use leeway_core::tool::{Tool, ToolContext, ToolSpec};
 use serde_json::{json, Value};
 use std::path::PathBuf;
 use std::sync::mpsc;
@@ -17,32 +16,10 @@ use std::time::Duration;
 mod git_fixture;
 use git_fixture::git;
 
-/// The Dev workbench's git_create_worktree, as far as this test needs: a worktree on `branch`, which the session
-/// moves into.
-struct MakeWorktree;
-
-impl Tool for MakeWorktree {
-    fn spec(&self) -> ToolSpec {
-        ToolSpec { name: "make_worktree".into(), description: String::new(), parameters: json!({"type": "object"}) }
-    }
-
-    fn call(&self, args: &Value, ctx: &ToolContext<'_>) -> Result<String, String> {
-        let owner = ctx.session_dir.file_name().unwrap().to_string_lossy().into_owned();
-        let root = leeway_core::worktree::root_of(ctx.config.worktrees_folder.as_deref());
-        let branch = args["branch"].as_str().unwrap();
-        let (w, dir) = leeway_core::worktree::make_on(ctx.workdir, &root, &owner, branch, None)
-            .map_err(|e| e.to_string())?
-            .unwrap();
-        leeway_core::worktree::ask_move(ctx.session_dir, &w, &dir).map_err(|e| e.to_string())?;
-        Ok("moved".into())
-    }
-}
-
 fn backend(model: &ScriptedProvider) -> (Backend, mpsc::Receiver<Value>) {
     let m = model.clone();
     let registry: BaseRegistry = Arc::new(move |config, cwd, _| {
         let mut r = Registry::core(config, cwd);
-        r.add_tool(Arc::new(MakeWorktree));
         let m = m.clone();
         r.add_provider(
             "scripted",
@@ -81,9 +58,21 @@ fn a_reopened_chat_shows_its_worktree_and_the_project_folder() {
     assert!(git(&work, &["add", "."]) && git(&work, &["commit", "-qm", "first"]));
     let work = work.canonicalize().unwrap();
 
+    let mut batch = tool_call("c3", "git_create_worktree", json!({})).unwrap();
+    batch.items.extend(
+        tool_call("c4", "bash", json!({"command": "echo bad > a.txt", "description": "Try writing in the same batch"}))
+            .unwrap()
+            .items,
+    );
     let model = ScriptedProvider::new(vec![
-        tool_call("c1", "make_worktree", json!({"branch": "fix/one"})),
-        tool_call("c2", "bash", json!({"command": "pwd"})),
+        tool_call("c1", "bash", json!({"command": "cat a.txt", "description": "Read before editing"})),
+        tool_call("c2", "bash", json!({"command": "echo bad > a.txt", "description": "Try writing before isolation"})),
+        Ok(batch),
+        tool_call(
+            "c5",
+            "bash",
+            json!({"command": "echo good > a.txt && pwd", "description": "Write in the isolated checkout"}),
+        ),
         reply("Ready."),
     ]);
     let (b, rx) = backend(&model);
@@ -92,27 +81,33 @@ fn a_reopened_chat_shows_its_worktree_and_the_project_folder() {
         json!({"settings": {"permissions": "bypass", "session": {"titles": false, "suggestions": false}}, "keys": {}}),
     )
     .unwrap();
-    b.call("new_session", json!({"workdir": work})).unwrap();
+    let p = b.call("create_project", json!({"name": "Work", "workdir": {"kind": "local", "path": work}})).unwrap();
+    b.call("new_session", json!({"workdir": work, "project": p["id"]})).unwrap();
     b.call("send_message", json!({"text": "Start."})).unwrap();
     let id = loop {
         let ev = rx.recv_timeout(Duration::from_secs(20)).expect("events");
         if ev["kind"] == "worktree" {
-            assert_eq!(ev["branch"], "fix/one", "{ev}");
+            assert!(ev["branch"].as_str().unwrap().starts_with("leeway/"), "{ev}");
         }
         if ev["kind"] == "turn_end" {
             break b.call("list_sessions", json!({})).unwrap()[0]["id"].as_str().unwrap().to_string();
         }
     };
-    let wt = home.join("worktrees").join("work").join("fix-one");
+    let branch = format!("leeway/{id}");
+    let wt = home.join("worktrees").join("work").join(format!("leeway-{id}"));
     assert_eq!(folders(&b), vec![wt.clone(), work.clone()]);
-    // The command after the move ran in the worktree.
-    let pwd = model.requests()[2].iter().map(|m| m.text()).collect::<Vec<_>>().join("\n");
-    assert!(pwd.contains(&wt.canonicalize().unwrap().display().to_string()), "{pwd}");
+    // Both writes in the original checkout were blocked (including a sibling tool call in the creation batch).
+    let requests = model.requests();
+    let history = requests.last().unwrap().iter().map(|m| m.text()).collect::<Vec<_>>().join("\n");
+    assert_eq!(history.matches("This task does not own a worktree").count(), 2, "{history}");
+    assert!(history.contains(&wt.canonicalize().unwrap().display().to_string()), "{history}");
+    assert_eq!(std::fs::read_to_string(work.join("a.txt")).unwrap().trim(), "a");
+    assert_eq!(std::fs::read_to_string(wt.join("a.txt")).unwrap().trim(), "good");
 
     // The app restarts: a new backend opens the chat from its folder.
     drop(b);
     let (b, _rx) = backend(&model);
     let opened = b.call("resume_session", json!({"id": id})).unwrap();
-    assert_eq!(opened["branch"], "fix/one");
+    assert_eq!(opened["branch"], branch);
     assert_eq!(folders(&b), vec![wt, work]);
 }

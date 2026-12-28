@@ -334,6 +334,10 @@ impl Agent {
         crate::thread::install(&mut registry, &config, &meta);
         crate::plan::install(&mut registry, &config);
         crate::artifact::install(&mut registry, &config, &session.dir);
+        let isolated = meta.requires_worktree && crate::review::in_git_repo(&workdir);
+        if isolated {
+            registry.add_tool(Arc::new(crate::worktree::CreateWorktree));
+        }
         let raw_prompt = match std::fs::read_to_string(session.prompt_path()) {
             Ok(p) => p,
             Err(_) => {
@@ -346,6 +350,9 @@ impl Agent {
             .replace("{transcript_path}", &session.transcript_path().display().to_string())
             .replace("{image_part}", crate::IMAGE_PART)
             .replace("{tool_names}", &tool_names.join(", "));
+        if isolated {
+            prompt.push_str("\nFor independent code-changing work in this Git project, use git_create_worktree before editing, even if another session's worktree is the starting folder. It makes a unique branch and fetches the remote default branch. Omit from unless the person requested a particular branch or commit. Read-only inspection and test-only tasks may stay in the original checkout. A genuinely empty remote or unborn local repository must be initialized in place, including its first push, before isolation is possible. After the tool succeeds, wait for the next model call, inspect the new checkout and work relative to it. Do not copy or modify the original checkout's uncommitted changes by accident; if the request requires those changes, clarify their intended base. Keep using your existing owned worktree on follow-ups.\n");
+        }
         // A bot's sessions are told who they work for; built afresh each time, so a changed purpose or a new bot shows.
         if let Some(bot) = &config.bot {
             prompt.push_str(&crate::bot::prompt_block(bot, meta.thread_of.is_some()));
@@ -644,8 +651,20 @@ impl Agent {
     fn take_move(&mut self) {
         let Some(m) = crate::worktree::take_move(&self.session.dir) else { return };
         let w = m.worktree;
-        self.meta.worktree_of = Some(self.workdir.canonicalize().unwrap_or_else(|_| self.workdir.clone()));
-        self.config.source_dirs = self.config.source_dirs.iter().map(|d| w.map(d)).collect();
+        // An independent child can start in an inherited worktree. Map its old checkout back to the
+        // original project before mapping sources into the new checkout; the parent retains its files.
+        let original = |p: &Path| {
+            if let Some(first) = &self.config.worktree {
+                let real = p.canonicalize().unwrap_or_else(|_| p.to_path_buf());
+                let checkout = first.checkout.canonicalize().unwrap_or_else(|_| first.checkout.clone());
+                if let Ok(rel) = real.strip_prefix(checkout) {
+                    return first.repo.join(rel);
+                }
+            }
+            p.to_path_buf()
+        };
+        self.meta.worktree_of = Some(original(&self.workdir.canonicalize().unwrap_or_else(|_| self.workdir.clone())));
+        self.config.source_dirs = self.config.source_dirs.iter().map(|d| w.map(&original(d))).collect();
         self.config.workdir = Some(m.workdir.clone());
         self.config.worktree = Some(w.clone());
         self.workdir = m.workdir.clone();

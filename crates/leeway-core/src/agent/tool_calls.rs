@@ -135,6 +135,36 @@ impl Agent {
             self.observe(Event::ToolEnd { name: name.into(), ok: false, output: out.clone() });
             return out;
         }
+        if self.meta.requires_worktree {
+            let writes = match name {
+                "bash" => args.get("command").and_then(Value::as_str).is_some_and(crate::shell_check::needs_worktree),
+                "git_commit" | "git_create_branch" | "git_push" => true,
+                _ => false,
+            };
+            let parent = self.subagent.as_ref().map(|s| s.parent_session.as_str());
+            let own = self
+                .config
+                .worktree
+                .as_ref()
+                .is_some_and(|w| w.permits_write(&self.workdir, &self.meta.session_id, parent));
+            if writes && !own && crate::worktree::can_isolate(&self.workdir) {
+                // A session may have initialized its first Git repository after starting. Make the
+                // action available now if it wasn't offered when the session started.
+                if !self.registry.tools().iter().any(|t| t.spec().name == crate::worktree::CREATE_TOOL) {
+                    self.registry.add_tool(Arc::new(crate::worktree::CreateWorktree));
+                }
+                let reason = if self.subagent.is_some() {
+                    "This helper cannot edit the shared checkout. Ask the parent to establish its own worktree, or call git_create_worktree for independent work and report the resulting branch and path."
+                } else {
+                    "This task does not own a worktree. Call git_create_worktree first (omit from for the fresh remote default), wait for the next model call, then inspect and retry in that checkout."
+                };
+                let out = format!("{name}: not run: {reason}");
+                self.trace.fail("tool_blocked", reason);
+                self.session.journal("tool_blocked", json!({"tool": name, "reason": reason}));
+                self.observe(Event::ToolEnd { name: name.into(), ok: false, output: out.clone() });
+                return out;
+            }
+        }
         // A tool that commits goes through the commit hooks, as the git panel's commits do.
         let commit = self.pending_commit(tool.as_ref(), &args);
         if let Some(c) = &commit {

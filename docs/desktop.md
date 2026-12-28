@@ -369,6 +369,9 @@ for updates** under it looks for a newer release; **Install** downloads it, chec
 Leeway again. On Linux this works for the AppImage and the `.deb` (which asks for your password to install). An app
 built from source doesn't offer updates.
 
+For Linux installer downloads, see [Linux desktop release signing](linux-release-signing.md) for manual OpenPGP
+verification, which is separate from the Tauri updater.
+
 If **Check for updates** is missing in an older macOS release, download and install a signed Leeway disk image built
 after the updater-key compilation fix ships, from the official GitHub releases, once. Older macOS builds were
 compiled without the updater verification key; they cannot bootstrap the fix through in-app updates. Updating the

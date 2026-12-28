@@ -14,6 +14,9 @@
 #   workflow stops with an error and leaves the existing release alone.
 #
 # Signing
+#   Linux desktop downloads have SHA256SUMS-linux and, when configured, its detached OpenPGP signature.
+#   Configure the linux-release-signing environment as documented in docs/linux-release-signing.md.
+#   This is separate from the Tauri updater's signatures below.
 #   The Windows installers are unsigned. The macOS app and command-line program are signed with the Developer ID
 #   certificate in these repository secrets, when they are set:
 #     APPLE_CERTIFICATE           the Developer ID Application certificate and its key, as a base64 .p12
@@ -117,6 +120,8 @@ jobs:
       - uses: actions/checkout@v5
       - name: Test the updater configuration
         run: bash .github/scripts/test-updater-config.sh
+      - name: Test Linux release signing with a disposable key
+        run: bash .github/scripts/test-linux-release-signing.sh
       - name: System packages for the app's webview
         run: |
           sudo apt-get update
@@ -589,23 +594,30 @@ jobs:
     name: Publish the release
     needs: [version, build, macos-universal, cli]
     if: github.ref == 'refs/heads/main'
+    # Restrict this environment to main and configure any required reviewers in Settings > Environments.
+    # The workflow name alone doesn't configure GitHub protection rules.
+    environment: linux-release-signing
     runs-on: ubuntu-latest
     permissions:
       contents: write
     env:
-      GH_TOKEN: ${{ github.token }}
       VERSION: ${{ needs.version.outputs.version }}
       TAG: ${{ needs.version.outputs.tag }}
       MACOS_SIGNING: ${{ needs.macos-universal.outputs.signing }}
       UPDATER_ENABLED: ${{ needs.version.outputs.updater_enabled }}
     steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
       - uses: actions/download-artifact@v4
         with:
           path: dist
           pattern: leeway-*
           merge-multiple: true
 
-      - name: Create the release
+      - name: Prepare the release
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
           ls -l dist
           # Never overwrite: stop if the tag or a release for it exists already.
@@ -663,6 +675,31 @@ jobs:
           if [ -f dist/latest.json ]; then
             echo "Apps installed from a release update themselves to this one from Settings (latest.json and the .app.tar.gz are for that)." >> notes.md
           fi
+      # Sign the exact bytes being uploaded, after Tauri signatures have been moved into latest.json.
+      # Only this step receives the signing secrets. Never repackage, patch or sign the installer itself.
+      - name: Sign Linux installer checksums
+        id: linux
+        env:
+          LINUX_SIGNING_PRIVATE_KEY: ${{ secrets.LINUX_SIGNING_PRIVATE_KEY }}
+          LINUX_SIGNING_KEY_PASSPHRASE: ${{ secrets.LINUX_SIGNING_KEY_PASSPHRASE }}
+          LINUX_SIGNING_FINGERPRINT: ${{ vars.LINUX_SIGNING_FINGERPRINT }}
+        run: bash .github/scripts/sign-linux-release.sh dist "$VERSION"
+
+      - name: Publish the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          LINUX_SIGNING: ${{ steps.linux.outputs.signing }}
+          LINUX_FINGERPRINT: ${{ steps.linux.outputs.fingerprint }}
+        run: |
+          case "$LINUX_SIGNING" in
+            openpgp)
+              echo "Linux desktop installers: verify the detached OpenPGP signature on SHA256SUMS-linux with the independently trusted primary fingerprint \`$LINUX_FINGERPRINT\`; see docs/linux-release-signing.md." >> notes.md
+              ;;
+            unsigned)
+              echo "Linux desktop installers: SHA256SUMS-linux contains unsigned checksums (integrity only, not publisher authenticity)." >> notes.md
+              ;;
+            *) echo "::error::Missing Linux signing decision."; exit 1 ;;
+          esac
           gh release create "$TAG" dist/* \
             --repo "$GITHUB_REPOSITORY" \
             --target "$GITHUB_SHA" \

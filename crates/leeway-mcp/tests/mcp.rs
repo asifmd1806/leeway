@@ -16,6 +16,15 @@ fn answer(method: &str, params: &Value) -> Option<Value> {
     Some(match method {
         "initialize" => json!({"protocolVersion": "2025-06-18", "capabilities": {"tools": {}},
                                "serverInfo": {"name": "fake", "version": "1"}, "instructions": "Use echo to repeat."}),
+        "tools/list" if std::env::var_os("LEEWAY_FAKE_MCP_BAD_DEFS").is_some() => json!({"tools": [
+            {"name": "echo", "inputSchema": {"type": "object", "properties": {"text": {"type": "string"}}}},
+            {"name": "read.foo", "inputSchema": {"type": "object"}},
+            {"name": "read/foo", "inputSchema": {"type": "object"}},
+            {"name": "read_foo", "inputSchema": {"type": "object"}},
+            {"name": "bad", "inputSchema": [1]},
+            {"name": "duplicate", "inputSchema": {"type": "object"}},
+            {"name": "duplicate", "inputSchema": {"type": "object"}}
+        ]}),
         "tools/list" => match params.get("cursor").and_then(Value::as_str) {
             None => json!({"tools": [
                 {"name": "echo", "description": "Repeat the text.",
@@ -32,6 +41,9 @@ fn answer(method: &str, params: &Value) -> Option<Value> {
             match params["name"].as_str().unwrap_or("") {
                 "echo" => {
                     json!({"content": [{"type": "text", "text": format!("echo: {}", args["text"].as_str().unwrap_or(""))}]})
+                }
+                name @ ("read.foo" | "read/foo" | "read_foo") => {
+                    json!({"content": [{"type": "text", "text": name}]})
                 }
                 "fail" => {
                     json!({"content": [{"type": "text", "text": "it broke"}], "isError": true})
@@ -171,6 +183,47 @@ fn stdio_server_tools_work() {
     assert!(img.starts_with("here\n[image image/png saved to "), "{img}");
     let saved = ctx.dir.path().join("out-1.png");
     assert_eq!(std::fs::read(saved).unwrap(), b"\x89PNG\r\n\x1a\n");
+}
+
+#[test]
+fn malformed_tools_and_aliases_do_not_hide_or_misroute_healthy_tools() {
+    isolate();
+    let c = leeway_mcp::connect(
+        &stdio_servers(json!({"env": {"LEEWAY_FAKE_MCP": "1", "LEEWAY_FAKE_MCP_BAD_DEFS": "1"}})),
+        &std::env::temp_dir(),
+    );
+    assert!(c.failures.is_empty(), "{:?}", c.failures);
+    assert_eq!(c.tools.len(), 4);
+    let mut r = leeway_core::plugin::Registry::default();
+    c.register(&mut r, "both").unwrap();
+    assert_eq!(r.tools().len(), 4);
+    let ctx = Ctx::new();
+    for name in ["read.foo", "read/foo", "read_foo"] {
+        let api_name = leeway_mcp::tool::tool_name("fake", name);
+        let t = r.tools().iter().find(|t| t.spec().name == api_name).unwrap();
+        assert_eq!(t.call(&json!({}), &ctx.get()).unwrap(), name);
+        let out = bash_with(r.environments()[0].tool_env(), &format!("mcp call fake '{name}'")).unwrap();
+        assert!(out.starts_with(name), "{out}");
+    }
+    // An existing native/plugin tool must survive when an MCP name would replace it.
+    struct Existing;
+    impl Tool for Existing {
+        fn spec(&self) -> leeway_core::tool::ToolSpec {
+            leeway_core::tool::ToolSpec {
+                name: "fake__echo".into(),
+                description: "existing".into(),
+                parameters: json!({"type": "object"}),
+            }
+        }
+        fn call(&self, _: &Value, _: &ToolContext<'_>) -> Result<String, String> {
+            Ok("existing".into())
+        }
+    }
+    let mut r = leeway_core::plugin::Registry::default();
+    r.add_tool(Arc::new(Existing));
+    assert!(c.register(&mut r, "tools").unwrap_err().to_string().contains("fake__echo"));
+    assert_eq!(r.tools().len(), 4);
+    assert_eq!(r.tools().iter().find(|t| t.spec().name == "fake__echo").unwrap().call(&json!({}), &ctx.get()).unwrap(), "existing");
 }
 
 #[test]

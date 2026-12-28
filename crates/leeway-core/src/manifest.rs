@@ -36,7 +36,7 @@ use crate::config::Config;
 use crate::hooks::CommandHooks;
 use crate::plugin::{Plugin, Registry};
 use crate::process::{capture, finite_stdin, supervise, Interruption, Retention};
-use crate::skills::DirSkillSource;
+use crate::skills::PluginSkillSource;
 use crate::tool::{Tool, ToolContext, ToolSpec};
 use crate::util::valid_extension_name;
 use serde_json::{json, Map, Value};
@@ -253,9 +253,8 @@ impl DirPlugin {
         }
         let candidate = self.dir.join(path);
         let root = self.dir.canonicalize()?;
-        let real = candidate
-            .canonicalize()
-            .map_err(|e| anyhow::anyhow!("plugin {}: {field} {rel:?}: {e}", self.name))?;
+        let real =
+            candidate.canonicalize().map_err(|e| anyhow::anyhow!("plugin {}: {field} {rel:?}: {e}", self.name))?;
         if !real.starts_with(&root) {
             anyhow::bail!("plugin {}: {field} must stay inside the plugin folder", self.name);
         }
@@ -274,20 +273,22 @@ impl DirPlugin {
             .get("workbench")
             .and_then(|w| w.get("instructions"))
             .or_else(|| self.manifest.get("instructions"))
+            // Preserve the previous precedence: an explicit workbench null opts out of instructions.
+            .filter(|v| !v.is_null())
             .map(|v| self.resource_path("instructions", v, false))
             .transpose()
     }
 
-    fn checked_skills(&self) -> anyhow::Result<Option<PathBuf>> {
-        if let Some(v) = self.manifest.get("skills") {
-            return self.resource_path("skills", v, true).map(Some);
-        }
-        // The conventional skills directory is optional.
-        if self.dir.join("skills").is_dir() {
-            self.resource_path("skills", &json!("skills"), true).map(Some)
+    fn checked_skills(&self) -> anyhow::Result<Option<PluginSkillSource>> {
+        let dir = if let Some(v) = self.manifest.get("skills").filter(|v| !v.is_null()) {
+            self.resource_path("skills", v, true)?
+        } else if self.dir.join("skills").is_dir() {
+            // The conventional skills directory is optional, including when skills is explicitly null.
+            self.resource_path("skills", &json!("skills"), true)?
         } else {
-            Ok(None)
-        }
+            return Ok(None);
+        };
+        PluginSkillSource::new(&self.dir, &dir).map(Some)
     }
 
     /// Preflight the manifest parts used by the registry without running plugin code.
@@ -305,6 +306,11 @@ impl DirPlugin {
     }
 
     pub fn skills_dir(&self) -> Option<PathBuf> {
+        self.skill_source().map(|s| s.dir().to_path_buf())
+    }
+
+    /// Use the contained source for both registry and marketplace reads, not an unconstrained directory scan.
+    pub fn skill_source(&self) -> Option<PluginSkillSource> {
         self.checked_skills().ok().flatten()
     }
 }
@@ -328,8 +334,8 @@ impl Plugin for DirPlugin {
         if !hooks.is_empty() {
             r.add_hook(Arc::new(hooks));
         }
-        if let Some(d) = self.skills_dir() {
-            r.add_skill_source(Arc::new(DirSkillSource { dirs: vec![d] }));
+        if let Some(source) = self.skill_source() {
+            r.add_skill_source(Arc::new(source));
         }
         if let Some(f) = self.instructions_file() {
             r.add_instructions(&self.name, f);
@@ -672,5 +678,70 @@ mod tests {
         assert!(p.instructions_file().is_none());
         let p = DirPlugin::from_value(&d, json!({})).unwrap();
         assert!(p.validate().is_err());
+    }
+    #[test]
+    fn null_optional_resource_fields_keep_legacy_absence_semantics() {
+        let tmp = tempfile::tempdir().unwrap();
+        let d = tmp.path().join("plugin");
+        std::fs::create_dir_all(&d).unwrap();
+        let p = DirPlugin::from_value(&d, json!({"skills": null, "instructions": null})).unwrap();
+        assert!(p.validate().is_ok());
+        assert!(p.skills_dir().is_none());
+        assert!(p.instructions_file().is_none());
+
+        std::fs::create_dir_all(d.join("skills/hello")).unwrap();
+        std::fs::write(d.join("skills/hello/SKILL.md"), "---\nname: hello\ndescription: Say hi.\n---\nHi.").unwrap();
+        assert!(p.validate().is_ok());
+        assert!(p.skills_dir().unwrap().ends_with("skills"));
+        let mut r = Registry::new();
+        r.install(&p, &Config::default()).unwrap();
+        assert_eq!(r.skills(tmp.path()).iter().map(|s| s.name.as_str()).collect::<Vec<_>>(), ["hello"]);
+
+        let p = DirPlugin::from_value(&d, json!({"instructions": "../not-read", "workbench": {"instructions": null}}))
+            .unwrap();
+        assert!(p.validate().is_ok());
+        assert!(p.instructions_file().is_none());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn nested_plugin_skill_links_are_contained_at_preflight_and_read_time() {
+        use std::os::unix::fs::symlink;
+        let tmp = tempfile::tempdir().unwrap();
+        let d = tmp.path().join("plugin");
+        let outside = tmp.path().join("outside");
+        std::fs::create_dir_all(d.join("skills/hello")).unwrap();
+        std::fs::create_dir_all(&outside).unwrap();
+        let file = d.join("skills/hello/SKILL.md");
+        let external_file = outside.join("SKILL.md");
+        std::fs::write(&external_file, "---\nname: external\n---\nMust not be read.").unwrap();
+        std::fs::write(&file, "---\nname: hello\n---\nHello.").unwrap();
+        let p = DirPlugin::from_value(&d, json!({})).unwrap();
+        symlink(&outside, d.join("skills/linked")).unwrap();
+        assert!(p.validate().unwrap_err().to_string().contains("inside the plugin folder"));
+        assert!(p.skills_dir().is_none());
+        std::fs::remove_file(d.join("skills/linked")).unwrap();
+
+        std::fs::remove_file(&file).unwrap();
+        symlink(&external_file, &file).unwrap();
+        assert!(p.validate().unwrap_err().to_string().contains("inside the plugin folder"));
+        std::fs::remove_file(&file).unwrap();
+
+        // An internal link is safe; the stored path is the canonical file, not an unchecked alias.
+        let local = d.join("local.md");
+        std::fs::write(&local, "---\nname: hello\n---\nHello.").unwrap();
+        symlink(&local, &file).unwrap();
+        p.validate().unwrap();
+        let mut r = Registry::new();
+        r.install(&p, &Config::default()).unwrap();
+        let found = r.skills(tmp.path());
+        assert_eq!(found.len(), 1);
+        assert_eq!(found[0].path, local.canonicalize().unwrap());
+        assert_eq!(found[0].name, "hello");
+
+        // Changing a skill link after registration is caught by the live source, too.
+        std::fs::remove_file(&file).unwrap();
+        symlink(&external_file, &file).unwrap();
+        assert!(r.skills(tmp.path()).is_empty());
     }
 }

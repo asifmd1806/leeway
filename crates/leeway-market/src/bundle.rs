@@ -281,12 +281,9 @@ impl Bundle {
         }));
         let tools = n.tools().map(|t| t.iter().map(|t| leeway_core::Tool::spec(t).name).collect()).unwrap_or_default();
         let instructions = n.instructions_file().map(|f| vec![f.display().to_string()]).unwrap_or_default();
-        let skills = match n.skills_dir() {
-            Some(d) => {
-                leeway_core::skills::SkillSource::skills(&leeway_core::skills::DirSkillSource { dirs: vec![d] }, &n.dir)
-                    .into_iter()
-                    .map(|s| s.name)
-                    .collect()
+        let skills = match n.skill_source() {
+            Some(source) => {
+                leeway_core::skills::SkillSource::skills(&source, &n.dir).into_iter().map(|s| s.name).collect()
             }
             None => vec![],
         };

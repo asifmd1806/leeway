@@ -97,23 +97,117 @@ impl SkillSource for DirSkillSource {
             let mut entries: Vec<PathBuf> = rd.filter_map(|e| e.ok().map(|e| e.path().join("SKILL.md"))).collect();
             entries.sort();
             for f in entries {
-                let Ok(text) = std::fs::read_to_string(&f) else { continue };
-                let head: String = text.chars().take(8000).collect();
-                let meta = front_matter(&head);
-                let dir_name = f.parent().and_then(|p| p.file_name()).map(|s| s.to_string_lossy().to_string());
-                let name = meta.get("name").filter(|s| !s.is_empty()).cloned().or(dir_name).unwrap_or_default();
-                let description: String = meta
-                    .get("description")
-                    .map(|d| d.split_whitespace().collect::<Vec<_>>().join(" "))
-                    .unwrap_or_default()
-                    .chars()
-                    .take(500)
-                    .collect();
-                let disabled = meta
-                    .get("disable-model-invocation")
-                    .map(|v| matches!(v.trim().to_lowercase().as_str(), "true" | "yes" | "1"))
-                    .unwrap_or(false);
-                found.insert(name.clone(), Skill { name, description, path: f, model_invocation: !disabled });
+                if let Some(skill) = read_skill(&f, f.clone()) {
+                    found.insert(skill.name.clone(), skill);
+                }
+            }
+        }
+        found.into_values().collect()
+    }
+}
+
+/// Shared skill parsing, with the logical directory name as a fallback and the validated file as the read path.
+fn read_skill(logical: &Path, file: PathBuf) -> Option<Skill> {
+    let text = std::fs::read_to_string(&file).ok()?;
+    let head: String = text.chars().take(8000).collect();
+    let meta = front_matter(&head);
+    let dir_name = logical.parent().and_then(|p| p.file_name()).map(|s| s.to_string_lossy().to_string());
+    let name = meta.get("name").filter(|s| !s.is_empty()).cloned().or(dir_name).unwrap_or_default();
+    let description: String = meta
+        .get("description")
+        .map(|d| d.split_whitespace().collect::<Vec<_>>().join(" "))
+        .unwrap_or_default()
+        .chars()
+        .take(500)
+        .collect();
+    let disabled = meta
+        .get("disable-model-invocation")
+        .map(|v| matches!(v.trim().to_lowercase().as_str(), "true" | "yes" | "1"))
+        .unwrap_or(false);
+    Some(Skill { name, description, path: file, model_invocation: !disabled })
+}
+
+/// Plugin-owned skills must stay in the plugin, unlike ordinary user/project skills which may deliberately
+/// link to a shared library. Check the directory and each actual SKILL.md during preflight and again when read.
+#[derive(Clone, Debug)]
+pub struct PluginSkillSource {
+    root: PathBuf,
+    dir: PathBuf,
+}
+
+impl PluginSkillSource {
+    pub fn new(root: &Path, dir: &Path) -> anyhow::Result<Self> {
+        let source = Self { root: root.canonicalize()?, dir: dir.to_path_buf() };
+        source.checked_files()?;
+        Ok(source)
+    }
+
+    pub fn dir(&self) -> &Path {
+        &self.dir
+    }
+
+    fn contained(&self, path: &Path) -> anyhow::Result<PathBuf> {
+        let real = path.canonicalize()?;
+        if !real.starts_with(&self.root) {
+            anyhow::bail!(
+                "skill resource {} must stay inside the plugin folder {}",
+                path.display(),
+                self.root.display()
+            );
+        }
+        Ok(real)
+    }
+
+    /// Enumerate only the same one-level skill directories the ordinary skill loader would inspect.
+    /// Return canonical file paths, so neither metadata parsing nor the subsequent skill consumer follows an
+    /// unchecked SKILL.md link. Missing SKILL.md in a normal directory is not an error.
+    fn checked_files(&self) -> anyhow::Result<Vec<(PathBuf, PathBuf)>> {
+        if self.root.canonicalize()? != self.root {
+            anyhow::bail!("plugin skill root {} changed", self.root.display());
+        }
+        let real_dir = self.contained(&self.dir)?;
+        let mut files = vec![];
+        for entry in std::fs::read_dir(real_dir)? {
+            let entry = entry?;
+            let kind = entry.file_type()?;
+            if !kind.is_dir() && !kind.is_symlink() {
+                continue;
+            }
+            let dir = entry.path();
+            let resolved = self.contained(&dir)?;
+            if !resolved.is_dir() {
+                continue;
+            }
+            let skill = dir.join("SKILL.md");
+            match std::fs::symlink_metadata(&skill) {
+                Err(e) if e.kind() == std::io::ErrorKind::NotFound => continue,
+                Err(e) => return Err(e.into()),
+                Ok(_) => {}
+            }
+            let real = self.contained(&skill)?;
+            if !real.is_file() {
+                anyhow::bail!("skill resource {} must be a file", skill.display());
+            }
+            files.push((skill, real));
+        }
+        files.sort_by(|(a, _), (b, _)| a.cmp(b));
+        Ok(files)
+    }
+}
+
+impl SkillSource for PluginSkillSource {
+    fn skills(&self, _cwd: &Path) -> Vec<Skill> {
+        let files = match self.checked_files() {
+            Ok(files) => files,
+            Err(e) => {
+                tracing::warn!(target: "skills", plugin = %self.root.display(), "plugin skills skipped: {e:#}");
+                return vec![];
+            }
+        };
+        let mut found = BTreeMap::new();
+        for (logical, file) in files {
+            if let Some(skill) = read_skill(&logical, file) {
+                found.insert(skill.name.clone(), skill);
             }
         }
         found.into_values().collect()

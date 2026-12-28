@@ -30,6 +30,7 @@ use std::time::{Duration, Instant};
 
 pub mod hosts;
 pub mod install;
+pub mod persistence;
 pub mod ssh;
 pub mod sshconfig;
 

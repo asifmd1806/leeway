@@ -1,6 +1,5 @@
 //! Owner-only files and a lock between processes: the two things every file that holds a credential needs.
 
-use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
@@ -8,23 +7,8 @@ use std::time::{Duration, Instant};
 pub fn write_private(path: &Path, text: &str) -> Result<(), String> {
     let dir = path.parent().ok_or("no folder for the credentials file")?;
     std::fs::create_dir_all(dir).map_err(|e| format!("could not create {}: {e}", dir.display()))?;
-    let tmp = path.with_extension(format!("tmp{}", std::process::id()));
-    let mut opts = std::fs::OpenOptions::new();
-    opts.write(true).create(true).truncate(true);
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::OpenOptionsExt;
-        opts.mode(0o600);
-    }
-    let mut f = opts.open(&tmp).map_err(|e| format!("could not write {}: {e}", tmp.display()))?;
-    f.write_all(text.as_bytes())
-        .and_then(|_| f.sync_all())
-        .map_err(|e| format!("could not write {}: {e}", tmp.display()))?;
-    drop(f);
-    std::fs::rename(&tmp, path).map_err(|e| {
-        let _ = std::fs::remove_file(&tmp);
-        format!("could not replace {}: {e}", path.display())
-    })
+    leeway_core::persistence::write(path, text.as_bytes(), leeway_core::persistence::Policy::Private)
+        .map_err(|e| format!("could not replace {}: {e}", path.display()))
 }
 
 /// A lock file that keeps two processes from changing one credentials file at once (say, both renewing one rotating

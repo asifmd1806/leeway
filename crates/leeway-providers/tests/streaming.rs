@@ -117,6 +117,7 @@ fn responses_complete_and_stream_share_case_insensitive_header_overrides() {
     let mut cfg = Config {
         api_base: Some(complete_url),
         api_key_env: Some(key.into()),
+        request_timeout_s: 30,
         headers: [
             ("authorization".into(), "Bearer fixture-override".into()),
             ("SESSION_ID".into(), "gateway-session".into()),

@@ -11,12 +11,15 @@ description: Make pictures, video clips and sound effects with the media tools: 
 ## Which model
 
 - Leave `model` out. The model used is the project's own pick for that kind of media, else the one picked in
-  Settings > Studio, else the first provider that makes it. Use a compatible model if the scene needs structured references; inspect media_video_capabilities first. If another provider is required, explain the constraint and get the person’s agreement before sending a paid request on that provider. For an explicitly chosen alternative, supply its configured provider id and exact model on that call; no settings are changed. A null reference limit is unknown, not unlimited.
+  Settings > Studio, else the first provider that makes it. Use a compatible model if the scene needs structured references; inspect media_video_capabilities first. If another provider is required, explain the constraint rather than silently dropping references.
 - When no provider makes what was asked, say so and that a provider can be added in Settings > Providers. Never ask
   for an API key.
 
 ## How many
 
+- For a structured video that requires another provider, get the person's agreement before its paid request.
+  Supply both its configured provider id and its exact model on that call; no settings are changed.
+  A null reference limit is unknown, not unlimited.
 - Make what was asked for and nothing more: one picture when one was asked for, the clips the plan needs, no spares
   or variations to choose from unless the person asks for them.
 - Before a run of paid calls (several video clips, say), say in one line what you are about to make.

@@ -320,19 +320,22 @@ fn fitted(config: &Config, pick: Pick, kind: Kind) -> Option<Pick> {
 
 /// The picks of the session's project (its `media` in projects.json), which win over Studio's.
 fn project_picks(config: &Config) -> HashMap<Slot, Pick> {
-    let Some(id) = config.project.as_deref() else { return HashMap::new() };
-    let Ok(all) = leeway_core::project::Projects::load(&leeway_core::project::default_path()) else {
-        return HashMap::new();
-    };
-    let Some(p) = all.get(id) else { return HashMap::new() };
+    project_picks_checked(config).unwrap_or_default()
+}
+
+fn project_picks_checked(config: &Config) -> Result<HashMap<Slot, Pick>, String> {
+    let Some(id) = config.project.as_deref() else { return Ok(HashMap::new()) };
+    let all = leeway_core::project::Projects::load(&leeway_core::project::default_path())
+        .map_err(|e| format!("cannot read the project's model selection: {e}"))?;
+    let p = all.get(id).ok_or("the selected project no longer exists")?;
     let mut k = Map::new();
     k.insert("media".into(), Value::Object(p.media.clone()));
-    picks_in(&k)
+    Ok(picks_in(&k))
 }
 
 /// Structured video must use the explicit call, project, or Studio pick without fitting it to another model.
-fn chosen_video(config: &Config) -> Option<Pick> {
-    project_picks(config).remove(&Slot::Video).or_else(|| picks().remove(&Slot::Video))
+fn chosen_video(config: &Config) -> Result<Option<Pick>, String> {
+    Ok(project_picks_checked(config)?.remove(&Slot::Video).or_else(|| picks().remove(&Slot::Video)))
 }
 
 /// Resolve a role-aware video request without silently switching an explicitly chosen model or provider.
@@ -347,7 +350,7 @@ pub fn use_video_named(
         (Some(provider), Some(model)) => Pick { provider: provider.into(), model: model.into(), voice: String::new() },
         (Some(_), None) => return Err("an explicit video provider requires an exact model".into()),
         (None, model) => {
-            let mut pick = match chosen_video(config) {
+            let mut pick = match chosen_video(config)? {
                 Some(p) => p,
                 None if model.is_some() => {
                     return Err("name the provider with an explicit model when no video model is picked".into())
@@ -389,12 +392,18 @@ pub fn configured_video_capabilities(config: &Config) -> Value {
             Some(json!({"provider": id, "label": label, "protocol": protocol.id()}))
         })
         .collect();
-    let selected = chosen_video(config).map(|p| {
-        json!({
-            "provider": p.provider, "model": p.model, "capabilities": capability(config, &p)
-        })
-    });
-    json!({"selected": selected, "configured_video_providers": providers})
+    let (selected, selection_error) = match chosen_video(config) {
+        Ok(pick) => (
+            pick.map(|p| {
+                json!({
+                    "provider": p.provider, "model": p.model, "capabilities": capability(config, &p)
+                })
+            }),
+            None,
+        ),
+        Err(e) => (None, Some(e)),
+    };
+    json!({"selected": selected, "selection_error": selection_error, "configured_video_providers": providers})
 }
 
 /// A Studio project's own picks, as its page draws them: for each slot some provider makes, what Studio would use
@@ -738,6 +747,11 @@ pub(crate) mod tests {
         let row = view["slots"].as_array().unwrap().iter().find(|s| s["id"] == "video").unwrap();
         assert_eq!(row["capabilities"]["max_total_images"], 10);
         assert_eq!(picks()[&Slot::Video].model, "ordinary-video");
+        c.project = Some("removed-project".into());
+        assert!(use_video_named(&c, Kind::ImageToVideo, None, None).unwrap_err().contains("no longer exists"));
+        assert!(configured_video_capabilities(&c)["selection_error"].is_string());
+        // An explicit provider AND model is still a deliberate choice, not a fallback.
+        assert_eq!(use_video_named(&c, Kind::ImageToVideo, Some("video-proxy"), Some(model)).unwrap().0, "video-proxy");
         leeway_providers::http::set_api_key("VIDEO_PROXY_TEST_KEY", None);
         leeway_providers::http::set_api_key("OTHER_VIDEO_PROXY_TEST_KEY", None);
     }

@@ -691,6 +691,13 @@ impl Tool for Generate {
         let prompt = str_arg(args, "prompt").unwrap_or("").to_string();
         let override_provider = str_arg(args, "provider");
         let model = str_arg(args, "model");
+        if video_refs.is_some() {
+            for (key, parsed) in [("provider", override_provider), ("model", model)] {
+                if args.get(key).is_some_and(|v| !v.is_null()) && parsed.is_none() {
+                    return Err(format!("media_generate: {key} must be a nonempty string"));
+                }
+            }
+        }
         let (provider, u) = if video_refs.is_some() {
             crate::media::use_video_named(ctx.config, kind, override_provider, model)
         } else {

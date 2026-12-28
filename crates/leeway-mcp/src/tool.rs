@@ -10,20 +10,89 @@ use std::sync::Arc;
 use std::time::Duration;
 
 /// Tool names reach model APIs that accept `[A-Za-z0-9_-]{1,64}`.
+/// Preserve the usual SERVER__TOOL spelling when its separator is unambiguous.
+/// Other names use a digest of the original, length-delimited identity (never of a lossy sanitized name).
 pub fn tool_name(server: &str, tool: &str) -> String {
-    let clean = |s: &str| -> String {
-        s.chars().map(|c| if c.is_ascii_alphanumeric() || c == '_' || c == '-' { c } else { '_' }).collect()
+    let safe = |s: &str| {
+        !s.is_empty()
+            && !s.contains("__")
+            && s.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-')
     };
-    let full = format!("{}__{}", clean(server), clean(tool));
-    if full.len() <= 64 {
-        return full;
+    if safe(server) && safe(tool) && !server.ends_with('_') && !tool.starts_with('_')
+        && server.len() + tool.len() + 2 <= 64
+    {
+        return format!("{server}__{tool}");
     }
-    // Keep it unique when cut: the head plus a short hash of the whole name.
-    let mut h: u64 = 0xcbf29ce484222325;
-    for b in full.bytes() {
-        h = (h ^ b as u64).wrapping_mul(0x100000001b3);
+    let mut hash = ring::digest::Context::new(&ring::digest::SHA256);
+    hash.update(&(server.len() as u64).to_be_bytes());
+    hash.update(server.as_bytes());
+    hash.update(tool.as_bytes());
+    let digest = hash.finish();
+    // This namespace has no double underscore, so it cannot collide with a legacy-form name.
+    let suffix: String = digest.as_ref()[..30].iter().map(|b| format!("{b:02x}")).collect();
+    format!("mcp-{suffix}")
+}
+
+/// Check the object-shaped input schema before modifying or presenting it.
+/// Missing inputSchema/type/properties are accepted for older servers; malformed supplied values are not.
+fn input_schema(def: &Value) -> Result<Value, String> {
+    let mut schema = match def.get("inputSchema") {
+        None => json!({}),
+        Some(Value::Object(o)) => Value::Object(o.clone()),
+        Some(_) => return Err("inputSchema must be an object".into()),
+    };
+    match schema.get("type") {
+        None => schema["type"] = json!("object"),
+        Some(Value::String(t)) if t == "object" => {}
+        _ => return Err("inputSchema.type must be object".into()),
     }
-    format!("{}_{:08x}", &full[..55], h as u32)
+    match schema.get("properties") {
+        None => schema["properties"] = json!({}),
+        Some(Value::Object(_)) => {}
+        _ => return Err("inputSchema.properties must be an object".into()),
+    }
+    if let Some(required) = schema.get("required") {
+        if !required.as_array().is_some_and(|a| a.iter().all(Value::is_string)) {
+            return Err("inputSchema.required must be an array of strings".into());
+        }
+    }
+    Ok(schema)
+}
+
+/// Exclude invalid and ambiguous definitions, without discarding healthy siblings or a server's connection.
+/// A duplicate raw name is ambiguous even if the definitions happen to have different descriptions.
+pub(crate) fn valid_definitions(server: &str, defs: Vec<Value>, only: Option<&[String]>) -> Vec<Value> {
+    let mut counts = std::collections::HashMap::new();
+    for d in &defs {
+        if let Some(name) = d.get("name").and_then(Value::as_str) {
+            *counts.entry(name.to_string()).or_insert(0usize) += 1;
+        }
+    }
+    defs.into_iter()
+        .filter_map(|mut d| {
+            let Some(name) = d.get("name").and_then(Value::as_str).filter(|n| !n.is_empty()) else {
+                tracing::warn!(target: "mcp", server, "MCP tool has no valid name; skipped");
+                return None;
+            };
+            if only.is_some_and(|o| !o.iter().any(|n| n == name)) {
+                return None;
+            }
+            if counts.get(name).copied().unwrap_or(0) > 1 {
+                tracing::warn!(target: "mcp", server, tool = name, "Duplicate MCP tool name; skipped");
+                return None;
+            }
+            match input_schema(&d) {
+                Ok(schema) => {
+                    d["inputSchema"] = schema;
+                    Some(d)
+                }
+                Err(error) => {
+                    tracing::warn!(target: "mcp", server, tool = name, %error, "Invalid MCP tool schema; skipped");
+                    None
+                }
+            }
+        })
+        .collect()
 }
 
 pub struct McpTool {
@@ -47,14 +116,7 @@ impl McpTool {
             description = title.unwrap_or(&remote).to_string();
         }
         description.push_str(&format!("\n\n(Tool `{remote}` from the MCP server `{server}`.)"));
-        let mut parameters =
-            def.get("inputSchema").cloned().unwrap_or_else(|| json!({"type": "object", "properties": {}}));
-        if parameters.get("type").is_none() {
-            parameters["type"] = json!("object");
-        }
-        if parameters.get("properties").is_none() {
-            parameters["properties"] = json!({});
-        }
+        let parameters = input_schema(def).ok()?;
         Some(McpTool {
             spec: ToolSpec { name: tool_name(server, &remote), description, parameters },
             link,
@@ -192,18 +254,12 @@ pub fn tools_of(link: &Arc<Link>, spec: &ServerSpec) -> anyhow::Result<Vec<Arc<M
         .map_err(|e| anyhow::anyhow!("tools/list failed: {e}"))?;
     let timeout = Duration::from_secs(spec.tool_timeout_s.max(1));
     let mut out = vec![];
-    let mut kept = vec![];
-    for d in &defs {
+    let kept = valid_definitions(&spec.name, defs, spec.tools.as_deref());
+    for d in &kept {
         let Some(mut t) = McpTool::new(link.clone(), &spec.name, d, timeout) else {
             continue;
         };
         t.mode = spec.mode;
-        if let Some(only) = &spec.tools {
-            if !only.iter().any(|n| n == t.remote_name()) {
-                continue;
-            }
-        }
-        kept.push(d.clone());
         out.push(Arc::new(t));
     }
     crate::search::index::listed(&spec.name, &kept);
@@ -217,9 +273,44 @@ mod tests {
     #[test]
     fn names_are_safe_and_short() {
         assert_eq!(tool_name("files", "read_file"), "files__read_file");
-        assert_eq!(tool_name("my server", "a.b/c"), "my_server__a_b_c");
+        assert_ne!(tool_name("my server", "a.b/c"), tool_name("my_server", "a_b_c"));
         let long = tool_name(&"s".repeat(40), &"t".repeat(40));
         assert_eq!(long.len(), 64);
         assert_ne!(long, tool_name(&"s".repeat(40), &format!("{}u", "t".repeat(39))));
+    }
+
+    #[test]
+    fn identities_with_punctuation_or_separators_do_not_alias() {
+        let pairs = [
+            ("files", "read.foo"), ("files", "read/foo"), ("files", "read_foo"),
+            ("a.b", "write"), ("a_b", "write"), ("a__b", "c"), ("a", "b__c"),
+            ("a_", "b"), ("a", "_b"), ("🐱", "read"),
+        ];
+        let names: std::collections::HashSet<_> = pairs.iter().map(|(s, t)| tool_name(s, t)).collect();
+        assert_eq!(names.len(), pairs.len());
+        for (s, t) in pairs {
+            let n = tool_name(s, t);
+            assert!(n.len() <= 64 && n.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-'));
+            assert_eq!(n, tool_name(s, t));
+        }
+    }
+
+    #[test]
+    fn malformed_and_duplicate_definitions_are_isolated() {
+        let defs = vec![
+            json!({"name": "malformed", "inputSchema": "bad"}),
+            json!({"name": "array", "inputSchema": []}),
+            json!({"name": "nonobject", "inputSchema": {"type": "string"}}),
+            json!({"name": "properties", "inputSchema": {"properties": []}}),
+            json!({"name": "required", "inputSchema": {"required": [null]}}),
+            json!({"name": "duplicate"}),
+            json!({"name": "duplicate"}),
+            json!({"name": "good", "inputSchema": {"description": "kept"}}),
+            json!({"name": "older"}),
+        ];
+        let kept = valid_definitions("fake", defs, None);
+        assert_eq!(kept.len(), 2);
+        assert_eq!(kept[0], json!({"name": "good", "inputSchema": {"description": "kept", "type": "object", "properties": {}}}));
+        assert_eq!(kept[1]["name"], "older");
     }
 }

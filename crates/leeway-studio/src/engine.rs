@@ -558,7 +558,14 @@ mod tests {
         // Another edit takes the movie twice (one material) and a recording on a lane of its own.
         let second = crate::edit::create(dir.path(), "Second").unwrap();
         let sound = dir.path().join("tone.wav");
-        std::fs::write(&sound, crate::panel::wav(&vec![0.1; 48_000 * 2], 48_000)).unwrap();
+        // Synthetic test tone: nonzero PCM, unlike a silent fixture that only proves the WAV header is valid.
+        let pcm: Vec<f32> = (0..48_000)
+            .flat_map(|i| {
+                let sample = 0.2 * (2.0 * std::f32::consts::PI * 440.0 * i as f32 / 48_000.0).sin();
+                [sample, sample]
+            })
+            .collect();
+        std::fs::write(&sound, crate::panel::wav(&pcm, 48_000)).unwrap();
         let state = |reply: Reply| match reply {
             Reply::State(v) => v,
             other => panic!("not a state: {other:?}"),
@@ -583,6 +590,21 @@ mod tests {
         let with_sound = add(&twice, &sound);
         let audio = with_sound["lanes"].as_array().unwrap().iter().find(|l| l["kind"] == "audio").unwrap();
         assert_eq!(audio["clips"][0]["duration"], 1_000_000);
+        // The actual timeline preview mixer, not just the input file, must deliver nonzero PCM.
+        match ask(Ask::Sound { from: 100_000, length: 200_000 }).unwrap() {
+            Reply::Sound(wav) => {
+                assert_eq!(&wav[..4], b"RIFF");
+                assert_eq!(&wav[8..12], b"WAVE");
+                assert_eq!(wav.len(), 44 + 9_600 * 4);
+                let peak = wav[44..]
+                    .chunks_exact(2)
+                    .map(|s| i16::from_le_bytes([s[0], s[1]]).unsigned_abs())
+                    .max()
+                    .unwrap_or(0);
+                assert!(peak > 100, "timeline preview PCM is silent (peak={peak})");
+            }
+            other => panic!("not sound: {other:?}"),
+        }
         assert!(ask(Ask::Change {
             revision: with_sound["revision"].as_u64().unwrap(),
             change: Change::Add { path: dir.path().join("nope.mp4").display().to_string(), at: None, lane: None }

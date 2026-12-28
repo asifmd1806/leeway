@@ -1,0 +1,235 @@
+# Verification only. No release job, signing credentials, deployment or write token.
+name: Pull request verification
+
+on:
+  pull_request:
+    branches: [main]
+    types: [opened, synchronize, reopened, ready_for_review]
+  # Once this workflow is on main, existing draft heads can be checked without rebuilding
+  # locally or invoking the production desktop-release workflow.
+  workflow_dispatch:
+    inputs:
+      head_sha:
+        description: Exact 40-character commit SHA to check
+        required: true
+        type: string
+      suite:
+        description: Select the verification suite
+        required: true
+        type: choice
+        default: rust-packages
+        options:
+          - rust-packages
+          - ui
+          - full
+      packages:
+        description: Space-separated workspace package names (rust-packages only)
+        required: false
+        type: string
+      targets:
+        description: Space-separated integration test target names or lib (blank means all)
+        required: false
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: pr-verification-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: true
+
+defaults:
+  run:
+    shell: bash
+
+env:
+  CARGO_TERM_COLOR: always
+  # Reduce standard runner disk use without changing test assertions or optimization levels.
+  CARGO_INCREMENTAL: '0'
+  CARGO_PROFILE_DEV_DEBUG: '0'
+  CARGO_PROFILE_TEST_DEBUG: '0'
+
+jobs:
+  verify:
+    name: Verify exact source
+    # Manual dispatch must use the trusted workflow on main, not a draft's workflow definition.
+    if: github.event_name == 'pull_request' || (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main')
+    runs-on: ubuntu-22.04
+    timeout-minutes: 45
+    steps:
+      - name: Select immutable source
+        id: source
+        env:
+          EVENT: ${{ github.event_name }}
+          PR_HEAD: ${{ github.event.pull_request.head.sha }}
+          PR_BASE: ${{ github.event.pull_request.base.sha }}
+          MANUAL_HEAD: ${{ inputs.head_sha }}
+        run: |
+          set -euo pipefail
+          if [[ "$EVENT" == pull_request ]]; then
+            head="$PR_HEAD"
+            [[ "$PR_BASE" =~ ^[0-9a-f]{40}$ ]] || { echo "::error::Invalid PR base SHA."; exit 1; }
+          else
+            head="$MANUAL_HEAD"
+          fi
+          [[ "$head" =~ ^[0-9a-f]{40}$ ]] || { echo "::error::Use an exact lowercase 40-character commit SHA."; exit 1; }
+          printf 'head=%s\nbase=%s\n' "$head" "$PR_BASE" >> "$GITHUB_OUTPUT"
+
+      - uses: actions/checkout@v5
+        with:
+          ref: ${{ steps.source.outputs.head }}
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Verify checked source
+        env:
+          HEAD_SHA: ${{ steps.source.outputs.head }}
+          BASE_SHA: ${{ steps.source.outputs.base }}
+        run: |
+          set -euo pipefail
+          actual=$(git rev-parse HEAD)
+          [[ "$actual" == "$HEAD_SHA" ]] || { echo "::error::Checkout differs from requested head."; exit 1; }
+          printf 'Checked exact head: %s\n' "$actual"
+          printf '### Verified checkout\n\nHead: `%s`\n' "$actual" >> "$GITHUB_STEP_SUMMARY"
+          if [[ -n "$BASE_SHA" ]]; then
+            # Fetch an exact missing base object from this public repository, not a mutable branch.
+            git cat-file -e "$BASE_SHA^{commit}" 2>/dev/null || git fetch --no-tags origin "$BASE_SHA"
+            merge_base=$(git merge-base "$BASE_SHA" "$HEAD_SHA")
+            printf 'Base: %s\nMerge-base: %s\n' "$BASE_SHA" "$merge_base"
+            printf 'Base: `%s`\nMerge-base: `%s`\n' "$BASE_SHA" "$merge_base" >> "$GITHUB_STEP_SUMMARY"
+          fi
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - name: Resolve check scope
+        id: scope
+        env:
+          EVENT: ${{ github.event_name }}
+          BASE_SHA: ${{ steps.source.outputs.base }}
+          MANUAL_SUITE: ${{ inputs.suite }}
+          MANUAL_PACKAGES: ${{ inputs.packages }}
+          MANUAL_TARGETS: ${{ inputs.targets }}
+        run: |
+          set -euo pipefail
+          # The existing local PR scope is authoritative. Lockfile check also ensures metadata
+          # and tests use the committed dependency versions, even for older draft heads.
+          meta="$RUNNER_TEMP/workspace.json"
+          cargo metadata --locked --no-deps --format-version 1 > "$meta"
+          full=false
+          ui=false
+          rust=false
+          desktop=false
+          packages=()
+          targets=()
+          if [[ "$EVENT" == pull_request ]]; then
+            scope=$(python3 scripts/pr_scope.py --base "$(git merge-base "$BASE_SHA" HEAD)")
+            echo "$scope"
+            get() { sed -n "s/^$1=//p" <<< "$scope"; }
+            full=$(get full); ui=$(get ui); rust=$(get rust); desktop=$(get desktop)
+            read -r -a packages <<< "$(get test)"
+          else
+            case "$MANUAL_SUITE" in
+              full) full=true; ui=true; rust=true; desktop=true ;;
+              ui) ui=true ;;
+              rust-packages)
+                rust=true
+                read -r -a packages <<< "$MANUAL_PACKAGES"
+                read -r -a targets <<< "$MANUAL_TARGETS"
+                [[ ${#packages[@]} -gt 0 ]] || { echo "::error::Specify at least one workspace package."; exit 1; }
+                # Don't silently truncate multiline inputs in read.
+                [[ "$MANUAL_PACKAGES" != *$'\n'* && "$MANUAL_TARGETS" != *$'\n'* ]] || { echo "::error::Use one line of space-separated names."; exit 1; }
+                ;;
+              *) echo "::error::Unknown suite."; exit 1 ;;
+            esac
+            if [[ "$MANUAL_SUITE" != rust-packages && ( -n "$MANUAL_PACKAGES" || -n "$MANUAL_TARGETS" ) ]]; then
+              echo "::error::Package/target inputs are only for rust-packages."
+              exit 1
+            fi
+          fi
+          # Treat names as data. Validate against real metadata and pass only array arguments;
+          # never interpolate workflow inputs into a shell command or use eval.
+          for b in "$full" "$ui" "$rust" "$desktop"; do
+            [[ "$b" == true || "$b" == false ]] || { echo "::error::Invalid scope boolean."; exit 1; }
+          done
+          for p in "${packages[@]}"; do
+            [[ "$p" =~ ^[A-Za-z0-9][A-Za-z0-9_-]*$ ]] && jq -e --arg p "$p" 'any(.packages[]; .name == $p)' "$meta" >/dev/null \
+              || { echo "::error::Unknown workspace package."; exit 1; }
+          done
+          for t in "${targets[@]}"; do
+            [[ "$t" =~ ^[A-Za-z0-9][A-Za-z0-9_-]*$ ]] || { echo "::error::Invalid test target name."; exit 1; }
+            found=false
+            for p in "${packages[@]}"; do
+              if jq -e --arg p "$p" --arg t "$t" \
+                'any(.packages[] | select(.name == $p) | .targets[]; if $t == "lib" then (.kind | index("lib")) != null else .name == $t and (.kind | index("test")) != null end)' \
+                "$meta" >/dev/null; then
+                found=true
+              fi
+            done
+            [[ "$found" == true ]] || { echo "::error::Unknown selected test target."; exit 1; }
+          done
+          if [[ "$rust" == true && "$full" == false && "$desktop" == false && ${#packages[@]} -eq 0 ]]; then
+            echo "::error::Rust changes resolved to no tests; choose the package explicitly."
+            exit 1
+          fi
+          printf 'full=%s\nui=%s\nrust=%s\ndesktop=%s\npackages=%s\ntargets=%s\n' \
+            "$full" "$ui" "$rust" "$desktop" "${packages[*]}" "${targets[*]}" >> "$GITHUB_OUTPUT"
+          if [[ "$ui" == true || "$rust" == true ]]; then
+            echo "frontend=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "frontend=false" >> "$GITHUB_OUTPUT"
+          fi
+          printf '\nFull: %s; UI tests: %s; Rust: %s; desktop: %s\nPackages: %s\nTargets: %s\n' \
+            "$full" "$ui" "$rust" "$desktop" "${packages[*]}" "${targets[*]}" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Test updater configuration
+        run: bash .github/scripts/test-updater-config.sh
+
+      # Matches desktop-release's Linux test environment, without its build/sign/publish jobs.
+      - name: Install Linux test dependencies
+        if: steps.scope.outputs.rust == 'true'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-dev build-essential curl wget file libxdo-dev libssl-dev \
+            libayatana-appindicator3-dev librsvg2-dev libdbus-1-dev libasound2-dev
+
+      - uses: actions/setup-node@v4
+        if: steps.scope.outputs.frontend == 'true'
+        with:
+          node-version: 22
+
+      - name: Build and test the window
+        if: steps.scope.outputs.frontend == 'true'
+        working-directory: apps/desktop/ui
+        env:
+          UI_TESTS: ${{ steps.scope.outputs.ui }}
+        run: |
+          npm ci --no-audit --no-fund
+          if [[ "$UI_TESTS" == true ]]; then
+            npm test
+          fi
+          npm run build
+
+      - name: Test affected Rust packages
+        if: steps.scope.outputs.rust == 'true'
+        env:
+          FULL: ${{ steps.scope.outputs.full }}
+          PACKAGES: ${{ steps.scope.outputs.packages }}
+          TARGETS: ${{ steps.scope.outputs.targets }}
+          DESKTOP: ${{ steps.scope.outputs.desktop }}
+        run: |
+          set -euo pipefail
+          if [[ "$FULL" == true ]]; then
+            cargo test --locked
+          elif [[ -n "$PACKAGES" ]]; then
+            read -r -a packages <<< "$PACKAGES"
+            read -r -a targets <<< "$TARGETS"
+            args=()
+            for p in "${packages[@]}"; do args+=(-p "$p"); done
+            for t in "${targets[@]}"; do
+              if [[ "$t" == lib ]]; then args+=(--lib); else args+=(--test "$t"); fi
+            done
+            cargo test --locked "${args[@]}"
+          fi
+          if [[ "$DESKTOP" == true ]]; then
+            cargo test --locked -p leeway-desktop
+          fi

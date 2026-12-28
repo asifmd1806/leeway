@@ -513,6 +513,10 @@ pub fn resume_config(session: &Session) -> anyhow::Result<(Config, PathBuf)> {
     if let Some(p) = project {
         p.apply(&mut config);
     }
+    if meta.channel_interaction {
+        config.memory = false;
+        config.threads = false;
+    }
     // A session left on a speech-to-speech model (the app closed while voice mode ran) opens on its text model.
     if leeway_voice::is_speech_model(&config.model) {
         config = switched(&config, &text_model(project)?);
@@ -947,6 +951,9 @@ fn ended(a: &mut Agent, shared: &Shared, status: leeway_core::RunStatus, summary
     shared.busy.store(false, Ordering::SeqCst);
     (shared.emit)(UiEvent::TurnEnd { status: status.as_str().into(), ok: status.ok(), summary, meter });
     publish_activity(a, shared);
+    if a.meta.channel_interaction {
+        return;
+    }
     if status.ok() && shared.titles.load(Ordering::SeqCst) {
         name(a, shared);
     }
@@ -959,6 +966,9 @@ fn ended(a: &mut Agent, shared: &Shared, status: leeway_core::RunStatus, summary
 /// Messages added to a turn just as it ended (by the person, or by the session that started a thread) start the
 /// next turn, and reports that came in since wake the session, so nothing sent is left waiting.
 fn follow_up(a: &mut Agent, shared: &Shared) {
+    if a.meta.channel_interaction {
+        return;
+    }
     for _ in 0..20 {
         // One message per turn, each as it was sent: the rest are taken in before that turn's first model call.
         let ran = if let Some(text) = a.next_sent() {

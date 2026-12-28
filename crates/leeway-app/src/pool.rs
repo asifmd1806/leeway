@@ -143,6 +143,8 @@ pub(crate) struct Pool {
     /// Kept so deleting the session can wait for them (see [`Pool::let_go`]); dropped once ended.
     closing: Mutex<Vec<Arc<Shared>>>,
     me: Weak<Pool>,
+    channel_inbox_started: AtomicBool,
+    channel_inbox_stopped: AtomicBool,
 }
 
 impl Pool {
@@ -166,7 +168,35 @@ impl Pool {
             picked: Mutex::new(HashMap::new()),
             closing: Mutex::new(Vec::new()),
             me: me.clone(),
+            channel_inbox_started: AtomicBool::new(false),
+            channel_inbox_stopped: AtomicBool::new(false),
         })
+    }
+
+    /// Keep the channel mailbox moving even if no channel page is open. The weak pool prevents
+    /// a background poller from keeping the application alive.
+    pub(crate) fn start_channel_inbox(&self) {
+        if self.channel_inbox_started.swap(true, Ordering::SeqCst) {
+            return;
+        }
+        let me = self.me.clone();
+        let _ = std::thread::Builder::new().name("leeway-channel-inbox".into()).spawn(move || {
+            while let Some(pool) = me.upgrade() {
+                if pool.channel_inbox_stopped.load(Ordering::SeqCst) {
+                    break;
+                }
+                crate::backend::bot_channels::pump_channel_inbox(&pool, None);
+                drop(pool);
+                std::thread::sleep(std::time::Duration::from_secs(2));
+            }
+        });
+    }
+
+    pub(crate) fn stop_channel_inbox(&self) {
+        self.channel_inbox_stopped.store(true, Ordering::SeqCst);
+    }
+    pub(crate) fn channel_inbox_stopped(&self) -> bool {
+        self.channel_inbox_stopped.load(Ordering::SeqCst)
     }
 
     /// State for a new worker, whose events reach the window tagged with its id.
@@ -576,14 +606,15 @@ impl Pool {
         let ended = {
             let mut bg = self.bg.lock().unwrap_or_else(|e| e.into_inner());
             let idle = bg.iter().find(|(_, o)| o.id == id && !o.busy()).map(|(sid, _)| sid.clone());
-            let gone = idle.and_then(|sid| bg.remove(&sid));
+            let gone = idle.as_ref().and_then(|sid| bg.remove(sid));
             if let Some(o) = &gone {
                 self.closing(o.shared.clone());
             }
-            gone.is_some()
+            gone.map(|_| idle.unwrap_or_default())
         };
-        if ended {
+        if let Some(session) = ended {
             self.changed();
+            crate::backend::bot_channels::pump_channel_inbox(self, Some(&session));
         }
     }
 

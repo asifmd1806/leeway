@@ -370,3 +370,16 @@ general bot-authored posts, and automatic task resumption are outside this featu
 ### Bot avatars
 
 Choose from 64 illustrated, bundled PNG portraits in New bot or the bot's Settings. These original portraits work offline and use stable names, so the selected picture stays with the bot. Letters, existing icons and personal uploaded images remain available.
+
+
+### Channel conversation and inbox
+
+Selected inline mentions are conversation events, not automatically created task cards. They are stored in the channel log as durable ordered per-bot receipts. Active local members receive one claimed event at a time, across channels; independent bots can respond concurrently. A worker completion drains the next event; the app's background inbox check also resumes queued (never claimed) events. A claimed or interrupted event with an ambiguous outcome is not replayed automatically. Pending/failed required responses are reported truthfully.
+
+Each interaction is a hidden, one-turn session of the addressed bot, with its configured identity and permission mode and bounded public context from the originating thread. It does not copy the bot's private chat, automatically load private memory or read unrelated threads. Follow-ups can understand earlier public replies without creating a task; this is semantic thread continuity, not a persistent conversation session. The channel description supplies the public discussion purpose. Normal access controls still apply to tools.
+
+A bot should answer naturally when asked or useful, skip unnecessary acknowledgments, and avoid excessive emoji. It may choose explicit silence or one supported emoji reaction if a response is optional; requiring response asks for text. Reactions are individually persisted, scoped to the addressed message, and a required-response failure is never represented as a fabricated answer. The person can toggle a standard reaction as well.
+
+For meaningful work only, the conversation's `channel_task` tool lists, starts or updates actual tasks belonging to that same bot/channel/root thread. New tasks belong to the bot's normal task board and their normal reports go to the bot's chat. Channel interactions do not read private task transcripts; unrelated task IDs are refused. Task reports are not automatically published into the channel; the bot can respond to a later addressed message with scoped status. Legacy explicit channel-task records remain readable and unchanged.
+
+Only local active selected members receive events; ordinary discussion still never wakes a bot, and selected recipients are snapshotted/validated exactly as before.

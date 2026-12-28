@@ -350,6 +350,9 @@ impl Agent {
         if let Some(bot) = &config.bot {
             prompt.push_str(&crate::bot::prompt_block(bot, meta.thread_of.is_some()));
         }
+        if meta.channel_interaction {
+            prompt.push_str("\nThis is a single public channel interaction, not your private chat. Only the current addressed message and quoted public thread history are supplied. Never expose private memory or other conversations. Follow the channel purpose and sender's response requirement. Reply naturally only when meaningful; optional silence and a single standard reaction are supported. Use channel_task to list, start or update genuine work on the bot's normal task board, only for this thread. Do not invent a task merely to answer. Never claim a delegated result you haven't verified. Do not try to read private chat transcripts or publish details from unrelated tasks.\n");
+        }
         let elapsed_base = meta.meter.elapsed_s;
         let mut trace = crate::trace::Tracer::for_session(&session.log_dir(), &meta.session_id, meta.created);
         // A subagent's steps go into the trace of the session whose tool call started it.
@@ -935,6 +938,25 @@ impl Agent {
             self.meta.replied = Some(now());
         }
         self.meta.finish_summary = if status.ok() { None } else { Some(summary.clone()) };
+        if self.meta.channel_interaction && first_submission {
+            let state = match status {
+                s if s.ok() => crate::thread::State::Done,
+                RunStatus::Interrupted | RunStatus::StoppedMaxTurns | RunStatus::StoppedMaxCost => {
+                    crate::thread::State::Stopped
+                }
+                _ => crate::thread::State::Failed,
+            };
+            if let Err(e) = crate::thread::record_channel_report(
+                &self.session,
+                &self.meta,
+                text,
+                state,
+                &summary,
+                self.channel_output_private,
+            ) {
+                self.session.journal("channel_report_error", json!({"error": format!("{e:#}")}));
+            }
+        }
         // A thread's turn ends with a report to the session that started it, which wakes that session.
         let woke = if self.meta.thread_of.is_some() {
             let (state, reply) = match status {

@@ -50,7 +50,8 @@ export function PicturePicker({ name, value, onChange, own }: Props) {
   const avatars = filterAvatars(query);
   const styles = choices.filter(([label, , tags]) => matchesPictureStyle(query, label, tags));
   const upload = matchesPictureStyle(query, "Upload image", "custom own picture photo file");
-  const empty = !avatars.length && !styles.length && !upload;
+  const resultCount = avatars.length + styles.length + Number(upload);
+  const empty = resultCount === 0;
   const reset = () => setQuery("");
   const card = (label: string, p: BotPictureValue, src?: string) => (
     <label key={label} className="relative min-w-0 cursor-pointer">
@@ -123,9 +124,7 @@ export function PicturePicker({ name, value, onChange, own }: Props) {
       </div>
       <div className="flex items-center justify-between text-[11px] text-text-2">
         <span role="status">
-          {query
-            ? avatars.length + styles.length + Number(upload) + " results"
-            : BOT_AVATARS.length + " character icons"}
+          {query ? resultCount + (resultCount === 1 ? " result" : " results") : BOT_AVATARS.length + " character icons"}
         </span>
         {query && (
           <button type="button" onClick={reset} className="underline">

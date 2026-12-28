@@ -5,7 +5,8 @@ Set LEEWAY_SCREENSHOTS to save screenshots in a chosen directory.
 """
 from pathlib import Path
 from urllib.parse import urlparse
-import mimetypes,time,os,tempfile
+import mimetypes,time,os,tempfile,json,threading
+from http.server import ThreadingHTTPServer,SimpleHTTPRequestHandler
 from playwright.sync_api import sync_playwright
 root=Path(__file__).resolve().parents[2]/'dist'
 out=Path(os.environ.get('LEEWAY_SCREENSHOTS',tempfile.mkdtemp(prefix='leeway-wizard-')));out.mkdir(parents=True,exist_ok=True)
@@ -15,35 +16,45 @@ bots=[dict(id=n.lower(),name=n,kind='bot',workdir={'kind':'local','path':'/demo/
 info=dict(version='0.1.234',home='/demo',settings={'provider':'openai','model':'gpt-5','last_workdir':'/demo'},effective={'provider':'openai','model':'gpt-5'},providers=[{'id':'openai','name':'OpenAI','key':'saved','models':['gpt-5']}],plugins=[],keys={},chatgpt={'signed_in':True},legacy_ui={'appearance':{'style':'glass','theme':'light','glass_background':'sunset'}})
 created=[]
 updated=[]
-def route(r):
- path=urlparse(r.request.url).path
- if path=='/auth/status': return r.fulfill(json={'signed_in':True})
- if path.startswith('/api/'):
-  cmd=path.split('/')[-1]
+class DemoServer(SimpleHTTPRequestHandler):
+ def __init__(self,*args,**kwargs): super().__init__(*args,directory=str(root),**kwargs)
+ def log_message(self,*args): pass
+ def json(self,v):
+  blob=json.dumps(v).encode();self.send_response(200);self.send_header('Content-Type','application/json');self.send_header('Content-Length',str(len(blob)));self.end_headers();self.wfile.write(blob)
+ def do_GET(self):
+  path=urlparse(self.path).path
+  if path=='/auth/status': return self.json({'signed_in':True})
+  if path.startswith('/api/'): return self.api(path.split('/')[-1],{})
+  if path=='/events': return self.events()
+  return super().do_GET()
+ def do_POST(self):
+  path=urlparse(self.path).path
+  size=int(self.headers.get('Content-Length','0')); payload=json.loads(self.rfile.read(size) or b'{}')
+  return self.api(path.split('/')[-1],payload)
+ def events(self):
+  blob=b'data: {}\n\n'; self.send_response(200);self.send_header('Content-Type','text/event-stream');self.send_header('Content-Length',str(len(blob)));self.end_headers();self.wfile.write(blob)
+ def api(self,cmd,payload):
   if cmd=='create_bot':
-   payload=r.request.post_data_json
    created.append(payload)
    bot={**bots[0],**payload,'id':'demo-new','chat':'chat-demo-new','workdir':payload.get('workdir') or {'kind':'local','path':'/demo/new'}}
    bots.append(bot)
-   return r.fulfill(json=bot)
+   return self.json(bot)
   if cmd=='update_bot':
-   payload=r.request.post_data_json;updated.append(payload)
+   updated.append(payload)
    bot=next(b for b in bots if b['id']==payload['id'])
    bot.update(payload)
-   return r.fulfill(json=bot)
-  if cmd=='get_bot':
-   return r.fulfill(json=bots[0])
-  if cmd=='bot_chat':return r.fulfill(body='null',content_type='application/json')
-  if cmd=='events':return r.fulfill(status=200,content_type='text/event-stream',body='data: {}\n\n')
+   return self.json(bot)
+  if cmd=='get_bot':return self.json(bots[0])
+  if cmd=='bot_chat':return self.json(None)
+  if cmd=='events':return self.events()
   v={'get_app_info':info,'list_bots':bots,'list_projects':[],'list_sessions':[],'list_sections':[],'list_workbenches':{'workbenches':[{'name':'dev','title':'Dev','installed':True}]},'configured_models':[],'notifications':{'items':[],'unread':0},'schedules':{'schedules':[],'runs':[]},'artifacts':{'artifacts':[],'missing':[],'jobs':[],'done':[],'now':now}}.get(cmd,[])
-  return r.fulfill(json=v)
- f=root/path.lstrip('/')
- if path=='/': f=root/'index.html'
- if f.is_file():return r.fulfill(path=str(f),content_type=mimetypes.guess_type(str(f))[0] or 'application/octet-stream')
- return r.fulfill(status=404,body='Not found')
+  return self.json(v)
+server=ThreadingHTTPServer(('127.0.0.1',0),DemoServer)
+threading.Thread(target=server.serve_forever,daemon=True).start()
+url=f'http://127.0.0.1:{server.server_port}/'
 def open_new(browser,w,h):
  p=browser.new_page(viewport={'width':w,'height':h},device_scale_factor=1,reduced_motion='reduce')
- p.route('**/*',route);p.goto('http://preview.leeway.test/',wait_until='domcontentloaded')
+ p.goto(url,wait_until='domcontentloaded')
  p.wait_for_timeout(1200)
  p.get_by_role('button',name='Expand',exact=True).click()
  p.get_by_role('button',name='Bots',exact=True).click()
@@ -59,6 +70,8 @@ with sync_playwright() as p:
  page.get_by_role('button',name='Next',exact=True).click()
  page.get_by_role('heading',name='Choose your bot’s icon').wait_for()
  assert page.locator('input[type=radio][aria-label$=" avatar"]').count()==64
+ page.wait_for_function("Array.from(document.querySelectorAll('fieldset img')).slice(0,24).every(i => i.complete && i.naturalWidth > 0)", timeout=90000)
+ print('64 choices visible in DOM; top images loaded',flush=True)
  page.screenshot(path=str(out/'leeway-simple-02-icons.png'),animations='disabled',timeout=90000)
  # Clicking outside should not dismiss.
  page.mouse.click(20,20)

@@ -41,7 +41,7 @@ import { Mark } from "./Mark";
 import { RAIL_TIP_DELAY, railButtonClass, RailName, railTip, useRailExpanded } from "./railParts";
 import { NotificationsRailButton } from "./Notifications";
 import { WaitingRailButton } from "./Threads";
-import { LightsPlate, useMacLights } from "./WindowButtons";
+import { LightsPlate, useClassicMacLights } from "./WindowButtons";
 
 function RailButton({
   name,
@@ -110,7 +110,7 @@ export function panelIcon(p: PanelInfo): LucideIcon {
 export function Rail() {
   const [expanded, setExpanded] = useRailExpanded();
   const sidebarOpen = useApp((s) => s.sidebarOpen);
-  const lights = useMacLights();
+  const lights = useClassicMacLights();
   const page = useApp((s) => s.page?.kind);
   const right = useApp((s) => s.right);
   const worker = useApp((s) => s.worker);

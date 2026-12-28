@@ -764,7 +764,11 @@ pub fn forget_status_note(parent: &Path) {
 
 fn one_line(text: &str, max: usize) -> String {
     let flat = flatten_whitespace(text);
-    if flat.chars().count() <= max { flat } else { format!("{}…", flat.chars().take(max).collect::<String>()) }
+    if flat.chars().count() <= max {
+        flat
+    } else {
+        format!("{}…", flat.chars().take(max).collect::<String>())
+    }
 }
 
 /// The question a reply ends with, when its last line asks one: that line's last sentence.

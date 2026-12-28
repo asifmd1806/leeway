@@ -263,11 +263,9 @@ mod tests {
         ] {
             assert_eq!(crate::valid_name(name), valid, "{name:?}");
             assert_eq!(DirPlugin::from_value(dir, json!({"name": name})).is_ok(), valid, "{name:?}");
-            let plugin = DirPlugin::from_value(
-                dir,
-                json!({"name": "fixture", "tools": [{"name": name, "command": "true"}]}),
-            )
-            .unwrap();
+            let plugin =
+                DirPlugin::from_value(dir, json!({"name": "fixture", "tools": [{"name": name, "command": "true"}]}))
+                    .unwrap();
             assert_eq!(plugin.tools().is_ok(), valid, "{name:?}");
             let plugin = DirPlugin::from_value(
                 dir,

@@ -2,7 +2,7 @@
 //! composite that may include a transition, caption, overlay or the shot being replaced.
 
 use cutlass_engine::{frames_of, map_timeline, segment_plan_in, ReaderFactory};
-use cutlass_model::{Draft, MaterialRef, MetaType, Micros, Segment};
+use cutlass_model::{Draft, MaterialRef, MetaType, Micros, Segment, TrackAttribute};
 use serde::Serialize;
 use std::path::{Path, PathBuf};
 
@@ -48,6 +48,9 @@ fn ordered_lane<'a>(draft: &'a Draft, id: &str) -> Result<(Vec<&'a Segment>, usi
             "continuity anchors require a clip on a main picture lane; export a specific frame for an overlay".into()
         );
     }
+    if lane.attribute.contains(TrackAttribute::HIDE) {
+        return Err("the main picture lane is hidden; choose a visible reference".into());
+    }
     if lane.segments_overlap().map_err(|e| format!("invalid main lane range: {e:?}"))? {
         return Err("main lane has overlapping clips; choose explicit reference frames instead".into());
     }
@@ -68,7 +71,7 @@ fn read(draft: &Draft, root: &Path, readers: &ReaderFactory, clip: &Segment, las
     let Some(MaterialRef::Video(material)) = draft.materials.get(clip.material_id.as_str()) else {
         return Err(format!("clip {} is not a picture file", clip.id.as_str()));
     };
-    let still = material.kind == MetaType::Photo.as_str();
+    let still = material.kind == MetaType::Photo.as_str() || material.kind == MetaType::Image.as_str();
     if !still && (material.kind != MetaType::Video.as_str() || clip.is_loop) {
         return Err(format!(
             "clip {} is not an ordinary non-looping movie or still; export a specific reference frame",
@@ -99,6 +102,12 @@ fn read(draft: &Draft, root: &Path, readers: &ReaderFactory, clip: &Segment, las
     // Refuse an out-of-date trim against a shorter replacement file instead of relying on
     // frames_of's documented past-end clamping. Record the real mapped source timestamp.
     let media = readers.open(&plan.path).map_err(|e| fail(&e))?;
+    if still && media.info().duration.is_some() {
+        return Err(format!(
+            "clip {} contains timed still-image animation; export a specific reference frame",
+            clip.id.as_str()
+        ));
+    }
     if !still {
         let duration = media
             .info()

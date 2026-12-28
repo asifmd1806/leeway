@@ -183,4 +183,48 @@ fn continuity_tool_uses_neighboring_source_frames_for_initial_and_repair() {
         revision,
         "extracting references must not change the timeline"
     );
+
+    // Ordinary static PNG (mapped to MetaType::Image, not Photo) must be a valid anchor too.
+    model.push(vec![
+        tool_call("c9", "studio_export", json!({"edit": folder, "path": "still.png", "time_us": 100_000, "size": 480})),
+        reply("Exported."),
+    ]);
+    call("send_message", json!({"text": "Export a local still."})).unwrap();
+    until(&rx, "turn_end");
+    let still = work.join("exports/still.png");
+    assert!(still.is_file());
+    let state = studio("change", json!({"edit": film, "revision": revision, "change": {"kind": "add", "path": still}}))
+        .unwrap();
+    let lane = state["lanes"].as_array().unwrap().iter().find(|l| l["main"] == true).unwrap();
+    let track_id = lane["id"].as_str().unwrap();
+    let still_clip = lane["clips"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find_map(|c| {
+            let id = c["id"].as_str()?;
+            (![previous.as_str(), old.as_str(), following.as_str()].contains(&id)).then_some(id)
+        })
+        .unwrap();
+    let revision = state["revision"].as_u64().unwrap();
+    let still_anchor = anchor("c10", "initial", "previous_clip", still_clip, revision).unwrap();
+    assert_eq!(still_anchor["start_provenance"]["source_us"], 0);
+    assert_eq!(still_anchor["start_provenance"]["clip"], still_clip);
+    assert_eq!(&file(&still_anchor["start_frame"])[..2], &[0xff, 0xd8]);
+
+    model.push(vec![
+        tool_call(
+            "c11",
+            "studio_draft_apply",
+            json!({"edit": film, "expected_revision": revision, "requests": [
+                {"op": "set_track_attribute", "track_id": track_id, "bit": 2, "on": true}
+            ]}),
+        ),
+        reply("Hidden."),
+    ]);
+    call("send_message", json!({"text": "Hide the main lane."})).unwrap();
+    until(&rx, "turn_end");
+    let hidden_rev = studio("state", json!({"edit": film})).unwrap()["revision"].as_u64().unwrap();
+    assert!(hidden_rev > revision);
+    assert!(anchor("c12", "initial", "previous_clip", still_clip, hidden_rev).unwrap_err().contains("lane is hidden"));
 }

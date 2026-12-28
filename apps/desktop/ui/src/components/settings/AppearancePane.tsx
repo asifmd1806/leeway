@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Controller, useFormContext } from "react-hook-form";
 import { Markdown } from "@/lib/markdown";
 import {
@@ -6,8 +6,8 @@ import {
   appearanceStyle,
   CLASSIC_BACKGROUNDS,
   GLASS_BACKGROUNDS,
-  DEFAULT_LOOK,
-  glassFrostVariables,
+  DEFAULT_GLASS_SCHEME,
+  glassStyleVariables,
   CHARSETS,
   CODE_THEMES,
   DARK_THEMES,
@@ -21,6 +21,8 @@ import {
 } from "@/lib/appearance";
 import { Segmented } from "@/components/ui/misc";
 import { cn } from "@/lib/cn";
+import { GLASS_IMAGE_TYPES, prepareGlassWallpaper } from "@/lib/glassWallpaper";
+import type { GlassBackgroundMode, GlassSchemePrefs } from "@/lib/types";
 import { terminalFont, TERMINAL_FONT_NAME } from "@/components/terminal/look";
 import type { Form } from "./form";
 import { Check, PaneHead, SegmentedField } from "./parts";
@@ -148,85 +150,237 @@ function AccentPick() {
   );
 }
 
-function GlassTransparencyPick() {
-  const { control } = useFormContext<Form>();
+function GlassTransparencyPick({
+  value,
+  onChange,
+  scheme,
+}: {
+  value: number;
+  onChange: (value: number) => void;
+  scheme: "light" | "dark";
+}) {
   return (
-    <Controller
-      control={control}
-      name="glass_transparency"
-      render={({ field }) => (
-        <div className="flex flex-col gap-1.5">
-          <div className="flex items-center justify-between gap-2">
-            <label htmlFor="a-glass-transparency" className="text-[12.5px] font-semibold">
-              Glass transparency
-            </label>
-            <button
-              type="button"
-              onClick={() => field.onChange(DEFAULT_LOOK.glass_transparency)}
-              className="text-[12px] text-text-2 hover:text-text hover:underline"
-            >
-              Reset
-            </button>
-          </div>
-          <input
-            id="a-glass-transparency"
-            type="range"
-            min={0}
-            max={100}
-            step={5}
-            value={field.value}
-            onChange={(e) => field.onChange(e.currentTarget.valueAsNumber)}
-            onBlur={field.onBlur}
-            aria-valuetext={`${field.value}% wallpaper visibility`}
-            className="w-full accent-accent"
-          />
-          <div className="flex justify-between text-[11.5px] text-text-3">
-            <span>More solid</span>
-            <span>{field.value}%</span>
-            <span>More transparent</span>
-          </div>
-          <p className="m-0 text-[12px] text-text-3">
-            Adjusts the app wallpaper behind glass panes. Reduce transparency and high contrast still take precedence.
-          </p>
-        </div>
-      )}
-    />
+    <div className="flex flex-col gap-1.5">
+      <div className="flex items-center justify-between gap-2">
+        <label htmlFor="a-glass-transparency" className="text-[12.5px] font-semibold">
+          Glass transparency
+        </label>
+        <button
+          type="button"
+          onClick={() => onChange(DEFAULT_GLASS_SCHEME(scheme).transparency)}
+          className="text-[12px] text-text-2 hover:text-text hover:underline"
+        >
+          Reset transparency
+        </button>
+      </div>
+      <input
+        id="a-glass-transparency"
+        type="range"
+        min={0}
+        max={100}
+        step={5}
+        value={value}
+        onChange={(e) => onChange(e.currentTarget.valueAsNumber)}
+        aria-valuetext={`${value}% wallpaper visibility`}
+        className="w-full accent-accent"
+      />
+      <div className="flex justify-between text-[11.5px] text-text-3">
+        <span>More solid</span>
+        <span>{value}%</span>
+        <span>More transparent</span>
+      </div>
+      <p className="m-0 text-[12px] text-text-3">
+        Adjusts the app wallpaper behind glass panes. Reduce transparency and high contrast still take precedence.
+      </p>
+    </div>
   );
 }
 
-function GlassWallpaperPick() {
-  const { control } = useFormContext<Form>();
+function GlassWallpaperPick({ value, onChange }: { value: string; onChange: (value: string) => void }) {
   return (
-    <Controller
-      control={control}
-      name="glass_background"
-      render={({ field }) => (
-        <div role="radiogroup" aria-label="Glass wallpaper" className="grid grid-cols-3 gap-2">
-          {GLASS_BACKGROUNDS.map((b) => (
-            <label key={b.id} className="group min-w-0 cursor-pointer text-center">
-              <input
-                type="radio"
-                name={field.name}
-                value={b.id}
-                checked={field.value === b.id}
-                onChange={() => field.onChange(b.id)}
-                onBlur={field.onBlur}
-                className="peer sr-only"
-              />
-              <span
-                aria-hidden
-                data-appearance="glass"
-                data-background={b.id}
-                className="appearance-wallpaper-swatch block aspect-[2/1] rounded-md border border-border-strong peer-checked:ring-2 peer-checked:ring-accent peer-focus-visible:outline-2 peer-focus-visible:outline-offset-2 peer-focus-visible:outline-accent"
-              />
-              <span className="mt-1 block text-[11.5px] leading-tight text-text-2 peer-checked:font-semibold peer-checked:text-text">
-                {b.label}
-              </span>
-            </label>
-          ))}
+    <div role="radiogroup" aria-label="Glass wallpaper" className="grid grid-cols-3 gap-2">
+      {GLASS_BACKGROUNDS.map((b) => (
+        <label key={b.id} className="group min-w-0 cursor-pointer text-center">
+          <input
+            type="radio"
+            name="glass-wallpaper"
+            value={b.id}
+            checked={value === b.id}
+            onChange={() => onChange(b.id)}
+            className="peer sr-only"
+          />
+          <span
+            aria-hidden
+            data-appearance="glass"
+            data-background={b.id}
+            className="appearance-wallpaper-swatch block aspect-[2/1] rounded-md border border-border-strong peer-checked:ring-2 peer-checked:ring-accent peer-focus-visible:outline-2 peer-focus-visible:outline-offset-2 peer-focus-visible:outline-accent"
+          />
+          <span className="mt-1 block text-[11.5px] leading-tight text-text-2 peer-checked:font-semibold peer-checked:text-text">
+            {b.label}
+          </span>
+        </label>
+      ))}
+    </div>
+  );
+}
+
+function GlassBackgroundEditor({
+  scheme,
+  value,
+  onChange,
+  onBusy,
+}: {
+  scheme: "light" | "dark";
+  value: GlassSchemePrefs;
+  onChange: (value: GlassSchemePrefs) => void;
+  onBusy: (busy: boolean) => void;
+}) {
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const request = useRef(0);
+  const latest = useRef(value);
+  latest.current = value;
+  // Switching schemes or closing Settings discards any unfinished local decode.
+  useEffect(
+    () => () => {
+      request.current++;
+      onBusy(false);
+    },
+    [onBusy],
+  );
+  const change = (patch: Partial<GlassSchemePrefs>) => onChange({ ...latest.current, ...patch });
+  const cancelUpload = () => {
+    request.current++;
+    setBusy(false);
+    onBusy(false);
+    setError("");
+  };
+  const upload = async (file?: File) => {
+    if (!file) return;
+    const mine = ++request.current;
+    setBusy(true);
+    onBusy(true);
+    setError("");
+    try {
+      const image = await prepareGlassWallpaper(file, DEFAULT_GLASS_SCHEME(scheme).color);
+      if (mine === request.current) change({ mode: "image", image });
+    } catch (e) {
+      if (mine === request.current) setError(e instanceof Error ? e.message : String(e));
+    } finally {
+      if (mine === request.current) {
+        setBusy(false);
+        onBusy(false);
+      }
+    }
+  };
+  return (
+    <div className="flex flex-col gap-3">
+      <Segmented<GlassBackgroundMode>
+        label="Glass background type"
+        value={value.mode}
+        onChange={(mode) => {
+          cancelUpload();
+          change({ mode });
+        }}
+        options={[
+          { value: "gradient", label: "Gradient" },
+          { value: "solid", label: "Solid" },
+          { value: "image", label: "Image" },
+        ]}
+      />
+      {value.mode === "gradient" && (
+        <GlassWallpaperPick value={value.gradient} onChange={(gradient) => change({ gradient })} />
+      )}
+      {value.mode === "solid" && (
+        <div className="flex items-center gap-3 rounded-md border border-border bg-side p-2">
+          <label htmlFor="a-glass-color" className="flex min-w-0 flex-1 flex-col gap-1">
+            <span className="font-medium">Background color</span>
+            <span className="font-code text-[12px] text-text-3">{value.color.toUpperCase()}</span>
+          </label>
+          <input
+            id="a-glass-color"
+            type="color"
+            value={value.color}
+            onChange={(e) => change({ color: e.currentTarget.value })}
+            className="h-10 w-16 cursor-pointer rounded-sm border border-border-strong bg-bg p-0.5"
+          />
         </div>
       )}
-    />
+      {value.mode === "image" && (
+        <div className="flex flex-col gap-2 rounded-md border border-border bg-side p-2.5">
+          {value.image ? (
+            <img
+              src={value.image}
+              alt={`${scheme} mode wallpaper preview`}
+              className="aspect-[3/2] w-full rounded-sm object-cover"
+            />
+          ) : (
+            <div className="grid aspect-[3/2] place-items-center rounded-sm border border-dashed border-border-strong bg-bg text-[12px] text-text-3">
+              No image selected
+            </div>
+          )}
+          <label htmlFor="a-glass-image" className="text-[12.5px] font-semibold">
+            Choose a wallpaper image
+          </label>
+          <input
+            id="a-glass-image"
+            type="file"
+            accept={GLASS_IMAGE_TYPES}
+            disabled={busy}
+            onChange={(e) => {
+              const f = e.currentTarget.files?.[0];
+              e.currentTarget.value = "";
+              void upload(f);
+            }}
+            className="max-w-full text-[12px] text-text-2 file:mr-2 file:rounded-sm file:border file:border-border-strong file:bg-surface file:px-2 file:py-1 file:text-text"
+          />
+          {busy && (
+            <span role="status" className="text-[12px] text-text-3">
+              Preparing image locally…
+            </span>
+          )}
+          {error && (
+            <p role="alert" className="m-0 text-[12px] text-text">
+              {error}
+            </p>
+          )}
+          <p className="m-0 text-[12px] leading-normal text-text-3">
+            JPEG, PNG or WebP, up to 8 MB. Saved locally as a compressed copy, centered and cropped to fill. The
+            original file stays unchanged.
+          </p>
+          {!value.image && (
+            <p className="m-0 text-[12px] text-text-3">Until an image is added, your gradient remains in use.</p>
+          )}
+          {value.image && (
+            <button
+              type="button"
+              className="self-start text-[12px] text-text-2 hover:underline"
+              onClick={() => {
+                cancelUpload();
+                change({ image: null, mode: "gradient" });
+              }}
+            >
+              Remove image
+            </button>
+          )}
+        </div>
+      )}
+      <GlassTransparencyPick
+        value={value.transparency}
+        onChange={(transparency) => change({ transparency })}
+        scheme={scheme}
+      />
+      <button
+        type="button"
+        className="self-start text-[12px] text-text-2 hover:text-text hover:underline"
+        onClick={() => {
+          cancelUpload();
+          onChange(DEFAULT_GLASS_SCHEME(scheme));
+        }}
+      >
+        Reset {scheme} background
+      </button>
+    </div>
   );
 }
 
@@ -248,20 +402,26 @@ fn wait(tries: u32) -> u64 {
 \`\`\`
 `;
 
-function Preview() {
+function Preview({ scheme, setScheme }: { scheme: "light" | "dark"; setScheme: (scheme: "light" | "dark") => void }) {
   const { watch } = useFormContext<Form>();
-  const theme = watch("theme");
-  const [scheme, setScheme] = useState<"light" | "dark">(() => resolvedScheme(theme));
-  // Picking Light or Dark (or Sync with OS) shows that in the preview; its own switch shows the other.
-  useEffect(() => setScheme(resolvedScheme(theme)), [theme]);
   const look = { light_theme: watch("light_theme"), dark_theme: watch("dark_theme") };
-  const style = appearanceStyle({
-    style: watch("style"),
-    classic_background: watch("classic_background"),
+  const glass = {
     glass_background: watch("glass_background"),
-    reduce_transparency: watch("reduce_transparency"),
-    high_contrast: watch("high_contrast"),
-  });
+    glass_transparency: watch("glass_transparency"),
+    glass_light: watch("glass_light"),
+    glass_dark: watch("glass_dark"),
+  };
+  const style = appearanceStyle(
+    {
+      ...glass,
+      style: watch("style"),
+      classic_background: watch("classic_background"),
+      reduce_transparency: watch("reduce_transparency"),
+      high_contrast: watch("high_contrast"),
+    },
+    undefined,
+    scheme,
+  );
   const code = scheme === "dark" ? watch("code_dark") : watch("code_light");
   const accent = watch("accent");
   const termFont = watch("terminal_font");
@@ -288,7 +448,7 @@ function Preview() {
         data-accent={accent}
         data-code={code}
         {...style}
-        style={glassFrostVariables(watch("glass_transparency")) as React.CSSProperties}
+        style={glassStyleVariables(glass, scheme) as React.CSSProperties}
         className="appearance-preview-shell flex flex-col overflow-hidden rounded-md border border-border-strong bg-bg text-text shadow-pop"
       >
         <div className="flex items-center gap-2 border-b border-border bg-side px-3 py-2 font-ui text-[12.5px]">
@@ -365,8 +525,12 @@ function TerminalRows() {
   );
 }
 
-export function AppearancePane() {
-  const { watch } = useFormContext<Form>();
+export function AppearancePane({ onWallpaperBusy }: { onWallpaperBusy: (busy: boolean) => void }) {
+  const { watch, control } = useFormContext<Form>();
+  const theme = watch("theme");
+  const [scheme, setScheme] = useState<"light" | "dark">(() => resolvedScheme(theme));
+  // The editor and preview show the same scheme; this switch does not change the actual Theme mode.
+  useEffect(() => setScheme(resolvedScheme(theme)), [theme]);
   const style = watch("style");
   const codeThemes = CODE_THEMES.map((t) => ({ value: t.id, label: t.label }));
   return (
@@ -384,14 +548,34 @@ export function AppearancePane() {
           />
         </Row>
         {style === "glass" ? (
-          <>
-            <Row label="Glass wallpaper">
-              <GlassWallpaperPick />
-            </Row>
-            <div className="py-2">
-              <GlassTransparencyPick />
-            </div>
-          </>
+          <Row label="Glass background">
+            <Segmented<"light" | "dark">
+              label="Customize background for"
+              value={scheme}
+              onChange={setScheme}
+              options={[
+                { value: "light", label: "Light appearance" },
+                { value: "dark", label: "Dark appearance" },
+              ]}
+            />
+            <p className="m-0 text-[12px] text-text-3">
+              Light and dark keep their own wallpaper and transparency. Sync with OS uses the matching background.
+            </p>
+            <Controller
+              key={scheme}
+              control={control}
+              name={scheme === "light" ? "glass_light" : "glass_dark"}
+              render={({ field }) => (
+                <GlassBackgroundEditor
+                  key={scheme}
+                  scheme={scheme}
+                  value={field.value}
+                  onChange={field.onChange}
+                  onBusy={onWallpaperBusy}
+                />
+              )}
+            />
+          </Row>
         ) : (
           <Row label="Solid background" htmlFor="a-classic-background">
             <FormSelect<Form>
@@ -482,7 +666,7 @@ export function AppearancePane() {
         </Row>
       </div>
       <div className="sticky top-0 min-w-0 max-[960px]:static">
-        <Preview />
+        <Preview scheme={scheme} setScheme={setScheme} />
       </div>
     </div>
   );

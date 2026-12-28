@@ -639,9 +639,12 @@ pub fn add_search_tool(r: &mut Registry, mcp: Option<&crate::Connected>, config:
         .filter(|t| t.spec().name != NAME)
         .map(|t| Entry::of_tool(t.as_ref(), r.tool_origin(&t.spec().name)))
         .collect();
-    let direct: HashSet<String> = entries.iter().map(|e| e.name.clone()).collect();
+    let default = crate::Mode::parse(&config.mcp_mode).unwrap_or(crate::Mode::Tools);
     for t in &c.tools {
-        if !direct.contains(&leeway_core::tool::Tool::spec(t.as_ref()).name) {
+        let name = leeway_core::tool::Tool::spec(t.as_ref()).name;
+        let direct = entries.iter().any(|e| e.name == name && e.server.as_deref() == Some(t.server()));
+        // A direct-only collision must not become a fictitious code-mode tool in search.
+        if !direct && t.mode.unwrap_or(default) != crate::Mode::Tools {
             if let Some(e) = Entry::of_definition(t.server(), t.definition(), "mcp") {
                 entries.push(e);
             }

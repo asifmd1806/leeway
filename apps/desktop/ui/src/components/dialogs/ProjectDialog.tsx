@@ -25,11 +25,12 @@ import { Tip } from "@/components/ui/tip";
 import { cn } from "@/lib/cn";
 import { folderLabel } from "@/lib/format";
 import { invoke, WEB } from "@/lib/transport";
-import type { Catalog, Folder as FolderSpec, Project } from "@/lib/types";
+import type { Folder as FolderSpec, Project } from "@/lib/types";
 import { call, refreshProjects, showPage, useApp } from "@/store/app";
 import { toast } from "@/store/toast";
 import { FormSelect } from "@/components/ui/select";
 import { useKept } from "@/lib/kept";
+import { useInstalledWorkbenchChoices } from "@/lib/workbenchChoices";
 import { refreshHosts, useHosts, type HostStatus } from "@/store/hosts";
 import { chooseFolder } from "./FolderBrowser";
 
@@ -538,16 +539,8 @@ function WorkbenchChoice({
   control: UseFormReturn<Form>["control"];
   locked: boolean;
 }) {
-  const [rows, setRows] = useState<{ name: string; title: string }[] | null>(null);
-  useEffect(() => {
-    invoke<Catalog>("list_workbenches")
-      .then((c) =>
-        setRows(c.workbenches.filter((r) => r.installed).map((r) => ({ name: r.name, title: r.title || r.name }))),
-      )
-      .catch(() => setRows([]));
-  }, []);
+  const { rows, options } = useInstalledWorkbenchChoices();
   const current = form.getValues("workbench");
-  const options = [{ value: "", label: "None" }, ...(rows || []).map((r) => ({ value: r.name, label: r.title }))];
   if (locked) {
     const title = !current
       ? "None"

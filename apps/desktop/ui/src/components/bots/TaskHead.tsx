@@ -5,7 +5,7 @@
 // reads further down.
 
 import { Check, ChevronDown, ChevronLeft, ChevronRight, Maximize2 } from "lucide-react";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { ArtifactThumbs, useFreshArtifacts, useTaskArtifacts } from "@/components/bots/TaskArtifacts";
 import { PlanMeter, progressOf, Steps } from "@/components/chat/Plan";
 import { StateDot, threadState } from "@/components/shell/Threads";
@@ -14,33 +14,12 @@ import { Reveal } from "@/components/ui/reveal";
 import { Tip } from "@/components/ui/tip";
 import { cn } from "@/lib/cn";
 import { agoWords } from "@/lib/format";
-import type { Plan, SessionThreads, ThreadInfo } from "@/lib/types";
+import type { Plan, ThreadInfo } from "@/lib/types";
 import { call, resume } from "@/store/app";
-import { invoke } from "@/lib/transport";
+import { useSessionTasks } from "@/store/sessionThreads";
 import { toast } from "@/store/toast";
 import { swapChatTab } from "@/store/workbench";
 import { activityLine } from "@/lib/activity";
-
-// The bot's tasks, newest first, read again every few seconds.
-function useTasks(chat: string): { tasks: ThreadInfo[]; again: () => void } {
-  const [tasks, setTasks] = useState<ThreadInfo[]>([]);
-  const [tick, setTick] = useState(0);
-  useEffect(() => {
-    let live = true;
-    // Read every few seconds: a chat that is gone (deleted) is no news to toast each time.
-    const read = () =>
-      invoke<SessionThreads>("session_threads", { id: chat })
-        .then((r) => live && setTasks([...r.threads].sort((a, b) => b.started - a.started)))
-        .catch(() => {});
-    void read();
-    const timer = window.setInterval(read, 3000);
-    return () => {
-      live = false;
-      window.clearInterval(timer);
-    };
-  }, [chat, tick]);
-  return { tasks, again: useCallback(() => setTick((t) => t + 1), []) };
-}
 
 const oneLine = (text: string) =>
   text
@@ -65,7 +44,8 @@ export function TaskHead({
   busy: boolean;
   scrolled: boolean;
 }) {
-  const { tasks } = useTasks(chat);
+  const { tasks: snapshot } = useSessionTasks(chat);
+  const tasks = useMemo(() => [...snapshot].sort((a, b) => b.started - a.started), [snapshot]);
   const at = tasks.findIndex((t) => t.id === id);
   const t = at >= 0 ? tasks[at] : null;
   const prev = at > 0 ? tasks[at - 1] : null;
@@ -232,7 +212,7 @@ export function TaskDone({
   busy: boolean;
   changed: () => void; // the task's state changed here: read it again
 }) {
-  const { tasks, again } = useTasks(chat);
+  const { tasks, again } = useSessionTasks(chat);
   const t = tasks.find((x) => x.id === id) || null;
   const [marking, setMarking] = useState(false);
   if (busy || !t || t.complete || t.state !== "done") return null;

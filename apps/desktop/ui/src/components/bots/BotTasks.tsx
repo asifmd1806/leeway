@@ -27,7 +27,7 @@ import {
   Sparkles,
   X,
 } from "lucide-react";
-import { useCallback, useEffect, useMemo, useState, type FormEvent, type ReactNode } from "react";
+import { useEffect, useMemo, useState, type FormEvent, type ReactNode } from "react";
 import { BotPicture } from "@/components/bots/BotPicture";
 import { BotRoutines, useArtifacts } from "@/components/bots/BotViews";
 import { PictureEditor } from "@/components/bots/PicturePicker";
@@ -40,9 +40,10 @@ import { tasksByStand, taskStand, visibleTasks, type TaskStand } from "@/lib/bot
 import { cn } from "@/lib/cn";
 import { agoWords } from "@/lib/format";
 import { usePersisted, type Kept } from "@/lib/persisted";
-import type { Artifact, Bot, BotPictureValue, ProjectArtifact, SessionThreads, ThreadInfo } from "@/lib/types";
+import type { Artifact, Bot, BotPictureValue, ProjectArtifact, ThreadInfo } from "@/lib/types";
 import { call, openBot, refreshProjects, sendText, showPage, useApp, type BotView } from "@/store/app";
 import { invoke } from "@/lib/transport";
+import { useSessionTasks } from "@/store/sessionThreads";
 import { useArt } from "@/store/artifacts";
 import {
   addSuggested,
@@ -95,7 +96,7 @@ export function BotTasks({ b }: { b: Bot }) {
     if (view === "all" || !board) setBoardBots((ids) => (board ? ids.filter((id) => id !== b.id) : [...ids, b.id]));
     setBotTasksView("all");
   };
-  const { tasks, loaded, again } = useTasks(b.chat);
+  const { tasks, loaded, again } = useSessionTasks(b.chat);
   const suggested = useSuggested(b);
   const made = useArtifacts();
   const byTask = useTaskArtifacts();
@@ -634,33 +635,6 @@ function AddTask({ b, added, done }: { b: Bot; added: () => void; done: () => vo
       </Button>
     </form>
   );
-}
-
-// The bot's tasks, read again every few seconds while the list shows.
-function useTasks(chat: string | null | undefined): { tasks: ThreadInfo[]; loaded: boolean; again: () => void } {
-  const [tasks, setTasks] = useState<ThreadInfo[]>([]);
-  const [loaded, setLoaded] = useState(false);
-  const [tick, setTick] = useState(0);
-  useEffect(() => {
-    if (!chat) {
-      setTasks([]);
-      setLoaded(true);
-      return;
-    }
-    let live = true;
-    // Read every few seconds: a chat that is gone (deleted) is no news to toast each time.
-    const read = () =>
-      invoke<SessionThreads>("session_threads", { id: chat })
-        .then((r) => live && (setTasks(r.threads), setLoaded(true)))
-        .catch(() => live && setLoaded(true));
-    void read();
-    const timer = window.setInterval(read, 3000);
-    return () => {
-      live = false;
-      window.clearInterval(timer);
-    };
-  }, [chat, tick]);
-  return { tasks, loaded, again: useCallback(() => setTick((t) => t + 1), []) };
 }
 
 // The routines the bot suggested in its chat that aren't added or dismissed yet; null until read.

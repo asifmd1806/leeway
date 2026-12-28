@@ -29,7 +29,7 @@ use crate::models_file::Helpers;
 use crate::plugin::Registry;
 use crate::session::{Meta, Session};
 use crate::tool::{Tool, ToolContext, ToolSpec};
-use crate::util::now;
+use crate::util::{flatten_whitespace, now};
 use leeway_prompts::{context, render};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
@@ -763,7 +763,7 @@ pub fn forget_status_note(parent: &Path) {
 }
 
 fn one_line(text: &str, max: usize) -> String {
-    let flat: String = text.split_whitespace().collect::<Vec<_>>().join(" ");
+    let flat = flatten_whitespace(text);
     if flat.chars().count() <= max { flat } else { format!("{}…", flat.chars().take(max).collect::<String>()) }
 }
 
@@ -1310,6 +1310,18 @@ impl Tool for ReadTool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn bounded_preview_keeps_its_character_limit_and_ellipsis() {
+        assert_eq!(one_line(" \t", 0), "");
+        assert_eq!(one_line("a", 0), "…");
+        assert_eq!(one_line(" é\n世界 ", 4), "é 世界");
+        assert_eq!(one_line(" é\n世界 ", 3), "é 世…");
+        for max in [120, 200, 300, 400] {
+            let long = "🙂".repeat(max + 1);
+            assert_eq!(one_line(&long, max), format!("{}…", "🙂".repeat(max)));
+        }
+    }
 
     #[test]
     fn links_written_at_once_all_stay() {

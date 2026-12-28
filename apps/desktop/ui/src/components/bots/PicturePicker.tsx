@@ -3,7 +3,7 @@ import { useId, useRef, useState, type ReactNode } from "react";
 import { BOT_ICONS, BotPicture } from "@/components/bots/BotPicture";
 import { Button } from "@/components/ui/button";
 import { Dialog } from "@/components/ui/dialog";
-import { AVATAR_FILTERS, BOT_AVATARS, filterAvatars, matchesPictureStyle } from "@/lib/botAvatars";
+import { BOT_AVATARS, filterAvatars, matchesPictureStyle } from "@/lib/botAvatars";
 import { cn } from "@/lib/cn";
 import type { BotPictureValue } from "@/lib/types";
 import { toast } from "@/store/toast";
@@ -36,7 +36,6 @@ export function PicturePicker({ name, value, onChange, own }: Props) {
   const group = useId();
   const file = useRef<HTMLInputElement>(null);
   const [query, setQuery] = useState("");
-  const [category, setCategory] = useState<string>("All");
   const letter: BotPictureValue = value.kind === "letter" ? value : { kind: "letter", tone: 0 };
   const image = value.kind === "image" ? value : own?.kind === "image" ? own : null;
   const choices: [string, BotPictureValue, string][] = [
@@ -48,19 +47,11 @@ export function PicturePicker({ name, value, onChange, own }: Props) {
     ]),
     ...(image ? [["Your image", image, "custom upload photo file"] as [string, BotPictureValue, string]] : []),
   ];
-  const avatars = filterAvatars(query, category);
-  const styles =
-    category === "All" || category === "Other styles"
-      ? choices.filter(([label, , tags]) => matchesPictureStyle(query, label, tags))
-      : [];
-  const upload =
-    (category === "All" || category === "Other styles") &&
-    matchesPictureStyle(query, "Upload image", "custom own picture photo file");
+  const avatars = filterAvatars(query);
+  const styles = choices.filter(([label, , tags]) => matchesPictureStyle(query, label, tags));
+  const upload = matchesPictureStyle(query, "Upload image", "custom own picture photo file");
   const empty = !avatars.length && !styles.length && !upload;
-  const reset = () => {
-    setQuery("");
-    setCategory("All");
-  };
+  const reset = () => setQuery("");
   const card = (label: string, p: BotPictureValue, src?: string) => (
     <label key={label} className="relative min-w-0 cursor-pointer">
       <input
@@ -71,7 +62,7 @@ export function PicturePicker({ name, value, onChange, own }: Props) {
         onChange={() => onChange(p)}
         className="peer sr-only"
       />
-      <span className="group flex h-full min-h-[112px] flex-col items-center justify-center gap-1 rounded-xl border border-border bg-surface px-2 py-2 text-center text-[12px] font-medium text-text outline-offset-2 transition-[border-color,background-color,box-shadow,transform] duration-150 hover:border-border-strong hover:bg-surface-2 motion-safe:hover:-translate-y-0.5 motion-reduce:transition-none peer-checked:border-text peer-checked:bg-surface-2 peer-checked:ring-1 peer-checked:ring-text peer-focus-visible:ring-2 peer-focus-visible:ring-text">
+      <span className="group flex h-full min-h-[105px] flex-col items-center justify-center gap-0.5 rounded-lg border border-border bg-surface px-1 py-1.5 text-center text-[12px] font-medium text-text outline-offset-2 transition-[border-color,background-color,box-shadow,transform] duration-150 hover:border-border-strong hover:bg-surface-2 motion-safe:hover:-translate-y-0.5 motion-reduce:transition-none peer-checked:border-text peer-checked:bg-surface-2 peer-checked:ring-1 peer-checked:ring-text peer-focus-visible:ring-2 peer-focus-visible:ring-text">
         {same(value, p) && (
           <span
             aria-hidden
@@ -81,7 +72,7 @@ export function PicturePicker({ name, value, onChange, own }: Props) {
           </span>
         )}
         {src ? (
-          <img src={src} alt="" className="size-[82px] object-contain sm:size-[95px]" />
+          <img src={src} alt="" className="size-[86px] object-contain sm:size-[90px]" />
         ) : (
           <BotPicture name={name} picture={p} size="lg" />
         )}
@@ -90,7 +81,7 @@ export function PicturePicker({ name, value, onChange, own }: Props) {
     </label>
   );
   return (
-    <div className="min-w-0 space-y-3">
+    <div className="min-w-0 space-y-2">
       <div className="flex flex-wrap items-center gap-3">
         <div className="relative min-w-[180px] flex-1">
           <Search
@@ -103,7 +94,7 @@ export function PicturePicker({ name, value, onChange, own }: Props) {
             role="searchbox"
             inputMode="search"
             aria-label="Search icons"
-            placeholder="Search characters, roles, or icons…"
+            placeholder="Search icons…"
             value={query}
             onChange={(e) => setQuery(e.target.value)}
             onKeyDown={(e) => {
@@ -122,44 +113,23 @@ export function PicturePicker({ name, value, onChange, own }: Props) {
             </button>
           )}
         </div>
-        <div
-          className="flex min-w-[145px] items-center gap-2 rounded-lg border border-border px-2 py-1"
-          aria-live="polite"
-        >
+        <div className="flex items-center gap-2 text-[12px] text-text-2" aria-live="polite">
           <BotPicture name={name} picture={value} size="pick" />
           <div>
-            <div className="text-[10px] text-text-3">Selected icon</div>
+            <div className="text-[10px] text-text-3">Selected</div>
             <div className="text-[12px] font-semibold">{pictureLabel(value)}</div>
           </div>
         </div>
       </div>
-      <div className="flex flex-wrap gap-1.5" aria-label="Icon categories">
-        {AVATAR_FILTERS.map((item) => (
-          <button
-            key={item}
-            type="button"
-            aria-pressed={category === item}
-            onClick={() => setCategory(item)}
-            className={cn(
-              "rounded-full border px-3 py-1.5 text-[11px] font-medium transition-colors motion-reduce:transition-none",
-              category === item
-                ? "border-text bg-text text-bg"
-                : "border-border text-text-2 hover:bg-surface-2 hover:text-text",
-            )}
-          >
-            {item}
-          </button>
-        ))}
-      </div>
-      <div className="flex items-center justify-between gap-2 text-[11px] text-text-2">
+      <div className="flex items-center justify-between text-[11px] text-text-2">
         <span role="status">
-          {avatars.length + styles.length + Number(upload)}{" "}
-          {avatars.length + styles.length + Number(upload) === 1 ? "option" : "options"} {query ? "found" : "available"}
-          {category === "All" && !query ? " · 64 characters" : ""}
+          {query
+            ? avatars.length + styles.length + Number(upload) + " results"
+            : BOT_AVATARS.length + " character icons"}
         </span>
-        {(query || category !== "All") && (
+        {query && (
           <button type="button" onClick={reset} className="underline">
-            Reset filters
+            Clear search
           </button>
         )}
       </div>
@@ -169,28 +139,28 @@ export function PicturePicker({ name, value, onChange, own }: Props) {
           <div className="grid min-h-[180px] place-content-center rounded-lg border border-dashed border-border px-4 text-center">
             <Search className="mx-auto mb-2 text-text-3" size={22} />
             <strong>No matching icons</strong>
-            <span className="text-[12px] text-text-2">Try another name or role, or reset the filters.</span>
+            <span className="text-[12px] text-text-2">Try another name, or clear the search.</span>
             <Button type="button" className="mx-auto mt-3" onClick={reset}>
               Show all icons
             </Button>
           </div>
         ) : (
-          <div className="min-h-[140px] rounded-xl border border-border p-2">
+          <div className="min-h-[110px] p-0.5">
             {avatars.length > 0 && (
-              <div className="grid grid-cols-[repeat(auto-fill,minmax(94px,1fr))] gap-2 sm:grid-cols-[repeat(auto-fill,minmax(116px,1fr))]">
+              <div className="grid grid-cols-[repeat(auto-fill,minmax(94px,1fr))] gap-1.5">
                 {avatars.map((a) => card(a.label, { kind: "icon", name: a.id }, a.path))}
               </div>
             )}
             {(styles.length > 0 || upload) && (
               <div className={cn(avatars.length > 0 && "mt-4 border-t border-border pt-3")}>
                 <div className="mb-2 text-[12px] font-semibold text-text-2">Other styles</div>
-                <div className="grid grid-cols-[repeat(auto-fill,minmax(94px,1fr))] gap-2 sm:grid-cols-[repeat(auto-fill,minmax(116px,1fr))]">
+                <div className="grid grid-cols-[repeat(auto-fill,minmax(94px,1fr))] gap-1.5">
                   {styles.map(([label, p]) => card(label, p))}
                   {upload && (
                     <button
                       type="button"
                       onClick={() => file.current?.click()}
-                      className="flex min-h-[112px] flex-col items-center justify-center gap-2 rounded-xl border border-dashed border-border-strong p-2 text-[12px] text-text-2 hover:bg-surface-2 hover:text-text"
+                      className="flex min-h-[105px] flex-col items-center justify-center gap-2 rounded-xl border border-dashed border-border-strong p-2 text-[12px] text-text-2 hover:bg-surface-2 hover:text-text"
                     >
                       <ImagePlus size={25} />
                       Upload image
@@ -252,7 +222,7 @@ export function PictureEditor({
         title="Change bot icon"
         describe="Choose a character, icon, or your own image."
         preventOutsideDismiss
-        className="h-[min(82dvh,690px)] max-h-[calc(100dvh-20px)] w-[min(920px,calc(100vw-20px))]"
+        className="h-[min(82dvh,660px)] max-h-[calc(100dvh-20px)] w-[min(880px,calc(100vw-20px))]"
         footer={
           <>
             <Button type="button" onClick={() => setOpen(false)}>

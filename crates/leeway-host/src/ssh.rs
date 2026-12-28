@@ -46,6 +46,17 @@ pub fn quote(s: &str) -> String {
     format!("'{}'", s.replace('\'', "'\\''"))
 }
 
+/// Quote one POSIX argument, leaving simple non-empty ASCII words unquoted. Use only for
+/// an argument in an already fixed command (not arbitrary shell syntax or a command position).
+/// The allowlist preserves the compact spelling of Git's remote command line.
+pub fn quote_if_needed(s: &str) -> String {
+    if !s.is_empty() && s.chars().all(|c| c.is_ascii_alphanumeric() || "-_./=:@,+%".contains(c)) {
+        s.to_string()
+    } else {
+        quote(s)
+    }
+}
+
 /// The folder handling both scripts share: `$1` is the folder, with `~` and `~/…` taken as the home folder.
 const ENTER: &str = r#"d=$1; shift; case $d in "~") d=$HOME;; "~/"*) d=$HOME/${d#"~/"};; esac; "#;
 
@@ -199,6 +210,43 @@ mod tests {
         }
         assert!(remote_exec("/srv", &["git", "log", "-1"]).ends_with("leeway '/srv' 'git' 'log' '-1'"));
         assert!(remote_terminal("~").ends_with("leeway '~'"));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn quoted_arguments_round_trip_without_shell_expansion() {
+        let inputs = [
+            "",
+            "plain-_./=:@,+%123",
+            "a b",
+            "it's",
+            "雪",
+            "line\nbreak",
+            "\ttab",
+            "$(printf unexpected)",
+            "`printf unexpected`",
+            "$HOME",
+            "~",
+            "*?[x]",
+            "'\"; printf unexpected; #",
+            "\\",
+            "-n",
+            "x=y",
+            "!",
+            "a|b",
+            "a&b",
+        ];
+        assert_eq!(quote_if_needed("plain-_./=:@,+%123"), "plain-_./=:@,+%123");
+        assert_eq!(quote_if_needed(""), "''");
+        for input in inputs {
+            for quoted in [quote(input), quote_if_needed(input)] {
+                let out =
+                    std::process::Command::new("sh").args(["-c", &format!("printf '%s' {quoted}")]).output().unwrap();
+                assert!(out.status.success(), "{quoted:?}");
+                assert_eq!(out.stdout, input.as_bytes(), "{quoted:?}");
+                assert!(out.stderr.is_empty(), "{quoted:?}");
+            }
+        }
     }
 
     #[test]

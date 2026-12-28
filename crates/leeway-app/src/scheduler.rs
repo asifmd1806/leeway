@@ -799,12 +799,7 @@ pub fn project_config(
     let settings = DesktopSettings::load(&home).normalized();
     let mut config = session_config(registry, &settings, &dir)?;
     if let Some((provider, model)) = model.and_then(|m| m.split_once('/')) {
-        let switch = crate::worker::Switch {
-            provider: provider.trim().into(),
-            model: model.trim().into(),
-            api_base: None,
-            api_key_env: None,
-        };
+        let switch = crate::worker::Switch::for_model(&config, provider.trim(), model.trim());
         config = crate::worker::switched(&config, &switch);
     }
     // The explicit execution override above is intentional; don't probe/fallback as when opening

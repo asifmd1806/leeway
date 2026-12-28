@@ -376,10 +376,7 @@ impl Backend {
         if !probe.provider_names().contains(&provider) {
             return Err(format!("unknown provider {provider:?}"));
         }
-        // The address and key variable in the person's settings belong to the provider those settings pick.
-        let (api_base, api_key_env) =
-            if cfg.provider == provider { (cfg.api_base.clone(), cfg.api_key_env.clone()) } else { (None, None) };
-        Ok(worker::Switch { provider, model, api_base, api_key_env })
+        Ok(worker::Switch::for_model(&cfg, &provider, &model))
     }
 
     /// Hand `cmd` to the open session, unless a turn is running.

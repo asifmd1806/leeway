@@ -467,7 +467,7 @@ pub fn names(config: &Config) -> Vec<String> {
 pub fn reach(config: &Config, name: &str) -> Option<(Config, String)> {
     let (_, f) = all(config).into_iter().find(|(n, _)| n == name)?;
     let mut c = config.clone();
-    c.provider = name.to_string();
+    c.select_provider(name);
     c.api_base = None;
     c.api_key_env = None;
     c.models_url = None;

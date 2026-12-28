@@ -978,16 +978,11 @@ pub fn split_model(value: &str, default_provider: &str, providers: &[String]) ->
 /// provider changes; the model's price and window are looked up again.
 pub fn subagent_config(parent: &Config, choice: &HelperModel) -> Config {
     let mut c = parent.clone();
-    if choice.provider != parent.provider {
-        c.api_base = None;
-        c.api_key_env = None;
-        c.request_extra = None;
-    }
+    c.select_provider(&choice.provider);
     if choice.provider != parent.provider || choice.model != parent.model {
         c.pricing_per_token = None;
         c.context_window = None;
     }
-    c.provider = choice.provider.clone();
     c.model = choice.model.clone();
     // The helper's own effort, or none (its model's default): the session's may not suit another model.
     c.reasoning_effort = choice.reasoning_effort.clone();
@@ -1040,17 +1035,10 @@ pub fn providers(registry: &crate::plugin::Registry) -> Vec<ProviderMeta> {
     registry.provider_names().iter().filter_map(|n| registry.provider_meta(n)).collect()
 }
 
-/// The settings to list `provider`'s models with: the session's own, with that provider picked. The address and key
-/// variable in `config` belong to its own provider, so they are dropped for any other.
+/// The settings to list or check `provider`'s models with: the session's own, without overrides for another provider.
 pub fn config_for(config: &Config, provider: &str) -> Config {
     let mut c = config.clone();
-    if c.provider != provider {
-        c.api_base = None;
-        c.api_key_env = None;
-        c.models_url = None;
-        c.headers.clear();
-        c.provider = provider.to_string();
-    }
+    c.select_provider(provider);
     c
 }
 
@@ -1320,13 +1308,17 @@ mod tests {
     #[test]
     fn a_helper_gets_the_session_settings_with_its_model() {
         let c = Config::layered(&[
-            json!({"provider": "anthropic", "model": "claude-opus-5-5", "api_base": "https://proxy/v1"}),
+            json!({"provider": "anthropic", "model": "claude-opus-5-5", "api_base": "https://proxy/v1",
+                "headers": {"X-Fake-Sentinel": "old"}, "request_extra": {"old": true}}),
         ])
         .unwrap();
         let other = HelperModel { provider: "openrouter".into(), model: "some/small".into(), reasoning_effort: None };
         let sub = subagent_config(&c, &other);
         assert_eq!((sub.provider.as_str(), sub.model.as_str()), ("openrouter", "some/small"));
-        assert!(sub.api_base.is_none());
+        assert!(sub.api_base.is_none() && sub.headers.is_empty() && sub.request_extra.is_none());
+        let probe = config_for(&c, "openrouter");
+        assert!(probe.api_base.is_none() && probe.headers.is_empty() && probe.request_extra.is_none());
+        assert_eq!(config_for(&c, "anthropic").headers["X-Fake-Sentinel"], "old");
         assert!(!sub.subagents);
         let same = HelperModel {
             provider: "anthropic".into(),
@@ -1335,6 +1327,8 @@ mod tests {
         };
         let sub = subagent_config(&c, &same);
         assert_eq!(sub.api_base.as_deref(), Some("https://proxy/v1"));
+        assert_eq!(sub.headers["X-Fake-Sentinel"], "old");
+        assert_eq!(sub.request_extra, Some(json!({"old": true})));
         assert_eq!(sub.reasoning_effort.as_deref(), Some("high"));
         // A model name with a slash on the session's provider stays whole.
         assert_eq!(split_model("anthropic/claude-x", "openrouter", &["openrouter".into()]).1, "anthropic/claude-x");

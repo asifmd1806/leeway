@@ -846,7 +846,7 @@ impl Server {
             (sel.provider.clone(), sel.model.clone(), sel.effort.clone())
         };
         let mut cfg = agent.config.clone();
-        cfg.provider = provider;
+        cfg.select_provider(&provider);
         cfg.model = model;
         cfg.reasoning_effort = effort;
         let built = match &self.setup.provider {

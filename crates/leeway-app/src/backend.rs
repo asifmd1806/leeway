@@ -46,9 +46,9 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 mod artifacts;
+pub(crate) mod bot_channels;
 mod bot_tasks;
 mod bots;
-pub(crate) mod bot_channels;
 mod chat;
 mod dispatch;
 mod forks;
@@ -890,7 +890,7 @@ pub fn session_config(registry: &BaseRegistry, s: &DesktopSettings, workdir: &Pa
                 entries.iter().map(|e| e.name.as_str()).filter(|n| added(n) && chats(n)).collect();
             names.sort();
             if let Some(n) = names.first() {
-                cfg.provider = n.to_string();
+                cfg.select_provider(n);
                 cfg.model = first_model(&probe, &entries, n).unwrap_or_default();
             }
         }
@@ -1062,12 +1062,7 @@ impl Backend {
     /// New interactive chats and the project page use the same context and model-selection policy.
     /// A project's chosen provider is probed only after that context has been applied; if unavailable,
     /// the settings' model remains. Automated execution has its own explicit-override policy (scheduler).
-    fn new_project_config(
-        &self,
-        s: &DesktopSettings,
-        dir: &Path,
-        project: Option<&Project>,
-    ) -> anyhow::Result<Config> {
+    fn new_project_config(&self, s: &DesktopSettings, dir: &Path, project: Option<&Project>) -> anyhow::Result<Config> {
         let mut config = self.new_config(s, dir)?;
         apply_new_project_context(&mut config, project);
         if let Some(m) = project.and_then(|p| p.model.as_deref()) {

@@ -259,11 +259,46 @@ impl Config {
         all
     }
 
+    /// Select a provider without carrying connection or model-specific overrides belonging to another provider.
+    /// Provider entries remain intact: the selected factory supplies its own connection settings.
+    pub fn select_provider(&mut self, provider: &str) {
+        if self.provider == provider {
+            return;
+        }
+        self.api_base = None;
+        self.api_key_env = None;
+        self.models_url = None;
+        self.request_extra = None;
+        self.headers.clear();
+        self.api_key_command = None;
+        self.headers_command = None;
+        self.key_command_ttl_s = None;
+        self.pricing_per_token = None;
+        self.context_window = None;
+        self.provider = provider.to_owned();
+    }
+
     /// Defaults overlaid with each JSON object in turn (later wins, key by key).
+    /// A layer selecting a different provider replaces inherited provider-scoped overrides, but its own explicit
+    /// overrides are applied normally. This also prevents omitted empty headers on a saved session from inheriting
+    /// credentials from another provider's home configuration.
     pub fn layered(layers: &[Value]) -> anyhow::Result<Config> {
         let mut merged = serde_json::to_value(Config::default())?;
         for layer in layers {
             if let (Value::Object(base), Value::Object(top)) = (&mut merged, layer) {
+                if top
+                    .get("provider")
+                    .and_then(Value::as_str)
+                    .is_some_and(|p| base.get("provider").and_then(Value::as_str) != Some(p))
+                {
+                    // The serialized counterparts of the fields cleared by select_provider; runtime-only fields
+                    // are skipped by serde and cannot be inherited from a JSON layer.
+                    for key in
+                        ["api_base", "api_key_env", "request_extra", "headers", "pricing_per_token", "context_window"]
+                    {
+                        base.remove(key);
+                    }
+                }
                 for (k, v) in top {
                     match (base.get_mut(k), v) {
                         (Some(Value::Object(had)), Value::Object(more)) if k == "hooks" => merge_hooks(had, more),
@@ -375,6 +410,62 @@ mod tests {
         let on = Config::layered(&[json!({"disable_all_hooks": true}), json!({"disable_all_hooks": false})]).unwrap();
         assert!(!on.disable_all_hooks);
         assert!(!Config::default().disable_all_hooks);
+    }
+
+    #[test]
+    fn switching_provider_clears_connection_overrides_but_retains_scope() {
+        let mut c = Config::layered(&[json!({
+            "provider": "old", "api_base": "https://old.invalid/v1", "api_key_env": "OLD_FAKE_KEY",
+            "headers": {"X-Fake-Sentinel": "old"}, "request_extra": {"old": true},
+            "context_window": 1234, "providers": {"new": {"api_base": "https://new.invalid/v1"}},
+            "bash_timeout_s": 42
+        })])
+        .unwrap();
+        c.models_url = Some("https://old.invalid/models".into());
+        c.api_key_command = Some("never-run-old-key".into());
+        c.headers_command = Some("never-run-old-headers".into());
+        c.key_command_ttl_s = Some(123);
+        c.select_provider("old");
+        assert_eq!(c.headers["X-Fake-Sentinel"], "old");
+        assert!(c.headers_command.is_some());
+        c.select_provider("new");
+        assert_eq!(c.provider, "new");
+        assert!(c.api_base.is_none() && c.api_key_env.is_none() && c.models_url.is_none());
+        assert!(c.headers.is_empty() && c.request_extra.is_none());
+        assert!(c.api_key_command.is_none() && c.headers_command.is_none() && c.key_command_ttl_s.is_none());
+        assert!(c.context_window.is_none());
+        assert_eq!(c.bash_timeout_s, 42);
+        assert_eq!(c.providers["new"]["api_base"], "https://new.invalid/v1");
+    }
+
+    #[test]
+    fn layered_provider_boundary_keeps_only_new_explicit_overrides() {
+        let home = json!({
+            "provider": "old", "api_base": "https://old.invalid/v1", "api_key_env": "OLD_FAKE_KEY",
+            "headers": {"X-Fake-Sentinel": "old"}, "request_extra": {"old": true}, "context_window": 1234,
+            "bash_timeout_s": 42
+        });
+        let same = Config::layered(&[home.clone(), json!({"provider": "old", "model": "another"})]).unwrap();
+        assert_eq!(same.headers["X-Fake-Sentinel"], "old");
+        assert_eq!(same.request_extra, Some(json!({"old": true})));
+        let new = Config::layered(&[
+            home.clone(),
+            json!({
+                "provider": "new", "model": "small", "api_key_env": "NEW_FAKE_KEY", "headers": {"X-New": "new"}
+            }),
+        ])
+        .unwrap();
+        assert_eq!(new.api_key_env.as_deref(), Some("NEW_FAKE_KEY"));
+        assert_eq!(new.headers["X-New"], "new");
+        assert!(!new.headers.contains_key("X-Fake-Sentinel"));
+        assert!(new.api_base.is_none() && new.request_extra.is_none() && new.context_window.is_none());
+        assert_eq!(new.bash_timeout_s, 42);
+        // Empty headers are omitted by serialization, including on sessions saved following a switch.
+        let saved =
+            serde_json::to_value(Config::layered(&[home.clone(), json!({"provider": "new"})]).unwrap()).unwrap();
+        assert!(saved.get("headers").is_none());
+        let resumed = Config::layered(&[home, saved]).unwrap();
+        assert!(resumed.headers.is_empty());
     }
 
     #[test]

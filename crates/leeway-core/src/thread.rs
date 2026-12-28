@@ -1441,13 +1441,22 @@ mod tests {
 
     #[test]
     fn a_thread_on_another_model_keeps_artifacts_and_its_plan() {
-        let parent = crate::Config { provider: "a".into(), model: "big".into(), ..crate::Config::default() };
+        let parent = crate::Config::layered(&[serde_json::json!({
+            "provider": "a", "model": "big", "headers": {"X-Fake-Sentinel": "old"},
+            "request_extra": {"old": true}
+        })])
+        .unwrap();
         let other = HelperModel { provider: "a".into(), model: "small".into(), reasoning_effort: None };
         let c = thread_config(&parent, Some(&other), Path::new("/work"));
         assert_eq!(c.model, "small");
         assert!(c.artifacts && c.artifacts_auto && c.plan && c.canvas && c.subagents);
         assert!(!c.threads);
         assert_eq!(c.workdir.as_deref(), Some(Path::new("/work")));
+        assert_eq!(c.headers["X-Fake-Sentinel"], "old");
+        let cross = HelperModel { provider: "b".into(), ..other.clone() };
+        let switched = thread_config(&parent, Some(&cross), Path::new("/work"));
+        assert!(switched.headers.is_empty() && switched.request_extra.is_none());
+        assert!(switched.artifacts && switched.plan && !switched.threads);
         // A parent with them off passes that on.
         let off = crate::Config { artifacts: false, artifacts_auto: false, ..parent.clone() };
         let c = thread_config(&off, Some(&other), Path::new("/work"));

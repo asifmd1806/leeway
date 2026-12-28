@@ -135,6 +135,28 @@ impl Agent {
             self.observe(Event::ToolEnd { name: name.into(), ok: false, output: out.clone() });
             return out;
         }
+        if self.meta.requires_worktree {
+            let writes = match name {
+                "bash" => args.get("command").and_then(Value::as_str).is_some_and(crate::shell_check::needs_worktree),
+                "git_commit" | "git_create_branch" | "git_push" => true,
+                _ => false,
+            };
+            let owner = self.subagent.as_ref().map(|s| s.parent_session.as_str()).unwrap_or(&self.meta.session_id);
+            let own = self.config.worktree.as_ref().is_some_and(|w| w.made_by(owner)
+                && self.workdir.canonicalize().ok().zip(w.checkout.canonicalize().ok()).is_some_and(|(dir, checkout)| dir.starts_with(checkout)));
+            if writes && !own && crate::worktree::can_isolate(&self.workdir) {
+                let reason = if self.subagent.is_some() {
+                    "This helper cannot edit the shared checkout. Ask its parent to establish its own worktree before delegating code changes."
+                } else {
+                    "This task does not own a worktree. Call git_create_worktree first (omit from for the fresh remote default), wait for the next model call, then inspect and retry in that checkout."
+                };
+                let out = format!("{name}: not run: {reason}");
+                self.trace.fail("tool_blocked", reason);
+                self.session.journal("tool_blocked", json!({"tool": name, "reason": reason}));
+                self.observe(Event::ToolEnd { name: name.into(), ok: false, output: out.clone() });
+                return out;
+            }
+        }
         // A tool that commits goes through the commit hooks, as the git panel's commits do.
         let commit = self.pending_commit(tool.as_ref(), &args);
         if let Some(c) = &commit {

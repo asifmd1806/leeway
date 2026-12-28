@@ -85,6 +85,10 @@ pub struct Meta {
     /// is listed under.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub worktree_of: Option<PathBuf>,
+    /// New project/bot/Dev sessions must own an isolated worktree before editing a Git checkout.
+    /// Absent in older sessions, which keep their existing working context.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub requires_worktree: bool,
 }
 
 impl Default for Meta {
@@ -113,6 +117,7 @@ impl Default for Meta {
             asks: None,
             agent: None,
             worktree_of: None,
+            requires_worktree: false,
         }
     }
 }
@@ -227,7 +232,10 @@ impl Session {
             Ok(rel) => w.repo.join(rel),
             Err(_) => w.repo.clone(),
         });
-        let meta = Meta { session_id: id, cwd: cwd.to_path_buf(), worktree_of, ..Meta::default() };
+        let requires_worktree = config.project.is_some()
+            || config.bot.is_some()
+            || config.workbenches.as_ref().is_some_and(|names| names.iter().any(|n| n == "dev"));
+        let meta = Meta { session_id: id, cwd: cwd.to_path_buf(), worktree_of, requires_worktree, ..Meta::default() };
         s.save_meta(&meta)?;
         Ok(s)
     }

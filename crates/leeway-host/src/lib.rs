@@ -36,6 +36,12 @@ pub mod sshconfig;
 #[cfg(feature = "pty")]
 pub mod pty;
 
+/// The SHA-256 of bytes as 64 lowercase hexadecimal characters. The host installer and
+/// downstream crates use the same digest encoding for persisted checksums and identifiers.
+pub fn sha256_hex(data: &[u8]) -> String {
+    ring::digest::digest(&ring::digest::SHA256, data).as_ref().iter().map(|b| format!("{b:02x}")).collect()
+}
+
 /// A computer things run on.
 #[derive(Clone, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case")]
@@ -407,6 +413,13 @@ pub fn home_dir() -> PathBuf {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn sha256_hex_known_vectors() {
+        assert_eq!(super::sha256_hex(b""), "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855");
+        assert_eq!(super::sha256_hex(b"abc"), "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad");
+        assert_eq!(super::sha256_hex(&[0, 255]), "06eb7d6a69ee19e5fbdf749018d3d2abfa04bcbd1365db312eb86dc7169389b8");
+    }
+
     use super::*;
 
     #[test]

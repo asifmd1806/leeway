@@ -9,44 +9,17 @@ use leeway_core::testing::{call, reply, ScriptedProvider};
 use leeway_core::util::strip_output_header;
 use leeway_core::{Agent, Config, RunStatus};
 use serde_json::{json, Value};
-use std::path::PathBuf;
 use std::sync::Arc;
 
-struct Fixture {
-    _tmp: tempfile::TempDir,
-    root: PathBuf,
-    work: PathBuf,
-}
-
-fn fixture() -> Fixture {
-    let tmp = tempfile::tempdir().unwrap();
-    let root = tmp.path().join("sessions");
-    let work = tmp.path().join("work");
-    std::fs::create_dir_all(&work).unwrap();
-    // keep the person's own skills and AGENTS.md out of tests
-    std::env::set_var("LEEWAY_HOME", tmp.path().join("home"));
-    Fixture { root, work, _tmp: tmp }
-}
-
-fn agent(
-    f: &Fixture,
-    cfg: Value,
-    script: Vec<Result<leeway_core::Response, ProviderError>>,
-) -> (Agent, ScriptedProvider, Session) {
-    let cfg = Config::layered(&[cfg]).unwrap();
-    let session = Session::create(&f.root, &f.work, &cfg).unwrap();
-    let provider = ScriptedProvider::new(script);
-    let reg = Registry::core(&cfg, &f.work);
-    let a = Agent::with_provider(cfg, session.clone(), reg, Box::new(provider.clone())).unwrap();
-    (a, provider, session)
-}
-
-fn bash(cmd: &str) -> Value {
-    json!({"command": cmd, "description": "test"})
-}
+#[path = "common/scripted_agent.rs"]
+mod scripted_agent;
+use scripted_agent::{agent, agent_with, bash, enter, fixture, Fixture};
 
 #[test]
 fn runs_bash_then_finishes_with_meter_and_files() {
+    if !enter("runs_bash_then_finishes_with_meter_and_files") {
+        return;
+    }
     let f = fixture();
     let (mut a, p, s) = agent(
         &f,
@@ -93,6 +66,9 @@ fn runs_bash_then_finishes_with_meter_and_files() {
 
 #[test]
 fn cost_is_counted_for_known_models() {
+    if !enter("cost_is_counted_for_known_models") {
+        return;
+    }
     let f = fixture();
     let (mut a, _p, _s) = agent(&f, json!({"model": "claude-opus-5-5"}), vec![reply("ok")]);
     a.run("hi").unwrap();
@@ -103,6 +79,9 @@ fn cost_is_counted_for_known_models() {
 
 #[test]
 fn spend_limits_stop_the_session() {
+    if !enter("spend_limits_stop_the_session") {
+        return;
+    }
     use leeway_core::spend::{Limits, SpendBook};
     let f = fixture();
     let book = SpendBook::new(f.root.join("spend"));
@@ -129,6 +108,9 @@ fn spend_limits_stop_the_session() {
 
 #[test]
 fn a_context_cap_compacts_before_the_call_that_would_pass_it() {
+    if !enter("a_context_cap_compacts_before_the_call_that_would_pass_it") {
+        return;
+    }
     let f = fixture();
     let (mut a, p, _s) = agent(
         &f,
@@ -153,6 +135,9 @@ fn a_context_cap_compacts_before_the_call_that_would_pass_it() {
 
 #[test]
 fn a_message_too_big_for_the_cap_is_shortened_in_what_is_sent() {
+    if !enter("a_message_too_big_for_the_cap_is_shortened_in_what_is_sent") {
+        return;
+    }
     use leeway_core::spend::{Limits, SpendBook};
     let f = fixture();
     let book = SpendBook::new(f.root.join("spend"));
@@ -180,6 +165,9 @@ fn a_message_too_big_for_the_cap_is_shortened_in_what_is_sent() {
 
 #[test]
 fn a_context_cap_that_cannot_be_kept_stops_the_turn() {
+    if !enter("a_context_cap_that_cannot_be_kept_stops_the_turn") {
+        return;
+    }
     let f = fixture();
     let (mut a, p, s) = agent(&f, json!({"max_context_tokens": 600}), vec![reply("never")]);
     // Even shortened, the message and the instructions don't fit in 600 tokens.
@@ -194,6 +182,9 @@ fn a_context_cap_that_cannot_be_kept_stops_the_turn() {
 
 #[test]
 fn model_edits_its_transcript_mid_turn() {
+    if !enter("model_edits_its_transcript_mid_turn") {
+        return;
+    }
     let f = fixture();
     // The model's command rewrites transcript.json to just the first message plus a summary note.
     let script = r#"python3 - "$LEEWAY_SESSION/transcript.json" <<'PY'
@@ -220,6 +211,9 @@ PY"#;
 
 #[test]
 fn an_edit_after_a_failed_turn_is_used() {
+    if !enter("an_edit_after_a_failed_turn_is_used") {
+        return;
+    }
     let f = fixture();
     let (mut a, p, s) = agent(
         &f,
@@ -246,6 +240,9 @@ fn an_edit_after_a_failed_turn_is_used() {
 
 #[test]
 fn rejected_edit_restores_last_good_and_retries() {
+    if !enter("rejected_edit_restores_last_good_and_retries") {
+        return;
+    }
     let f = fixture();
     let (mut a, p, s) = agent(
         &f,
@@ -267,6 +264,9 @@ fn rejected_edit_restores_last_good_and_retries() {
 
 #[test]
 fn retries_rate_limits() {
+    if !enter("retries_rate_limits") {
+        return;
+    }
     let f = fixture();
     let (mut a, p, _s) = agent(
         &f,
@@ -284,6 +284,9 @@ fn retries_rate_limits() {
 
 #[test]
 fn non_retryable_errors_end_the_run() {
+    if !enter("non_retryable_errors_end_the_run") {
+        return;
+    }
     let f = fixture();
     let (mut a, _p, _s) = agent(
         &f,
@@ -301,6 +304,9 @@ fn non_retryable_errors_end_the_run() {
 
 #[test]
 fn command_hook_blocks_a_call() {
+    if !enter("command_hook_blocks_a_call") {
+        return;
+    }
     let f = fixture();
     let hook = "python3 -c 'import json,sys; e=json.load(sys.stdin); sys.exit(1 if \"rm \" in e[\"args\"][\"command\"] else 0)' || { echo 'no deleting' >&2; exit 1; }";
     let (mut a, p, _s) = agent(
@@ -323,6 +329,9 @@ fn command_hook_blocks_a_call() {
 
 #[test]
 fn bad_calls_get_explanations() {
+    if !enter("bad_calls_get_explanations") {
+        return;
+    }
     let f = fixture();
     let (mut a, p, _s) = agent(
         &f,
@@ -366,6 +375,9 @@ fn bad_calls_get_explanations() {
 
 #[test]
 fn stops_at_max_turns() {
+    if !enter("stops_at_max_turns") {
+        return;
+    }
     let f = fixture();
     let (mut a, _p, _s) = agent(
         &f,
@@ -378,6 +390,9 @@ fn stops_at_max_turns() {
 
 #[test]
 fn resume_repairs_calls_without_results() {
+    if !enter("resume_repairs_calls_without_results") {
+        return;
+    }
     let f = fixture();
     let cfg = Config::default();
     let session = Session::create(&f.root, &f.work, &cfg).unwrap();
@@ -397,6 +412,9 @@ fn resume_repairs_calls_without_results() {
 
 #[test]
 fn images_are_read_when_sent_and_project_files_are_listed() {
+    if !enter("images_are_read_when_sent_and_project_files_are_listed") {
+        return;
+    }
     let f = fixture();
     std::fs::write(f.work.join("pic.png"), b"\x89PNG\r\n\x1a\nfake").unwrap();
     std::fs::write(f.work.join("AGENTS.md"), "Use tabs.").unwrap();
@@ -422,6 +440,9 @@ fn images_are_read_when_sent_and_project_files_are_listed() {
 
 #[test]
 fn source_folders_are_listed_with_their_agents_md() {
+    if !enter("source_folders_are_listed_with_their_agents_md") {
+        return;
+    }
     let f = fixture();
     let src = f._tmp.path().join("api");
     std::fs::create_dir_all(&src).unwrap();
@@ -436,6 +457,9 @@ fn source_folders_are_listed_with_their_agents_md() {
 
 #[test]
 fn interrupt_closes_open_calls() {
+    if !enter("interrupt_closes_open_calls") {
+        return;
+    }
     let f = fixture();
     let (mut a, _p, _s) = agent(&f, json!({}), vec![call("c1", "bash", bash("sleep 20")), reply("never")]);
     let cancel = a.cancel_handle();
@@ -453,6 +477,9 @@ fn interrupt_closes_open_calls() {
 
 #[test]
 fn streamed_text_reaches_the_observer() {
+    if !enter("streamed_text_reaches_the_observer") {
+        return;
+    }
     let f = fixture();
     let (mut a, _p, _s) = agent(&f, json!({}), vec![reply("Hi there.")]);
     let seen = std::sync::Arc::new(std::sync::Mutex::new(vec![]));
@@ -469,6 +496,9 @@ fn streamed_text_reaches_the_observer() {
 
 #[test]
 fn undo_restores_transcript_and_files() {
+    if !enter("undo_restores_transcript_and_files") {
+        return;
+    }
     let f = fixture();
     let (mut a, _p, s) = agent(
         &f,
@@ -499,6 +529,9 @@ fn undo_restores_transcript_and_files() {
 
 #[test]
 fn rewind_goes_back_to_before_an_earlier_message() {
+    if !enter("rewind_goes_back_to_before_an_earlier_message") {
+        return;
+    }
     let f = fixture();
     let (mut a, p, s) = agent(
         &f,
@@ -547,6 +580,9 @@ fn rewind_goes_back_to_before_an_earlier_message() {
 
 #[test]
 fn automatic_compaction_summarizes_older_items() {
+    if !enter("automatic_compaction_summarizes_older_items") {
+        return;
+    }
     let f = fixture();
     let big = "x".repeat(3000);
     let (mut a, p, _s) = agent(
@@ -567,6 +603,9 @@ fn automatic_compaction_summarizes_older_items() {
 
 #[test]
 fn manual_compaction_and_nothing_to_compact() {
+    if !enter("manual_compaction_and_nothing_to_compact") {
+        return;
+    }
     let f = fixture();
     let (mut a, _p, _s) = agent(
         &f,
@@ -583,6 +622,9 @@ fn manual_compaction_and_nothing_to_compact() {
 
 #[test]
 fn memory_is_read_and_its_changes_are_kept_with_the_session() {
+    if !enter("memory_is_read_and_its_changes_are_kept_with_the_session") {
+        return;
+    }
     let f = fixture();
     let mem = f._tmp.path().join("mem");
     std::fs::create_dir_all(&mem).unwrap();
@@ -617,6 +659,9 @@ fn memory_is_read_and_its_changes_are_kept_with_the_session() {
 
 #[test]
 fn memory_can_be_turned_off() {
+    if !enter("memory_can_be_turned_off") {
+        return;
+    }
     let f = fixture();
     let (mut a, p, _s) = agent(&f, json!({"memory": false}), vec![reply("ok")]);
     a.submit("hi", vec![]).unwrap();
@@ -626,6 +671,9 @@ fn memory_can_be_turned_off() {
 
 #[test]
 fn hook_stats_are_kept_with_the_turns_reply() {
+    if !enter("hook_stats_are_kept_with_the_turns_reply") {
+        return;
+    }
     let f = fixture();
     let hooks = json!({"pre_tool": "cat >/dev/null", "post_turn": ["cat >/dev/null", "cat >/dev/null"]});
     let (mut a, _p, s) = agent(
@@ -653,6 +701,9 @@ fn hook_stats_are_kept_with_the_turns_reply() {
 
 #[test]
 fn fork_at_keeps_the_conversation_up_to_a_reply() {
+    if !enter("fork_at_keeps_the_conversation_up_to_a_reply") {
+        return;
+    }
     let f = fixture();
     let (mut a, _p, s) =
         agent(&f, json!({"status_line": false, "undo_files": false}), vec![reply("One."), reply("Two.")]);
@@ -678,6 +729,9 @@ fn fork_at_keeps_the_conversation_up_to_a_reply() {
 
 #[test]
 fn fork_before_a_message_gives_it_back_to_send_again() {
+    if !enter("fork_before_a_message_gives_it_back_to_send_again") {
+        return;
+    }
     let f = fixture();
     let (mut a, _p, s) =
         agent(&f, json!({"status_line": false, "undo_files": false}), vec![reply("One."), reply("Two.")]);
@@ -710,6 +764,9 @@ fn fork_before_a_message_gives_it_back_to_send_again() {
 
 #[test]
 fn a_slash_command_names_a_skill() {
+    if !enter("a_slash_command_names_a_skill") {
+        return;
+    }
     let f = fixture();
     std::fs::create_dir_all(f.work.join(".agents/skills/release")).unwrap();
     std::fs::write(
@@ -749,13 +806,10 @@ fn gated(
     script: Vec<Result<leeway_core::Response, ProviderError>>,
 ) -> (Fixture, Agent, ScriptedProvider, std::sync::Arc<TestGate>) {
     let f = fixture();
-    let cfg = Config::layered(&[json!({"status_line": false})]).unwrap();
-    let session = Session::create(&f.root, &f.work, &cfg).unwrap();
-    let provider = ScriptedProvider::new(script);
     let gate = std::sync::Arc::new(TestGate { mode, asked: Default::default() });
-    let mut reg = Registry::core(&cfg, &f.work);
-    reg.set_gate(gate.clone());
-    let a = Agent::with_provider(cfg, session, reg, Box::new(provider.clone())).unwrap();
+    let (a, provider, _) = agent_with(&f, json!({"status_line": false}), script, |reg, _| {
+        reg.set_gate(gate.clone());
+    });
     (f, a, provider, gate)
 }
 
@@ -771,6 +825,9 @@ fn results(p: &ScriptedProvider) -> Vec<String> {
 
 #[test]
 fn auto_mode_asks_only_before_destructive_steps() {
+    if !enter("auto_mode_asks_only_before_destructive_steps") {
+        return;
+    }
     use leeway_core::permission::Mode;
     // A plainly destructive command asks without a model check; reading and building run without one.
     let (_f, mut a, p, gate) = gated(
@@ -808,6 +865,9 @@ fn auto_mode_asks_only_before_destructive_steps() {
 
 #[test]
 fn auto_mode_lets_a_plain_file_edit_through_even_when_it_couldnt_check() {
+    if !enter("auto_mode_lets_a_plain_file_edit_through_even_when_it_couldnt_check") {
+        return;
+    }
     use leeway_core::permission::{Mode, COULDNT_CHECK};
     // A model that reasons before it answers: the check gets room for that, and the edit runs without asking.
     let (f, mut a, p, gate) = gated(Mode::Auto, vec![
@@ -847,6 +907,9 @@ fn auto_mode_lets_a_plain_file_edit_through_even_when_it_couldnt_check() {
 
 #[test]
 fn ask_and_bypass_modes() {
+    if !enter("ask_and_bypass_modes") {
+        return;
+    }
     use leeway_core::permission::Mode;
     // Ask: reads run; a change waits for the person.
     let (_f, mut a, p, gate) = gated(
@@ -867,6 +930,9 @@ fn ask_and_bypass_modes() {
 
 #[test]
 fn the_sessions_own_bookkeeping_never_asks() {
+    if !enter("the_sessions_own_bookkeeping_never_asks") {
+        return;
+    }
     use leeway_core::permission::Mode;
     for mode in [Mode::Auto, Mode::Ask] {
         let (_f, mut a, p, gate) =
@@ -919,14 +985,11 @@ fn with_tool(
     script: Vec<Result<leeway_core::Response, ProviderError>>,
 ) -> (Fixture, Agent, ScriptedProvider, Arc<TestGate>) {
     let f = fixture();
-    let cfg = Config::layered(&[json!({"status_line": false})]).unwrap();
-    let session = Session::create(&f.root, &f.work, &cfg).unwrap();
-    let provider = ScriptedProvider::new(script);
     let gate = Arc::new(TestGate { mode, asked: Default::default() });
-    let mut reg = Registry::core(&cfg, &f.work);
-    reg.set_gate(gate.clone());
-    reg.add_tool(tool);
-    let a = Agent::with_provider(cfg, session, reg, Box::new(provider.clone())).unwrap();
+    let (a, provider, _) = agent_with(&f, json!({"status_line": false}), script, |reg, _| {
+        reg.set_gate(gate.clone());
+        reg.add_tool(tool);
+    });
     (f, a, provider, gate)
 }
 
@@ -936,18 +999,18 @@ fn sandboxed(
 ) -> (Fixture, Agent, ScriptedProvider, std::sync::Arc<TestGate>) {
     let f = fixture();
     let cfg = json!({"status_line": false, "sandbox": {"enabled": true, "preset": "custom", "filesystem": {"write": ["{workdir}", "{session_tmp}"]}}});
-    let cfg = Config::layered(&[cfg]).unwrap();
-    let session = Session::create(&f.root, &f.work, &cfg).unwrap();
-    let provider = ScriptedProvider::new(script);
     let gate = std::sync::Arc::new(TestGate { mode, asked: Default::default() });
-    let mut reg = Registry::core(&cfg, &f.work);
-    reg.set_gate(gate.clone());
-    let a = Agent::with_provider(cfg, session, reg, Box::new(provider.clone())).unwrap();
+    let (a, provider, _) = agent_with(&f, cfg, script, |reg, _| {
+        reg.set_gate(gate.clone());
+    });
     (f, a, provider, gate)
 }
 
 #[test]
 fn the_sandbox_keeps_writes_in_the_session_folders_and_escapes_need_the_person() {
+    if !enter("the_sandbox_keeps_writes_in_the_session_folders_and_escapes_need_the_person") {
+        return;
+    }
     use leeway_core::permission::Mode;
     if leeway_core::sandbox::sb::backend().is_err() {
         return;
@@ -1008,19 +1071,20 @@ impl leeway_core::tool::Tool for Overwrite {
 fn with_overwrite(mode: leeway_core::permission::Mode) -> (Fixture, Agent, ScriptedProvider, std::sync::Arc<TestGate>) {
     let f = fixture();
     std::fs::write(f.work.join("cut.mp4"), "x").unwrap();
-    let cfg = Config::layered(&[json!({"status_line": false})]).unwrap();
-    let session = Session::create(&f.root, &f.work, &cfg).unwrap();
-    let provider = ScriptedProvider::new(vec![call("c1", "overwrite", json!({})), reply("ok")]);
     let gate = std::sync::Arc::new(TestGate { mode, asked: Default::default() });
-    let mut reg = Registry::core(&cfg, &f.work);
-    reg.set_gate(gate.clone());
-    reg.add_tool(std::sync::Arc::new(Overwrite));
-    let a = Agent::with_provider(cfg, session, reg, Box::new(provider.clone())).unwrap();
+    let script = vec![call("c1", "overwrite", json!({})), reply("ok")];
+    let (a, provider, _) = agent_with(&f, json!({"status_line": false}), script, |reg, _| {
+        reg.set_gate(gate.clone());
+        reg.add_tool(std::sync::Arc::new(Overwrite));
+    });
     (f, a, provider, gate)
 }
 
 #[test]
 fn a_call_that_asks_first_waits_even_in_auto_mode() {
+    if !enter("a_call_that_asks_first_waits_even_in_auto_mode") {
+        return;
+    }
     use leeway_core::permission::Mode;
     // Auto: asked with the tool's own reason, and no check is made.
     let (_f, mut a, p, gate) = with_overwrite(Mode::Auto);
@@ -1041,6 +1105,9 @@ fn a_call_that_asks_first_waits_even_in_auto_mode() {
 
 #[test]
 fn a_message_sent_during_a_turn_is_answered_first() {
+    if !enter("a_message_sent_during_a_turn_is_answered_first") {
+        return;
+    }
     let f = fixture();
     let (mut a, p, _s) = agent(&f, json!({}), vec![reply("Hi. It's Tuesday.")]);
     a.steer_handle().lock().unwrap().push("also tell me the day".into());
@@ -1058,6 +1125,9 @@ fn a_message_sent_during_a_turn_is_answered_first() {
 
 #[test]
 fn a_sent_message_is_kept_with_the_session_until_taken_in() {
+    if !enter("a_sent_message_is_kept_with_the_session_until_taken_in") {
+        return;
+    }
     let f = fixture();
     let (mut a, p, s) = agent(&f, json!({}), vec![reply("Hi. It's Tuesday.")]);
     a.sender().send("also tell me the day");
@@ -1075,6 +1145,9 @@ fn a_sent_message_is_kept_with_the_session_until_taken_in() {
 
 #[test]
 fn messages_left_by_a_stopped_program_join_the_conversation() {
+    if !enter("messages_left_by_a_stopped_program_join_the_conversation") {
+        return;
+    }
     let f = fixture();
     let (mut a, _p, s) = agent(&f, json!({}), vec![reply("Hi.")]);
     a.submit("Say hi", vec![]).unwrap();
@@ -1091,6 +1164,9 @@ fn messages_left_by_a_stopped_program_join_the_conversation() {
 
 #[test]
 fn sent_messages_after_a_turn_come_out_one_at_a_time() {
+    if !enter("sent_messages_after_a_turn_come_out_one_at_a_time") {
+        return;
+    }
     let f = fixture();
     let (a, _p, s) = agent(&f, json!({}), vec![]);
     a.sender().send("first");
@@ -1162,22 +1238,23 @@ fn recorded(
     script: Vec<Result<leeway_core::Response, ProviderError>>,
 ) -> (Fixture, Agent, ScriptedProvider, Session, std::sync::Arc<Recorder>) {
     let f = fixture();
-    let cfg = Config::layered(&[json!({"status_line": false, "model": "claude-opus-5-5"})]).unwrap();
-    let session = Session::create(&f.root, &f.work, &cfg).unwrap();
-    let provider = ScriptedProvider::new(script);
     let rec = std::sync::Arc::new(Recorder::default());
-    *rec.provider.lock().unwrap() = Some(provider.clone());
-    let mut reg = Registry::core(&cfg, &f.work);
-    reg.add_hook(rec.clone());
-    if let Some(mode) = mode {
-        reg.set_gate(std::sync::Arc::new(TestGate { mode, asked: Default::default() }));
-    }
-    let a = Agent::with_provider(cfg, session.clone(), reg, Box::new(provider.clone())).unwrap();
+    let (a, provider, session) =
+        agent_with(&f, json!({"status_line": false, "model": "claude-opus-5-5"}), script, |reg, provider| {
+            *rec.provider.lock().unwrap() = Some(provider.clone());
+            reg.add_hook(rec.clone());
+            if let Some(mode) = mode {
+                reg.set_gate(std::sync::Arc::new(TestGate { mode, asked: Default::default() }));
+            }
+        });
     (f, a, provider, session, rec)
 }
 
 #[test]
 fn hooks_see_every_moment_with_the_sessions_details() {
+    if !enter("hooks_see_every_moment_with_the_sessions_details") {
+        return;
+    }
     use leeway_core::permission::Mode;
     let (_f, mut a, p, s, rec) = recorded(Some(Mode::Bypass), vec![call("c1", "bash", bash("true")), reply("Done.")]);
     a.submit("hello", vec![]).unwrap();
@@ -1215,6 +1292,9 @@ fn hooks_see_every_moment_with_the_sessions_details() {
 
 #[test]
 fn a_dropped_agent_ends_its_session_once() {
+    if !enter("a_dropped_agent_ends_its_session_once") {
+        return;
+    }
     let (_f, mut a, _p, _s, rec) = recorded(None, vec![reply("ok")]);
     a.run("go").unwrap();
     assert_eq!(rec.first("prompt").1, "go");

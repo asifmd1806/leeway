@@ -22,6 +22,22 @@ impl Responses {
             auth: crate::helper::Auth::new(c, c.api_key_env.clone().unwrap_or_else(|| "OPENAI_API_KEY".into())),
         }
     }
+
+    /// Resolve headers in the same order for both transports. The configured or
+    /// command-provided extra headers retain case-insensitive precedence over
+    /// the default session ID and optional bearer key.
+    fn with_headers<T>(
+        &self,
+        session_id: &str,
+        send: impl FnOnce(&[(&str, String)]) -> Result<T, ProviderError>,
+    ) -> Result<T, ProviderError> {
+        let extra = self.auth.headers()?;
+        let mut headers = vec![("session_id", session_id.to_string())];
+        if let Some(k) = self.auth.key()? {
+            headers.push(("Authorization", format!("Bearer {k}")));
+        }
+        send(&http::with_extra(headers, &extra))
+    }
 }
 
 fn input_parts(content: &[Part]) -> Vec<Value> {
@@ -199,31 +215,23 @@ impl Provider for Responses {
     }
 
     fn complete(&self, req: &Request<'_>) -> Result<Response, ProviderError> {
-        let extra = self.auth.headers()?;
-        let mut headers = vec![("session_id", req.session_id.to_string())];
-        if let Some(k) = self.auth.key()? {
-            headers.push(("Authorization", format!("Bearer {k}")));
-        }
-        let headers = http::with_extra(headers, &extra);
-        let v = http::post_json(
-            &format!("{}/responses", self.base),
-            &headers,
-            &request_body(req),
-            req.config.request_timeout_s,
-        )?;
-        parse_response(&v)
+        self.with_headers(req.session_id, |headers| {
+            let v = http::post_json(
+                &format!("{}/responses", self.base),
+                headers,
+                &request_body(req),
+                req.config.request_timeout_s,
+            )?;
+            parse_response(&v)
+        })
     }
 
     fn stream(&self, req: &Request<'_>, sink: &mut StreamSink<'_>) -> Result<Response, ProviderError> {
-        let extra = self.auth.headers()?;
-        let mut headers = vec![("session_id", req.session_id.to_string())];
-        if let Some(k) = self.auth.key()? {
-            headers.push(("Authorization", format!("Bearer {k}")));
-        }
-        let headers = http::with_extra(headers, &extra);
-        let mut body = request_body(req);
-        body["stream"] = json!(true);
-        read_stream(&format!("{}/responses", self.base), &headers, &body, req.config.request_timeout_s, sink)
+        self.with_headers(req.session_id, |headers| {
+            let mut body = request_body(req);
+            body["stream"] = json!(true);
+            read_stream(&format!("{}/responses", self.base), headers, &body, req.config.request_timeout_s, sink)
+        })
     }
 }
 
@@ -231,6 +239,23 @@ impl Provider for Responses {
 mod tests {
     use super::*;
     use leeway_core::tool::ToolSpec;
+
+    #[test]
+    fn bearer_key_is_optional_for_a_header_authenticated_gateway() {
+        let key = "LEEWAY_TEST_RESPONSES_NO_BEARER_KEY";
+        assert_eq!(http::api_key(key), None);
+        let config = Config {
+            api_key_env: Some(key.into()),
+            headers: [("X-Gateway".into(), "fixture".into())].into(),
+            ..Config::default()
+        };
+        Responses::new(&config)
+            .with_headers("session", |headers| {
+                assert_eq!(headers, &[("session_id", "session".to_string()), ("X-Gateway", "fixture".to_string())]);
+                Ok(())
+            })
+            .unwrap();
+    }
 
     #[test]
     fn builds_and_parses() {

@@ -294,9 +294,7 @@ pub trait Exec: Send + Sync {
 }
 
 /// `s` quoted for a POSIX shell.
-pub fn sh_quote(s: &str) -> String {
-    format!("'{}'", s.replace('\'', r"'\''"))
-}
+pub use leeway_host::ssh::quote as sh_quote;
 
 fn run_command(mut c: Command, stdin: &[u8]) -> Res<Vec<u8>> {
     let mut child = c

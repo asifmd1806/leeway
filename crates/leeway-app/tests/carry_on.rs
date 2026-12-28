@@ -2,32 +2,23 @@
 //! starts next: the running turns are kept in a file, and the next backend carries each on from where it stopped.
 #![allow(clippy::unwrap_used)]
 
-use leeway_app::{Backend, BaseRegistry, PluginInfo, Sink};
-use leeway_core::plugin::Registry;
-use leeway_core::provider::Provider;
+#[path = "common/scripted_backend.rs"]
+mod scripted_backend;
+use leeway_app::{Backend, Sink};
 use leeway_core::testing::{call, reply, ScriptedProvider};
+use scripted_backend::{enter, scripted_backend, scripted_home};
 use serde_json::{json, Value};
 use std::sync::mpsc;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 fn backend(model: &ScriptedProvider) -> (Arc<Backend>, mpsc::Receiver<Value>) {
-    let m = model.clone();
-    let registry: BaseRegistry = Arc::new(move |config, cwd, _| {
-        let mut r = Registry::core(config, cwd);
-        let m = m.clone();
-        r.add_provider(
-            "scripted",
-            Arc::new(move |_: &leeway_core::Config| Ok(Box::new(m.clone()) as Box<dyn Provider>)),
-        );
-        Ok(r)
-    });
     let (tx, rx) = mpsc::channel::<Value>();
     let tx = Mutex::new(tx);
     let sink: Sink = Arc::new(move |v| {
         let _ = tx.lock().unwrap().send(v);
     });
-    let b = Backend::new(registry, vec![PluginInfo { name: "none".into(), description: String::new() }], sink);
+    let b = scripted_backend(model, sink);
     (Arc::new(b), rx)
 }
 
@@ -44,22 +35,14 @@ fn wait_turn(rx: &mpsc::Receiver<Value>) -> Vec<Value> {
     }
 }
 
-// One test: each sets LEEWAY_HOME, which tests running side by side would share.
+// Each scenario has its own process and Leeway home; backend workers cannot observe another test's home.
 #[test]
-fn turns_running_are_kept_and_carried_on_after_a_restart() {
-    the_turns_running_are_kept_while_they_run();
-    a_turn_a_restart_stopped_carries_on();
-    an_update_takes_over_running_turns();
-}
-
 fn a_turn_a_restart_stopped_carries_on() {
-    let tmp = tempfile::tempdir().unwrap();
-    let home = tmp.path().join("home");
-    std::env::set_var("LEEWAY_HOME", &home);
-    std::fs::create_dir_all(&home).unwrap();
-    std::fs::write(home.join("config.json"), r#"{"provider":"scripted","model":"m","undo_files":false}"#).unwrap();
-    let work = tmp.path().join("work");
-    std::fs::create_dir_all(&work).unwrap();
+    if !enter("a_turn_a_restart_stopped_carries_on", false) {
+        return;
+    }
+    let tmp = scripted_home();
+    let work = tmp.join("work");
 
     // The first program runs a turn, then the person's next message is saved and the program ends before replying.
     let model = ScriptedProvider::new(vec![reply("First."), reply("Carried on.")]);
@@ -76,7 +59,7 @@ fn a_turn_a_restart_stopped_carries_on() {
     let items = saved["items"].as_array_mut().unwrap();
     items.push(serde_json::to_value(leeway_core::item::Item::user_text("two")).unwrap());
     std::fs::write(&transcript, serde_json::to_vec(&saved).unwrap()).unwrap();
-    let record = tmp.path().join("turns.json");
+    let record = tmp.join("turns.json");
     std::fs::write(&record, json!({"turns": [{"session": sid, "mode": "auto"}]}).to_string()).unwrap();
 
     // The next program carries the turn on: the model is told why, and sees the message it hadn't answered.
@@ -96,14 +79,13 @@ fn a_turn_a_restart_stopped_carries_on() {
     assert_eq!(model.requests().len(), asked);
 }
 
+#[test]
 fn the_turns_running_are_kept_while_they_run() {
-    let tmp = tempfile::tempdir().unwrap();
-    let home = tmp.path().join("home");
-    std::env::set_var("LEEWAY_HOME", &home);
-    std::fs::create_dir_all(&home).unwrap();
-    std::fs::write(home.join("config.json"), r#"{"provider":"scripted","model":"m","undo_files":false}"#).unwrap();
-    let work = tmp.path().join("work");
-    std::fs::create_dir_all(&work).unwrap();
+    if !enter("the_turns_running_are_kept_while_they_run", false) {
+        return;
+    }
+    let tmp = scripted_home();
+    let work = tmp.join("work");
 
     let model = ScriptedProvider::new(vec![
         call("c1", "bash", json!({"command": "sleep 5", "description": "wait"})),
@@ -113,7 +95,7 @@ fn the_turns_running_are_kept_while_they_run() {
     b.call("save_settings", json!({"settings": {"session": {"titles": false}, "permissions": "bypass"}, "keys": {}}))
         .unwrap();
     b.call("new_session", json!({"workdir": work})).unwrap();
-    let record = tmp.path().join("turns.json");
+    let record = tmp.join("turns.json");
     b.call("send_message", json!({"text": "wait a bit"})).unwrap();
     b.record_turns(record.clone());
     // The window that started it closes; the turn goes on in the background, and is still kept.
@@ -146,15 +128,14 @@ fn wait_for(rx: &mpsc::Receiver<Value>, kind: &str) -> Vec<Value> {
     panic!("no {kind}: {seen:?}");
 }
 
+#[test]
 fn an_update_takes_over_running_turns() {
-    let tmp = tempfile::tempdir().unwrap();
-    let home = tmp.path().join("home");
-    std::env::set_var("LEEWAY_HOME", &home);
-    std::fs::create_dir_all(&home).unwrap();
-    std::fs::write(home.join("config.json"), r#"{"provider":"scripted","model":"m","undo_files":false}"#).unwrap();
-    let work = tmp.path().join("work");
-    std::fs::create_dir_all(&work).unwrap();
-    let record = tmp.path().join("turns.json");
+    if !enter("an_update_takes_over_running_turns", false) {
+        return;
+    }
+    let tmp = scripted_home();
+    let work = tmp.join("work");
+    let record = tmp.join("turns.json");
 
     // A turn running a command: the command finishes, and the turn ends before its next model call.
     let model = ScriptedProvider::new(vec![
@@ -193,7 +174,7 @@ fn an_update_takes_over_running_turns() {
     old.call("save_settings", json!({"settings": {"session": {"titles": false}, "permissions": "ask"}, "keys": {}}))
         .unwrap();
     old.call("new_session", json!({"workdir": work})).unwrap();
-    let record = tmp.path().join("turns2.json");
+    let record = tmp.join("turns2.json");
     old.record_turns(record.clone());
     old.call("send_message", json!({"text": "deploy it"})).unwrap();
     wait_for(&rx, "approval");

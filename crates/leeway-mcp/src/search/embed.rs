@@ -7,6 +7,7 @@
 //! revision and checked against known SHA-256 sums, on first use. Everything here is plain Rust: no ONNX Runtime and
 //! no tokenizer library.
 
+use leeway_core::util::sha256_hex;
 use serde_json::Value;
 use std::collections::HashMap;
 use std::io::Read;
@@ -45,11 +46,6 @@ pub fn model_dir(setting: &str) -> Option<PathBuf> {
 /// Whether all three files are in `dir`.
 pub fn is_downloaded(dir: &Path) -> bool {
     FILES.iter().all(|f| dir.join(f).is_file())
-}
-
-fn sha256_hex(bytes: &[u8]) -> String {
-    let d = ring::digest::digest(&ring::digest::SHA256, bytes);
-    d.as_ref().iter().map(|b| format!("{b:02x}")).collect()
 }
 
 /// Fetch the model named by `setting` (a Hugging Face repository) into its folder. The default model is pinned to one

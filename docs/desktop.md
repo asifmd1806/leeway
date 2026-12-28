@@ -897,3 +897,9 @@ The backend registers its own `Hook` (the same extension point plugins use) to r
 calls for approval. To offer another compiled-in plugin in the desktop app, add it to `catalog()` in
 `apps/desktop/src/main.rs` and as a dependency in `apps/desktop/Cargo.toml`; the web app uses the CLI's catalog. A
 plugin folder needs no rebuild. See [Extending](extending.md).
+
+### Windows Microsoft Store
+
+The [Store MSIX scaffold](windows-store-msix.md) is a separate manual candidate packaging path. It requires
+real Partner Center identity values and Windows runtime validation before any submission. The ordinary GitHub
+MSI/EXE installer and updater are unchanged.

@@ -9,6 +9,10 @@ license.workspace = true
 name = "leeway-desktop"
 path = "src/main.rs"
 
+[features]
+# Explicit Windows Store-only build; normal installers never enable it.
+store-msix = ["leeway-app/store-msix"]
+
 [build-dependencies]
 tauri-build = { version = "2", features = [] }
 

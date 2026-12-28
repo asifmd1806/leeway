@@ -1,0 +1,30 @@
+# A tiny synthetic executable exercises real MakeAppx schema validation. Never build, sign or publish Leeway here.
+name: Store MSIX scaffold check
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/store-msix-check.yml'
+      - 'apps/desktop/store/**'
+      - 'apps/desktop/tauri.conf.json'
+      - 'apps/desktop/Cargo.toml'
+      - 'apps/desktop/src/update.rs'
+      - 'crates/leeway-app/Cargo.toml'
+      - 'crates/leeway-app/src/login.rs'
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: windows-latest
+    timeout-minutes: 5
+    env:
+      LEEWAY_TEST_MAKEAPPX: '1'
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+          sparse-checkout: |
+            apps/desktop/store
+            apps/desktop/tauri.conf.json
+          sparse-checkout-cone-mode: false
+      - name: Validate Store scaffold and synthetic MSIX package
+        run: python apps/desktop/store/test_build_msix.py -v

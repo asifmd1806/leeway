@@ -27,6 +27,10 @@ pub struct Found(Mutex<Option<Update>>);
 
 /// Whether this build can update itself: release builds carry the updater's public key.
 fn offered(app: &AppHandle) -> bool {
+    // Microsoft Store owns updates for packaged builds, regardless of Tauri configuration.
+    if cfg!(all(windows, feature = "store-msix")) {
+        return false;
+    }
     app.config()
         .plugins
         .0
@@ -57,6 +61,9 @@ pub async fn update_check(app: AppHandle, found: State<'_, Found>) -> Res<Value>
 /// progress as `{"done", "total"}` (`total` is null when the server doesn't say), then `{"installing": true}`.
 #[tauri::command]
 pub async fn update_install(app: AppHandle, found: State<'_, Found>) -> Res<()> {
+    if !offered(&app) {
+        return Err("This build doesn't update itself.".into());
+    }
     let update = found.0.lock().map_err(|e| e.to_string())?.clone().ok_or("Check for updates first.")?;
     let mut done: u64 = 0;
     let bytes = update

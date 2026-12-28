@@ -230,13 +230,7 @@ impl Link {
     pub fn relist(&self) {
         let timeout = Duration::from_secs(self.spec.startup_timeout_s);
         if let Ok(defs) = self.client().list_tools(timeout) {
-            let kept: Vec<Value> = defs
-                .into_iter()
-                .filter(|d| match (&self.spec.tools, d.get("name").and_then(Value::as_str)) {
-                    (Some(only), Some(n)) => only.iter().any(|o| o == n),
-                    _ => true,
-                })
-                .collect();
+            let kept = crate::tool::valid_definitions(self.name(), defs, self.spec.tools.as_deref());
             crate::search::index::listed(self.name(), &kept);
         }
     }

@@ -228,22 +228,11 @@ pub fn checked(args: &Value) -> Result<(String, String, Priority, String), Strin
 
 impl Store {
     pub fn load(path: &Path) -> anyhow::Result<Store> {
-        match std::fs::read_to_string(path) {
-            Ok(s) if s.trim().is_empty() => Ok(Store::default()),
-            Ok(s) => serde_json::from_str(&s).map_err(|e| anyhow::anyhow!("{}: {e}", path.display())),
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(Store::default()),
-            Err(e) => Err(anyhow::anyhow!("{}: {e}", path.display())),
-        }
+        leeway_core::json_store::load(path, leeway_core::json_store::EmptyFile::Default)
     }
 
     fn save(&self, path: &Path) -> anyhow::Result<()> {
-        if let Some(dir) = path.parent() {
-            std::fs::create_dir_all(dir)?;
-        }
-        let tmp = path.with_extension(format!("json.{}.tmp", std::process::id()));
-        std::fs::write(&tmp, serde_json::to_string_pretty(self)?)?;
-        std::fs::rename(&tmp, path)?;
-        Ok(())
+        leeway_core::json_store::save(path, self)
     }
 
     /// Read `path` under its lock, let `f` change it, and write it back if `f` succeeded.
@@ -573,6 +562,45 @@ mod tests {
     }
 
     const T0: f64 = 1_000_000.0;
+
+    #[test]
+    fn notification_store_keeps_blank_policy_and_aborts_failed_or_malformed_updates() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("notifications.json");
+        assert!(Store::load(&path).unwrap().items.is_empty());
+        for blank in ["", " \n"] {
+            std::fs::write(&path, blank).unwrap();
+            assert!(Store::load(&path).unwrap().items.is_empty());
+        }
+        std::fs::write(&path, "{broken").unwrap();
+        let mut called = false;
+        assert!(Store::update(&path, |_| { called = true; Ok(()) }).is_err());
+        assert!(!called);
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), "{broken");
+        std::fs::write(&path, " ").unwrap();
+        Store::update(&path, |s| { s.window = 123.0; Ok(()) }).unwrap();
+        let original = std::fs::read(&path).unwrap();
+        assert!(Store::update::<()>(&path, |s| { s.window = 999.0; anyhow::bail!("abort") }).is_err());
+        assert_eq!(std::fs::read(&path).unwrap(), original);
+        assert_eq!(std::fs::read_dir(dir.path()).unwrap().count(), 1);
+    }
+
+    #[test]
+    fn notification_locked_updates_preserve_every_concurrent_change() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("notifications.json");
+        std::thread::scope(|scope| {
+            for _ in 0..4 {
+                scope.spawn(|| {
+                    for _ in 0..10 {
+                        Store::update(&path, |s| { s.window += 1.0; Ok(()) }).unwrap();
+                    }
+                });
+            }
+        });
+        assert_eq!(Store::load(&path).unwrap().window, 40.0);
+        assert_eq!(std::fs::read_dir(dir.path()).unwrap().count(), 1);
+    }
 
     #[test]
     fn urgent_goes_now_normal_waits_low_lists() {

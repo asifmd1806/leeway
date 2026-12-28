@@ -29,6 +29,7 @@ pub mod git;
 mod helper_call;
 pub mod hooks;
 pub mod item;
+pub mod json_store;
 pub mod manifest;
 pub mod memory;
 pub mod meter;

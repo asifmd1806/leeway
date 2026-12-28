@@ -25,6 +25,7 @@ pub mod cloud;
 pub mod helper;
 pub mod http;
 pub mod media;
+mod message_style;
 pub mod models;
 pub mod responses;
 pub mod sigv4;

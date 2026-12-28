@@ -10,30 +10,46 @@ use std::net::TcpListener;
 use std::sync::atomic::AtomicBool;
 use std::sync::{Arc, Mutex};
 
-/// Serve one request with `body` as an event stream; returns the base URL and the request body it received.
-fn serve(body: &'static str, delay_ms: u64) -> (String, Arc<Mutex<String>>) {
+#[derive(Default)]
+struct Received {
+    body: String,
+    headers: Vec<(String, String)>,
+}
+
+/// Serve one request with `body` as an event stream; returns the base URL and the request it received.
+fn serve(body: &'static str, delay_ms: u64) -> (String, Arc<Mutex<Received>>) {
+    serve_as(body, "text/event-stream", delay_ms)
+}
+
+fn serve_as(body: &'static str, content_type: &'static str, delay_ms: u64) -> (String, Arc<Mutex<Received>>) {
     let l = TcpListener::bind("127.0.0.1:0").unwrap();
     let addr = l.local_addr().unwrap();
-    let got = Arc::new(Mutex::new(String::new()));
+    let got = Arc::new(Mutex::new(Received::default()));
     let got2 = got.clone();
     std::thread::spawn(move || {
         let (mut s, _) = l.accept().unwrap();
         let mut r = BufReader::new(s.try_clone().unwrap());
         let mut len = 0usize;
+        let mut headers = Vec::new();
         loop {
             let mut line = String::new();
-            r.read_line(&mut line).unwrap();
+            assert_ne!(r.read_line(&mut line).unwrap(), 0, "incomplete request headers");
             if line == "\r\n" {
                 break;
             }
-            if let Some(v) = line.to_lowercase().strip_prefix("content-length:") {
-                len = v.trim().parse().unwrap();
+            if let Some((key, value)) = line.split_once(':') {
+                let key = key.trim().to_ascii_lowercase();
+                let value = value.trim().to_string();
+                if key == "content-length" {
+                    len = value.parse().unwrap();
+                }
+                headers.push((key, value));
             }
         }
         let mut buf = vec![0; len];
         r.read_exact(&mut buf).unwrap();
-        *got2.lock().unwrap() = String::from_utf8_lossy(&buf).into();
-        let _ = s.write_all(b"HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nConnection: close\r\n\r\n");
+        *got2.lock().unwrap() = Received { body: String::from_utf8_lossy(&buf).into(), headers };
+        let _ = write!(s, "HTTP/1.1 200 OK\r\nContent-Type: {content_type}\r\nConnection: close\r\n\r\n");
         for chunk in body.split_inclusive("\n\n") {
             let _ = s.write_all(chunk.as_bytes());
             let _ = s.flush();
@@ -76,8 +92,59 @@ fn responses_stream() {
     assert!(d.contains(&Delta::Reasoning("plan".into())));
     assert_eq!(r.items.len(), 2);
     assert_eq!(r.usage.input_tokens, 10);
-    let sent: serde_json::Value = serde_json::from_str(&got.lock().unwrap()).unwrap();
+    let sent: serde_json::Value = serde_json::from_str(&got.lock().unwrap().body).unwrap();
     assert_eq!(sent["stream"], true);
+    let received = got.lock().unwrap();
+    assert!(received.headers.iter().any(|(k, v)| k == "session_id" && v == "s"));
+    assert!(received.headers.iter().any(|(k, v)| k == "authorization" && v == "Bearer k"));
+    http::set_api_key("LEEWAY_TEST_STREAM_KEY", None);
+}
+
+#[test]
+fn responses_complete_and_stream_share_case_insensitive_header_overrides() {
+    let (complete_url, complete_got) = serve_as(
+        r#"{"status":"completed","output":[{"type":"message","content":[{"type":"output_text","text":"ok"}]}]}"#,
+        "application/json",
+        0,
+    );
+    let (stream_url, stream_got) = serve(
+        "data: {\"type\":\"response.output_text.delta\",\"delta\":\"ok\"}\n\n\
+         data: {\"type\":\"response.completed\",\"response\":{\"status\":\"completed\",\"output\":[{\"type\":\"message\",\"content\":[{\"type\":\"output_text\",\"text\":\"ok\"}]}]}}\n\n",
+        0,
+    );
+    let key = "LEEWAY_TEST_RESPONSES_HEADER_PARITY_KEY";
+    http::set_api_key(key, Some("fixture-default".into()));
+    let mut cfg = Config {
+        api_base: Some(complete_url),
+        api_key_env: Some(key.into()),
+        headers: [
+            ("authorization".into(), "Bearer fixture-override".into()),
+            ("SESSION_ID".into(), "gateway-session".into()),
+            ("X-Team".into(), "fixture".into()),
+        ]
+        .into(),
+        ..Config::default()
+    };
+    let items = vec![Item::user_text("hi")];
+    let req = Request { system: "sys", items: &items, tools: &[], config: &cfg, session_id: "s" };
+    let complete = responses::Responses::new(&cfg).complete(&req);
+    cfg.api_base = Some(stream_url);
+    let (stream, deltas) = run(&responses::Responses::new(&cfg), &cfg);
+    http::set_api_key(key, None);
+    assert_eq!(complete.unwrap().items, stream.unwrap().items);
+    assert_eq!(texts(&deltas), "ok");
+    for (request, is_stream) in [(complete_got, false), (stream_got, true)] {
+        let request = request.lock().unwrap();
+        let values =
+            |name: &str| request.headers.iter().filter(|(k, _)| k == name).map(|(_, v)| v.as_str()).collect::<Vec<_>>();
+        // Exactly one value survives, even when casing differs.
+        assert_eq!(values("authorization"), ["Bearer fixture-override"]);
+        assert_eq!(values("session_id"), ["gateway-session"]);
+        assert_eq!(values("x-team"), ["fixture"]);
+        let body: serde_json::Value = serde_json::from_str(&request.body).unwrap();
+        assert_eq!(body["prompt_cache_key"], "s"); // header override is not a body mutation
+        assert_eq!(body.get("stream").and_then(serde_json::Value::as_bool), is_stream.then_some(true));
+    }
 }
 
 #[test]
@@ -113,7 +180,7 @@ fn chat_stream_with_tool_calls() {
         Item::ToolCall { call_id: "call_a".into(), name: "bash".into(), arguments: "{\"command\":\"ls\"}".into() }
     );
     assert_eq!(r.usage.input_tokens, 7);
-    let sent: serde_json::Value = serde_json::from_str(&got.lock().unwrap()).unwrap();
+    let sent: serde_json::Value = serde_json::from_str(&got.lock().unwrap().body).unwrap();
     assert_eq!(sent["stream_options"]["include_usage"], true);
 }
 

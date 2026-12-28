@@ -1,9 +1,10 @@
 //! Anthropic Messages API.
 
 use crate::http;
+use crate::message_style::{disjoint_input_usage, RoleMessages};
 use crate::sse::{self, Flow};
 use leeway_core::item::{Item, Part};
-use leeway_core::provider::{Delta, Provider, ProviderError, Request, Response, StreamSink, Usage};
+use leeway_core::provider::{Delta, Provider, ProviderError, Request, Response, StreamSink};
 use leeway_core::Config;
 use serde_json::{json, Value};
 
@@ -48,22 +49,10 @@ impl Anthropic {
 /// The `messages` list. Consecutive items of one role are merged into one message, as the API requires; tool
 /// results and harness notes are user content.
 pub fn to_messages(items: &[Item]) -> Vec<Value> {
-    let mut out: Vec<Value> = vec![];
-    let mut push = |role: &str, blocks: Vec<Value>| {
-        if blocks.is_empty() {
-            return;
-        }
-        if let Some(last) = out.last_mut() {
-            if last["role"] == role {
-                last["content"].as_array_mut().expect("content list").extend(blocks);
-                return;
-            }
-        }
-        out.push(json!({"role": role, "content": blocks}));
-    };
+    let mut messages = RoleMessages::default();
     for it in items {
         match it {
-            Item::User { content } => push(
+            Item::User { content } => messages.push(
                 "user",
                 content
                     .iter()
@@ -78,28 +67,23 @@ pub fn to_messages(items: &[Item]) -> Vec<Value> {
                     .collect(),
             ),
             Item::Assistant { text } if !text.is_empty() => {
-                push("assistant", vec![json!({"type": "text", "text": text})])
+                messages.push("assistant", vec![json!({"type": "text", "text": text})])
             }
             Item::Assistant { .. } => {}
             Item::ToolCall { call_id, name, arguments } => {
                 let input: Value = serde_json::from_str(arguments).unwrap_or_else(|_| json!({}));
-                push("assistant", vec![json!({"type": "tool_use", "id": call_id, "name": name, "input": input})]);
+                messages
+                    .push("assistant", vec![json!({"type": "tool_use", "id": call_id, "name": name, "input": input})]);
             }
             Item::ToolResult { call_id, output } => {
-                push("user", vec![json!({"type": "tool_result", "tool_use_id": call_id, "content": output})])
+                messages.push("user", vec![json!({"type": "tool_result", "tool_use_id": call_id, "content": output})])
             }
-            Item::Note { text } => push("user", vec![json!({"type": "text", "text": text})]),
-            Item::Reasoning { provider, data } if provider == NAME => push("assistant", vec![data.clone()]),
+            Item::Note { text } => messages.push("user", vec![json!({"type": "text", "text": text})]),
+            Item::Reasoning { provider, data } if provider == NAME => messages.push("assistant", vec![data.clone()]),
             Item::Reasoning { .. } => {}
         }
     }
-    // Tool results must open the user message that answers a tool call.
-    for m in out.iter_mut().filter(|m| m["role"] == "user") {
-        if let Some(blocks) = m["content"].as_array_mut() {
-            blocks.sort_by_key(|b| if b["type"] == "tool_result" { 0 } else { 1 });
-        }
-    }
-    out
+    messages.finish(|b| b["type"] == "tool_result")
 }
 
 /// The message that ended the previous call: the user message just before the newest assistant message. A cache
@@ -203,13 +187,7 @@ pub fn parse_response(v: &Value) -> Result<Response, ProviderError> {
     let n = |x: &Value| x.as_u64().unwrap_or(0);
     let (fresh, read, write) =
         (n(&u["input_tokens"]), n(&u["cache_read_input_tokens"]), n(&u["cache_creation_input_tokens"]));
-    let usage = Usage {
-        input_tokens: fresh + read + write,
-        cached_tokens: read,
-        cache_write_tokens: write,
-        output_tokens: n(&u["output_tokens"]),
-        cost_usd: None,
-    };
+    let usage = disjoint_input_usage(fresh, read, write, n(&u["output_tokens"]));
     let incomplete = (v.get("stop_reason").and_then(Value::as_str) == Some("max_tokens"))
         .then(|| "the output token limit was reached".to_string());
     Ok(Response { items, usage, incomplete })
@@ -362,6 +340,7 @@ impl Provider for Anthropic {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use leeway_core::provider::Usage;
 
     #[test]
     fn merges_roles_and_parses() {

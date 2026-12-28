@@ -7,9 +7,10 @@
 
 use crate::cloud::{self, AwsCreds};
 use crate::http;
+use crate::message_style::{disjoint_input_usage, RoleMessages};
 use crate::sigv4;
 use leeway_core::item::{Item, Part};
-use leeway_core::provider::{Delta, Provider, ProviderError, Request, Response, StreamSink, Usage};
+use leeway_core::provider::{Delta, Provider, ProviderError, Request, Response, StreamSink};
 use leeway_core::Config;
 use serde_json::{json, Map, Value};
 use std::io::Read;
@@ -111,22 +112,10 @@ fn image_format(mime: &str) -> &str {
 
 /// The Converse `messages`: consecutive items of one role merged, tool results first in a user message.
 pub fn to_messages(items: &[Item]) -> Vec<Value> {
-    let mut out: Vec<Value> = vec![];
-    let mut push = |role: &str, blocks: Vec<Value>| {
-        if blocks.is_empty() {
-            return;
-        }
-        if let Some(last) = out.last_mut() {
-            if last["role"] == role {
-                last["content"].as_array_mut().expect("content list").extend(blocks);
-                return;
-            }
-        }
-        out.push(json!({"role": role, "content": blocks}));
-    };
+    let mut messages = RoleMessages::default();
     for it in items {
         match it {
-            Item::User { content } => push(
+            Item::User { content } => messages.push(
                 "user",
                 content
                     .iter()
@@ -141,27 +130,23 @@ pub fn to_messages(items: &[Item]) -> Vec<Value> {
                     })
                     .collect(),
             ),
-            Item::Assistant { text } if !text.is_empty() => push("assistant", vec![json!({"text": text})]),
+            Item::Assistant { text } if !text.is_empty() => messages.push("assistant", vec![json!({"text": text})]),
             Item::Assistant { .. } => {}
             Item::ToolCall { call_id, name, arguments } => {
                 let input: Value = serde_json::from_str(arguments).unwrap_or_else(|_| json!({}));
-                push("assistant", vec![json!({"toolUse": {"toolUseId": call_id, "name": name, "input": input}})]);
+                messages
+                    .push("assistant", vec![json!({"toolUse": {"toolUseId": call_id, "name": name, "input": input}})]);
             }
             Item::ToolResult { call_id, output } => {
                 let text = if output.is_empty() { "(no output)" } else { output };
-                push("user", vec![json!({"toolResult": {"toolUseId": call_id, "content": [{"text": text}]}})])
+                messages.push("user", vec![json!({"toolResult": {"toolUseId": call_id, "content": [{"text": text}]}})])
             }
-            Item::Note { text } => push("user", vec![json!({"text": text})]),
-            Item::Reasoning { provider, data } if provider == NAME => push("assistant", vec![data.clone()]),
+            Item::Note { text } => messages.push("user", vec![json!({"text": text})]),
+            Item::Reasoning { provider, data } if provider == NAME => messages.push("assistant", vec![data.clone()]),
             Item::Reasoning { .. } => {}
         }
     }
-    for m in out.iter_mut().filter(|m| m["role"] == "user") {
-        if let Some(blocks) = m["content"].as_array_mut() {
-            blocks.sort_by_key(|b| if b.get("toolResult").is_some() { 0 } else { 1 });
-        }
-    }
-    out
+    messages.finish(|b| b.get("toolResult").is_some())
 }
 
 /// Prompt caching is offered for Claude and Nova models.
@@ -237,13 +222,7 @@ pub fn parse_response(v: &Value) -> Result<Response, ProviderError> {
     let u = &v["usage"];
     let n = |k: &str| u.get(k).and_then(Value::as_u64).unwrap_or(0);
     let (fresh, read, write) = (n("inputTokens"), n("cacheReadInputTokens"), n("cacheWriteInputTokens"));
-    let usage = Usage {
-        input_tokens: fresh + read + write,
-        cached_tokens: read,
-        cache_write_tokens: write,
-        output_tokens: n("outputTokens"),
-        cost_usd: None,
-    };
+    let usage = disjoint_input_usage(fresh, read, write, n("outputTokens"));
     let incomplete = (v["stopReason"] == "max_tokens").then(|| "the output token limit was reached".to_string());
     Ok(Response { items, usage, incomplete })
 }

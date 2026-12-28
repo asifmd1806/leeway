@@ -15,6 +15,7 @@ export function Dialog({
   className,
   describe,
   initialFocus,
+  preventOutsideDismiss = false,
 }: {
   open: boolean;
   onClose: () => void;
@@ -24,6 +25,7 @@ export function Dialog({
   className?: string;
   describe?: string;
   initialFocus?: RefObject<HTMLElement | null>;
+  preventOutsideDismiss?: boolean;
 }) {
   return (
     <D.Root open={open} onOpenChange={(o) => !o && onClose()}>
@@ -31,6 +33,9 @@ export function Dialog({
         <D.Overlay className="backdrop fixed inset-0 z-30 bg-[var(--backdrop)]" />
         <D.Content
           aria-describedby={describe ? undefined : undefined}
+          onInteractOutside={(e) => {
+            if (preventOutsideDismiss) e.preventDefault();
+          }}
           onOpenAutoFocus={(e) => {
             if (!initialFocus?.current) return;
             e.preventDefault();

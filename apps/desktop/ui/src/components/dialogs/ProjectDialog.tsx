@@ -140,10 +140,10 @@ export function Steps({
   labels?: readonly string[];
 }) {
   return (
-    <ol className="m-0 flex list-none items-center gap-2 p-0 text-[12.5px]" aria-label="Steps">
+    <ol className="m-0 flex list-none flex-wrap items-center gap-x-2 gap-y-2 p-0 text-[12.5px]" aria-label="Steps">
       {labels.map((label, i) => (
         <li key={label} className="flex items-center gap-2">
-          {i > 0 && <span className="h-px w-5 bg-border-strong" aria-hidden />}
+          {i > 0 && <span className="h-px w-2 bg-border-strong sm:w-5" aria-hidden />}
           <button
             type="button"
             disabled={i >= step}

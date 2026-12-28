@@ -35,3 +35,15 @@ test("legacy, custom, and unknown icons do not become arbitrary image URLs", () 
   ])
     assert.equal(avatarSource(picture), undefined);
 });
+
+test("search supports aliases, multiple words, categories and empty results", async () => {
+  const { filterAvatars, matchesPictureStyle } = await import("../src/lib/botAvatars.ts");
+  assert.equal(filterAvatars("").length, 64);
+  assert.equal(filterAvatars("", "Knowledge").length, 8);
+  assert.equal(filterAvatars("developer laptop")[0].id, "avatar-echo");
+  assert.equal(filterAvatars("BOTANIST")[0].id, "avatar-botanist");
+  assert.equal(filterAvatars("botanist", "Entertainment").length, 0);
+  assert.equal(filterAvatars("not-found-xyz").length, 0);
+  assert.equal(matchesPictureStyle("upload photo", "Custom", "upload image photo"), true);
+  assert.equal(matchesPictureStyle("garden", "Custom", "upload image photo"), false);
+});

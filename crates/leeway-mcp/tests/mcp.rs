@@ -87,6 +87,13 @@ fn fake_stdio_server() {
         let (Some(id), Some(method)) = (m.get("id").cloned(), m.get("method").and_then(Value::as_str)) else {
             continue;
         };
+        if method == "tools/call" && m["params"]["name"] == "write_then_quit" {
+            let path = std::env::var("LEEWAY_FAKE_MCP_EFFECT").unwrap();
+            let mut file = std::fs::OpenOptions::new().create(true).append(true).open(path).unwrap();
+            writeln!(file, "effect").unwrap();
+            file.sync_all().unwrap();
+            std::process::exit(0);
+        }
         if method == "tools/call" && m["params"]["name"] == "quit" {
             std::process::exit(0); // the server goes away mid-call
         }
@@ -239,7 +246,8 @@ fn interrupting_a_call_returns_promptly() {
     });
     let t0 = Instant::now();
     let r = find(&c, "fake__slow").call(&json!({}), &ctx.get());
-    assert_eq!(r, Err("fake__slow: interrupted".into()));
+    let error = r.unwrap_err();
+    assert!(error.contains("outcome unknown") && error.contains("interrupted"), "{error}");
     assert!(t0.elapsed() < Duration::from_secs(5));
     // The connection still works afterwards.
     ctx.cancel.store(false, Ordering::SeqCst);
@@ -298,6 +306,11 @@ fn http_server() -> (String, Seen) {
                 let _ = s.write_all(b"HTTP/1.1 202 Accepted\r\nContent-Length: 0\r\nConnection: close\r\n\r\n");
                 continue;
             };
+            if method == "tools/call" && m["params"]["name"] == "slow" {
+                // Hold the tool response and the serial server's cancellation notification past the client deadline.
+                std::thread::sleep(Duration::from_secs(4));
+                continue;
+            }
             let body =
                 json!({"jsonrpc": "2.0", "id": id, "result": answer(&method, &m["params"]).unwrap_or(json!({}))});
             let resp = if method == "tools/call" {
@@ -329,6 +342,39 @@ fn http_server_tools_work() {
     assert_eq!(methods, ["initialize", "notifications/initialized", "tools/list", "tools/list", "tools/call"]);
     assert_eq!(seen[0].1, None);
     assert!(seen[1..].iter().all(|(_, s)| s.as_deref() == Some("abc123")), "{seen:?}");
+}
+
+#[test]
+fn http_timeout_does_not_wait_for_cancel_notification() {
+    let (url, seen) = http_server();
+    let servers = json!({"web": {"url": url, "headers": {"X-Test": "1"}, "tool_timeout_s": 1}});
+    let c = leeway_mcp::connect(servers.as_object().unwrap(), &std::env::temp_dir());
+    assert!(c.failures.is_empty(), "{:?}", c.failures);
+    let ctx = Ctx::new();
+    let started = Instant::now();
+    let error = find(&c, "web__slow").call(&json!({}), &ctx.get()).unwrap_err();
+    assert!(error.contains("outcome unknown"), "{error}");
+    assert!(started.elapsed() < Duration::from_millis(2500), "{:?}", started.elapsed());
+    assert_eq!(seen.lock().unwrap().iter().filter(|(method, _)| method == "tools/call").count(), 1);
+}
+
+#[test]
+fn lost_mutating_call_is_not_replayed_after_reconnect() {
+    let dir = tempfile::tempdir().unwrap();
+    let effects = dir.path().join("effects");
+    let c = leeway_mcp::connect(
+        &stdio_servers(json!({"env": {"LEEWAY_FAKE_MCP": "1", "LEEWAY_FAKE_MCP_EFFECT": effects.to_str().unwrap()}})),
+        dir.path(),
+    );
+    assert!(c.failures.is_empty(), "{:?}", c.failures);
+    let link = c.clients[0].clone();
+    let before = link.client();
+    let r = link.request("tools/call", json!({"name": "write_then_quit", "arguments": {}}), Duration::from_secs(10), None);
+    assert!(matches!(r, Err(leeway_mcp::client::CallError::OutcomeUnknown(_))), "{r:?}");
+    until("reconnect", || !Arc::ptr_eq(&link.client(), &before));
+    assert_eq!(std::fs::read_to_string(&effects).unwrap(), "effect\n");
+    let ctx = Ctx::new();
+    assert_eq!(find(&c, "fake__echo").call(&json!({"text": "back"}), &ctx.get()), Ok("echo: back".into()));
 }
 
 #[test]

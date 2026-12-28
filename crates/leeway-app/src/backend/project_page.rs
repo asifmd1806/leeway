@@ -138,15 +138,7 @@ impl Backend {
 
     /// The config a new chat in the project starts with.
     fn project_config(&self, p: &Project, dir: &Path) -> Res<Config> {
-        let s = DesktopSettings::load(&home());
-        let mut config = self.new_config(&s, dir).map_err(err)?;
-        config.source_dirs = p.source_dirs();
-        p.apply(&mut config);
-        catalog().settle(&mut config, p.workbench.as_deref());
-        if let Some(m) = p.model.as_deref() {
-            self.use_project_model(&mut config, dir, m);
-        }
-        Ok(config)
+        self.new_project_config(&DesktopSettings::load(&home()), dir, Some(p)).map_err(err)
     }
 
     fn page_agents(&self, p: &Project, dir: &Path) -> Res<Value> {

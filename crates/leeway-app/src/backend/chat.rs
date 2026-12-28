@@ -58,15 +58,7 @@ impl Backend {
         let mut s = DesktopSettings::load(&home());
         s.last_workdir = Some(dir.clone());
         s.save(&home()).map_err(err)?;
-        let mut config = self.new_config(&s, &dir).map_err(err)?;
-        if let Some(p) = &project {
-            config.source_dirs = p.source_dirs();
-            p.apply(&mut config);
-        }
-        catalog().settle(&mut config, project.as_ref().and_then(|p| p.workbench.as_deref()));
-        if let Some(m) = project.as_ref().and_then(|p| p.model.as_deref()) {
-            self.use_project_model(&mut config, &dir, m);
-        }
+        let config = self.new_project_config(&s, &dir, project.as_ref()).map_err(err)?;
         let workbenches = config.workbenches.clone().unwrap_or_default();
         let project = project.map(|p| p.id);
         let mut preview = self.preview_activity(&config, &dir);

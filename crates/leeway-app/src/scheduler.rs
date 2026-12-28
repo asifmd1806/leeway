@@ -25,7 +25,7 @@
 //! waits, recorded on the run in `schedules.json`, until the person allows or declines it in the
 //! app (any window, whichever program runs it); then the run carries on.
 
-use crate::backend::{session_config, BaseRegistry, Sink, Use};
+use crate::backend::{apply_new_project_context, session_config, BaseRegistry, Sink, Use};
 use crate::host_runs::{HostRun, HostRuns};
 use crate::schedules::{self, local_label, Run, Runner, Schedule, Schedules, Waiting};
 use crate::settings::{DesktopSettings, KeyStore};
@@ -807,11 +807,9 @@ pub fn project_config(
         };
         config = crate::worker::switched(&config, &switch);
     }
-    if let Some(p) = project {
-        config.source_dirs = p.source_dirs();
-        p.apply(&mut config);
-    }
-    crate::workbenches::catalog().settle(&mut config, project.and_then(|p| p.workbench.as_deref()));
+    // The explicit execution override above is intentional; don't probe/fallback as when opening
+    // an interactive chat. Only the model-independent project context is shared.
+    apply_new_project_context(&mut config, project);
     Ok((config, dir))
 }
 

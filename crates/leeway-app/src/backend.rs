@@ -907,6 +907,17 @@ pub fn session_config(registry: &BaseRegistry, s: &DesktopSettings, workdir: &Pa
     Ok(cfg)
 }
 
+/// Resolve the project portion of a **new** session's configuration, independently of its model policy.
+/// Shared by scheduled/automated sessions and the app's new chats and project inspection. For an existing
+/// session the saved sources/workbench must stay as they were; resume and MCP-specific inspection don't use this.
+pub(crate) fn apply_new_project_context(config: &mut Config, project: Option<&Project>) {
+    if let Some(p) = project {
+        config.source_dirs = p.source_dirs();
+        p.apply(config);
+    }
+    catalog().settle(config, project.and_then(|p| p.workbench.as_deref()));
+}
+
 /// The model a provider starts with when none is named: its own default, else the first one ticked for the picker.
 fn first_model(probe: &Registry, entries: &[catalog::ProviderEntry], provider: &str) -> Option<String> {
     probe.provider_factory(provider).and_then(|f| f.default_model().map(str::to_string)).or_else(|| {
@@ -1046,6 +1057,23 @@ impl Backend {
     /// Settings for a new session (see [`session_config`]).
     fn new_config(&self, s: &DesktopSettings, workdir: &Path) -> anyhow::Result<Config> {
         session_config(&self.registry, s, workdir)
+    }
+
+    /// New interactive chats and the project page use the same context and model-selection policy.
+    /// A project's chosen provider is probed only after that context has been applied; if unavailable,
+    /// the settings' model remains. Automated execution has its own explicit-override policy (scheduler).
+    fn new_project_config(
+        &self,
+        s: &DesktopSettings,
+        dir: &Path,
+        project: Option<&Project>,
+    ) -> anyhow::Result<Config> {
+        let mut config = self.new_config(s, dir)?;
+        apply_new_project_context(&mut config, project);
+        if let Some(m) = project.and_then(|p| p.model.as_deref()) {
+            self.use_project_model(&mut config, dir, m);
+        }
+        Ok(config)
     }
 
     pub fn app_info(&self) -> Res<AppInfo> {

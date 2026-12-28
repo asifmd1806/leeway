@@ -2,7 +2,7 @@
 //! composite that may include a transition, caption, overlay or the shot being replaced.
 
 use cutlass_engine::{frames_of, map_timeline, segment_plan_in, ReaderFactory};
-use cutlass_model::{Draft, MaterialRef, MetaType, Micros, Segment, TrackAttribute};
+use cutlass_model::{Draft, FrameRate, MaterialRef, MetaType, Micros, Segment, TimeRange, TrackAttribute};
 use serde::Serialize;
 use std::path::{Path, PathBuf};
 
@@ -60,6 +60,25 @@ fn ordered_lane<'a>(draft: &'a Draft, id: &str) -> Result<(Vec<&'a Segment>, usi
     Ok((clips, at))
 }
 
+/// First/last frame start actually sampled by export's edit grid, inside the half-open clip range.
+/// Compute the boundary in constant space, rather than building a list of every frame of a long clip.
+fn boundary_time(rate: FrameRate, range: &TimeRange, last: bool) -> Result<Micros, String> {
+    let end = range
+        .start
+        .0
+        .checked_add(range.duration.0)
+        .filter(|end| *end > range.start.0)
+        .ok_or("invalid clip duration")?;
+    let mut index = rate.frame_index(if last { Micros(end - 1) } else { range.start }).ok_or("invalid clip frame")?;
+    if !last && rate.frame_start(index).ok_or("invalid initial frame")?.0 < range.start.0 {
+        index = index.checked_add(1).ok_or("invalid initial frame")?;
+    }
+    if rate.contains_frame(range, index) != Ok(true) {
+        return Err("clip contains no edit-frame starts; export an explicit reference frame".into());
+    }
+    rate.frame_start(index).ok_or_else(|| "invalid boundary frame".into())
+}
+
 fn read(draft: &Draft, root: &Path, readers: &ReaderFactory, clip: &Segment, last: bool) -> Result<Anchor, String> {
     let fail = |e: &dyn std::fmt::Display| format!("clip {}: {e}", clip.id.as_str());
     if !clip.visible {
@@ -78,20 +97,7 @@ fn read(draft: &Draft, root: &Path, readers: &ReaderFactory, clip: &Segment, las
             clip.id.as_str()
         ));
     }
-    let start = clip.target.start;
-    let exclusive_end =
-        start.0.checked_add(clip.target.duration.0).filter(|end| *end > start.0).ok_or("invalid clip duration")?;
-    let timeline = if last {
-        // The end is exclusive. Read the last timeline frame lying in this clip's range, not the next clip.
-        let rate = draft.frame_rate().ok_or("invalid edit frame rate")?;
-        let frame = rate
-            .frame_index(Micros(exclusive_end - 1))
-            .and_then(|i| rate.frame_start(i))
-            .ok_or("invalid final clip frame")?;
-        Micros(frame.0.max(start.0))
-    } else {
-        start
-    };
+    let timeline = boundary_time(draft.frame_rate().ok_or("invalid edit frame rate")?, &clip.target, last)?;
     let plan = segment_plan_in(draft, &clip.id, Some(root)).map_err(|e| fail(&e))?;
     let source = if still {
         Micros(0)
@@ -160,4 +166,23 @@ pub(crate) fn extract(
     let start = previous.map(|c| read(draft, root, readers, c, true)).transpose()?;
     let end = next.map(|c| read(draft, root, readers, c, false)).transpose()?;
     Ok(Anchors { revision, start, end })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn boundary_samples_only_visible_edit_frame_starts() {
+        let rate = FrameRate::FPS_30;
+        let unsnapped = TimeRange::new(1_010_000, 90_000);
+        assert_eq!(boundary_time(rate, &unsnapped, false), Ok(Micros(1_033_334)));
+        assert_eq!(boundary_time(rate, &unsnapped, true), Ok(Micros(1_066_667)));
+        let too_short = TimeRange::new(1_010_000, 5_000);
+        assert!(boundary_time(rate, &too_short, false).is_err());
+        assert!(boundary_time(rate, &too_short, true).is_err());
+        let exact = TimeRange::new(0, 1_000_000);
+        assert_eq!(boundary_time(rate, &exact, false), Ok(Micros(0)));
+        assert_eq!(boundary_time(rate, &exact, true), Ok(Micros(966_667)));
+    }
 }

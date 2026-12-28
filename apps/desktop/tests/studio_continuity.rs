@@ -139,6 +139,15 @@ fn continuity_tool_uses_neighboring_source_frames_for_initial_and_repair() {
     )
     .unwrap();
     let revision = state["revision"].as_u64().unwrap();
+    let following_start = state["lanes"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .flat_map(|l| l["clips"].as_array().into_iter().flatten())
+        .find(|c| c["id"] == following)
+        .unwrap()["start"]
+        .as_i64()
+        .unwrap();
 
     let anchor = |call_id: &str, mode: &str, field: &str, id: &str, rev: u64| -> Result<Value, String> {
         let mut args = json!({"edit": film, "expected_revision": rev, "mode": mode});
@@ -163,7 +172,10 @@ fn continuity_tool_uses_neighboring_source_frames_for_initial_and_repair() {
     let repair = anchor("c6", "repair", "target_clip", &old, revision).unwrap();
     assert_eq!(repair["start_provenance"]["clip"], previous);
     assert_eq!(repair["end_provenance"]["clip"], following);
-    assert_eq!(repair["end_provenance"]["source_us"], 0);
+    let first_at = repair["end_provenance"]["timeline_us"].as_i64().unwrap();
+    let first_offset = first_at - following_start;
+    assert!((0..=33_334).contains(&first_offset), "first visible edit frame: {first_at}");
+    assert_eq!(repair["end_provenance"]["source_us"], first_offset);
     let from = repair["start_provenance"]["source_us"].as_i64().unwrap();
     assert!((700_000..750_000).contains(&from), "source frame at {from}");
     let file = |v: &Value| std::fs::read(v.as_str().unwrap()).unwrap();

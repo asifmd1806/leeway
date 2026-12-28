@@ -200,7 +200,7 @@ impl SkillSource for PluginSkillSource {
         let files = match self.checked_files() {
             Ok(files) => files,
             Err(e) => {
-                tracing::warn!(target: "skills", plugin = %self.root.display(), "plugin skills skipped: {e:#}");
+                eprintln!("leeway: plugin skills skipped for {}: {e:#}", self.root.display());
                 return vec![];
             }
         };

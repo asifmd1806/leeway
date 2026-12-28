@@ -29,10 +29,9 @@ import {
 } from "lucide-react";
 import { useEffect, useMemo, useState, type FormEvent, type ReactNode } from "react";
 import { BotPicture } from "@/components/bots/BotPicture";
-import { BotRoutines, useArtifacts } from "@/components/bots/BotViews";
+import { BotArtifactRows, BotRoutines, useArtifacts } from "@/components/bots/BotViews";
 import { PictureEditor } from "@/components/bots/PicturePicker";
 import { ArtifactThumbs, useFreshArtifacts, useTaskArtifacts } from "@/components/bots/TaskArtifacts";
-import { ArtifactRow } from "@/components/side/Artifacts";
 import { Button } from "@/components/ui/button";
 import { Menu, MenuCheck, MenuContent, MenuItem, MenuTrigger } from "@/components/ui/menu";
 import { Tip } from "@/components/ui/tip";
@@ -40,11 +39,10 @@ import { tasksByStand, taskStand, visibleTasks, type TaskStand } from "@/lib/bot
 import { cn } from "@/lib/cn";
 import { agoWords } from "@/lib/format";
 import { usePersisted, type Kept } from "@/lib/persisted";
-import type { Artifact, Bot, BotPictureValue, ProjectArtifact, ThreadInfo } from "@/lib/types";
+import type { Artifact, Bot, BotPictureValue, ThreadInfo } from "@/lib/types";
 import { call, openBot, refreshProjects, sendText, showPage, useApp, type BotView } from "@/store/app";
 import { invoke } from "@/lib/transport";
 import { useSessionTasks } from "@/store/sessionThreads";
-import { useArt } from "@/store/artifacts";
 import {
   addSuggested,
   dismissSuggested,
@@ -386,7 +384,6 @@ function Group({
 
 // What the bot made: its latest artifacts, and See all for the rest in their own tab.
 function MadeHere({ arts }: { arts: ReturnType<typeof useArtifacts> }) {
-  const session = useArt((s) => s.session);
   return (
     <section aria-label="Made here" className="pt-5">
       <div className="mx-3 mb-1 flex items-center text-[13.5px]">
@@ -399,20 +396,7 @@ function MadeHere({ arts }: { arts: ReturnType<typeof useArtifacts> }) {
           See all
         </button>
       </div>
-      <ul className="m-0 list-none p-0 px-1.5">
-        {arts.slice(0, 3).map((a) => {
-          const other = "chat" in a ? (a as ProjectArtifact) : null;
-          return (
-            <ArtifactRow
-              key={`${a.made_by.session}:${a.id}`}
-              a={a}
-              session={other ? a.made_by.session : session || ""}
-              gone={!!other?.gone}
-              chat={other?.chat}
-            />
-          );
-        })}
-      </ul>
+      <BotArtifactRows arts={arts.slice(0, 3)} />
     </section>
   );
 }

@@ -21,13 +21,13 @@ import {
   MessageSquare,
   Minimize2,
   Plus,
-  Search,
   SquareArrowOutUpRight,
   Trash2,
   X,
 } from "lucide-react";
 import { useEffect, useState, type FormEvent, type ReactNode } from "react";
 import { Button } from "@/components/ui/button";
+import { PanelSearch } from "@/components/ui/PanelSearch";
 import { Tip } from "@/components/ui/tip";
 import { cn } from "@/lib/cn";
 import { CAN_OPEN_FOLDERS, mediaUrl } from "@/lib/transport";
@@ -111,27 +111,7 @@ export function ArtifactsView() {
   return (
     <div className="flex h-full min-h-0 flex-col">
       <div className="flex items-center gap-1 border-b border-border px-2 py-1.5">
-        <label className="flex min-w-0 flex-1 items-center gap-1.5 rounded-sm border border-border bg-bg px-2 py-1 focus-within:border-border-strong">
-          <Search className="size-3.5 shrink-0 text-text-3" />
-          <input
-            value={query}
-            onChange={(e) => setQuery(e.target.value)}
-            onKeyDown={(e) => e.key === "Escape" && setQuery("")}
-            placeholder="Search artifacts"
-            aria-label="Search artifacts"
-            className="min-w-0 flex-1 bg-transparent text-[12.5px] outline-none placeholder:text-text-3"
-          />
-          {query && (
-            <button
-              type="button"
-              aria-label="Clear"
-              className="text-text-3 hover:text-text"
-              onClick={() => setQuery("")}
-            >
-              <X className="size-3.5" />
-            </button>
-          )}
-        </label>
+        <PanelSearch label="Search artifacts" value={query} onChange={setQuery} />
         <select
           value={kind}
           onChange={(e) => setKind(e.target.value as ArtifactKind | "")}

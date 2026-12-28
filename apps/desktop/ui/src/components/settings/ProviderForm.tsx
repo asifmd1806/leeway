@@ -9,7 +9,8 @@ import type { AppInfo } from "@/lib/types";
 import { toast } from "@/store/toast";
 import { providerName } from "./ModelPane";
 import { useProviderPage } from "./sections";
-import { KINDS, kindLabel, type Edit, saveProvider, Footer, BackLink, Dot, Row } from "./providerParts";
+import { KINDS, kindLabel, type Edit, saveProvider, BackLink, Dot } from "./providerParts";
+import { SettingsFieldRow, SettingsFormFooter } from "./formParts";
 import { AccountLine } from "./ProviderPage";
 
 export interface HeaderRow {
@@ -133,7 +134,7 @@ export function ProviderForm({ name, info }: { name: string | null; info: AppInf
         {p ? (isNew ? providerName(p) : `Edit ${providerName(p)}`) : "Custom endpoint"}
       </h3>
       <div className="flex flex-col overflow-hidden rounded-md border border-border">
-        <Row label="Name" htmlFor="pf-name">
+        <SettingsFieldRow label="Name" htmlFor="pf-name">
           <input
             id="pf-name"
             className="field w-full text-text"
@@ -147,8 +148,8 @@ export function ProviderForm({ name, info }: { name: string | null; info: AppInf
             Shown in the model picker. Its ID is{" "}
             <code className="font-code text-[11.5px] text-text-2">{id || "…"}</code>.
           </span>
-        </Row>
-        <Row label="Speaks">
+        </SettingsFieldRow>
+        <SettingsFieldRow label="Speaks">
           {custom && !p ? (
             <Segmented
               label="The API it speaks"
@@ -160,8 +161,8 @@ export function ProviderForm({ name, info }: { name: string | null; info: AppInf
           ) : (
             <span className="py-1 text-text-2">{KINDS.find((k) => k.value === kind)?.label || kindLabel(kind)}</span>
           )}
-        </Row>
-        <Row label="Base URL" htmlFor="pf-base">
+        </SettingsFieldRow>
+        <SettingsFieldRow label="Base URL" htmlFor="pf-base">
           <input
             id="pf-base"
             className="field w-full font-code text-[12.5px] text-text [font-variant-ligatures:none]"
@@ -184,11 +185,11 @@ export function ProviderForm({ name, info }: { name: string | null; info: AppInf
               )}
             </span>
           )}
-        </Row>
+        </SettingsFieldRow>
         {account ? (
           <AccountLine info={info} />
         ) : (
-          <Row label="API key" htmlFor="pf-key">
+          <SettingsFieldRow label="API key" htmlFor="pf-key">
             <Segmented
               label="Where the key comes from"
               value={keyMode}
@@ -239,10 +240,10 @@ export function ProviderForm({ name, info }: { name: string | null; info: AppInf
             {p?.auth === "cloud" && keyMode !== "command" && (
               <span className="text-[12px] text-text-3">Without a key it uses your cloud sign-in.</span>
             )}
-          </Row>
+          </SettingsFieldRow>
         )}
         {!account && (
-          <Row label="Headers">
+          <SettingsFieldRow label="Headers">
             {headers.map((r, i) => (
               <div key={i} className="flex items-center gap-2">
                 <input
@@ -309,10 +310,10 @@ export function ProviderForm({ name, info }: { name: string | null; info: AppInf
                 reads an environment variable or a saved key. The lock keeps a value out of config.json.
               </span>
             </div>
-          </Row>
+          </SettingsFieldRow>
         )}
         {canList && (
-          <Row label="Models">
+          <SettingsFieldRow label="Models">
             <Segmented
               label="Where its models come from"
               value={discover ? "discover" : "manual"}
@@ -330,10 +331,10 @@ export function ProviderForm({ name, info }: { name: string | null; info: AppInf
                 ? "Discover asks the API once a day. You tick which models show in the picker after it's added."
                 : "Leeway won't ask for the model list. You add the models on the next page."}
             </span>
-          </Row>
+          </SettingsFieldRow>
         )}
         {ownListUrl && (
-          <Row label="Models URL" htmlFor="pf-models-url">
+          <SettingsFieldRow label="Models URL" htmlFor="pf-models-url">
             <input
               id="pf-models-url"
               className="field w-full font-code text-[12.5px] text-text [font-variant-ligatures:none]"
@@ -342,10 +343,10 @@ export function ProviderForm({ name, info }: { name: string | null; info: AppInf
               onChange={(e) => setModelsUrl(e.target.value)}
               spellCheck={false}
             />
-          </Row>
+          </SettingsFieldRow>
         )}
       </div>
-      <Footer>
+      <SettingsFormFooter>
         {canList && (
           <Button disabled={!!test?.busy || (custom && !base.trim())} onClick={() => void runTest()}>
             Test connection
@@ -368,7 +369,7 @@ export function ProviderForm({ name, info }: { name: string | null; info: AppInf
         <Button variant="primary" disabled={busy || !id} onClick={() => void save()}>
           {isNew ? "Add provider" : "Save"}
         </Button>
-      </Footer>
+      </SettingsFormFooter>
     </div>
   );
 }

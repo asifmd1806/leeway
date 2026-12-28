@@ -1818,9 +1818,17 @@ html.island #root {
   --wallpaper:
     radial-gradient(ellipse at 68% 8%, #b2a7ce, transparent 45%), linear-gradient(145deg, #343552, #736c9a 59%, #494965);
 }
+[data-appearance="glass"][data-background="custom-solid"] {
+  --wallpaper: linear-gradient(var(--glass-custom-color), var(--glass-custom-color));
+}
+[data-appearance="glass"][data-background="custom-image"] {
+  --wallpaper: var(--glass-custom-image);
+}
 .appearance-wallpaper-swatch {
   background-image: var(--wallpaper);
   background-size: cover;
+  background-position: center;
+  background-repeat: no-repeat;
 }
 [data-appearance="glass"][data-scheme="dark"] {
   --frost: rgba(10, 8, 14, var(--frost-alpha-dark, 0.906));
@@ -1863,6 +1871,8 @@ html.island #root {
 [data-appearance="glass"].appearance-preview-shell {
   background-image: var(--wallpaper);
   background-size: cover;
+  background-position: center;
+  background-repeat: no-repeat;
 }
 :root[data-appearance="glass"] .appearance-pane,
 [data-appearance="glass"].appearance-preview-shell .appearance-preview-pane {

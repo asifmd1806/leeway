@@ -71,10 +71,18 @@ export function applyUi() {
 }
 
 /** Change and keep some of the choices. */
-export function setUi(p: Partial<UiPrefs>) {
+export function setUi(p: Partial<UiPrefs>, requirePersistence = false) {
   const s = cleanUi({ ...get(), ...p });
+  if (requirePersistence) {
+    save(KEPT, s);
+    // Do not report a custom wallpaper saved if the window's storage quota or permissions rejected it.
+    if (JSON.stringify(load(KEPT)) !== JSON.stringify(s))
+      throw new Error(
+        "Could not save the wallpaper in this window's storage. Try a smaller image or remove an unused wallpaper.",
+      );
+  }
   useUi.setState({ ...s, preview: null });
-  save(KEPT, s);
+  if (!requirePersistence) save(KEPT, s);
   applyUi();
 }
 

@@ -2,7 +2,8 @@
 // CSS variables on the root. The window keeps these choices itself (store/ui.ts).
 
 import { useSyncExternalStore } from "react";
-import type { Appearance, Detail, Motion, ViewPrefs } from "./types";
+import type { Appearance, Detail, GlassSchemePrefs, Motion, ViewPrefs } from "./types";
+import { cleanGlassColor, cleanGlassImage } from "./glassWallpaper";
 
 const UI_SANS = 'system-ui, -apple-system, "Segoe UI", Roboto, Ubuntu, Cantarell, "Noto Sans", sans-serif';
 const UI_SERIF = 'Charter, "Iowan Old Style", "Palatino Linotype", Georgia, "Times New Roman", serif';
@@ -109,12 +110,22 @@ export const GLASS_BACKGROUNDS = [
   { id: "lavender", label: "Lavender sky" },
 ];
 
+export const DEFAULT_GLASS_SCHEME = (scheme: "light" | "dark"): GlassSchemePrefs => ({
+  mode: "gradient",
+  gradient: "sunset",
+  color: scheme === "light" ? "#d5d8e5" : "#202b3d",
+  image: null,
+  transparency: 20,
+});
+
 export const DEFAULT_LOOK: Appearance = {
   theme: "dark",
   style: "glass",
   classic_background: "theme",
   glass_background: "sunset",
   glass_transparency: 20,
+  glass_light: DEFAULT_GLASS_SCHEME("light"),
+  glass_dark: DEFAULT_GLASS_SCHEME("dark"),
   reduce_transparency: false,
   light_theme: "leeway",
   dark_theme: "leeway",
@@ -256,6 +267,33 @@ export function glassFrostVariables(value: unknown) {
   };
 }
 
+/** Migrate old shared gradient/transparency into each unsaved scheme, never override an existing scheme. */
+export function glassSchemeOf(
+  look: Partial<Appearance> | null | undefined,
+  scheme: "light" | "dark",
+): GlassSchemePrefs {
+  const d = DEFAULT_GLASS_SCHEME(scheme);
+  const p = scheme === "light" ? look?.glass_light : look?.glass_dark;
+  const image = cleanGlassImage(p?.image);
+  return {
+    mode: p?.mode === "solid" || (p?.mode === "image" && image) ? p.mode : "gradient",
+    gradient: oneOf(p?.gradient ?? look?.glass_background, GLASS_BACKGROUNDS, d.gradient),
+    color: cleanGlassColor(p?.color, d.color),
+    image,
+    transparency: glassTransparency(p?.transparency ?? look?.glass_transparency),
+  };
+}
+
+/** Only validated color and JPEG data reach the wallpaper CSS variables. */
+export function glassStyleVariables(look: Partial<Appearance> | null | undefined, scheme: "light" | "dark") {
+  const p = glassSchemeOf(look, scheme);
+  return {
+    ...glassFrostVariables(p.transparency),
+    "--glass-custom-color": p.color,
+    "--glass-custom-image": p.mode === "image" && p.image ? `url("${p.image}")` : "none",
+  };
+}
+
 // A look as it may be kept: known values only, sizes in range, font names that can't break out of a CSS font list.
 export function cleanLook(look?: Partial<Appearance> | null): Appearance {
   const a = lookOf(look);
@@ -266,6 +304,8 @@ export function cleanLook(look?: Partial<Appearance> | null): Appearance {
     classic_background: oneOf(a.classic_background, CLASSIC_BACKGROUNDS, d.classic_background),
     glass_background: oneOf(a.glass_background, GLASS_BACKGROUNDS, d.glass_background),
     glass_transparency: glassTransparency(a.glass_transparency),
+    glass_light: glassSchemeOf(look, "light"),
+    glass_dark: glassSchemeOf(look, "dark"),
     reduce_transparency: !!a.reduce_transparency,
     light_theme: oneOf(a.light_theme, LIGHT_THEMES, d.light_theme),
     dark_theme: oneOf(a.dark_theme, DARK_THEMES, d.dark_theme),
@@ -297,14 +337,20 @@ export function resolvedScheme(theme: string): "light" | "dark" {
   return theme === "light" || theme === "dark" ? theme : darkQuery?.matches ? "dark" : "light";
 }
 
-// Only supported, curated backgrounds are applied. A requested glass mode falls back to Classic when
+// Only supported gradients and validated custom backgrounds are applied. A requested glass mode falls back to Classic when
 // contrast or transparency preferences demand it, without overwriting the stored selection.
-export function appearanceStyle(look?: Partial<Appearance> | null, osReduced = !!transparencyQuery?.matches) {
+export function appearanceStyle(
+  look?: Partial<Appearance> | null,
+  osReduced = !!transparencyQuery?.matches,
+  scheme?: "light" | "dark",
+) {
   const a = cleanLook(look);
   const glass = a.style === "glass" && !a.reduce_transparency && !a.high_contrast && !osReduced;
+  const p = glassSchemeOf(a, scheme ?? resolvedScheme(a.theme));
+  const background = p.mode === "solid" ? "custom-solid" : p.mode === "image" ? "custom-image" : p.gradient;
   return {
     "data-appearance": glass ? "glass" : "classic",
-    "data-background": glass ? a.glass_background : a.style === "classic" ? a.classic_background : "theme",
+    "data-background": glass ? background : a.style === "classic" ? a.classic_background : "theme",
   };
 }
 
@@ -325,8 +371,7 @@ export function applyAppearance(look?: Partial<Appearance> | null) {
   const style = appearanceStyle(a);
   root.dataset.appearance = style["data-appearance"];
   root.dataset.background = style["data-background"];
-  for (const [key, value] of Object.entries(glassFrostVariables(a.glass_transparency)))
-    root.style.setProperty(key, value);
+  for (const [key, value] of Object.entries(glassStyleVariables(a, scheme))) root.style.setProperty(key, value);
   root.dataset.palette = paletteOf(scheme, a);
   root.dataset.accent = oneOf(a.accent, ACCENTS, "mono");
   root.dataset.code = scheme === "dark" ? a.code_dark : a.code_light;

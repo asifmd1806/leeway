@@ -163,6 +163,7 @@ function SettingsForm({ info, pane, onClose }: { info: AppInfo; pane: SettingsPa
   const [initial] = useState(() => fromInfo(info, useUi.getState()));
   const form = useForm<Form>({ resolver: zodResolver(schema), defaultValues: initial });
   const [error, setError] = useState<string | null>(null);
+  const [wallpaperBusy, setWallpaperBusy] = useState(false);
   const saved = useRef(info.settings);
   const body = useRef<HTMLDivElement>(null);
   const bench = paneWorkbench(pane);
@@ -188,6 +189,7 @@ function SettingsForm({ info, pane, onClose }: { info: AppInfo; pane: SettingsPa
 
   const onSubmit = form.handleSubmit(
     async (f) => {
+      if (wallpaperBusy) return setError("Wait for the wallpaper image to finish preparing.");
       try {
         // Leeway's own plugins (Settings > Plugins) and voice (Settings > Voice) are saved at once, so the latest
         // saved choices stand.
@@ -195,7 +197,8 @@ function SettingsForm({ info, pane, onClose }: { info: AppInfo; pane: SettingsPa
         const plugins = latest?.plugins ?? saved.current.plugins;
         const voice = latest?.voice ?? saved.current.voice;
         await saveSettings(toSettings({ ...saved.current, plugins, voice }, f), {});
-        setUi(uiFrom(f));
+        const ui = uiFrom(f);
+        setUi(ui, !!(ui.look.glass_light.image || ui.look.glass_dark.image));
         useApp.setState({ settings: null });
         resetProviderPage();
         toast("Settings saved. New sessions use them.");
@@ -242,7 +245,7 @@ function SettingsForm({ info, pane, onClose }: { info: AppInfo; pane: SettingsPa
             {pane === "session" && <SessionPane />}
             {pane === "notifications" && <NotificationsPane />}
             {pane === "sandbox" && <SandboxPane />}
-            {pane === "appearance" && <AppearancePane />}
+            {pane === "appearance" && <AppearancePane onWallpaperBusy={setWallpaperBusy} />}
             {pane === "providers" && <ProvidersPane />}
             {pane === "voice" && <VoicePane />}
             {pane === "plugins" && <PluginsPane />}
@@ -266,7 +269,7 @@ function SettingsForm({ info, pane, onClose }: { info: AppInfo; pane: SettingsPa
                   ) : null}
                 </span>
                 <Button onClick={onClose}>Cancel</Button>
-                <Button variant="primary" type="submit">
+                <Button variant="primary" type="submit" disabled={wallpaperBusy}>
                   Save
                 </Button>
               </>

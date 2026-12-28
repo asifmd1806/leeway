@@ -8,7 +8,16 @@ import {
   fontStack,
   GLASS_BACKGROUNDS,
   glassFrostVariables,
+  DEFAULT_GLASS_SCHEME,
+  glassSchemeOf,
+  glassStyleVariables,
 } from "../src/lib/appearance.ts";
+import {
+  cleanGlassImage,
+  cleanGlassColor,
+  MAX_GLASS_IMAGE_CHARS,
+  prepareGlassWallpaper,
+} from "../src/lib/glassWallpaper.ts";
 import { lookFrom } from "../src/components/settings/form.ts";
 import { setUi, useUi } from "../src/store/ui.ts";
 
@@ -140,4 +149,105 @@ test("glass transparency is bounded, previewable, and independently persisted", 
   assert.equal(saved.glass_transparency, 75);
   assert.equal(cleanLook({ ...saved, style: "classic" }).glass_transparency, 75);
   setUi({ look: DEFAULT_LOOK });
+});
+
+test("legacy shared wallpaper and transparency migrate independently to both color schemes", () => {
+  const legacy = cleanLook({ theme: "system", style: "glass", glass_background: "ocean", glass_transparency: 65 });
+  for (const scheme of ["light", "dark"]) {
+    const p = glassSchemeOf(legacy, scheme);
+    assert.equal(p.gradient, "ocean");
+    assert.equal(p.transparency, 65);
+    assert.equal(appearanceStyle(legacy, false, scheme)["data-background"], "ocean");
+  }
+  const edited = cleanLook({
+    ...legacy,
+    glass_light: { ...legacy.glass_light, mode: "solid", color: "#123456", transparency: 15 },
+  });
+  assert.equal(appearanceStyle(edited, false, "light")["data-background"], "custom-solid");
+  assert.equal(appearanceStyle(edited, false, "dark")["data-background"], "ocean");
+  assert.equal(glassStyleVariables(edited, "light")["--glass-custom-color"], "#123456");
+  assert.equal(
+    glassStyleVariables(edited, "light")["--frost-alpha-light"],
+    glassFrostVariables(15)["--frost-alpha-light"],
+  );
+  assert.equal(
+    glassStyleVariables(edited, "dark")["--frost-alpha-dark"],
+    glassFrostVariables(65)["--frost-alpha-dark"],
+  );
+});
+
+test("per-scheme mode, image and opacity persist, while Classic and accessibility fallbacks remain unchanged", () => {
+  // JPEG-shaped encoding fixture for the pure validator; actual decoding/re-encoding is tested in the browser.
+  const image = "data:image/jpeg;base64,/9j/AA==";
+  const look = lookFrom({
+    style: "glass",
+    theme: "dark",
+    classic_background: "warm",
+    glass_light: { ...DEFAULT_GLASS_SCHEME("light"), mode: "image", image, transparency: 95 },
+    glass_dark: { ...DEFAULT_GLASS_SCHEME("dark"), mode: "solid", color: "#203040", transparency: 5 },
+  });
+  setUi({ look }, true);
+  const saved = JSON.parse(localStorage.getItem("leeway-ui")).d.look;
+  assert.equal(saved.glass_light.image, image);
+  assert.equal(saved.glass_light.transparency, 95);
+  assert.equal(saved.glass_dark.color, "#203040");
+  assert.equal(saved.glass_dark.transparency, 5);
+  assert.equal(appearanceStyle(saved, false, "light")["data-background"], "custom-image");
+  assert.equal(glassStyleVariables(saved, "light")["--glass-custom-image"], `url("${image}")`);
+  assert.equal(glassStyleVariables(saved, "dark")["--glass-custom-image"], "none");
+  assert.deepEqual(appearanceStyle({ ...saved, style: "classic" }, false, "dark"), {
+    "data-appearance": "classic",
+    "data-background": "warm",
+  });
+  assert.deepEqual(appearanceStyle(saved, true, "light"), { "data-appearance": "classic", "data-background": "theme" });
+  setUi({ look: DEFAULT_LOOK });
+});
+
+test("only bounded JPEG image data and six-digit colors can reach the CSS variables", async () => {
+  for (const image of [
+    "https://example.invalid/secret.jpg",
+    "file:///private/image.jpg",
+    "data:image/svg+xml,<svg/>",
+    "data:image/jpeg;base64,/9j/ mauvaise",
+    "data:image/jpeg;base64,/9j/" + "A".repeat(MAX_GLASS_IMAGE_CHARS),
+  ])
+    assert.equal(cleanGlassImage(image), null);
+  assert.equal(cleanGlassColor("url(https://example.invalid)", "#112233"), "#112233");
+  const unsafe = cleanLook({
+    glass_dark: {
+      ...DEFAULT_GLASS_SCHEME("dark"),
+      mode: "image",
+      image: "https://example.invalid/a.jpg",
+      color: "red; background:url(x)",
+    },
+  });
+  assert.equal(unsafe.glass_dark.mode, "gradient");
+  assert.equal(unsafe.glass_dark.image, null);
+  assert.equal(glassStyleVariables(unsafe, "dark")["--glass-custom-image"], "none");
+  await assert.rejects(
+    prepareGlassWallpaper(new File(["<svg></svg>"], "fake.png", { type: "image/png" }), "#111111"),
+    /match a supported/,
+  );
+  await assert.rejects(
+    prepareGlassWallpaper(new File(["x"], "bad.svg", { type: "image/svg+xml" }), "#111111"),
+    /Choose a JPEG/,
+  );
+});
+
+test("a storage failure cannot falsely confirm a custom wallpaper saved", () => {
+  setUi({ look: DEFAULT_LOOK });
+  const previous = localStorage.setItem;
+  localStorage.setItem = () => {
+    throw new Error("quota exhausted");
+  };
+  try {
+    const changed = cleanLook({
+      ...DEFAULT_LOOK,
+      glass_dark: { ...DEFAULT_GLASS_SCHEME("dark"), mode: "image", image: "data:image/jpeg;base64,/9j/AA==" },
+    });
+    assert.throws(() => setUi({ look: changed }, true), /Could not save the wallpaper/);
+    assert.equal(useUi.getState().look.glass_dark.image, null);
+  } finally {
+    localStorage.setItem = previous;
+  }
 });

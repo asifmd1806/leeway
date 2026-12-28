@@ -5,9 +5,12 @@ import { Pause, Play } from "lucide-react";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { Empty } from "@/components/ui/misc";
 import { cn } from "@/lib/cn";
+import { logToApp } from "@/lib/applog";
+import { decodeStudioWav } from "@/lib/studioAudio";
 import { clock, US } from "@/lib/timeline";
 import { projectMediaUrl } from "@/lib/transport";
 import { useApp } from "@/store/app";
+import { toast } from "@/store/toast";
 import { fileState, frameOf, soundOf, type EditState, type Source } from "@/store/studio";
 import { Tool } from "./EditView";
 
@@ -30,7 +33,6 @@ export function usePlayer(src: Source, end: number) {
     if (!audio.current && typeof AudioContext !== "undefined") audio.current = new AudioContext();
     return audio.current;
   };
-  const decode = async (ac: AudioContext, wav: string) => ac.decodeAudioData(await (await fetch(wav)).arrayBuffer());
 
   const stop = useCallback(() => {
     run.current++;
@@ -45,8 +47,23 @@ export function usePlayer(src: Source, end: number) {
       const mine = run.current;
       const start = from >= end ? 0 : from;
       setPlaying(true);
-      const ac = ctx();
-      if (ac) await ac.resume();
+      let warned = false;
+      const audioFailed = (error: unknown) => {
+        if (run.current !== mine || warned) return;
+        warned = true;
+        logToApp("warn", String(error), "studio audio playback");
+        toast("Studio couldn't play the audio. The picture will continue.");
+      };
+      let ac: AudioContext | null = null;
+      try {
+        ac = ctx();
+        if (ac) await ac.resume();
+        else audioFailed(new Error("Web Audio is unavailable"));
+      } catch (e) {
+        audioFailed(e);
+        ac = null;
+      }
+      if (run.current !== mine) return;
       // The playhead's clock: the sound's when there is sound, the page's otherwise.
       const t0 = ac ? ac.currentTime + 0.2 : performance.now() / 1000 + 0.2;
       const now = () => (ac ? ac.currentTime : performance.now() / 1000);
@@ -56,7 +73,7 @@ export function usePlayer(src: Source, end: number) {
           const at = next;
           next += CHUNK;
           try {
-            const buf = await decode(ac, await soundOf(source.current, at, Math.min(CHUNK, end - at)));
+            const buf = await decodeStudioWav(ac, await soundOf(source.current, at, Math.min(CHUNK, end - at)));
             if (run.current !== mine) return;
             const node = ac.createBufferSource();
             node.buffer = buf;
@@ -66,8 +83,9 @@ export function usePlayer(src: Source, end: number) {
             if (late >= buf.duration) continue;
             node.start(Math.max(when, ac.currentTime), Math.max(0, late));
             sources.current.push(node);
-          } catch {
-            // No sound for this second; the picture plays on.
+          } catch (e) {
+            // Keep the picture playing, but report the first failure of this play rather than silently muting it.
+            audioFailed(e);
           }
         }
       };
@@ -92,18 +110,20 @@ export function usePlayer(src: Source, end: number) {
   const last = useRef(0);
   const blip = useCallback(
     async (t: number) => {
-      const ac = ctx();
-      if (!ac || performance.now() - last.current < 120) return;
+      if (performance.now() - last.current < 120) return;
       last.current = performance.now();
       try {
+        const ac = ctx();
+        if (!ac) return;
         await ac.resume();
-        const buf = await decode(ac, await soundOf(source.current, t, 120_000));
+        const buf = await decodeStudioWav(ac, await soundOf(source.current, t, 120_000));
         const node = ac.createBufferSource();
         node.buffer = buf;
         node.connect(ac.destination);
         node.start();
-      } catch {
-        // Silent scrub.
+      } catch (e) {
+        // Scrubbing is frequent: log failures without interrupting the editor with a toast each time.
+        logToApp("warn", String(e), "studio audio scrub");
       }
     },
     [key],

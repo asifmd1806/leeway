@@ -247,6 +247,36 @@ mod tests {
     }
 
     #[test]
+    fn plugin_tools_and_workbench_panels_use_the_same_name_syntax() {
+        let dir = Path::new("fixture");
+        for (name, valid) in [
+            ("Foo_9-bar", true),
+            ("9", true),
+            (&"a".repeat(64), true),
+            ("", false),
+            (&"a".repeat(65), false),
+            ("a.b", false),
+            ("../a", false),
+            ("a\\b", false),
+            ("é", false),
+            ("a b", false),
+        ] {
+            assert_eq!(crate::valid_name(name), valid, "{name:?}");
+            assert_eq!(DirPlugin::from_value(dir, json!({"name": name})).is_ok(), valid, "{name:?}");
+            let plugin =
+                DirPlugin::from_value(dir, json!({"name": "fixture", "tools": [{"name": name, "command": "true"}]}))
+                    .unwrap();
+            assert_eq!(plugin.tools().is_ok(), valid, "{name:?}");
+            let plugin = DirPlugin::from_value(
+                dir,
+                json!({"name": "fixture", "workbench": {"panels": [{"id": name, "view": "review"}]}}),
+            )
+            .unwrap();
+            assert_eq!(FolderWorkbench::from_plugin(plugin).is_ok(), valid, "{name:?}");
+        }
+    }
+
+    #[test]
     fn reads_the_workbench_object() {
         let tmp = tempfile::tempdir().unwrap();
         let d = tmp.path().join("chem");

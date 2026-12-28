@@ -2,6 +2,7 @@
 //! seen, and a chat open in the side panel beside the main one (reading it, sending to it, stopping its turn).
 
 use super::*;
+use leeway_core::util::flatten_whitespace;
 
 /// How often [`Backend::record_turns`] looks at the turns running.
 const TURNS_LOOK: Duration = Duration::from_secs(3);
@@ -628,7 +629,7 @@ impl Backend {
             }
             let (kind, what) = match &m.asks {
                 Some(q) => ("question", q.clone()),
-                None => ("review", m.last_reply.as_deref().map(one_line).unwrap_or_default()),
+                None => ("review", m.last_reply.as_deref().map(flatten_whitespace).unwrap_or_default()),
             };
             out.push(WaitingItem {
                 kind,
@@ -681,7 +682,7 @@ impl Backend {
                 schedule: Some(sch.name.clone()),
                 schedule_id: Some(sch.id.clone()),
                 tool: String::new(),
-                what: r.summary.as_deref().map(one_line).unwrap_or_else(|| "Failed".into()),
+                what: r.summary.as_deref().map(flatten_whitespace).unwrap_or_else(|| "Failed".into()),
                 reason: None,
                 since: ended,
             });
@@ -709,11 +710,6 @@ impl Backend {
 
 /// How far back finished work and failed runs wait on the person: a week.
 const RECENT: f64 = 7.0 * 24.0 * 3600.0;
-
-/// `text` on one line.
-fn one_line(text: &str) -> String {
-    text.split_whitespace().collect::<Vec<_>>().join(" ")
-}
 
 /// Take away the worktrees of sessions `ids`, just archived, that have nothing to lose (see
 /// [`crate::worktrees::tidy`]).

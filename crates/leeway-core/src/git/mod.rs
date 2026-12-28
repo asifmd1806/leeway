@@ -16,6 +16,7 @@
 //! copy, `(path, "new", 14)` line 14 of the target's. [`Compared`] carries the commits both sides resolved to, so
 //! an anchor can be kept with the exact pair of revisions it was made on.
 
+use leeway_host::ssh::quote_if_needed as sh_quote;
 use serde::Serialize;
 use std::process::{Command, Output, Stdio};
 
@@ -161,14 +162,6 @@ fn with_input(mut c: Command, input: &[u8]) -> std::io::Result<Output> {
     // A program that stops reading early (and fails, saying why) is not a write error worth reporting.
     let _ = writer.join();
     Ok(out)
-}
-
-fn sh_quote(s: &str) -> String {
-    if !s.is_empty() && s.chars().all(|c| c.is_ascii_alphanumeric() || "-_./=:@,+%".contains(c)) {
-        s.to_string()
-    } else {
-        format!("'{}'", s.replace('\'', r"'\''"))
-    }
 }
 
 /// Git that never waits for a password, never takes the index lock and prints in plain English.

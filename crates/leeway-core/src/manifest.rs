@@ -38,6 +38,7 @@ use crate::plugin::{Plugin, Registry};
 use crate::process::{capture, finite_stdin, supervise, Interruption, Retention};
 use crate::skills::DirSkillSource;
 use crate::tool::{Tool, ToolContext, ToolSpec};
+use crate::util::valid_extension_name;
 use serde_json::{json, Map, Value};
 use std::fs::File;
 use std::path::{Path, PathBuf};
@@ -66,10 +67,6 @@ pub fn plugin_roots(cwd: &Path, project: bool) -> Vec<PathBuf> {
     roots
 }
 
-fn valid_name(s: &str) -> bool {
-    !s.is_empty() && s.len() <= 64 && s.chars().all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-')
-}
-
 impl DirPlugin {
     /// Read `dir/plugin.json`.
     pub fn load(dir: &Path) -> anyhow::Result<DirPlugin> {
@@ -88,7 +85,7 @@ impl DirPlugin {
         }
         let folder = dir.file_name().and_then(|n| n.to_str()).unwrap_or("").to_string();
         let name = manifest.get("name").and_then(Value::as_str).map(str::to_string).unwrap_or(folder);
-        if !valid_name(&name) {
+        if !valid_extension_name(&name) {
             anyhow::bail!("plugin name {name:?} must be letters, digits, _ or -");
         }
         let description = manifest.get("description").and_then(Value::as_str).unwrap_or("").to_string();
@@ -205,7 +202,7 @@ impl DirPlugin {
         for (i, t) in self.manifest.get("tools").and_then(Value::as_array).into_iter().flatten().enumerate() {
             let at = format!("plugin {}: tools[{i}]", self.name);
             let name = t.get("name").and_then(Value::as_str).ok_or_else(|| anyhow::anyhow!("{at}: needs \"name\""))?;
-            if !valid_name(name) {
+            if !valid_extension_name(name) {
                 anyhow::bail!("{at}: tool name {name:?} must be letters, digits, _ or -");
             }
             let command = match t.get("command") {

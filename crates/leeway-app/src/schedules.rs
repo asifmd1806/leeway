@@ -527,6 +527,107 @@ pub struct Schedules {
     pub extra: Map<String, Value>,
 }
 
+/// Calendar projection limits. A week is always seven civil dates in the display zone, not 7 * 24 hours.
+pub const MAX_CALENDAR_WEEKS: u32 = 52;
+const MAX_CALENDAR_DAY_RUNS: usize = 100;
+
+/// A projected due instant, not an actual run or an estimate of its duration.
+#[derive(Debug, Serialize)]
+pub struct UpcomingOccurrence {
+    pub schedule: String,
+    pub due: f64,
+}
+
+#[derive(Debug, Serialize)]
+pub struct UpcomingDay {
+    /// Calendar date on the scheduler computer's clock (YYYY-MM-DD).
+    pub date: String,
+    pub occurrences: Vec<UpcomingOccurrence>,
+    /// More due instants exist than can be shown in the bounded calendar column.
+    pub truncated: bool,
+}
+
+#[derive(Debug, Serialize)]
+pub struct UpcomingWeek {
+    pub offset: u32,
+    pub today: String,
+    pub timezone: String,
+    pub days: Vec<UpcomingDay>,
+}
+
+/// Project the next seven civil dates, using the scheduler's persisted next-run cursor and its existing recurrence
+/// calculation. No store mutation, claims or run creation; this predicts due instants, not guaranteed executions.
+/// Past due times aren't backfilled, and paused/ended/missing-cursor schedules have no calendar occurrences.
+pub fn upcoming_week(
+    schedules: &[Schedule],
+    paused_bots: &std::collections::HashSet<String>,
+    at: f64,
+    tz: &TimeZone,
+    offset: u32,
+) -> anyhow::Result<UpcomingWeek> {
+    if offset > MAX_CALENDAR_WEEKS {
+        anyhow::bail!("calendar week offset must be between 0 and {MAX_CALENDAR_WEEKS}");
+    }
+    let today = Timestamp::from_second(at.floor() as i64)?.to_zoned_datetime(tz.clone()).date();
+    let mut date = today;
+    for _ in 0..today.weekday().to_monday_zero_offset() {
+        date = date.yesterday()?;
+    }
+    for _ in 0..offset * 7 {
+        date = date.tomorrow()?;
+    }
+    let boundary = |d: Date| -> anyhow::Result<f64> {
+        Ok(d.to_datetime(Time::MIN).to_zoned_datetime(tz.clone())?.timestamp().as_second() as f64)
+    };
+    let active: Vec<_> = schedules
+        .iter()
+        .filter(|s| {
+            !s.paused && s.next_run.is_some() && !s.ended(at) && s.bot.as_ref().is_none_or(|b| !paused_bots.contains(b))
+        })
+        .collect();
+    let mut days = Vec::with_capacity(7);
+    for _ in 0..7 {
+        let tomorrow = date.tomorrow()?;
+        let from = boundary(date)?.max(at);
+        let until = boundary(tomorrow)?;
+        let mut candidates = Vec::new();
+        let is_in_day = |s: &Schedule, due: f64| {
+            due.is_finite() && due >= from && due < until && s.ends_at.is_none_or(|e| due <= e)
+        };
+        if from < until {
+            for &s in &active {
+                let Some(cursor) = s.next_run else { continue };
+                // A missing cursor is not evidence of a scheduled run. For a future date, seek from its exact
+                // start (inclusive), rather than replaying every intervening interval from the stored cursor.
+                let first = if cursor >= from { Some(cursor) } else { s.next_after(from - 0.001) };
+                if let Some(due) = first.filter(|due| is_in_day(s, *due)) {
+                    candidates.push((s, due));
+                }
+            }
+        }
+        let mut occurrences = Vec::new();
+        // Merge the candidates' ordered streams, advancing only the earliest schedule. This caps output and
+        // computation per day even for dense five-minute intervals; tied instants use stable schedule IDs.
+        while occurrences.len() < MAX_CALENDAR_DAY_RUNS {
+            let Some((index, _)) = candidates
+                .iter()
+                .enumerate()
+                .min_by(|(_, (a, ta)), (_, (b, tb))| ta.total_cmp(tb).then_with(|| a.id.cmp(&b.id)))
+            else {
+                break;
+            };
+            let (s, due) = candidates.swap_remove(index);
+            occurrences.push(UpcomingOccurrence { schedule: s.id.clone(), due });
+            if let Some(next) = s.next_after(due).filter(|n| *n > due && is_in_day(s, *n)) {
+                candidates.push((s, next));
+            }
+        }
+        days.push(UpcomingDay { date: date.to_string(), occurrences, truncated: !candidates.is_empty() });
+        date = tomorrow;
+    }
+    Ok(UpcomingWeek { offset, today: today.to_string(), timezone: tz.iana_name().unwrap_or("UTC").into(), days })
+}
+
 /// A program that runs schedules: the desktop app, `leeway serve` or `leeway scheduler run`.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Runner {
@@ -977,6 +1078,98 @@ mod tests {
         assert_eq!(every.next_after(&tz, from + 1.0), Some(from + 3600.0));
         assert_eq!(every.next_after(&tz, from - 100.0), Some(from));
         assert!(Recurrence::Interval { minutes: 2, from }.normalized().is_err());
+    }
+
+    fn calendar_schedule(id: &str, when: Recurrence, timezone: &str, next_run: Option<f64>) -> Schedule {
+        Schedule {
+            id: id.into(),
+            name: id.into(),
+            description: String::new(),
+            instructions: "check".into(),
+            project: None,
+            bot: None,
+            model: None,
+            when,
+            timezone: timezone.into(),
+            permissions: Permissions::default(),
+            paused: false,
+            ends_at: None,
+            created: 0.0,
+            updated: 0.0,
+            next_run,
+            runs: vec![],
+            extra: Map::new(),
+        }
+    }
+
+    #[test]
+    fn calendar_respects_stored_cursor_pause_end_and_unset_schedule() {
+        let zone = "Asia/Kolkata";
+        let tz = TimeZone::get(zone).unwrap();
+        let at = ts("2026-12-28T08:30", zone);
+        let daily = Recurrence::Daily { times: vec!["09:00".into()] };
+        let cursor = ts("2026-12-30T09:00", zone);
+        let base = calendar_schedule("later", daily.clone(), zone, Some(cursor));
+        let paused = Schedule { id: "paused".into(), paused: true, ..base.clone() };
+        let unset = Schedule { id: "unset".into(), next_run: None, ..base.clone() };
+        let ended = Schedule { id: "ended".into(), ends_at: Some(at - 1.0), ..base.clone() };
+        let capped = Schedule { id: "capped".into(), ends_at: Some(cursor), ..base.clone() };
+        let bot_paused = Schedule { id: "bot-paused".into(), bot: Some("bot".into()), ..base.clone() };
+        let projected = upcoming_week(
+            &[base, paused, unset, ended, capped, bot_paused],
+            &std::collections::HashSet::from(["bot".into()]),
+            at,
+            &tz,
+            0,
+        )
+        .unwrap();
+        assert_eq!(projected.today, "2026-12-28");
+        assert_eq!(projected.days.first().unwrap().date, "2026-12-28");
+        assert_eq!(projected.days.last().unwrap().date, "2027-01-03");
+        assert!(projected.days[0].occurrences.is_empty() && projected.days[1].occurrences.is_empty());
+        let first = &projected.days[2].occurrences;
+        assert_eq!(first.iter().map(|r| r.schedule.as_str()).collect::<Vec<_>>(), ["capped", "later"]);
+        assert!(first.iter().all(|r| r.due == cursor));
+        assert!(projected.days[3..].iter().all(|d| d.occurrences.len() == 1 && d.occurrences[0].schedule == "later"));
+        assert!(upcoming_week(&[], &Default::default(), at, &tz, MAX_CALENDAR_WEEKS + 1).is_err());
+    }
+
+    #[test]
+    fn calendar_uses_the_schedule_timezone_short_months_and_dst_gap() {
+        let zone = "Europe/London";
+        let tz = TimeZone::get(zone).unwrap();
+        let at = ts("2027-03-22T00:00", zone);
+        let recurrence = Recurrence::Daily { times: vec!["01:30".into()] };
+        let first = ts("2027-03-22T01:30", zone);
+        let schedule = calendar_schedule("dst", recurrence, zone, Some(first));
+        let projected = upcoming_week(&[schedule], &Default::default(), at, &tz, 0).unwrap();
+        assert_eq!(projected.days[6].date, "2027-03-28");
+        assert_eq!(projected.days[6].occurrences[0].due, ts("2027-03-28T02:30", zone));
+
+        // A different schedule zone is still authoritative when projected in the viewer's computer zone.
+        let recurrence = Recurrence::Monthly { days: vec![30, 31], times: vec!["06:00".into()] };
+        let first = ts("2027-02-28T06:00", "Asia/Kolkata");
+        let schedule = calendar_schedule("monthly", recurrence, "Asia/Kolkata", Some(first));
+        let week = upcoming_week(&[schedule], &Default::default(), ts("2027-02-22T01:00", zone), &tz, 0).unwrap();
+        assert_eq!(week.days[6].date, "2027-02-28");
+        assert_eq!(week.days[6].occurrences.len(), 1);
+        assert_eq!(week.days[6].occurrences[0].due, first);
+    }
+
+    #[test]
+    fn calendar_limits_dense_days_and_excludes_past_occurrences() {
+        let tz = TimeZone::UTC;
+        let at = ts("2026-12-28T12:00", "UTC");
+        let from = ts("2026-12-28T00:00", "UTC");
+        let schedule = calendar_schedule("dense", Recurrence::Interval { minutes: 5, from }, "UTC", Some(from));
+        let week = upcoming_week(&[schedule.clone()], &Default::default(), at, &tz, 0).unwrap();
+        assert_eq!(week.days[0].occurrences[0].due, at);
+        assert_eq!(week.days[0].occurrences.len(), MAX_CALENDAR_DAY_RUNS);
+        assert!(week.days[0].truncated && week.days[1].truncated);
+        assert_eq!(week.days[1].occurrences[0].due, ts("2026-12-29T00:00", "UTC"));
+        let next_week = upcoming_week(&[schedule], &Default::default(), at, &tz, 1).unwrap();
+        assert_eq!(next_week.days[0].date, "2027-01-04");
+        assert_eq!(next_week.days[0].occurrences[0].due, ts("2027-01-04T00:00", "UTC"));
     }
 
     #[test]

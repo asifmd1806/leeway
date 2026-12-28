@@ -551,6 +551,25 @@ export interface Schedule {
   allows: string;
 }
 
+/** Read-only scheduler projection, not an actual run or a predicted duration. */
+export interface UpcomingOccurrence {
+  schedule: string;
+  due: number;
+}
+
+export interface UpcomingDay {
+  date: string; // YYYY-MM-DD on the scheduler computer's clock
+  occurrences: UpcomingOccurrence[];
+  truncated: boolean;
+}
+
+export interface UpcomingWeek {
+  offset: number;
+  today: string;
+  timezone: string;
+  days: UpcomingDay[];
+}
+
 export interface ScheduleRunner {
   id: string;
   kind: "app" | "serve" | "daemon" | "cli";

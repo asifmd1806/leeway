@@ -16,7 +16,7 @@ import { Menu, MenuContent, MenuItem, MenuSep, MenuTrigger } from "@/components/
 import { Caption, Tag } from "@/components/ui/misc";
 import { Tip } from "@/components/ui/tip";
 import { cn } from "@/lib/cn";
-import { ago, plural, runTime } from "@/lib/format";
+import { plural, runTime } from "@/lib/format";
 import type { Schedule, ScheduleRun } from "@/lib/types";
 import { resume, showPage, useApp } from "@/store/app";
 import { openBotTasks } from "@/store/workbench";
@@ -37,12 +37,12 @@ import {
   useSched,
   waitingRun,
 } from "@/store/schedules";
-import { BackButton, PageHead, PageWrap } from "./common";
+import { BackButton, PageHead } from "./common";
+import { ScheduleOverview } from "./ScheduleOverview";
 
 // Scheduled sessions: every schedule, with when it runs next and how its last run went; and one schedule's page, with
 // its runs (each a session) and its settings.
 
-const lastRun = (s: Schedule) => s.runs[s.runs.length - 1];
 const running = (s: Schedule) => s.runs.find((r) => r.status === "running");
 
 // Where schedules run now, in words.
@@ -67,62 +67,47 @@ export function SchedulesPage() {
   const list = useSched((s) => s.list);
   const loaded = useSched((s) => s.loaded);
   useEffect(() => void refreshSchedules(), []);
-  const bots = useApp((s) => s.bots);
-  const paused = list.filter((s) => s.paused && !s.ended).length;
-  const plain = list.filter((s) => !s.bot);
-  // Routines, under their bot, in the order the bots are listed.
-  const routines = bots.map((b) => ({ bot: b, list: list.filter((s) => s.bot === b.id) })).filter((g) => g.list.length);
   return (
-    <PageWrap>
-      <PageHead
-        title="Scheduled"
-        sub={
-          <p className="m-0 text-[12.5px] text-text-3">{`${plural(list.length, "schedule", "schedules")}${paused ? `, ${paused} paused` : ""}`}</p>
-        }
-      >
-        <RecommendButton />
-        <Button variant="primary" onClick={() => openScheduleDialog(null)}>
-          <Plus />
-          New schedule
-        </Button>
-      </PageHead>
-      <RunnerNote />
-      {list.length ? (
-        <>
-          {plain.length > 0 && <ScheduleList list={plain} />}
-          {routines.map((g) => (
-            <section key={g.bot.id} aria-label={`${g.bot.name}'s routines`} className="flex flex-col gap-2">
-              <button
-                type="button"
-                className="self-start text-left"
-                onClick={() => void openBotTasks(g.bot.id, "scheduled")}
-              >
-                <Caption>{g.bot.name}</Caption>
-              </button>
-              <ScheduleList list={g.list} />
-            </section>
-          ))}
-        </>
-      ) : (
-        loaded && (
-          <div className="flex flex-col items-start gap-2 rounded-md border border-dashed border-border-strong px-5 py-6">
-            <CalendarClock className="size-5 text-text-3" />
-            <p className="m-0 font-medium">No scheduled sessions yet.</p>
-            <p className="m-0 max-w-[520px] text-[13px] text-text-2">
-              A scheduled session starts on its own, on the days and at the times you choose, with the instructions you
-              write. Each run is a session you can open afterwards.
+    <div className="min-w-0 flex-1 overflow-y-auto px-8 pb-10 pt-6 max-[700px]:px-4" aria-live="polite">
+      <div className="mx-auto flex max-w-[1360px] flex-col gap-4">
+        <PageHead
+          title="Schedules"
+          sub={
+            <p className="m-0 text-[12.5px] text-text-3">
+              Automate work with scheduled agent runs. {plural(list.length, "schedule", "schedules")}
             </p>
-            <span className="mt-1 flex gap-2">
-              <Button onClick={() => openScheduleDialog(null)}>
-                <Plus />
-                New schedule
-              </Button>
-              <RecommendButton />
-            </span>
-          </div>
-        )
-      )}
-    </PageWrap>
+          }
+        >
+          <RecommendButton />
+          <Button variant="primary" onClick={() => openScheduleDialog(null)}>
+            <Plus />
+            New schedule
+          </Button>
+        </PageHead>
+        <RunnerNote />
+        {list.length ? (
+          <ScheduleOverview schedules={list} actions={(s) => <ScheduleActions s={s} />} />
+        ) : (
+          loaded && (
+            <div className="flex flex-col items-start gap-2 rounded-md border border-dashed border-border-strong px-5 py-6">
+              <CalendarClock className="size-5 text-text-3" />
+              <p className="m-0 font-medium">No scheduled sessions yet.</p>
+              <p className="m-0 max-w-[520px] text-[13px] text-text-2">
+                A scheduled session starts on its own, on the days and at the times you choose, with the instructions
+                you write. Each run is a session you can open afterwards.
+              </p>
+              <span className="mt-1 flex gap-2">
+                <Button onClick={() => openScheduleDialog(null)}>
+                  <Plus />
+                  New schedule
+                </Button>
+                <RecommendButton />
+              </span>
+            </div>
+          )
+        )}
+      </div>
+    </div>
   );
 }
 
@@ -137,14 +122,6 @@ function RecommendButton() {
   );
 }
 
-const ScheduleList = ({ list }: { list: Schedule[] }) => (
-  <ul className="m-0 list-none overflow-hidden rounded-md border border-border p-0 [&>li+li]:border-t [&>li+li]:border-border">
-    {list.map((s) => (
-      <ScheduleLine key={s.id} s={s} />
-    ))}
-  </ul>
-);
-
 function StatusTag({ r }: { r: ScheduleRun }) {
   return (
     <Tag
@@ -155,47 +132,6 @@ function StatusTag({ r }: { r: ScheduleRun }) {
     >
       {statusWord(r)}
     </Tag>
-  );
-}
-
-function ScheduleLine({ s }: { s: Schedule }) {
-  const open = () => showPage({ kind: "schedule", id: s.id });
-  const last = lastRun(s);
-  const now = running(s);
-  const asks = waitingRun(s);
-  const next = nextLabel(s);
-  const project = useApp((st) => (s.project ? st.projects.find((p) => p.id === s.project) : undefined));
-  return (
-    <li
-      role="link"
-      tabIndex={0}
-      onClick={open}
-      onKeyDown={(e) => {
-        if (e.key === "Enter" && e.target === e.currentTarget) open();
-      }}
-      className="group flex cursor-pointer items-center gap-3 px-3.5 py-3 hover:bg-side"
-    >
-      <CalendarClock className={cn("size-[18px] shrink-0", stateWord(s) ? "text-text-3" : "text-text-2")} />
-      <div className="flex min-w-0 flex-1 flex-col gap-0.5">
-        <span className={cn("flex min-w-0 items-center gap-1.5 font-medium", stateWord(s) && "text-text-2")}>
-          <span className="truncate">{s.name}</span>
-          {stateWord(s) && <Tag>{stateWord(s)}</Tag>}
-          {now && <Tag className="border-text text-text">{asks ? "needs you" : "running"}</Tag>}
-        </span>
-        {s.description && <span className="truncate text-[12.5px] text-text-2">{s.description}</span>}
-        <span className="text-[11.5px] text-text-3">
-          {repeatsLabel(s)}
-          {project && !s.bot ? ` · ${project.name}` : ""}
-          {next ? ` · next ${next}` : ""}
-          {last && last.status !== "running"
-            ? ` · last ${statusWord(last).toLowerCase()} ${ago(last.finished || last.started)}`
-            : ""}
-        </span>
-      </div>
-      <span onClick={(e) => e.stopPropagation()} className="flex items-center gap-0.5">
-        <ScheduleActions s={s} compact />
-      </span>
-    </li>
   );
 }
 

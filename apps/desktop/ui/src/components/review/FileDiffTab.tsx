@@ -9,20 +9,19 @@ import { Segmented } from "@/components/ui/misc";
 import { loadFile, openReview, selectFile, sideLabel, startReview, useReview } from "@/store/compare";
 import { useReviewAddons } from "./addons";
 import { DiffView } from "./DiffView";
-import { Counts, sidePhrase, STATUS_WORD, StatusLetter, Toolbars, useReviewContext } from "./ReviewPage";
+import { FileCounts } from "./ReviewFileControls";
+import { useLazyReviewFile } from "./useLazyReviewFile";
+import { sidePhrase, STATUS_WORD, StatusLetter, Toolbars, useReviewContext } from "./ReviewPage";
 
 export function FileDiffTab({ path }: { path: string }) {
   const s = useReview();
   const ctx = useReviewContext();
   const addons = useReviewAddons();
   const f = s.compared?.files.find((x) => x.path === path);
-  const state = s.files[path];
+  const { state } = useLazyReviewFile(path);
   useEffect(() => {
     if (!s.ready && !s.loading && !s.error) void startReview();
   }, [s.ready, s.loading, s.error]);
-  useEffect(() => {
-    if (f && !state?.diff && !state?.loading && !state?.error) void loadFile(path);
-  }, [f, path, state?.diff, state?.loading, state?.error]);
   const whole = !!state?.whole;
   const name = path.split("/").pop() || path;
   const dir = path.slice(0, path.length - name.length).replace(/\/$/, "");
@@ -47,7 +46,7 @@ export function FileDiffTab({ path }: { path: string }) {
               </div>
             )}
           </div>
-          {f && <Counts f={f} />}
+          {f && <FileCounts variant="page" f={f} />}
         </div>
         <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
           <span className="min-w-0 truncate text-[11.5px] text-text-3">

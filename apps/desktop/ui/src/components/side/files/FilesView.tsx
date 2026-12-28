@@ -27,7 +27,6 @@ import {
   PanelTopOpen,
   Minimize2,
   RotateCw,
-  Search,
   X,
   ZoomIn,
   ZoomOut,
@@ -35,6 +34,7 @@ import {
 import { ContextMenu } from "radix-ui";
 import { useEffect, useState, type KeyboardEvent, type ReactNode } from "react";
 import { Button } from "@/components/ui/button";
+import { PanelSearch } from "@/components/ui/PanelSearch";
 import { OpenFolderButton, Tag } from "@/components/ui/misc";
 import { Tip } from "@/components/ui/tip";
 import { cn } from "@/lib/cn";
@@ -150,27 +150,7 @@ function TreePane() {
   return (
     <div className="flex min-h-0 min-w-0 flex-1 flex-col">
       <div className="flex min-h-[38px] items-center gap-1 border-b border-border px-2 py-1">
-        <label className="flex min-w-0 flex-1 items-center gap-1.5 rounded-sm border border-border bg-bg px-2 py-1 focus-within:border-border-strong">
-          <Search className="size-3.5 shrink-0 text-text-3" />
-          <input
-            value={query}
-            onChange={(e) => setQuery(e.target.value)}
-            onKeyDown={(e) => e.key === "Escape" && setQuery("")}
-            placeholder="Go to file"
-            aria-label="Go to file"
-            className="min-w-0 flex-1 bg-transparent text-[12.5px] outline-none placeholder:text-text-3"
-          />
-          {query && (
-            <button
-              type="button"
-              aria-label="Clear"
-              className="text-text-3 hover:text-text"
-              onClick={() => setQuery("")}
-            >
-              <X className="size-3.5" />
-            </button>
-          )}
-        </label>
+        <PanelSearch label="Go to file" value={query} onChange={setQuery} />
         <Tip label="Refresh">
           <Button variant="ghost" size="act" aria-label="Refresh the files" onClick={() => void refreshTree()}>
             <RotateCw />

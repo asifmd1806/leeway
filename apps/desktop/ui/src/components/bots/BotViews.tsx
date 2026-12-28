@@ -48,11 +48,7 @@ export function BotMemoryView({ b }: { b: Bot }) {
 // Bots keep many artifacts: the list scrolls with no scroll bar.
 export function BotArtifacts() {
   const arts = useArtifacts();
-  return (
-    <View>
-      <ArtifactList arts={arts} />
-    </View>
-  );
+  return <View>{arts.length ? <BotArtifactRows arts={arts} /> : <Empty>Nothing kept yet.</Empty>}</View>;
 }
 
 const View = ({ children }: { children: ReactNode }) => (
@@ -118,9 +114,9 @@ function MemoryList({ b, mem }: { b: Bot; mem: ProjectMemory | null }) {
   );
 }
 
-function ArtifactList({ arts }: { arts: ReturnType<typeof useArtifacts> }) {
+/** Shared rows for the full artifact view and the latest-three task summary. */
+export function BotArtifactRows({ arts }: { arts: ReturnType<typeof useArtifacts> }) {
   const session = useArt((s) => s.session);
-  if (!arts.length) return <Empty>Nothing kept yet.</Empty>;
   return (
     <ul className="m-0 list-none p-0 px-1.5">
       {arts.map((a) => {

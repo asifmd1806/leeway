@@ -95,6 +95,8 @@ import { useReviewAddons } from "./addons";
 import { DiffView } from "./DiffView";
 import { RefPicker } from "./RefPicker";
 import { STATUS_WORD, Toolbars, useReviewContext } from "./ReviewPage";
+import { FileCounts, WholeFileButton } from "./ReviewFileControls";
+import { useLazyReviewFile } from "./useLazyReviewFile";
 
 type Mode = "uncommitted" | "base" | "compare" | "history";
 type ListPos = "left" | "right" | "auto";
@@ -151,16 +153,6 @@ function Kind({ status }: { status: string }) {
       className={cn("w-3 shrink-0 text-center font-code text-[11px] font-semibold", changeClass(status))}
     >
       {LETTER[status] || "?"}
-    </span>
-  );
-}
-
-function Counts({ f }: { f: Pick<FileChange, "additions" | "deletions" | "binary"> }) {
-  if (f.binary) return <span className="shrink-0 text-[11px] text-text-3">binary</span>;
-  return (
-    <span className="shrink-0 whitespace-nowrap font-code text-[11px] font-semibold">
-      {f.additions != null && f.additions > 0 && <span className="change-plus">+{f.additions}</span>}
-      {f.deletions != null && f.deletions > 0 && <span className="change-minus ml-1">−{f.deletions}</span>}
     </span>
   );
 }
@@ -861,7 +853,12 @@ function FileList({
             {total} file{total === 1 ? "" : "s"}
             {compared?.truncated && "+"}
           </span>
-          {compared && <Counts f={{ additions: compared.additions, deletions: compared.deletions, binary: false }} />}
+          {compared && (
+            <FileCounts
+              variant="changes"
+              f={{ additions: compared.additions, deletions: compared.deletions, binary: false }}
+            />
+          )}
         </div>
       )}
       <div className="min-h-0 flex-1 overflow-y-auto pb-1.5">
@@ -921,7 +918,7 @@ function FileRow({
           </span>
         )}
       </span>
-      <Counts f={f} />
+      <FileCounts variant="changes" f={f} />
     </>
   );
   const press = { onClick, onDoubleClick, title: fullPath(f), "aria-current": on || undefined } as const;
@@ -971,19 +968,8 @@ function FileHead({ f, whole, children }: { f: FileChange; whole: boolean; child
           f.path
         )}
       </span>
-      <Counts f={f} />
-      {!f.binary && (
-        <Tip label={whole ? "Show only the changes" : "Show the whole file"}>
-          <Button
-            variant="ghost"
-            size="act"
-            aria-label={whole ? "Show only the changes" : "Show the whole file"}
-            onClick={() => void loadFile(f.path, !whole)}
-          >
-            {whole ? <FoldVertical /> : <UnfoldVertical />}
-          </Button>
-        </Tip>
-      )}
+      <FileCounts variant="changes" f={f} />
+      <WholeFileButton f={f} whole={whole} variant="changes" />
       <CopyButton value={f.path} what="path" />
     </div>
   );
@@ -1076,10 +1062,7 @@ function HunkActions({ f, h, g }: { f: FileChange; h: Hunk; g: ReturnType<typeof
 }
 
 function OneFile({ f, ctx, wrap, words }: { f: FileChange; ctx: ReviewContext; wrap: boolean; words: boolean }) {
-  const state = useReview((s) => s.files[f.path]);
-  useEffect(() => {
-    if (!state?.diff && !state?.loading && !state?.error) void loadFile(f.path);
-  }, [f.path, state?.diff, state?.loading, state?.error]);
+  const { state } = useLazyReviewFile(f.path);
   return (
     <div className="flex min-w-0 flex-col">
       <div className="sticky top-0 z-[1]">
@@ -1136,29 +1119,8 @@ function Card({
   find: string;
   root: React.RefObject<HTMLDivElement | null>;
 }) {
-  const state = useReview((s) => s.files[f.path]);
+  const { state, ref: el } = useLazyReviewFile(f.path, root);
   const collapsed = useReview((s) => !!s.collapsed[f.path]);
-  const el = useRef<HTMLElement>(null);
-  // Read the diff when the card first comes near the screen.
-  useEffect(() => {
-    const node = el.current;
-    if (!node || state?.diff || state?.loading || state?.error) return;
-    if (typeof IntersectionObserver !== "function") {
-      void loadFile(f.path);
-      return;
-    }
-    const io = new IntersectionObserver(
-      (entries) => {
-        if (entries.some((e) => e.isIntersecting)) {
-          io.disconnect();
-          void loadFile(f.path);
-        }
-      },
-      { root: root.current, rootMargin: "600px 0px" },
-    );
-    io.observe(node);
-    return () => io.disconnect();
-  }, [f.path, state?.diff, state?.loading, state?.error, root]);
   return (
     <section ref={el} data-file={f.path} className="min-w-0 rounded-md border border-border bg-bg">
       <div className="sticky top-[-8px] z-[1] overflow-hidden rounded-t-md">

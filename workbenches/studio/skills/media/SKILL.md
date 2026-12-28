@@ -45,7 +45,10 @@ description: Make pictures, video clips and sound effects with the media tools: 
   label and optional description for appearance. A continuous scene can start at the previous clip’s actual
   last frame. When regenerating a clip, use the next clip’s first frame as an ending anchor where needed.
   Preserve relevant characters, environment and story clues; apply the latest correction. Choose references
-  that matter rather than a fixed workflow. Inspect generated clips and joins before accepting them.
+  that matter rather than a fixed workflow. In a Studio edit use `studio_continuity_refs` with the current revision
+  and the prior clip (initial) or the target clip (repair) to extract the neighboring raw boundary images locally.
+  For a correction, keep relevant character/environment references and replace the scene instructions with the
+  latest correction; the old target is not an anchor. Inspect generated clips and joins before accepting them.
 - Give each file a `name` that says what it is, such as `intro-city-dusk` or `logo-whoosh`, so it is easy to find.
 - Use `aspect_ratio` for the shape the result needs: 16:9 for a wide video, 9:16 for a phone, 1:1 for a square.
 

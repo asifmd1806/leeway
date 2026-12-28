@@ -63,6 +63,8 @@ pub enum Ask {
     State,
     /// The frame at `time`, its short side `short_side` pixels at most.
     Frame { time: i64, short_side: u32 },
+    /// Read raw neighboring reference frames from one exact draft revision, without changing it.
+    Continuity { revision: u64, mode: crate::continuity::Mode },
     /// Its sound from `from` for `length` microseconds.
     Sound { from: i64, length: i64 },
     /// Its sound from `from` for `length` microseconds as one channel at [`crate::speech::HEARING_RATE`], to hear.
@@ -82,6 +84,8 @@ pub enum Reply {
     State(serde_json::Value),
     /// A JPEG, its size, and what it leaves out (effect clips with no device to draw them), or empty.
     Frame { jpeg: Vec<u8>, width: u32, height: u32, missing: String },
+    /// Previous and/or following clip references, with their provenance.
+    Continuity(crate::continuity::Anchors),
     /// A WAV file: 16-bit stereo.
     Sound(Vec<u8>),
     /// Mono samples at [`crate::speech::HEARING_RATE`].
@@ -279,6 +283,15 @@ impl Engine {
                     short_side.max(16),
                 )?;
                 Ok(Reply::Frame { jpeg, width, height, missing })
+            }
+            Ask::Continuity { revision, mode } => {
+                let session = edit.tools.draft.session();
+                if session.revision() != revision {
+                    return Err("the edit changed since it was read; query its current revision and retry".into());
+                }
+                let state = edit.state.borrow();
+                crate::continuity::extract(session.draft(), revision, &state.root, &state.readers, &mode)
+                    .map(Reply::Continuity)
             }
             Ask::Sound { from, length } => {
                 let state = edit.state.borrow();

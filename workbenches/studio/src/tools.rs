@@ -21,6 +21,7 @@ pub fn all() -> Vec<Arc<dyn Tool>> {
         Arc::new(History { redo: false }),
         Arc::new(History { redo: true }),
         Arc::new(Look),
+        Arc::new(ContinuityRefs),
         Arc::new(MediaProbe),
         Arc::new(CatalogSearch),
         Arc::new(AudioNormalize),
@@ -258,6 +259,81 @@ impl Tool for Look {
     fn reads_only(&self, _args: &Value) -> bool {
         true
     }
+}
+
+pub struct ContinuityRefs;
+
+impl Tool for ContinuityRefs {
+    fn spec(&self) -> ToolSpec {
+        ToolSpec {
+            name: "studio_continuity_refs".into(),
+            description: leeway_prompts::render("workbenches/studio/tools/studio_continuity_refs.md", ()),
+            parameters: json!({"type": "object", "properties": {
+                "edit": edit_param(),
+                "expected_revision": {"type": "integer", "description": "Current revision from studio_draft_query."},
+                "mode": {"type": "string", "enum": ["initial", "repair"]},
+                "previous_clip": {"type": "string", "description": "Initial mode: existing prior main-lane clip id."},
+                "target_clip": {"type": "string", "description": "Repair mode: the existing clip to replace; its immediate neighbors supply the frames."}
+            }, "required": ["expected_revision", "mode"]}),
+        }
+    }
+
+    fn call(&self, args: &Value, ctx: &ToolContext<'_>) -> Result<String, String> {
+        use leeway_studio::continuity::{Anchor, Mode};
+        let revision = args
+            .get("expected_revision")
+            .and_then(Value::as_u64)
+            .ok_or("studio_continuity_refs: give the current integer expected_revision")?;
+        let previous = str_arg(args, "previous_clip");
+        let target = str_arg(args, "target_clip");
+        let mode = match (str_arg(args, "mode"), previous, target) {
+            (Some("initial"), Some(id), None) => Mode::Initial { previous_clip: id.into() },
+            (Some("repair"), None, Some(id)) => Mode::Repair { target_clip: id.into() },
+            _ => {
+                return Err(
+                    "studio_continuity_refs: use initial with only previous_clip, or repair with only target_clip"
+                        .into(),
+                )
+            }
+        };
+        let edit = edit_of("studio_continuity_refs", args, ctx)?;
+        let reply = leeway_studio::panel_ask(&edit, leeway_studio::Ask::Continuity { revision, mode }, options())?;
+        let leeway_studio::Reply::Continuity(anchors) = reply else {
+            return Err("studio_continuity_refs: engine did not return reference frames".into());
+        };
+        // No timeline write or paid request. Each extraction has its own newly created directory, never overwriting
+        // an anchor a prior generation might still be using. All reference bytes were collected before writing.
+        let base = ctx.session_dir.join(".state/studio");
+        std::fs::create_dir_all(&base).map_err(|e| format!("creating reference folder: {e}"))?;
+        let dir = base.join(format!("continuity-{}", leeway_core::util::new_session_id()));
+        std::fs::create_dir(&dir).map_err(|e| format!("creating reference snapshot: {e}"))?;
+        let save = |name: &str, a: Option<&Anchor>| -> Result<Value, String> {
+            let Some(a) = a else { return Ok(Value::Null) };
+            let path = dir.join(name);
+            std::fs::write(&path, &a.jpeg).map_err(|e| format!("writing {}: {e}", path.display()))?;
+            let mut info = serde_json::to_value(a).map_err(|e| e.to_string())?;
+            info["path"] = json!(path);
+            Ok(info)
+        };
+        let result = (|| -> Result<String, String> {
+            let start = save("start.jpg", anchors.start.as_ref())?;
+            let end = save("end.jpg", anchors.end.as_ref())?;
+            let value = json!({
+                "edit": edit, "revision": anchors.revision,
+                "start_frame": start.get("path"), "end_frame": end.get("path"),
+                "start_provenance": start, "end_provenance": end,
+                "note": "Raw source frames from the selected neighbors, excluding timeline transitions and overlays. Preserve relevant appearance references separately; this did not generate or change the edit."
+            });
+            serde_json::to_string_pretty(&value).map_err(|e| e.to_string())
+        })();
+        if result.is_err() {
+            let _ = std::fs::remove_dir_all(&dir);
+        }
+        result
+    }
+
+    // Writes new local reference files but no timeline change or external request.
+    // Keep ordinary tool permission checks for the filesystem writes.
 }
 
 pub struct MediaProbe;

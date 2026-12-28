@@ -8,15 +8,14 @@ use leeway_core::provider::Provider;
 use leeway_core::testing::{call as tool_call, reply, ScriptedProvider};
 use leeway_core::tool::{Tool, ToolContext, ToolSpec};
 use serde_json::{json, Value};
-use std::path::{Path, PathBuf};
-use std::process::Command;
+use std::path::PathBuf;
 use std::sync::mpsc;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-fn git(dir: &Path, args: &[&str]) -> bool {
-    Command::new("git").arg("-C").arg(dir).args(args).output().map(|o| o.status.success()).unwrap_or(false)
-}
+#[path = "common/git.rs"]
+mod git_fixture;
+use git_fixture::git;
 
 /// The Dev workbench's git_create_worktree, as far as this test needs: a worktree on `branch`, which the session
 /// moves into.

@@ -160,9 +160,46 @@ pub fn program(name: &str) -> String {
     name.to_string()
 }
 
+/// A plugin, plugin tool, workbench or workbench panel identifier: 1–64 ASCII letters, digits, underscores or hyphens.
+/// This is a name syntax rule, not a general path validator or a policy for marketplace ids or agent names.
+pub fn valid_extension_name(name: &str) -> bool {
+    !name.is_empty() && name.len() <= 64 && name.chars().all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-')
+}
+
+/// Collapse each run of Unicode whitespace to a single ASCII space, dropping leading and trailing whitespace.
+/// Callers that need a bounded preview apply their own character limit afterwards.
+pub fn flatten_whitespace(text: &str) -> String {
+    text.split_whitespace().collect::<Vec<_>>().join(" ")
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn extension_name_syntax() {
+        for name in ["A", "9", "-", "_", "Foo_9-bar", &"x".repeat(64)] {
+            assert!(valid_extension_name(name), "{name:?}");
+        }
+        for name in ["", "a.b", "../a", "a/b", "a\\b", "a:b", "a b", " a", "a\u{2003}b", "é", "a\n", &"x".repeat(65)] {
+            assert!(!valid_extension_name(name), "{name:?}");
+        }
+    }
+
+    #[test]
+    fn flatten_preserves_words_and_unicode_content() {
+        for (input, expected) in [
+            ("", ""),
+            ("  \t\r\n", ""),
+            ("one", "one"),
+            ("  one\t two\r\nthree  ", "one two three"),
+            ("\u{2003}é\u{a0}世界\u{200b}🙂\u{2028}", "é 世界\u{200b}🙂"),
+        ] {
+            assert_eq!(flatten_whitespace(input), expected);
+        }
+        let long = "é".repeat(10_000);
+        assert_eq!(flatten_whitespace(&long), long);
+    }
 
     #[test]
     fn truncates_in_the_middle() {

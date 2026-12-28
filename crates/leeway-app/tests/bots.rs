@@ -2,34 +2,24 @@
 //! its one chat with a greeting, list it apart from projects' own list, and remove it (its home folder stays).
 #![allow(clippy::unwrap_used)]
 
-use leeway_app::{Backend, BaseRegistry, PluginInfo, Sink};
-use leeway_core::plugin::Registry;
-use leeway_core::provider::Provider;
+#[path = "common/scripted_backend.rs"]
+mod scripted_backend;
+use leeway_app::Sink;
 use leeway_core::testing::{reply, ScriptedProvider};
+use scripted_backend::{enter, scripted_backend, scripted_home};
 use serde_json::{json, Value};
 use std::sync::Arc;
 
 #[test]
 fn bots_are_projects_of_kind_bot() {
-    let tmp = tempfile::tempdir().unwrap();
-    let home = tmp.path().join("home");
-    std::env::set_var("LEEWAY_HOME", &home);
-    std::env::set_var("HOME", tmp.path());
-    std::fs::create_dir_all(&home).unwrap();
-    std::fs::write(home.join("config.json"), r#"{"provider":"scripted","model":"m","undo_files":false}"#).unwrap();
-
+    if !enter("bots_are_projects_of_kind_bot", true) {
+        return;
+    }
+    let tmp = scripted_home();
+    let home = tmp.join("home");
     let model = ScriptedProvider::new(vec![reply("Hello.")]);
-    let registry: BaseRegistry = Arc::new(move |config, cwd, _| {
-        let mut r = Registry::core(config, cwd);
-        let m = model.clone();
-        r.add_provider(
-            "scripted",
-            Arc::new(move |_: &leeway_core::Config| Ok(Box::new(m.clone()) as Box<dyn Provider>)),
-        );
-        Ok(r)
-    });
     let sink: Sink = Arc::new(|_: Value| {});
-    let b = Backend::new(registry, vec![PluginInfo { name: "none".into(), description: String::new() }], sink);
+    let b = scripted_backend(&model, sink);
     let call = |cmd: &str, args: Value| b.call(cmd, args);
 
     // A purpose is needed; the home folder defaults to ~/leeway-bots/NAME and is made.
@@ -44,7 +34,7 @@ fn bots_are_projects_of_kind_bot() {
     assert_eq!(scout["purpose"], "Watches pricing pages.");
     assert_eq!(scout["picture"], json!({"kind": "icon", "name": "avatar-atlas"}));
     assert_eq!(scout["model"], "scripted/m");
-    let folder = tmp.path().join("leeway-bots").join("scout");
+    let folder = tmp.join("leeway-bots").join("scout");
     assert!(folder.is_dir());
     assert_eq!(scout["workdir"]["path"], folder.canonicalize().unwrap().to_string_lossy().as_ref());
     let saved = home.join("projects").join(&id).join("bot.json");
@@ -80,8 +70,7 @@ fn bots_are_projects_of_kind_bot() {
     .unwrap_err()
     .contains("isn't connected"));
     assert_eq!(call("list_bots", json!({})).unwrap().as_array().unwrap().len(), 1);
-    let work = tmp.path().join("work");
-    std::fs::create_dir_all(&work).unwrap();
+    let work = tmp.join("work");
     call("create_project", json!({"name": "Billing", "workdir": {"kind": "local", "path": work}})).unwrap();
     assert!(call("create_bot", json!({"name": "billing", "purpose": "p"})).unwrap_err().contains("already a project"));
     assert!(call("create_project", json!({"name": "SCOUT", "workdir": {"kind": "local", "path": work}}))

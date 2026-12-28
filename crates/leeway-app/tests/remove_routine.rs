@@ -7,15 +7,11 @@ use leeway_core::provider::Provider;
 use leeway_core::testing::{call as tool_call, reply, ScriptedProvider};
 use serde_json::{json, Value};
 use std::sync::Arc;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
-fn wait(what: &str, mut done: impl FnMut() -> bool) {
-    let deadline = Instant::now() + Duration::from_secs(30);
-    while !done() {
-        assert!(Instant::now() < deadline, "waited too long for {what}");
-        std::thread::sleep(Duration::from_millis(50));
-    }
-}
+#[path = "common/poll.rs"]
+mod poll;
+use poll::wait;
 
 #[test]
 fn the_bot_removes_a_routine_once_the_person_confirms() {

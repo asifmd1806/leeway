@@ -9,7 +9,6 @@ use leeway_core::review::{Anchor, DiffRef, Reviews, Side};
 use leeway_core::testing::{call as tool_call, reply, ScriptedProvider};
 use serde_json::{json, Value};
 use std::path::Path;
-use std::process::Command;
 use std::sync::mpsc;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
@@ -23,9 +22,9 @@ fn wait_turn(rx: &mpsc::Receiver<Value>) {
     }
 }
 
-fn git(dir: &Path, args: &[&str]) -> bool {
-    Command::new("git").arg("-C").arg(dir).args(args).output().map(|o| o.status.success()).unwrap_or(false)
-}
+#[path = "common/git.rs"]
+mod git_fixture;
+use git_fixture::git;
 
 #[test]
 fn comments_are_placed_sent_and_answered_by_the_agent() {

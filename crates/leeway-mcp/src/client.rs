@@ -195,6 +195,10 @@ pub enum CallError {
     Timeout,
     Cancelled,
     Failed(String),
+    /// The request was not dispatched (closed connection or cancellation before sending).
+    NotSent(String),
+    /// A tool call may have executed but no trustworthy result was received. Never replay it automatically.
+    OutcomeUnknown(String),
     /// The connection is gone: the server's process ended, or its address can't be reached or forgot the session.
     /// A [`crate::Link`] reconnects on this; nothing else does.
     Lost(String),
@@ -206,6 +210,8 @@ impl std::fmt::Display for CallError {
             CallError::Timeout => write!(f, "the server did not answer in time"),
             CallError::Cancelled => write!(f, "interrupted"),
             CallError::Failed(s) | CallError::Lost(s) => write!(f, "{s}"),
+            CallError::NotSent(s) => write!(f, "request not sent: {s}"),
+            CallError::OutcomeUnknown(s) => write!(f, "tool outcome unknown: {s}; it may already have executed; check its effects before retrying"),
         }
     }
 }
@@ -283,14 +289,21 @@ fn read_stdout(
 /// POST one JSON-RPC message over Streamable HTTP. Returns the answer to request `id` (Null for a notification) and
 /// the session id the server gave, if any. With OAuth, the access token is sent, renewed once if the server refuses
 /// it, and a server that asks for sign-in gets a message saying how.
-fn http_post(t: &HttpTarget, msg: &Value, id: Option<u64>) -> (Answer, Option<String>) {
-    let (a, session, _) = http_post_lost(t, msg, id);
+fn http_post(t: &HttpTarget, msg: &Value, id: Option<u64>, timeout: Duration) -> (Answer, Option<String>) {
+    let (a, session, _) = http_post_lost(t, msg, id, timeout, None);
     (a, session)
 }
 
 /// [`http_post`], also saying whether the connection itself failed (no answer from the address, a forgotten session,
 /// a stream cut off), as opposed to the server answering with an error.
-fn http_post_lost(t: &HttpTarget, msg: &Value, id: Option<u64>) -> (Answer, Option<String>, bool) {
+fn http_post_lost(
+    t: &HttpTarget,
+    msg: &Value,
+    id: Option<u64>,
+    timeout: Duration,
+    stopped: Option<&AtomicBool>,
+) -> (Answer, Option<String>, bool) {
+    let deadline = Instant::now() + timeout;
     let mut token = match &t.oauth {
         Some(o) => match o.token() {
             Ok(tok) => tok,
@@ -300,7 +313,11 @@ fn http_post_lost(t: &HttpTarget, msg: &Value, id: Option<u64>) -> (Answer, Opti
     };
     let mut renewed = false;
     let resp = loop {
-        match send(t, msg, token.as_deref()) {
+        let left = deadline.saturating_duration_since(Instant::now());
+        if left.is_zero() || stopped.is_some_and(|c| c.load(Ordering::SeqCst)) {
+            return (Err("the request deadline expired or it was interrupted".into()), None, false);
+        }
+        match send(t, msg, token.as_deref(), left) {
             Ok(r) => break r,
             Err(ureq::Error::Status(401, r)) => {
                 let challenge = r.header("www-authenticate").and_then(crate::auth::parse_challenge);
@@ -365,7 +382,7 @@ fn http_post_lost(t: &HttpTarget, msg: &Value, id: Option<u64>) -> (Answer, Opti
             Err(ureq::Error::Status(code, r)) => {
                 let body: String = r.into_string().unwrap_or_default().chars().take(800).collect();
                 // A 404 for a request in a session means the server forgot the session (it restarted).
-                let lost = code == 404 && t.session.is_some();
+                let lost = (code == 404 && t.session.is_some()) || code >= 500;
                 return (Err(format!("HTTP {code}: {body}")), None, lost);
             }
             Err(e) => return (Err(e.to_string()), None, true),
@@ -403,16 +420,18 @@ fn http_post_lost(t: &HttpTarget, msg: &Value, id: Option<u64>) -> (Answer, Opti
             }
         }
     }
-    let r = match resp.into_json::<Value>() {
-        Ok(v) => pick(&v).unwrap_or_else(|| Err("the answer did not match the request".into())),
-        Err(e) => Err(format!("unreadable answer: {e}")),
-    };
-    (r, session, false)
+    match resp.into_json::<Value>() {
+        Ok(v) => match pick(&v) {
+            Some(r) => (r, session, false),
+            None => (Err("the answer did not match the request".into()), session, true),
+        },
+        Err(e) => (Err(format!("unreadable answer: {e}")), session, true),
+    }
 }
 
 #[allow(clippy::result_large_err)] // ureq::Error as it comes, matched on by status.
-fn send(t: &HttpTarget, msg: &Value, token: Option<&str>) -> Result<ureq::Response, ureq::Error> {
-    let agent = leeway_providers::http::agent_for(&t.url, None, Some(600));
+fn send(t: &HttpTarget, msg: &Value, token: Option<&str>, timeout: Duration) -> Result<ureq::Response, ureq::Error> {
+    let agent = leeway_providers::http::agent_for(&t.url, None, Some(timeout.as_secs().saturating_add(1)));
     let mut req =
         agent.post(&t.url).set("Content-Type", "application/json").set("Accept", "application/json, text/event-stream");
     for (k, v) in &t.headers {
@@ -512,7 +531,7 @@ impl Client {
             target.lock().expect("lock").protocol = Some(v.to_string());
         }
         c.server_info = init;
-        c.notify("notifications/initialized", json!({}))?;
+        c.notify_with_timeout("notifications/initialized", json!({}), Duration::from_secs(spec.startup_timeout_s.max(1)))?;
         Ok(c)
     }
 
@@ -550,12 +569,44 @@ impl Client {
 
     /// Send a notification (no answer expected).
     pub fn notify(&self, method: &str, params: Value) -> anyhow::Result<()> {
+        self.notify_with_timeout(method, params, Duration::from_secs(30))
+    }
+
+    fn notify_with_timeout(&self, method: &str, params: Value, timeout: Duration) -> anyhow::Result<()> {
         let msg = json!({"jsonrpc": "2.0", "method": method, "params": params});
         match &self.conn {
             Conn::Stdio { stdin, .. } => Ok(write_line(stdin, &msg)?),
             Conn::Http { target } => {
                 let t = target.lock().expect("lock").clone();
-                http_post(&t, &msg, None).0.map(|_| ()).map_err(|e| anyhow::anyhow!(e))
+                let (tx, rx) = mpsc::channel();
+                std::thread::spawn(move || {
+                    let _ = tx.send(http_post(&t, &msg, None, timeout).0);
+                });
+                rx.recv_timeout(timeout)?.map(|_| ()).map_err(|e| anyhow::anyhow!(e))
+            }
+        }
+    }
+
+    /// Mark a lost connection before the link's background watch replaces it.
+    pub(crate) fn mark_closed(&self) {
+        self.closed.store(true, Ordering::SeqCst);
+    }
+
+    /// Cancellation is best effort, on a separate thread so a stuck server cannot extend the caller's deadline.
+    fn cancel_request(&self, id: u64, reason: &str) {
+        let msg = json!({"jsonrpc": "2.0", "method": "notifications/cancelled", "params": {"requestId": id, "reason": reason}});
+        match &self.conn {
+            Conn::Stdio { stdin, .. } => {
+                let stdin = stdin.clone();
+                std::thread::spawn(move || {
+                    let _ = write_line(&stdin, &msg);
+                });
+            }
+            Conn::Http { target } => {
+                let t = target.lock().expect("lock").clone();
+                std::thread::spawn(move || {
+                    let _ = http_post(&t, &msg, None, Duration::from_secs(2));
+                });
             }
         }
     }
@@ -568,8 +619,11 @@ impl Client {
         timeout: Duration,
         cancel: Option<&AtomicBool>,
     ) -> Result<Value, CallError> {
+        if cancel.is_some_and(|c| c.load(Ordering::SeqCst)) || timeout.is_zero() {
+            return Err(CallError::NotSent("interrupted or deadline expired before dispatch".into()));
+        }
         if self.closed.load(Ordering::SeqCst) {
-            return Err(CallError::Lost(format!("the server has stopped{}", self.stderr_tail())));
+            return Err(CallError::NotSent(format!("the connection is closed{}", self.stderr_tail())));
         }
         let id = self.next_id.fetch_add(1, Ordering::SeqCst);
         let msg = json!({"jsonrpc": "2.0", "id": id, "method": method, "params": params});
@@ -589,12 +643,15 @@ impl Client {
                 // The POST runs on its own thread, so an interruption or a timeout is noticed while it waits.
                 let t = target.lock().expect("lock").clone();
                 let (stx, srx) = mpsc::channel();
+                let stopped = Arc::new(AtomicBool::new(false));
+                let worker_stopped = stopped.clone();
                 std::thread::spawn(move || {
-                    let (r, session, lost) = http_post_lost(&t, &msg, Some(id));
+                    let (r, session, lost) = http_post_lost(&t, &msg, Some(id), timeout, Some(&worker_stopped));
                     let _ = stx.send((session, lost));
                     let _ = tx.send(r);
                 });
                 let r = self.wait(&rx, id, timeout, cancel);
+                stopped.store(true, Ordering::SeqCst);
                 let mut lost = false;
                 if let Ok((session, l)) = srx.try_recv() {
                     lost = l;
@@ -620,12 +677,12 @@ impl Client {
         let deadline = Instant::now() + timeout;
         loop {
             if cancel.is_some_and(|c| c.load(Ordering::SeqCst)) {
-                let _ = self.notify("notifications/cancelled", json!({"requestId": id, "reason": "interrupted"}));
+                self.cancel_request(id, "interrupted");
                 return Err(CallError::Cancelled);
             }
             let left = deadline.saturating_duration_since(Instant::now());
             if left.is_zero() {
-                let _ = self.notify("notifications/cancelled", json!({"requestId": id, "reason": "timed out"}));
+                self.cancel_request(id, "timed out");
                 return Err(CallError::Timeout);
             }
             match rx.recv_timeout(left.min(Duration::from_millis(100))) {

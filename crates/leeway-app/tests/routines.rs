@@ -11,15 +11,10 @@ use leeway_core::session::Session;
 use leeway_core::testing::{reply, ScriptedProvider};
 use serde_json::{json, Value};
 use std::sync::Arc;
-use std::time::{Duration, Instant};
 
-fn wait(what: &str, mut done: impl FnMut() -> bool) {
-    let deadline = Instant::now() + Duration::from_secs(30);
-    while !done() {
-        assert!(Instant::now() < deadline, "waited too long for {what}");
-        std::thread::sleep(Duration::from_millis(50));
-    }
-}
+#[path = "common/poll.rs"]
+mod poll;
+use poll::wait;
 
 #[test]
 fn routines_run_as_threads_of_the_bot_chat() {

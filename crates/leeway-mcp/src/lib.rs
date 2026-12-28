@@ -1,5 +1,5 @@
 //! Model Context Protocol client. Each configured MCP server is started (stdio) or reached (Streamable HTTP), and
-//! every tool it lists becomes a Leeway tool named `SERVER__TOOL`.
+//! each valid tool becomes a Leeway tool, usually named `SERVER__TOOL`.
 //!
 //! ```json
 //! "mcp_servers": {
@@ -68,6 +68,7 @@ pub fn set_auth_path(path: Option<std::path::PathBuf>) {
 
 use leeway_core::config::Config;
 use leeway_core::plugin::{Plugin, Registry};
+use leeway_core::tool::Tool;
 use std::path::Path;
 use std::sync::Arc;
 
@@ -96,13 +97,22 @@ impl Connected {
         let default = Mode::parse(default_mode)
             .ok_or_else(|| anyhow::anyhow!("mcp_mode must be \"tools\", \"code\" or \"both\", not {default_mode:?}"))?;
         let mut code = vec![];
+        let mut occupied: std::collections::HashSet<_> = r.tools().iter().map(|t| t.spec().name).collect();
+        let mut collisions = vec![];
         for t in &self.tools {
             let m = t.mode.unwrap_or(default);
+            let mut direct = false;
             if m != Mode::Code {
-                r.add_tool(t.clone());
+                let name = t.spec().name;
+                if occupied.insert(name.clone()) {
+                    r.add_tool(t.clone());
+                    direct = true;
+                } else {
+                    collisions.push(format!("{} / {} ({name})", t.server(), t.remote_name()));
+                }
             }
             if m != Mode::Tools {
-                code.push((t.clone(), m == Mode::Both));
+                code.push((t.clone(), direct));
             }
         }
         if !code.is_empty() {
@@ -117,6 +127,9 @@ impl Connected {
             let cm =
                 CodeMode::start(code, servers).map_err(|e| anyhow::anyhow!("MCP code mode could not start: {e}"))?;
             r.add_environment(Arc::new(cm));
+        }
+        if !collisions.is_empty() {
+            anyhow::bail!("MCP direct tool name conflict(s); skipped without replacing existing tools: {}", collisions.join(", "));
         }
         Ok(())
     }

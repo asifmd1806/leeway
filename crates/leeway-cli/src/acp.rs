@@ -899,12 +899,21 @@ impl Server {
             _ => Map::new(),
         };
         if let Value::Object(flags) = &self.setup.flags {
+            // Flags pick the destination before saved settings are overlaid. Never let a saved layer from
+            // another provider reintroduce its connection overrides when its provider key is removed below.
+            if flags
+                .get("provider")
+                .and_then(Value::as_str)
+                .is_some_and(|p| own.get("provider").and_then(Value::as_str) != Some(p))
+            {
+                Config::clear_layer_provider_overrides(&mut own);
+            }
             for k in flags.keys() {
                 own.remove(k);
             }
         }
         let base = serde_json::to_value(&self.setup.config).map_err(internal)?;
-        let mut cfg = Config::layered(&[base, Value::Object(own)]).map_err(internal)?;
+        let mut cfg = Config::layered(&[base, Value::Object(own), self.setup.flags.clone()]).map_err(internal)?;
         cfg.workdir = Some(meta.cwd.clone());
         Ok((s, cfg, dirs))
     }
@@ -1690,7 +1699,10 @@ mod tests {
 
     #[test]
     fn config_options_switch_model_and_effort() {
-        let mut h = Harness::new(vec![reply("hi")], true);
+        let mut cfg = script_config();
+        cfg.headers.insert("X-Old-Provider".into(), "fake-old".into());
+        cfg.request_extra = Some(json!({"old": true}));
+        let mut h = Harness::with(vec![reply("hi")], true, cfg, Value::Null);
         let sid = h.new_session();
         let (_, res) = h.open();
         let opts = res["configOptions"].as_array().unwrap();
@@ -1716,6 +1728,8 @@ mod tests {
         assert_eq!(cfg["model"], "claude-test");
         assert_eq!(cfg["provider"], "anthropic");
         assert_eq!(cfg["reasoning_effort"], "low");
+        assert!(cfg.get("headers").is_none());
+        assert!(cfg["request_extra"].is_null());
         let r =
             h.call("session/set_config_option", json!({"sessionId": sid, "configId": "effort", "value": "default"}));
         assert_eq!(r[0]["result"]["configOptions"][1]["currentValue"], "default");
@@ -1724,6 +1738,32 @@ mod tests {
             let r = h.call("session/set_config_option", json!({"sessionId": sid, "configId": id, "value": v}));
             assert_eq!(r[0]["error"]["code"], -32602, "{id}={v}");
         }
+    }
+
+    #[test]
+    fn resume_provider_flag_does_not_inherit_saved_provider_overrides() {
+        let mut destination = script_config();
+        destination.provider = "anthropic".into();
+        destination.model = "claude-test".into();
+        destination.headers.insert("X-New-Provider".into(), "fake-new".into());
+        let mut h = Harness::with(vec![], false, destination, json!({"provider": "anthropic", "model": "claude-test"}));
+        let root = h.tmp.path().join("sessions");
+        let mut old = script_config();
+        old.headers.insert("X-Old-Provider".into(), "fake-old".into());
+        old.request_extra = Some(json!({"old": true}));
+        let s = Session::create_with(&root, &h.work, &old, true).unwrap();
+        let sid = s.load_meta().unwrap().session_id;
+        let cwd = h.cwd();
+        let r = h.call("session/resume", json!({"sessionId": sid, "cwd": cwd, "mcpServers": []}));
+        assert!(r.last().unwrap()["result"]["configOptions"].is_array());
+        let _ = h.next();
+        let r = h.call("session/set_config_option", json!({"sessionId": sid, "configId": "effort", "value": "low"}));
+        assert!(r.last().unwrap()["result"]["configOptions"].is_array());
+        let saved: Config = serde_json::from_str(&std::fs::read_to_string(s.config_path()).unwrap()).unwrap();
+        assert_eq!(saved.provider, "anthropic");
+        assert_eq!(saved.headers.get("X-New-Provider").map(String::as_str), Some("fake-new"));
+        assert!(!saved.headers.contains_key("X-Old-Provider"));
+        assert!(saved.request_extra.is_none());
     }
 
     #[test]

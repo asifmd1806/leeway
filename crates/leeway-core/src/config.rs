@@ -278,6 +278,14 @@ impl Config {
         self.provider = provider.to_owned();
     }
 
+    /// Remove connection and costing overrides from a JSON layer when a caller deliberately keeps its new
+    /// provider instead of the provider that authored that layer. Runtime-only fields are skipped by serde.
+    pub fn clear_layer_provider_overrides(layer: &mut Map<String, Value>) {
+        for key in ["api_base", "api_key_env", "request_extra", "headers", "pricing_per_token", "context_window"] {
+            layer.remove(key);
+        }
+    }
+
     /// Defaults overlaid with each JSON object in turn (later wins, key by key).
     /// A layer selecting a different provider replaces inherited provider-scoped overrides, but its own explicit
     /// overrides are applied normally. This also prevents omitted empty headers on a saved session from inheriting
@@ -291,13 +299,7 @@ impl Config {
                     .and_then(Value::as_str)
                     .is_some_and(|p| base.get("provider").and_then(Value::as_str) != Some(p))
                 {
-                    // The serialized counterparts of the fields cleared by select_provider; runtime-only fields
-                    // are skipped by serde and cannot be inherited from a JSON layer.
-                    for key in
-                        ["api_base", "api_key_env", "request_extra", "headers", "pricing_per_token", "context_window"]
-                    {
-                        base.remove(key);
-                    }
+                    Self::clear_layer_provider_overrides(base);
                 }
                 for (k, v) in top {
                     match (base.get_mut(k), v) {

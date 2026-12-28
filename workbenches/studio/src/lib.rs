@@ -42,7 +42,7 @@ impl Workbench for Studio {
                  transitions and colour, mixes and levels the sound, looks at frames to check its work, and exports \
                  movies and stills. Edits are kept in the project's edits folder.",
             )
-            .version("0.1.0")
+            .version("0.1.1")
             .starters(&[
                 "Make a new edit from the clips in this folder",
                 "Cut the pauses out of this interview",
@@ -82,6 +82,18 @@ impl Workbench for Studio {
             ("skills/rough-cut/SKILL.md", include_str!("../skills/rough-cut/SKILL.md")),
             ("skills/vertical-short/SKILL.md", include_str!("../skills/vertical-short/SKILL.md")),
             ("skills/media/SKILL.md", MEDIA_SKILL),
+            ("skills/film-screenplay/SKILL.md", include_str!("../skills/film-screenplay/SKILL.md")),
+            ("skills/film-continuity/SKILL.md", include_str!("../skills/film-continuity/SKILL.md")),
+            ("skills/film-cinematography/SKILL.md", include_str!("../skills/film-cinematography/SKILL.md")),
+            ("skills/film-lighting-art/SKILL.md", include_str!("../skills/film-lighting-art/SKILL.md")),
+            ("skills/film-performance/SKILL.md", include_str!("../skills/film-performance/SKILL.md")),
+            ("skills/film-editing/SKILL.md", include_str!("../skills/film-editing/SKILL.md")),
+            ("skills/film-action/SKILL.md", include_str!("../skills/film-action/SKILL.md")),
+            ("skills/film-comedy/SKILL.md", include_str!("../skills/film-comedy/SKILL.md")),
+            ("skills/film-drama/SKILL.md", include_str!("../skills/film-drama/SKILL.md")),
+            ("skills/film-anime-pacing/SKILL.md", include_str!("../skills/film-anime-pacing/SKILL.md")),
+            ("skills/film-mobile-stories/SKILL.md", include_str!("../skills/film-mobile-stories/SKILL.md")),
+            ("skills/film-sound/SKILL.md", include_str!("../skills/film-sound/SKILL.md")),
         ]
     }
 
@@ -171,7 +183,7 @@ mod tests {
     fn the_skills_are_named_for_their_folders() {
         let skills: Vec<_> =
             super::Studio.files().into_iter().filter(|(path, _)| path.starts_with("skills/")).collect();
-        assert_eq!(skills.len(), 8);
+        assert_eq!(skills.len(), 20);
         for (path, text) in skills {
             let folder = path.split('/').nth(1).unwrap();
             assert!(text.starts_with(&format!("---\nname: {folder}\ndescription: ")), "{path}");
@@ -182,5 +194,29 @@ mod tests {
                 );
             }
         }
+    }
+
+    #[test]
+    fn studio_registration_offers_modular_filmmaking_skills_from_installed_files() {
+        let folder = tempfile::tempdir().unwrap();
+        let studio = super::Studio;
+        for (path, text) in studio.files() {
+            let path = folder.path().join(path);
+            std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+            std::fs::write(path, text).unwrap();
+        }
+        let mut registry = leeway_core::plugin::Registry::default();
+        studio.register(&mut registry, &leeway_core::Config::default(), folder.path()).unwrap();
+        let skills = registry.skills(folder.path());
+        assert_eq!(skills.len(), 20);
+        let film: Vec<_> = skills.iter().filter(|s| s.name.starts_with("film-")).collect();
+        assert_eq!(film.len(), 12);
+        for skill in film {
+            assert!(skill.model_invocation && !skill.description.is_empty(), "{skill:?}");
+            assert!(skill.path.starts_with(folder.path().join("skills")));
+        }
+        let note = leeway_core::skills::skills_note(&skills).unwrap();
+        assert!(note.contains("20 skill") && note.contains("find_skills"));
+        assert!(!note.contains("film-continuity"));
     }
 }

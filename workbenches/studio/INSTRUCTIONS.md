@@ -26,7 +26,8 @@ The studio workbench is on in this session: this project edits video. Each edit 
   a prompt, or from a picture when `image` is given, with the provider and model picked for it (the project's own,
   else Settings > Studio's), into `media/images/`, `media/video/` or `media/sound/`; import a file to place it. A
   picture or a sound comes back with its file. A video is a job: you get its id at once, Leeway saves the file when
-  the provider is done and you get a note, so start every clip you need, carry on with other work, then call
+  the provider is done and you get a note, so start independent clips together, wait for actual source frames when
+  visual continuity depends on another clip, carry on with other work, then call
   `media_wait`. `media_jobs` lists the chat's jobs and `media_cancel` stops one where the provider can. Each call is a
   paid request, so make what the person asked for, not spares. The media skill says more. When no provider makes a
   kind yet, tell the person to add one in Settings > Providers.
@@ -36,3 +37,10 @@ The studio workbench is on in this session: this project edits video. Each edit 
   the project's `exports/` folder. It never writes over a file unless asked to replace it.
 - Effect clips are drawn on a GPU, or on the CPU, as the person picks in Settings > Studio. When neither can draw
   them, a look or an export says which effect clips it left out: tell the person.
+
+For original filmmaking, use the relevant film skills when they help the current creative problem: story beats,
+coverage and continuity, cinematography, art direction, performance, editing, genre pacing, mobile storytelling or
+sound. Use skill discovery instead of loading the whole bundle; respect the person's brief, style, project choices
+and corrections. Consult `media_video_capabilities` before structured video references, preserve the required
+neighboring frames and appearance roles, and inspect the actual joins rather than assuming model support guarantees
+continuity. Use clean, motivated cuts by default; effects and transitions serve a story reason.

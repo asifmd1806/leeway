@@ -12,7 +12,8 @@ description: Cut a product demo or walkthrough from screen recordings and clips,
    over the stretch they point at, each on its own lane.
 5. Zooms: on the clip, `add_keyframe` where the zoom starts, `key_pose` a little later with scale 1.3 and x, y moved
    toward the detail, then `key_pose` back to scale 1 and 0, 0.
-6. Joins: `set_transition` on the outgoing clip (effect_id "cutlass-dissolve", duration 500000).
+6. Joins: use straight cuts for connected actions. When a deliberate chapter or time change benefits from a
+   transition, find an effect with `studio_catalog_search` and use `set_transition` on the outgoing clip.
 7. Captions: follow the captions skill.
 8. `studio_look` at each title, callout and zoom, and fix what is off.
 

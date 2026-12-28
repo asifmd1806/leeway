@@ -103,7 +103,8 @@ function BotForm({ step, onStep, onDone }: { step: number; onStep: (n: number) =
   const { register, handleSubmit, formState, watch, setValue, getValues } = form;
   const [error, setError] = useState<string | null>(null);
   const firstError = formState.errors.name?.message || formState.errors.purpose?.message;
-  const name = watch("name");
+  const name = watch("name") || "";
+  const purpose = watch("purpose") || "";
   const [own, setOwn] = useState<BotPictureValue | null>(null);
   const heading = useRef<HTMLHeadingElement>(null);
   useEffect(() => {
@@ -261,7 +262,7 @@ function BotForm({ step, onStep, onDone }: { step: number; onStep: (n: number) =
                 <BotPicture name={name} picture={form.watch("picture")} size="lg" />
                 <strong className="mt-2 w-full break-words text-[17px]">{name.trim() || "New bot"}</strong>
                 <p className="m-0 mt-2 line-clamp-6 text-[12px] text-text-2">
-                  {form.watch("purpose").trim() || "Its purpose will appear here."}
+                  {purpose.trim() || "Its purpose will appear here."}
                 </p>
               </div>
               <div className="mt-5 border-t border-border pt-3 text-[12px] text-text-2">

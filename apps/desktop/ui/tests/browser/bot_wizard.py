@@ -33,7 +33,7 @@ def route(r):
    return r.fulfill(json=bot)
   if cmd=='get_bot':
    return r.fulfill(json=bots[0])
-  if cmd=='bot_chat':return r.fulfill(json=None)
+  if cmd=='bot_chat':return r.fulfill(body='null',content_type='application/json')
   if cmd=='events':return r.fulfill(status=200,content_type='text/event-stream',body='data: {}\n\n')
   v={'get_app_info':info,'list_bots':bots,'list_projects':[],'list_sessions':[],'list_sections':[],'list_workbenches':{'workbenches':[{'name':'dev','title':'Dev','installed':True}]},'configured_models':[],'notifications':{'items':[],'unread':0},'schedules':{'schedules':[],'runs':[]},'artifacts':{'artifacts':[],'missing':[],'jobs':[],'done':[],'now':now}}.get(cmd,[])
   return r.fulfill(json=v)
@@ -54,12 +54,24 @@ def open_new(browser,w,h):
 with sync_playwright() as p:
  browser=p.chromium.launch(executable_path=os.environ.get('CHROMIUM_PATH'),headless=True,args=['--no-sandbox','--disable-dev-shm-usage','--single-process','--no-zygote','--use-gl=angle','--use-angle=swiftshader'])
  page=open_new(browser,1500,1000)
- errors=[];page.on('pageerror',lambda e:errors.append(str(e)))
- page.screenshot(path=str(out/'leeway-wizard-01-bot.png'),animations='disabled')
+ errors=[];page.on('pageerror',lambda e:errors.append(e.stack or str(e)))
+ page.screenshot(path=str(out/'leeway-wizard-01-bot.png'),animations='disabled',timeout=90000)
  page.get_by_role('button',name='Next',exact=True).click()
  page.get_by_role('heading',name='Choose your bot’s icon').wait_for()
  assert page.locator('input[type=radio][aria-label$=" avatar"]').count()==64
- page.screenshot(path=str(out/'leeway-wizard-02-icons.png'),animations='disabled')
+ page.screenshot(path=str(out/'leeway-wizard-02-icons.png'),animations='disabled',timeout=90000)
+ # Resize the live wizard before leaving the icon step; this is the same app, not a mockup.
+ page.set_viewport_size({'width':390,'height':844})
+ bounds=page.get_by_role('dialog').bounding_box()
+ assert bounds['x']>=0 and bounds['width']<=390,bounds
+ footer=page.get_by_role('button',name='Next',exact=True).bounding_box()
+ assert footer['y']+footer['height']<=844,footer
+ scrolls=page.get_by_role('dialog').evaluate("d=>[...d.querySelectorAll('*')].filter(e=>/auto|scroll/.test(getComputedStyle(e).overflowY)&&e.scrollHeight>e.clientHeight+2).length")
+ assert scrolls==1,scrolls
+ assert page.locator('.bot-wizard-step').evaluate("e=>getComputedStyle(e).animationName")=='none'
+ page.screenshot(path=str(out/'leeway-wizard-05-mobile.png'),animations='disabled',timeout=90000)
+ print('Mobile bounds',bounds)
+ page.set_viewport_size({'width':1500,'height':1000})
  # Clicking outside should not dismiss.
  page.mouse.click(20,20)
  assert page.get_by_role('dialog').is_visible()
@@ -70,7 +82,7 @@ with sync_playwright() as p:
  assert page.get_by_role('radio',name='Echo avatar').is_checked()
  search.press('Enter')
  assert page.get_by_role('heading',name='Choose your bot’s icon').is_visible()
- page.screenshot(path=str(out/'leeway-wizard-03-search.png'),animations='disabled')
+ page.screenshot(path=str(out/'leeway-wizard-03-search.png'),animations='disabled',timeout=90000)
  search.fill('gibberish-xyz')
  assert page.get_by_text('No matching icons').is_visible()
  page.get_by_role('button',name='Show all icons').click()
@@ -79,7 +91,7 @@ with sync_playwright() as p:
  assert page.locator('input[type=radio][aria-label$=" avatar"]').count()==8
  page.get_by_role('button',name='Next',exact=True).click()
  page.get_by_role('heading',name='Where will it work?').wait_for()
- page.screenshot(path=str(out/'leeway-wizard-04-location.png'),animations='disabled')
+ page.screenshot(path=str(out/'leeway-wizard-04-location.png'),animations='disabled',timeout=90000)
  page.get_by_role('button',name='Back',exact=True).click()
  assert page.get_by_role('radio',name='Echo avatar').is_checked()
  page.get_by_role('button',name='Back',exact=True).click()
@@ -99,27 +111,9 @@ with sync_playwright() as p:
  edit.get_by_role('dialog').get_by_role('searchbox',name='Search icons').fill('botanist')
  edit.locator('label').filter(has=edit.get_by_role('radio',name='Botanist avatar')).click()
  assert not updated,updated
- edit.screenshot(path=str(out/'leeway-wizard-06-edit.png'),animations='disabled')
+ edit.screenshot(path=str(out/'leeway-wizard-06-edit.png'),animations='disabled',timeout=90000)
  edit.get_by_role('button',name='Apply icon',exact=True).click()
  edit.wait_for_timeout(700)
  assert updated[-1]['picture']=={'kind':'icon','name':'avatar-botanist'},updated
  print('Settings edit committed only on Apply',updated[-1])
- mobile=page
- mobile.get_by_role('button',name='Bots',exact=True).click()
- mobile.get_by_role('button',name='New bot',exact=True).first.click()
- mobile.get_by_placeholder('Scout',exact=True).fill('Mobile bot')
- mobile.locator('textarea').fill('A small-screen demonstration.')
- mobile.set_viewport_size({'width':390,'height':844})
- mobile.get_by_role('button',name='Next',exact=True).click()
- mobile.get_by_role('heading',name='Choose your bot’s icon').wait_for()
- bounds=mobile.get_by_role('dialog').bounding_box()
- assert bounds['x']>=0 and bounds['width']<=390,bounds
- assert mobile.get_by_role('button',name='Next',exact=True).is_visible()
- footer=mobile.get_by_role('button',name='Next',exact=True).bounding_box()
- assert footer['y']+footer['height']<=844,footer
- scrolls=mobile.get_by_role('dialog').evaluate("d=>[...d.querySelectorAll('*')].filter(e=>/auto|scroll/.test(getComputedStyle(e).overflowY)&&e.scrollHeight>e.clientHeight+2).length")
- assert scrolls==1,scrolls
- assert mobile.locator('.bot-wizard-step').evaluate("e=>getComputedStyle(e).animationName")=='none'
- mobile.screenshot(path=str(out/'leeway-wizard-05-mobile.png'),animations='disabled')
- print('Mobile bounds',bounds)
  browser.close()

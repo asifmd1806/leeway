@@ -346,7 +346,9 @@ impl Backend {
             "bot_mail_peek_reports" => out(leeway_core::bot_mail::peek_reports().map_err(err)?),
             "bot_mail_ack_report" => {
                 #[derive(Deserialize)]
-                struct A { id: String }
+                struct A {
+                    id: String,
+                }
                 let a: A = arg(&args)?;
                 leeway_core::bot_mail::ack_report(&a.id).map_err(err)?;
                 out(true)
@@ -415,6 +417,7 @@ impl Backend {
             "create_bot_channel" => out(self.create_bot_channel(arg(&args)?)?),
             "update_bot_channel_participants" => out(self.update_bot_channel_participants(arg(&args)?)?),
             "post_bot_channel_note" => out(self.post_bot_channel_note(arg(&args)?)?),
+            "toggle_bot_channel_reaction" => out(self.toggle_bot_channel_reaction(arg(&args)?)?),
             // The models a new project or bot can be set to start on, as the project page offers them.
             "configured_models" => out(self.configured_models(&leeway_host::home_dir())),
             "get_bot" => out(self.get_bot(&arg::<Id>(&args)?.id)?),

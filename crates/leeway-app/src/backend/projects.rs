@@ -45,7 +45,9 @@ impl Backend {
                 }
                 let mine: Vec<_> = sessions
                     .iter()
-                    .filter(|(_, m)| m.project.as_ref() == Some(&p.id) && m.thread_of.is_none())
+                    .filter(|(_, m)| {
+                        m.project.as_ref() == Some(&p.id) && m.thread_of.is_none() && !m.channel_interaction
+                    })
                     .collect();
                 let archived = mine.iter().filter(|(_, m)| store.is_archived(&m.session_id)).count();
                 let newest = mine.iter().map(|(_, m)| m.updated).fold(p.updated, f64::max);

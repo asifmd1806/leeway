@@ -3,11 +3,37 @@
 
 use leeway_app::{Backend, BaseRegistry, PluginInfo, Sink};
 use leeway_core::plugin::Registry;
-use leeway_core::provider::Provider;
+use leeway_core::provider::{Provider, ProviderError, Request, Response};
 use leeway_core::testing::{reply, ScriptedProvider};
 use serde_json::{json, Value};
-use std::sync::Arc;
+use std::sync::{
+    atomic::{AtomicBool, Ordering},
+    Arc,
+};
 use std::time::{Duration, Instant};
+
+#[derive(Clone)]
+struct GateProvider {
+    inner: ScriptedProvider,
+    release: Arc<AtomicBool>,
+}
+impl Provider for GateProvider {
+    fn name(&self) -> &str {
+        "scripted"
+    }
+    fn complete(&self, req: &Request<'_>) -> Result<Response, ProviderError> {
+        if serde_json::to_string(req.items).unwrap_or_default().contains("hold first addressed message") {
+            let deadline = Instant::now() + Duration::from_secs(15);
+            while !self.release.load(Ordering::SeqCst) {
+                if Instant::now() >= deadline {
+                    return Err(ProviderError::Other("test release timed out".into()));
+                }
+                std::thread::sleep(Duration::from_millis(20));
+            }
+        }
+        self.inner.complete(req)
+    }
+}
 
 #[test]
 fn channels_and_threads_are_persistent_and_dispatch_only_explicit_tasks() {
@@ -24,9 +50,11 @@ fn channels_and_threads_are_persistent_and_dispatch_only_explicit_tasks() {
         reply("Parent acknowledged."),
     ]);
     let feed = model.clone();
+    let release = Arc::new(AtomicBool::new(false));
+    let gate = release.clone();
     let registry: BaseRegistry = Arc::new(move |config, cwd, _| {
         let mut r = Registry::core(config, cwd);
-        let m = model.clone();
+        let m = GateProvider { inner: model.clone(), release: gate.clone() };
         r.add_provider(
             "scripted",
             Arc::new(move |_: &leeway_core::Config| Ok(Box::new(m.clone()) as Box<dyn Provider>)),
@@ -151,88 +179,243 @@ fn channels_and_threads_are_persistent_and_dispatch_only_explicit_tasks() {
         assert!(Instant::now() < deadline);
         std::thread::sleep(Duration::from_millis(50));
     }
-    feed.push(vec![reply("NO_CHANNEL_REPLY"), reply("Optional acknowledged.")]);
-    let opt = json!({"id":id,"text":"@Scout FYI","parent_id":root_id,"send_as_task":true,"operation_id":"optional-0001","mentions":{"targets":[a["id"]],"channel":false,"required":false}});
-    let opt_post = call("post_bot_channel_note", opt.clone()).unwrap();
-    let opt_task =
-        opt_post["messages"].as_array().unwrap().iter().find(|m| m["operation_id"] == "optional-0001").unwrap()
-            ["assignments"][0]["task"]
-            .clone();
-    let deadline = Instant::now() + Duration::from_secs(30);
-    loop {
-        let rows = call("list_bot_channels", json!({})).unwrap();
-        let m = rows[0]["messages"].as_array().unwrap().iter().find(|m| m["operation_id"] == "optional-0001").unwrap();
-        if m["assignments"][0]["outcome"] == "no reply" {
-            assert!(!rows[0]["messages"].as_array().unwrap().iter().any(|r| r["task_id"] == opt_task));
-            break;
-        }
-        assert!(Instant::now() < deadline, "optional reply not settled");
-        std::thread::sleep(Duration::from_millis(50));
-    }
-    let deadline = Instant::now() + Duration::from_secs(30);
-    while !std::fs::read_to_string(&a_path).unwrap_or_default().contains("Optional acknowledged.") {
-        assert!(Instant::now() < deadline);
-        std::thread::sleep(Duration::from_millis(50));
-    }
-    assert!(call("post_bot_channel_note", json!({"id":id,"text":"@channel review","send_as_task":true,"operation_id":"stale-channel-0001","mentions":{"targets":[a["id"]],"channel":true,"required":true}})).is_err());
-    // Both selected bots get independent tasks, with overlap deduped. Parent replies may
-    // interleave with work, so the scripted provider supplies identical actual answers.
+    // New mentions are hidden conversation interactions, not tasks, and ordered by bot.
     feed.push(vec![
-        reply("Required channel answer."),
-        reply("Required channel answer."),
-        reply("Required channel answer."),
-        reply("Required channel answer."),
+        reply("First channel answer."),
+        reply("Follow-up answer."),
+        reply("Other thread answer."),
+        reply("NO_CHANNEL_REPLY"),
+        reply("CHANNEL_REACTION:👍"),
+        reply("CHANNEL_REACTION:✅"),
     ]);
-    let fan = json!({"id":id,"text":"@channel @Scout please review","parent_id":root_id,"send_as_task":true,"operation_id":"fanout-0001","mentions":{"targets":[a["id"],b["id"],a["id"]],"channel":true,"required":true}});
-    let sent = call("post_bot_channel_note", fan.clone()).unwrap();
-    let m = sent["messages"].as_array().unwrap().iter().find(|m| m["operation_id"] == "fanout-0001").unwrap();
-    let assignments = m["assignments"].as_array().unwrap();
-    assert_eq!(assignments.len(), 2);
-    assert_ne!(assignments[0]["task"], assignments[1]["task"]);
-    let replay = call("post_bot_channel_note", fan).unwrap();
-    let repeated = replay["messages"].as_array().unwrap().iter().find(|m| m["operation_id"] == "fanout-0001").unwrap();
-    assert_eq!(repeated["assignments"][0]["task"], assignments[0]["task"]);
-    assert_eq!(repeated["assignments"][1]["task"], assignments[1]["task"]);
-    let deadline = Instant::now() + Duration::from_secs(30);
-    loop {
-        let rows = call("list_bot_channels", json!({})).unwrap();
-        let reports: Vec<_> = rows[0]["messages"]
+    let first = json!({"id":id,"text":"@Scout hold first addressed message","parent_id":root_id,"send_as_task":true,"operation_id":"first-0001","mentions":{"targets":[a["id"]],"channel":false,"required":true}});
+    let one = call("post_bot_channel_note", first.clone()).unwrap();
+    let first_message = one["messages"].as_array().unwrap().iter().find(|m| m["operation_id"] == "first-0001").unwrap();
+    let first_session = first_message["assignments"][0]["task"].as_str().unwrap().to_string();
+    let second = json!({"id":id,"text":"@Scout explain your previous answer","parent_id":root_id,"send_as_task":true,"operation_id":"second-0001","mentions":{"targets":[a["id"]],"channel":false,"required":true}});
+    let two = call("post_bot_channel_note", second.clone()).unwrap();
+    let second_message =
+        two["messages"].as_array().unwrap().iter().find(|m| m["operation_id"] == "second-0001").unwrap();
+    let second_session = second_message["assignments"][0]["task"].as_str().unwrap().to_string();
+    assert_eq!(second_message["assignments"][0]["delivery"], "queued");
+    assert!(!home.join("sessions").join(&second_session).exists());
+    let replay = call("post_bot_channel_note", second.clone()).unwrap();
+    assert_eq!(replay["messages"].as_array().unwrap().iter().filter(|m| m["operation_id"] == "second-0001").count(), 1);
+    assert_eq!(
+        call("session_threads", json!({"id":a["chat"]})).unwrap()["threads"].as_array().unwrap().len(),
+        1,
+        "only the legacy task exists"
+    );
+    release.store(true, Ordering::SeqCst);
+    let wait_outcome = |op: &str, expected: &str| {
+        let deadline = Instant::now() + Duration::from_secs(30);
+        loop {
+            let rows = call("list_bot_channels", json!({})).unwrap();
+            if let Some(m) = rows[0]["messages"].as_array().unwrap().iter().find(|m| m["operation_id"] == op) {
+                if m["assignments"][0]["outcome"] == expected {
+                    return rows[0].clone();
+                }
+            }
+            assert!(Instant::now() < deadline, "outcome not settled: {op} {expected} {rows}");
+            std::thread::sleep(Duration::from_millis(30));
+        }
+    };
+    let rows = wait_outcome("second-0001", "done");
+    let reports: Vec<_> = rows["messages"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|m| m["text"] == "First channel answer." || m["text"] == "Follow-up answer.")
+        .collect();
+    assert_eq!(reports.len(), 2);
+    assert_eq!(reports[0]["text"], "First channel answer.");
+    assert_eq!(reports[1]["text"], "Follow-up answer.");
+    assert!(reports.iter().all(|m| m["parent_id"] == *root_id && m["task_id"].is_null()));
+    let second_text =
+        std::fs::read_to_string(home.join("sessions").join(&second_session).join("transcript.json")).unwrap();
+    assert!(second_text.contains("First channel answer."));
+    assert!(second_text.contains("Use primary sources"));
+    assert!(!second_text.contains("Parent acknowledged."));
+    let first_text =
+        std::fs::read_to_string(home.join("sessions").join(&first_session).join("transcript.json")).unwrap();
+    assert!(!first_text.contains("explain your previous answer"));
+    let hidden = call("list_sessions", json!({})).unwrap();
+    assert!(!hidden.as_array().unwrap().iter().any(|r| r["id"] == first_session || r["id"] == second_session));
+
+    // The same bot in another thread must not be fed the first thread's transcript.
+    let other = call("post_bot_channel_note", json!({"id":id,"text":"Other distinct discussion"})).unwrap();
+    let other_root =
+        other["messages"].as_array().unwrap().iter().find(|m| m["text"] == "Other distinct discussion").unwrap()["id"]
+            .clone();
+    let addressed=call("post_bot_channel_note",json!({"id":id,"text":"@Scout answer only this thread","parent_id":other_root,"send_as_task":true,"operation_id":"other-0001","mentions":{"targets":[a["id"]],"channel":false,"required":true}})).unwrap();
+    let other_session =
+        addressed["messages"].as_array().unwrap().iter().find(|m| m["operation_id"] == "other-0001").unwrap()
+            ["assignments"][0]["task"]
+            .as_str()
+            .unwrap()
+            .to_string();
+    let rows = wait_outcome("other-0001", "done");
+    assert!(rows["messages"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .any(|m| m["parent_id"] == other_root && m["text"] == "Other thread answer."));
+    let text = std::fs::read_to_string(home.join("sessions").join(other_session).join("transcript.json")).unwrap();
+    assert!(
+        !text.contains("First channel answer.")
+            && !text.contains("Use primary sources")
+            && !text.contains("Parent acknowledged.")
+    );
+
+    // Optional silence, scoped emoji reaction, and explicit required text (a reaction alone is not an answer).
+    let post_mention = |op: &str, text: &str, required: bool| {
+        call("post_bot_channel_note",json!({"id":id,"text":text,"parent_id":root_id,"send_as_task":true,"operation_id":op,"mentions":{"targets":[a["id"]],"channel":false,"required":required}})).unwrap()
+    };
+    post_mention("optional-0001", "@Scout FYI", false);
+    let before = wait_outcome("optional-0001", "no reply");
+    let optional =
+        before["messages"].as_array().unwrap().iter().find(|m| m["operation_id"] == "optional-0001").unwrap();
+    assert!(optional["reactions"].is_null());
+    post_mention("reaction-0001", "@Scout appreciate this", false);
+    let reacted = wait_outcome("reaction-0001", "reacted");
+    let msg = reacted["messages"].as_array().unwrap().iter().find(|m| m["operation_id"] == "reaction-0001").unwrap();
+    assert_eq!(msg["reactions"], json!([{"bot":a["id"],"emoji":"👍"}]));
+    let reacted_id = msg["id"].clone();
+    let human = call("toggle_bot_channel_reaction", json!({"id":id,"message":reacted_id,"emoji":"👍"})).unwrap();
+    assert_eq!(
+        human["messages"].as_array().unwrap().iter().find(|m| m["id"] == reacted_id).unwrap()["reactions"]
             .as_array()
             .unwrap()
-            .iter()
-            .filter(|r| assignments.iter().any(|a| r["task_id"] == a["task"]))
-            .collect();
+            .len(),
+        2
+    );
+    call("toggle_bot_channel_reaction", json!({"id":id,"message":reacted_id,"emoji":"👍"})).unwrap();
+    assert!(call("toggle_bot_channel_reaction", json!({"id":id,"message":reacted_id,"emoji":"invalid"})).is_err());
+    post_mention("required-0001", "@Scout please explain", true);
+    let missing = wait_outcome("required-0001", "required response missing");
+    assert!(missing["messages"].as_array().unwrap().iter().find(|m| m["operation_id"] == "required-0001").unwrap()
+        ["reactions"]
+        .is_null());
+    assert_eq!(call("session_threads", json!({"id":a["chat"]})).unwrap()["threads"].as_array().unwrap().len(), 1);
+    assert!(call("post_bot_channel_note", json!({"id":id,"text":"@channel review","send_as_task":true,"operation_id":"stale-channel-0001","mentions":{"targets":[a["id"]],"channel":true,"required":true}})).is_err());
+    // Real work is created only when the bot uses the scoped channel_task tool. The ordinary task
+    // board remains authoritative. The hidden interaction itself never becomes a task card.
+    feed.push(vec![
+        leeway_core::testing::call("delegate","channel_task",json!({"operation":"start","title":"Channel research","message":"Investigate the public research question."})),
+        reply("Delegated research."), reply("Delegated research."), reply("Delegated research.")
+    ]);
+    post_mention("delegate-0001", "@Scout delegate real research", true);
+    wait_outcome("delegate-0001", "done");
+    let deadline = Instant::now() + Duration::from_secs(30);
+    let task = loop {
+        let tasks = call("session_threads", json!({"id":a["chat"]})).unwrap();
+        if let Some(t) = tasks["threads"].as_array().unwrap().iter().find(|t| t["title"] == "Channel research") {
+            let task = t["id"].as_str().unwrap().to_string();
+            if std::fs::read_to_string(home.join("sessions").join(&task).join("transcript.json"))
+                .unwrap_or_default()
+                .contains("Delegated research.")
+                && std::fs::read_to_string(&a_path).unwrap_or_default().contains("Delegated research.")
+            {
+                break task;
+            }
+        }
+        assert!(Instant::now() < deadline, "delegated task not completed");
+        std::thread::sleep(Duration::from_millis(30));
+    };
+    let scoped: Value = serde_json::from_str(
+        &std::fs::read_to_string(home.join("sessions").join(&task).join(".state/channel-work.json")).unwrap(),
+    )
+    .unwrap();
+    assert_eq!(scoped["root_message"], *root_id);
+    feed.push(vec![
+        leeway_core::testing::call("list", "channel_task", json!({"operation":"list"})),
+        reply("Found scoped work."),
+    ]);
+    let scoped_post = post_mention("list-0001", "@Scout which task is ongoing?", true);
+    let scoped_id =
+        scoped_post["messages"].as_array().unwrap().iter().find(|m| m["operation_id"] == "list-0001").unwrap()
+            ["assignments"][0]["task"]
+            .as_str()
+            .unwrap()
+            .to_string();
+    wait_outcome("list-0001", "done");
+    let scoped_log = std::fs::read_to_string(home.join("sessions").join(scoped_id).join("transcript.json")).unwrap();
+    assert!(scoped_log.contains(&task));
+    assert!(!scoped_log.contains(&sid), "legacy private task not exposed to channel lookup");
+    let delegated_count =
+        call("session_threads", json!({"id":a["chat"]})).unwrap()["threads"].as_array().unwrap().len();
+    // A different thread cannot update this work, even if it guesses the real task ID.
+    feed.push(vec![
+        leeway_core::testing::call(
+            "wrong-update",
+            "channel_task",
+            json!({"operation":"update","task":task,"message":"Wrong discussion"}),
+        ),
+        reply("Cannot update work from another discussion."),
+    ]);
+    let wrong = call("post_bot_channel_note",json!({"id":id,"text":"@Scout update that task","parent_id":other_root,"send_as_task":true,"operation_id":"wrong-update-0001","mentions":{"targets":[a["id"]],"channel":false,"required":true}})).unwrap();
+    let wrong_id =
+        wrong["messages"].as_array().unwrap().iter().find(|m| m["operation_id"] == "wrong-update-0001").unwrap()
+            ["assignments"][0]["task"]
+            .as_str()
+            .unwrap()
+            .to_string();
+    wait_outcome("wrong-update-0001", "done");
+    let wrong_log = std::fs::read_to_string(home.join("sessions").join(wrong_id).join("transcript.json")).unwrap();
+    assert!(wrong_log.contains("Choose existing work from this channel thread"));
+    assert!(!std::fs::read_to_string(home.join("sessions").join(&task).join("transcript.json"))
+        .unwrap()
+        .contains("Wrong discussion"));
+    assert_eq!(
+        call("session_threads", json!({"id":a["chat"]})).unwrap()["threads"].as_array().unwrap().len(),
+        delegated_count
+    );
+    // Explicit whole-channel recipients are deduplicated; each receives its own response, not a task.
+    feed.push(vec![reply("Both addressed bots answered."), reply("Both addressed bots answered.")]);
+    let fan=call("post_bot_channel_note",json!({"id":id,"text":"@channel @Scout thoughts?","parent_id":root_id,"send_as_task":true,"operation_id":"fanout-0001","mentions":{"targets":[a["id"],b["id"],a["id"]],"channel":true,"required":true}})).unwrap();
+    let fan_id =
+        fan["messages"].as_array().unwrap().iter().find(|m| m["operation_id"] == "fanout-0001").unwrap()["id"].clone();
+    let deadline = Instant::now() + Duration::from_secs(30);
+    loop {
+        let rows = call("list_bot_channels", json!({})).unwrap();
+        let reports: Vec<_> =
+            rows[0]["messages"].as_array().unwrap().iter().filter(|m| m["source_message"] == fan_id).collect();
         if reports.len() == 2 {
-            assert!(reports.iter().all(|r| r["parent_id"] == *root_id && r["text"] == "Required channel answer."));
             assert_ne!(reports[0]["author"], reports[1]["author"]);
+            assert!(reports.iter().all(|m| m["parent_id"] == *root_id && m["task_id"].is_null()));
             break;
         }
-        assert!(Instant::now() < deadline, "required fan-out replies not settled");
-        std::thread::sleep(Duration::from_millis(50));
+        assert!(Instant::now() < deadline, "fanout did not settle");
+        std::thread::sleep(Duration::from_millis(30));
     }
-
-    // Simulate a crash after atomic fan-out reservation (neither target started): repeating the
-    // exact operation must retain both pending task IDs and never dispatch either of them.
+    // Simulate durable queued work surviving restart plus an ambiguous old claim. Never replay the claim.
+    let file = home.join("bot-channels.json");
+    let mut disk: Value = serde_json::from_str(&std::fs::read_to_string(&file).unwrap()).unwrap();
+    let rows = disk[0]["messages"].as_array_mut().unwrap();
+    rows.push(json!({"id":"crashed-claim","author":"person","text":"@Scout interrupted","t":1.0,"parent_id":root_id,"queue_order":9998,"operation_id":"crashed-claim-0001","mentions":{"targets":[a["id"]],"channel":false,"required":true},"assignments":[{"bot":a["id"],"task":"never-replay-claim","delivery":"dispatching","interaction":true,"owner":"dead-process","claimed_at":1.0,"submitted_text":"old claim"}]}));
+    rows.push(json!({"id":"durably-queued","author":"person","text":"@Scout resume queued request","t":2.0,"parent_id":root_id,"queue_order":9999,"operation_id":"durably-queued-0001","mentions":{"targets":[a["id"]],"channel":false,"required":true},"assignments":[{"bot":a["id"],"task":"new-queued-session","delivery":"queued","interaction":true}]}));
+    std::fs::write(&file, serde_json::to_vec(&disk).unwrap()).unwrap();
+    feed.push(vec![reply("Durable queued answer.")]);
+    let recovered = wait_outcome("durably-queued-0001", "done");
+    assert!(recovered["messages"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .any(|m| m["text"] == "Durable queued answer." && m["parent_id"] == *root_id));
+    assert!(!home.join("sessions/never-replay-claim").exists());
+    assert_eq!(
+        recovered["messages"].as_array().unwrap().iter().find(|m| m["id"] == "crashed-claim").unwrap()["assignments"]
+            [0]["outcome"],
+        "delivery uncertain"
+    );
+    // A legacy pending fanout remains readable and cannot be accidentally dispatched by new code.
     let file = home.join("bot-channels.json");
     let mut raw: Value = serde_json::from_str(&std::fs::read_to_string(&file).unwrap()).unwrap();
     let mut ids = vec![a["id"].as_str().unwrap().to_string(), b["id"].as_str().unwrap().to_string()];
     ids.sort();
-    raw[0]["messages"].as_array_mut().unwrap().push(json!({
-        "id":"interrupted-fanout","author":"person","target":null,"text":"@channel reserved","t":1.0,
-        "parent_id":root_id,"operation_id":"interrupted-fanout-0001",
-        "mentions":{"targets":ids,"channel":true,"required":false},
-        "assignments":[{"bot":ids[0],"task":"missing-fanout-001","delivery":"pending"},{"bot":ids[1],"task":"missing-fanout-002","delivery":"pending"}]
-    }));
+    raw[0]["messages"].as_array_mut().unwrap().push(json!({"id":"interrupted-fanout","author":"person","text":"@channel reserved","t":1.0,"parent_id":root_id,"operation_id":"interrupted-fanout-0001","mentions":{"targets":ids,"channel":true,"required":false},"assignments":[{"bot":ids[0],"task":"missing-fanout-001","delivery":"pending"},{"bot":ids[1],"task":"missing-fanout-002","delivery":"pending"}]}));
     std::fs::write(&file, serde_json::to_vec(&raw).unwrap()).unwrap();
-    let replay = call(
-        "post_bot_channel_note",
-        json!({"id":id,"parent_id":root_id,"text":"@channel reserved","send_as_task":true,
-        "operation_id":"interrupted-fanout-0001","mentions":{"targets":ids,"channel":true,"required":false}}),
-    )
-    .unwrap();
-    let previous = replay["messages"].as_array().unwrap().iter().find(|m| m["id"] == "interrupted-fanout").unwrap();
-    assert_eq!(previous["assignments"][0]["task"], "missing-fanout-001");
-    assert_eq!(previous["assignments"][1]["task"], "missing-fanout-002");
+    call("post_bot_channel_note",json!({"id":id,"parent_id":root_id,"text":"@channel reserved","send_as_task":true,"operation_id":"interrupted-fanout-0001","mentions":{"targets":ids,"channel":true,"required":false}})).unwrap();
     assert!(!home.join("sessions/missing-fanout-001").exists());
     assert!(!home.join("sessions/missing-fanout-002").exists());
 }

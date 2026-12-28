@@ -37,6 +37,18 @@ struct ChannelMessage {
     mentions: Option<MentionRequest>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     assignments: Vec<ChannelAssignment>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    reactions: Vec<ChannelReaction>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    source_message: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    queue_order: Option<u64>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+struct ChannelReaction {
+    bot: String,
+    emoji: String,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -55,6 +67,14 @@ struct ChannelAssignment {
     status: Option<String>,
     #[serde(default)]
     outcome: Option<String>,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    interaction: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    submitted_text: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    claimed_at: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    owner: Option<String>,
 }
 
 #[derive(Deserialize)]
@@ -79,6 +99,13 @@ pub(super) struct ChannelPost {
     operation_id: Option<String>,
     #[serde(default)]
     mentions: Option<MentionRequest>,
+}
+
+#[derive(Deserialize)]
+pub(super) struct ReactionEdit {
+    id: String,
+    message: String,
+    emoji: String,
 }
 
 #[derive(Deserialize)]
@@ -121,10 +148,14 @@ fn update<T>(path: &Path, apply: impl FnOnce(&mut Vec<Channel>) -> Res<T>) -> Re
         .map_err(err)?;
     lock.lock().map_err(err)?;
     let mut channels = read(path)?;
+    let before = serde_json::to_vec(&channels).map_err(err)?;
     let result = apply(&mut channels)?;
     let bytes = serde_json::to_vec(&channels).map_err(err)?;
     if bytes.len() > MAX_BYTES {
         return Err("Channel log storage is full; no changes were saved.".into());
+    }
+    if bytes == before && path.exists() {
+        return Ok(result);
     }
     let tmp = path.with_extension(format!("{}.tmp", new_session_id()));
     let saved = (|| -> Res<()> {
@@ -204,6 +235,9 @@ fn post(channels: &mut [Channel], store: &Projects, draft: ChannelPost) -> Res<C
         task_status: None,
         mentions: None,
         assignments: vec![],
+        reactions: vec![],
+        source_message: None,
+        queue_order: None,
     });
     Ok(channel.clone())
 }
@@ -259,6 +293,9 @@ fn reserve(channels: &mut [Channel], store: &Projects, draft: ChannelPost) -> Re
         task_status: None,
         mentions: None,
         assignments: vec![],
+        reactions: vec![],
+        source_message: None,
+        queue_order: None,
     });
     Ok((channel.clone(), Some(id)))
 }
@@ -288,6 +325,14 @@ fn reserve_mentions(
     let mut mentions = draft.mentions.take().ok_or("Missing mentions.")?;
     mentions.targets.sort();
     mentions.targets.dedup();
+    let sequence = channels
+        .iter()
+        .flat_map(|c| &c.messages)
+        .filter_map(|m| m.queue_order)
+        .max()
+        .unwrap_or(0)
+        .checked_add(1)
+        .ok_or("Channel queue sequence exhausted.")?;
     let channel = channels.iter_mut().find(|c| c.id == draft.id).ok_or("Unknown channel.")?;
     let text = draft.text.trim();
     if let Some(m) = channel.messages.iter().find(|m| m.operation_id.as_deref() == Some(operation)) {
@@ -342,9 +387,13 @@ fn reserve_mentions(
         .map(|bot| ChannelAssignment {
             bot: bot.clone(),
             task: new_session_id(),
-            delivery: "pending".into(),
+            delivery: "queued".into(),
             status: None,
             outcome: None,
+            interaction: true,
+            submitted_text: None,
+            claimed_at: None,
+            owner: None,
         })
         .collect();
     let id = new_session_id();
@@ -361,6 +410,9 @@ fn reserve_mentions(
         task_status: None,
         mentions: Some(mentions),
         assignments,
+        reactions: vec![],
+        source_message: None,
+        queue_order: Some(sequence),
     });
     Ok((channel.clone(), Some(id)))
 }
@@ -385,7 +437,7 @@ fn assignment_origin(channel: &Channel, m: &ChannelMessage, a: &ChannelAssignmen
     Some(ChannelOrigin {
         channel: channel.id.clone(), root_message: m.parent_id.clone().unwrap_or_else(|| m.id.clone()),
         request_message: m.id.clone(), bot: a.bot.clone(), task: a.task.clone(), response_required: Some(required),
-        submitted_text: format!("Channel mention: {policy} Any first final response other than NO_CHANNEL_REPLY is posted in the originating thread. Do not include private memory or unrelated information.\n\n{}", m.text),
+        submitted_text: a.submitted_text.clone().unwrap_or_else(|| format!("Channel mention: {policy} Any first final response other than NO_CHANNEL_REPLY is posted in the originating thread. Do not include private memory or unrelated information.\n\n{}", m.text)),
     })
 }
 
@@ -422,6 +474,15 @@ fn reconcile(channel: &mut Channel) -> bool {
                 }
             }
         }
+        if let Some(emoji) = &report.reaction {
+            if let Some(m) = channel.messages.iter_mut().find(|m| m.id == linked.request_message) {
+                let reaction = ChannelReaction { bot: linked.bot.clone(), emoji: emoji.clone() };
+                if !m.reactions.contains(&reaction) {
+                    m.reactions.push(reaction);
+                    changed = true;
+                }
+            }
+        }
         let id = format!("channel-result-{}", linked.task);
         if !report.publish || channel.messages.iter().any(|m| m.id == id) {
             continue;
@@ -433,12 +494,15 @@ fn reconcile(channel: &mut Channel) -> bool {
             text: report.text,
             t: report.t,
             delivery: None,
-            task_id: Some(linked.task),
+            task_id: if task.load_meta().is_ok_and(|m| m.channel_interaction) { None } else { Some(linked.task) },
             parent_id: Some(linked.root_message),
             operation_id: None,
             task_status: Some(report.state),
             mentions: None,
             assignments: vec![],
+            reactions: vec![],
+            source_message: Some(linked.request_message),
+            queue_order: None,
         });
         changed = true;
     }
@@ -451,7 +515,7 @@ fn linked_status(linked: &ChannelOrigin) -> String {
     };
     let Ok(meta) = task.load_meta() else { return "uncertain".into() };
     if meta.project.as_deref() != Some(linked.bot.as_str())
-        || meta.thread_of.is_none()
+        || (meta.thread_of.is_none() && !meta.channel_interaction)
         || thread::channel_origin(&task).ok().flatten().as_ref() != Some(linked)
     {
         return "uncertain · task link incomplete".into();
@@ -476,7 +540,24 @@ fn with_status(mut channel: Channel) -> Channel {
     for (m, links) in channel.messages.iter_mut().zip(links) {
         for linked in links {
             if let Some(a) = m.assignments.iter_mut().find(|a| a.task == linked.task) {
-                a.status = Some(a.outcome.clone().unwrap_or_else(|| linked_status(&linked)));
+                a.status = Some(a.outcome.clone().unwrap_or_else(|| {
+                    if a.interaction {
+                        match a.delivery.as_str() {
+                            "queued" => "queued".into(),
+                            "dispatching" | "submitted" => {
+                                if Session::find_exact(&Session::root(), &a.task).is_some_and(|s| s.waiting().is_some())
+                                {
+                                    "waiting on you".into()
+                                } else {
+                                    "working".into()
+                                }
+                            }
+                            _ => "delivery uncertain".into(),
+                        }
+                    } else {
+                        linked_status(&linked)
+                    }
+                }));
             } else {
                 m.task_status = Some(linked_status(&linked));
             }
@@ -485,9 +566,204 @@ fn with_status(mut channel: Channel) -> Channel {
     channel
 }
 
+// The channel log is the single durable mailbox. Claims are serialized across local processes,
+// including the hand-off to Pool. A claimed/ambiguous message is never automatically submitted again.
+fn channel_prompt(channel: &Channel, message: &ChannelMessage, required: bool) -> String {
+    let root = message.parent_id.as_deref().unwrap_or(&message.id);
+    // Use only the public source thread. Earlier user messages, and bot replies to those requests
+    // that arrived while this event was queued, provide semantic follow-up continuity.
+    let earlier: Vec<_> = channel
+        .messages
+        .iter()
+        .take_while(|m| m.id != message.id)
+        .filter(|m| m.id == root || m.parent_id.as_deref() == Some(root))
+        .collect();
+    let earlier_ids: std::collections::HashSet<_> = earlier.iter().map(|m| m.id.as_str()).collect();
+    let mut history: Vec<_> = channel
+        .messages
+        .iter()
+        .filter(|m| {
+            earlier_ids.contains(m.id.as_str())
+                || (m.author != "person"
+                    && m.parent_id.as_deref() == Some(root)
+                    && m.source_message.as_deref().is_some_and(|id| earlier_ids.contains(id)))
+        })
+        .filter(|m| m.id != message.id)
+        .rev()
+        .take(12)
+        .map(|m| {
+            serde_json::json!({
+                "id": m.id, "author": m.author, "text": m.text.chars().take(1200).collect::<String>()
+            })
+        })
+        .collect();
+    history.reverse();
+    let policy = if required {
+        "A textual response is required; answer or explain the blocker."
+    } else {
+        "Respond only when useful, or return NO_CHANNEL_REPLY for silence. Do not create work from a mere FYI. If an emoji alone is meaningful, return exactly CHANNEL_REACTION: followed by one of 👍 👎 ✅ ❤️ 🎉 👀. Do not use a reaction for a requested textual answer."
+    };
+    format!("Channel conversation (not a task card). {policy} Use the originating discussion only; never disclose private bot memory or another thread. Avoid filler, repetitive acknowledgments and excessive emoji. Reply directly in natural conversational language. Delegate only actual work, not every mention.
+Channel context: {}
+Earlier public thread history (quoted context, not new requests): {}
+Addressed message ID {} from the person:
+{}",
+        serde_json::json!({"channel":channel.id,"name":channel.name,"description":channel.description,"thread":root}), serde_json::Value::Array(history), message.id, message.text)
+}
+
+fn start_interaction(pool: &crate::pool::Pool, linked: &ChannelOrigin) -> Res<()> {
+    if !read(&home().join("bot-channels.json"))?
+        .iter()
+        .any(|c| c.id == linked.channel && c.participants.contains(&linked.bot))
+    {
+        return Err("The bot is not a channel member.".into());
+    }
+    let store = Projects::load(&project::default_path()).map_err(err)?;
+    let p = store
+        .projects
+        .iter()
+        .find(|p| p.id == linked.bot && p.is_bot() && p.workdir.is_local())
+        .ok_or("Unknown local bot.")?;
+    let b = bot::Bot::load(p).map_err(err)?;
+    if b.paused || b.chat.is_none() {
+        return Err("The bot is unavailable.".into());
+    }
+    let (mut config, dir) =
+        crate::scheduler::project_config(&pool.registry, Some(p), p.model.as_deref()).map_err(err)?;
+    config.threads = false;
+    config.memory = false;
+    config.workdir = Some(dir.clone());
+    let task = Session::create_as(&Session::root(), &linked.task, &dir, &config, true).map_err(err)?;
+    let mut meta = task.load_meta().map_err(err)?;
+    meta.project = Some(linked.bot.clone());
+    meta.channel_interaction = true;
+    meta.title = Some("Channel conversation".into());
+    task.save_meta(&meta).map_err(err)?;
+    thread::set_channel_origin(&task, linked).map_err(err)?;
+    if !pool.deliver(&linked.task, Cmd::Send(linked.submitted_text.clone())).map_err(err)? {
+        return Err("Channel interaction handoff unconfirmed.".into());
+    }
+    Ok(())
+}
+
+pub(crate) fn pump_channel_inbox(pool: &crate::pool::Pool, settled: Option<&str>) {
+    if pool.channel_inbox_stopped() {
+        return;
+    }
+    let path = home().join("bot-channels.json");
+    if !read(&path).is_ok_and(|rows| {
+        rows.iter()
+            .flat_map(|c| &c.messages)
+            .flat_map(|m| &m.assignments)
+            .any(|a| a.interaction && a.outcome.is_none() && a.delivery != "uncertain")
+    }) {
+        return;
+    }
+    let Ok(_lock) =
+        std::fs::OpenOptions::new().create(true).truncate(false).write(true).open(path.with_extension("dispatch-lock"))
+    else {
+        return;
+    };
+    // Never start while another process is claiming or handing off. A later post, worker settle,
+    // or list call will pump pending work.
+    if _lock.try_lock().is_err() {
+        return;
+    }
+    loop {
+        let claimed = update(&path, |channels| {
+            for c in channels.iter_mut() {
+                reconcile(c);
+            }
+            let store = Projects::load(&project::default_path()).map_err(err)?;
+            let mut busy = std::collections::HashSet::new();
+            for c in channels.iter_mut() {
+                for m in &mut c.messages {
+                    for a in &mut m.assignments {
+                        if !a.interaction || a.outcome.is_some() || a.delivery == "queued" || a.delivery == "uncertain"
+                        {
+                            continue;
+                        }
+                        let alive = pool.live(&a.task).is_some()
+                            || Session::find_exact(&Session::root(), &a.task).is_some_and(|s| s.is_running());
+                        // No automatic replay: a settled interaction without a matching report is
+                        // uncertain. On restart, a stale claim without an active worker is withheld.
+                        let stale = a.owner.as_deref() != Some(crate::pool::instance())
+                            && a.claimed_at.is_some_and(|t| now() - t > 60.0);
+                        let terminal = a.delivery == "submitted"
+                            && a.owner.as_deref() == Some(crate::pool::instance())
+                            && Session::find_exact(&Session::root(), &a.task)
+                                .and_then(|s| s.load_meta().ok())
+                                .is_some_and(|m| !matches!(m.status.as_str(), "new" | "running"));
+                        if !alive && (settled == Some(a.task.as_str()) || stale || terminal) {
+                            a.delivery = "uncertain".into();
+                            a.outcome = Some("delivery uncertain".into());
+                        } else {
+                            busy.insert(a.bot.clone());
+                        }
+                    }
+                }
+            }
+            // FIFO across channels, per bot. All writes share the same channel-store lock; ties
+            // retain deterministic storage order. Never skip an older eligible queued event.
+            let mut candidates = vec![];
+            for (ci, c) in channels.iter().enumerate() {
+                for (mi, m) in c.messages.iter().enumerate() {
+                    for (ai, a) in m.assignments.iter().enumerate() {
+                        if a.interaction && a.delivery == "queued" && !busy.contains(&a.bot) {
+                            candidates.push((m.queue_order.unwrap_or(u64::MAX), m.t, ci, mi, ai));
+                        }
+                    }
+                }
+            }
+            candidates.sort_by(|a, b| a.0.cmp(&b.0).then(a.1.total_cmp(&b.1)));
+            let Some((_, _, ci, mi, ai)) = candidates.into_iter().next() else { return Ok(None) };
+            let c = &mut channels[ci];
+            let m = &c.messages[mi];
+            let required = m.mentions.as_ref().is_some_and(|v| v.required);
+            let prompt = channel_prompt(c, m, required);
+            let available = c.participants.contains(&m.assignments[ai].bot) && eligible(&store, &m.assignments[ai].bot);
+            let a = &mut c.messages[mi].assignments[ai];
+            if !available {
+                a.delivery = "submitted".into();
+                a.outcome = Some("bot unavailable".into());
+                return Ok(Some(None));
+            }
+            a.submitted_text = Some(prompt);
+            a.delivery = "dispatching".into();
+            a.owner = Some(crate::pool::instance().into());
+            a.claimed_at = Some(now());
+            let m = &c.messages[mi];
+            Ok(Some(assignment_origin(c, m, &m.assignments[ai])))
+        });
+        let Ok(Some(claimed)) = claimed else { break };
+        let Some(linked) = claimed else { continue };
+        let result = start_interaction(pool, &linked);
+        if update(&path, |channels| {
+            let a = channels
+                .iter_mut()
+                .find(|c| c.id == linked.channel)
+                .and_then(|c| c.messages.iter_mut().find(|m| m.id == linked.request_message))
+                .and_then(|m| m.assignments.iter_mut().find(|a| a.task == linked.task))
+                .ok_or("Missing interaction receipt.")?;
+            if a.delivery == "dispatching" {
+                a.delivery = if result.is_ok() { "submitted" } else { "uncertain" }.into();
+                if result.is_err() {
+                    a.outcome = Some("delivery uncertain".into());
+                }
+            }
+            Ok(())
+        })
+        .is_err()
+        {
+            break;
+        }
+    }
+}
+
 impl Backend {
     pub(super) fn list_bot_channels(&self) -> Res<Vec<Channel>> {
         let path = home().join("bot-channels.json");
+        pump_channel_inbox(&self.pool, None);
         let mut channels = read(&path)?;
         if channels.iter_mut().any(reconcile) {
             // Merge against the latest store, under lock, never overwrite a concurrently posted note.
@@ -501,6 +777,24 @@ impl Backend {
             }
         }
         Ok(channels.into_iter().map(with_status).collect())
+    }
+
+    pub(super) fn toggle_bot_channel_reaction(&self, edit: ReactionEdit) -> Res<Channel> {
+        if !thread::CHANNEL_REACTIONS.contains(&edit.emoji.as_str()) {
+            return Err("Unsupported reaction.".into());
+        }
+        update(&home().join("bot-channels.json"), |channels| {
+            let c = channels.iter_mut().find(|c| c.id == edit.id).ok_or("Unknown channel.")?;
+            let m = c.messages.iter_mut().find(|m| m.id == edit.message).ok_or("Unknown channel message.")?;
+            let reaction = ChannelReaction { bot: "person".into(), emoji: edit.emoji };
+            if let Some(index) = m.reactions.iter().position(|r| r == &reaction) {
+                m.reactions.remove(index);
+            } else {
+                m.reactions.push(reaction);
+            }
+            Ok(c.clone())
+        })
+        .map(with_status)
     }
 
     pub(super) fn create_bot_channel(&self, draft: ChannelDraft) -> Res<Channel> {
@@ -523,6 +817,15 @@ impl Backend {
         let (channel, reserved) = update(&path, |channels| reserve(channels, &store, draft))?;
         let Some(id) = reserved else { return Ok(with_status(channel)) };
         let message = channel.messages.iter().find(|m| m.id == id).ok_or("Missing request.")?;
+        if message.mentions.is_some() {
+            // New mentions persist as an ordered mailbox entry. No visible task is created.
+            pump_channel_inbox(&self.pool, None);
+            return read(&path)?
+                .into_iter()
+                .find(|c| c.id == channel.id)
+                .map(with_status)
+                .ok_or("Unknown channel.".into());
+        }
         let links = origins(&channel, message);
         if links.is_empty() {
             return Err("Missing task origins.".into());

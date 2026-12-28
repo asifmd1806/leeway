@@ -66,6 +66,9 @@ pub struct Meta {
     /// For a thread: the session that started it, which its reports go to (see [`crate::thread`]).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub thread_of: Option<String>,
+    /// Hidden, single-turn channel interaction; never a visible task or ordinary private chat.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub channel_interaction: bool,
     /// For a thread another bot asked for: which bot, and the chat its answers go to.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub asked_by: Option<crate::thread::Asked>,
@@ -104,6 +107,7 @@ impl Default for Meta {
             schedule: None,
             memory: Vec::new(),
             thread_of: None,
+            channel_interaction: false,
             asked_by: None,
             last_reply: None,
             asks: None,
@@ -559,6 +563,7 @@ impl Session {
             memory: Vec::new(),
             // A fork of a thread is a session of its own: it reports to no one.
             thread_of: None,
+            channel_interaction: false,
             last_reply: None,
             asks: None,
             ..old

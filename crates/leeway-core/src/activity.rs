@@ -88,7 +88,7 @@ pub fn memory_files(dir: &Path) -> Vec<MemoryFile> {
     let mut out: Vec<MemoryFile> = crate::memory::snapshot(dir)
         .into_iter()
         .map(|(path, (bytes, _))| {
-            let text = (bytes <= PREVIEW_BYTES).then(|| std::fs::read_to_string(dir.join(&path)).ok()).flatten();
+            let text = (bytes <= PREVIEW_BYTES).then(|| read_memory_file(dir, &path).ok()).flatten();
             let tokens = text.as_deref().map(estimate_tokens).unwrap_or_else(|| bytes.div_ceil(4));
             let text = text.filter(|t| {
                 total += t.len();
@@ -141,12 +141,60 @@ fn memory_file_path(dir: &Path, rel: &str) -> Result<(PathBuf, std::fs::Metadata
 /// edits a memory file by hand. Only a file that is already there may be written, by the same rules as
 /// [`read_memory_file`]: nothing outside the folder, and no new files.
 pub fn write_memory_file(dir: &Path, rel: &str, text: &str) -> Result<(), String> {
-    let (full, _) = memory_file_path(dir, rel)?;
+    save_memory_file(dir, rel, text, false)
+}
+
+/// Save a memory file. Project editors may create new files, but every existing ancestor must be
+/// resolved and checked before a directory is created beneath it. The configured root itself is trusted.
+pub fn save_memory_file(dir: &Path, rel: &str, text: &str, create: bool) -> Result<(), String> {
+    use std::io::Write;
+    let inner = Path::new(rel);
+    if rel.is_empty() || !inner.components().all(|c| matches!(c, std::path::Component::Normal(_))) {
+        return Err(format!("{rel:?} is not a file in the memory folder"));
+    }
     if text.len() as u64 > FULL_TEXT_BYTES {
         return Err(format!("the new text of {rel} is too large to save here"));
     }
-    std::fs::write(&full, text).map_err(|e| format!("{rel}: {e}"))
+    let error = |e: std::io::Error| format!("{rel}: {e}");
+    let (full, permissions) = if !create || dir.join(inner).symlink_metadata().is_ok() {
+        let (full, meta) = memory_file_path(dir, rel)?;
+        (full, Some(meta.permissions()))
+    } else {
+        std::fs::create_dir_all(dir).map_err(error)?;
+        let root = dir.canonicalize().map_err(error)?;
+        let mut parent = root.clone();
+        for part in inner.parent().into_iter().flat_map(Path::components) {
+            let next = parent.join(part.as_os_str());
+            match next.symlink_metadata() {
+                Ok(_) => {}
+                Err(e) if e.kind() == std::io::ErrorKind::NotFound => std::fs::create_dir(&next).map_err(error)?,
+                Err(e) => return Err(error(e)),
+            }
+            parent = next.canonicalize().map_err(error)?;
+            if !parent.starts_with(&root) || !parent.is_dir() {
+                return Err(format!("{rel:?} is not a file in the memory folder"));
+            }
+        }
+        let name = inner.file_name().ok_or_else(|| format!("{rel:?} is not a file"))?;
+        (parent.join(name), None)
+    };
+    let parent = full.parent().ok_or_else(|| format!("{rel:?} is not a file"))?;
+    let mut tmp = tempfile::NamedTempFile::new_in(parent).map_err(error)?;
+    let existing = permissions.is_some();
+    if let Some(permissions) = permissions {
+        tmp.as_file().set_permissions(permissions).map_err(error)?;
+    }
+    tmp.write_all(text.as_bytes()).map_err(error)?;
+    tmp.as_file().sync_all().map_err(error)?;
+    if existing {
+        tmp.persist(&full).map_err(|e| error(e.error))?;
+    } else {
+        // Do not overwrite a file another concurrent editor created since we checked.
+        tmp.persist_noclobber(&full).map_err(|e| error(e.error))?;
+    }
+    Ok(())
 }
+
 
 #[derive(Clone, Debug, Serialize)]
 pub struct MemoryItem {
@@ -456,7 +504,7 @@ pub fn build(inp: Inputs<'_>) -> Activity {
             change: c.clone(),
             tokens: mem_dir
                 .as_ref()
-                .and_then(|d| std::fs::read_to_string(d.join(&c.path)).ok())
+                .and_then(|d| read_memory_file(d, &c.path).ok())
                 .map(|t| estimate_tokens(&t)),
         })
         .collect();
@@ -751,6 +799,40 @@ mod tests {
             assert!(write_memory_file(&d, "link.md", "x").is_err());
             assert_eq!(std::fs::read_to_string(tmp.path().join("secret.txt")).unwrap(), "no");
         }
+    }
+
+    #[test]
+    fn project_memory_save_creates_and_updates_valid_nested_files() {
+        let tmp = tempfile::tempdir().unwrap();
+        let dir = tmp.path().join("memory");
+        assert!(save_memory_file(&dir, "../outside.md", "no", true).is_err());
+        assert!(!dir.exists());
+        let oversized = "a".repeat(FULL_TEXT_BYTES as usize + 1);
+        assert!(save_memory_file(&dir, "too/large.md", &oversized, true).is_err());
+        assert!(!dir.exists());
+        save_memory_file(&dir, "notes/deep/a.md", "first", true).unwrap();
+        assert_eq!(read_memory_file(&dir, "notes/deep/a.md").unwrap(), "first");
+        save_memory_file(&dir, "notes/deep/a.md", "edited", true).unwrap();
+        assert_eq!(read_memory_file(&dir, "notes/deep/a.md").unwrap(), "edited");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn project_memory_save_never_creates_descendants_outside_the_scope() {
+        let tmp = tempfile::tempdir().unwrap();
+        let dir = tmp.path().join("memory");
+        let outside = tmp.path().join("outside");
+        std::fs::create_dir(&dir).unwrap();
+        std::fs::create_dir(&outside).unwrap();
+        std::fs::write(outside.join("secret.md"), "unchanged").unwrap();
+        std::os::unix::fs::symlink(&outside, dir.join("escape")).unwrap();
+        assert!(save_memory_file(&dir, "escape/new/child.md", "no", true).is_err());
+        assert!(!outside.join("new").exists());
+        assert!(save_memory_file(&dir, "escape/secret.md", "no", true).is_err());
+        assert_eq!(std::fs::read_to_string(outside.join("secret.md")).unwrap(), "unchanged");
+        std::os::unix::fs::symlink(outside.join("absent.md"), dir.join("dangling.md")).unwrap();
+        assert!(save_memory_file(&dir, "dangling.md", "no", true).is_err());
+        assert!(!outside.join("absent.md").exists());
     }
 
     #[test]

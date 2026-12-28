@@ -99,8 +99,7 @@ impl Backend {
             "memory_save" => {
                 let folder = self.project_config(&p, &dir)?.memory_folder().ok_or("memory is off for this project")?;
                 let rel = s("path")?;
-                new_memory_file(&folder, &rel)?;
-                leeway_core::activity::write_memory_file(&folder, &rel, &s("text")?)?;
+                leeway_core::activity::save_memory_file(&folder, &rel, &s("text")?, true)?;
                 Ok(json!(leeway_core::activity::memory_files(&folder)))
             }
             "context" => self.page_context(&p, &dir),
@@ -306,26 +305,6 @@ fn file_facts(path: &Path) -> Value {
         "words": t.split_whitespace().count(),
         "tokens": leeway_core::activity::estimate_tokens(t),
     })
-}
-
-/// Make the empty file `rel` in the memory folder when it isn't there yet, so a new memory file can be saved. The
-/// path must stay inside the folder: plain names only, no `..` or absolute paths.
-fn new_memory_file(folder: &Path, rel: &str) -> Res<()> {
-    let inner = Path::new(rel);
-    if rel.is_empty() || !inner.components().all(|c| matches!(c, std::path::Component::Normal(_))) {
-        return Err(format!("{rel:?} is not a file in the memory folder"));
-    }
-    let full = folder.join(inner);
-    if full.symlink_metadata().is_ok() {
-        return Ok(());
-    }
-    let parent = full.parent().ok_or_else(|| format!("{rel:?} is not a file in the memory folder"))?;
-    std::fs::create_dir_all(parent).map_err(|e| format!("{rel}: {e}"))?;
-    let root = folder.canonicalize().map_err(|e| format!("{}: {e}", folder.display()))?;
-    if !parent.canonicalize().is_ok_and(|p| p.starts_with(&root)) {
-        return Err(format!("{rel:?} is not a file in the memory folder"));
-    }
-    std::fs::write(&full, "").map_err(|e| format!("{rel}: {e}"))
 }
 
 /// One run of a subagent in a project's chat.

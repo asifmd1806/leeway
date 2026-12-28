@@ -24,6 +24,7 @@
 //! prompt: who the bot is, its purpose, how to work, and the other bots.
 
 use crate::project::{Draft, Edit, Folder, Kind, Project, Projects};
+use crate::util::flatten_whitespace;
 use leeway_prompts::context;
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
@@ -268,14 +269,14 @@ pub const MESSAGE_BOT: &str = "message_bot";
 /// What a bot's sessions add to their system prompt (`prompts/bots/bot.md`). A thread of the bot's chat gets a short
 /// version (`prompts/bots/thread.md`): it does one piece of the bot's work and reports to the chat.
 pub fn prompt_block(b: &Persona, thread: bool) -> String {
-    let purpose = one_line(&b.purpose);
+    let purpose = flatten_whitespace(&b.purpose);
     if thread {
         return format!("\n{}\n", leeway_prompts::render("bots/thread.md", context! { name => &b.name, purpose }));
     }
     let others: Vec<leeway_prompts::Value> = b
         .others
         .iter()
-        .map(|(name, purpose)| context! { name, purpose => one_line(purpose), away => b.elsewhere.contains(name) })
+        .map(|(name, purpose)| context! { name, purpose => flatten_whitespace(purpose), away => b.elsewhere.contains(name) })
         .collect();
     let text = leeway_prompts::render(
         "bots/bot.md",
@@ -289,10 +290,6 @@ pub fn prompt_block(b: &Persona, thread: bool) -> String {
         },
     );
     format!("\n{text}\n")
-}
-
-fn one_line(text: &str) -> String {
-    text.split_whitespace().collect::<Vec<_>>().join(" ")
 }
 
 /// What a person enters for a new bot.

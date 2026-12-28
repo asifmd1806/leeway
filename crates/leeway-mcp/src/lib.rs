@@ -129,7 +129,10 @@ impl Connected {
             r.add_environment(Arc::new(cm));
         }
         if !collisions.is_empty() {
-            anyhow::bail!("MCP direct tool name conflict(s); skipped without replacing existing tools: {}", collisions.join(", "));
+            anyhow::bail!(
+                "MCP direct tool name conflict(s); skipped without replacing existing tools: {}",
+                collisions.join(", ")
+            );
         }
         Ok(())
     }

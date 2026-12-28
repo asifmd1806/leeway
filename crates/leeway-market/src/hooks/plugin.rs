@@ -59,7 +59,7 @@ impl PluginHooks {
             _ => Value::Null,
         };
         if let Some(t) = tool {
-            tool_name = json!(their_tool_name(t.event.tool));
+            tool_name = json!(their_tool_name_in(t.event.tool, t.event.info));
             tool_input = t.event.args.clone();
             tool_use_id = json!(t.event.tool_use_id);
             if let Some(o) = t.outcome {
@@ -81,6 +81,8 @@ impl PluginHooks {
             "transcript_path": info.transcript_path,
             "permission_mode": permission_mode(info.mode),
             "tool_name": tool_name,
+            "mcp_server": info.mcp_tool.as_ref().map(|t| &t.server),
+            "mcp_tool": info.mcp_tool.as_ref().map(|t| &t.tool),
             "tool_input": tool_input,
             "tool_use_id": tool_use_id,
             "tool_response": tool_response,
@@ -345,14 +347,14 @@ impl Hook for PluginHooks {
     }
 
     fn before_tool(&self, ev: &ToolEvent<'_>) -> HookResponse {
-        let name = their_tool_name(ev.tool);
+        let name = their_tool_name_in(ev.tool, ev.info);
         let p = self.payload("PreToolUse", ev.session, ev.cwd, ev.info, Some(ToolPart { event: ev, outcome: None }));
         self.fire("PreToolUse", &name, &p, ev.cwd, ev.info)
     }
 
     fn after_tool(&self, ev: &ToolEvent<'_>, o: &ToolOutcome<'_>) -> HookResponse {
         let event = if o.ok { "PostToolUse" } else { "PostToolUseFailure" };
-        let name = their_tool_name(ev.tool);
+        let name = their_tool_name_in(ev.tool, ev.info);
         let p = self.payload(event, ev.session, ev.cwd, ev.info, Some(ToolPart { event: ev, outcome: Some(o) }));
         self.fire(event, &name, &p, ev.cwd, ev.info)
     }
@@ -392,12 +394,12 @@ impl Hook for PluginHooks {
         let mut p = self.payload(event, ev.session, ev.cwd, ev.info, None);
         for (k, v) in fields.as_object().into_iter().flatten() {
             p[k.as_str()] = match k.as_str() {
-                "tool_name" => json!(v.as_str().map(their_tool_name)),
+                "tool_name" => json!(v.as_str().map(|t| their_tool_name_in(t, ev.info))),
                 _ => v.clone(),
             };
         }
         let subject = match event {
-            "PermissionRequest" | "PermissionDenied" => their_tool_name(subject),
+            "PermissionRequest" | "PermissionDenied" => their_tool_name_in(subject, ev.info),
             _ => subject.to_string(),
         };
         self.fire(event, &subject, &p, ev.cwd, ev.info)

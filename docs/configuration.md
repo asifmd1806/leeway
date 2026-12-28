@@ -131,7 +131,9 @@ Each server in `mcp_servers` is started (a local program, over stdio) or reached
 a session starts, and every valid tool it lists becomes a tool the model can call. Ordinary unambiguous names retain
 `SERVER__TOOL`; names containing unsupported characters, ambiguous separators or excessive length use a stable
 `mcp-…` identifier derived from the original server and tool names. Code-mode calls still use original names.
-Existing permission rules for previously sanitized names should be checked before trusting them. Invalid or duplicate
+Existing permission rules for previously sanitized names should be checked before trusting them. Hook matchers
+keep their old compatibility spelling; hook payloads include the original `mcp_server` and `mcp_tool` so policies can
+distinguish tools whose old names were ambiguous. Invalid or duplicate
 tool definitions are skipped and logged individually, and an MCP direct tool cannot replace an existing native or plugin
 tool with the same name. A project's own
 servers (`mcp_servers` on the project in `~/.leeway/projects.json`, set in the app's project settings) join these for

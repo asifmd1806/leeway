@@ -211,7 +211,9 @@ impl std::fmt::Display for CallError {
             CallError::Cancelled => write!(f, "interrupted"),
             CallError::Failed(s) | CallError::Lost(s) => write!(f, "{s}"),
             CallError::NotSent(s) => write!(f, "request not sent: {s}"),
-            CallError::OutcomeUnknown(s) => write!(f, "tool outcome unknown: {s}; it may already have executed; check its effects before retrying"),
+            CallError::OutcomeUnknown(s) => {
+                write!(f, "tool outcome unknown: {s}; it may already have executed; check its effects before retrying")
+            }
         }
     }
 }
@@ -531,7 +533,11 @@ impl Client {
             target.lock().expect("lock").protocol = Some(v.to_string());
         }
         c.server_info = init;
-        c.notify_with_timeout("notifications/initialized", json!({}), Duration::from_secs(spec.startup_timeout_s.max(1)))?;
+        c.notify_with_timeout(
+            "notifications/initialized",
+            json!({}),
+            Duration::from_secs(spec.startup_timeout_s.max(1)),
+        )?;
         Ok(c)
     }
 

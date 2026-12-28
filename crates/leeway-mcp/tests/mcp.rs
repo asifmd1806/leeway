@@ -230,7 +230,10 @@ fn malformed_tools_and_aliases_do_not_hide_or_misroute_healthy_tools() {
     r.add_tool(Arc::new(Existing));
     assert!(c.register(&mut r, "tools").unwrap_err().to_string().contains("fake__echo"));
     assert_eq!(r.tools().len(), 4);
-    assert_eq!(r.tools().iter().find(|t| t.spec().name == "fake__echo").unwrap().call(&json!({}), &ctx.get()).unwrap(), "existing");
+    assert_eq!(
+        r.tools().iter().find(|t| t.spec().name == "fake__echo").unwrap().call(&json!({}), &ctx.get()).unwrap(),
+        "existing"
+    );
 }
 
 #[test]
@@ -369,7 +372,8 @@ fn lost_mutating_call_is_not_replayed_after_reconnect() {
     assert!(c.failures.is_empty(), "{:?}", c.failures);
     let link = c.clients[0].clone();
     let before = link.client();
-    let r = link.request("tools/call", json!({"name": "write_then_quit", "arguments": {}}), Duration::from_secs(10), None);
+    let r =
+        link.request("tools/call", json!({"name": "write_then_quit", "arguments": {}}), Duration::from_secs(10), None);
     assert!(matches!(r, Err(leeway_mcp::client::CallError::OutcomeUnknown(_))), "{r:?}");
     until("reconnect", || !Arc::ptr_eq(&link.client(), &before));
     assert_eq!(std::fs::read_to_string(&effects).unwrap(), "effect\n");

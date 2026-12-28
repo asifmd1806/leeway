@@ -32,7 +32,7 @@ static PLUGIN_SERVERS: std::sync::Mutex<Vec<(String, String)>> = std::sync::Mute
 /// Note that the MCP server `server` came with the plugin `plugin`, so hooks know its tools by plugin MCP names:
 /// `mcp__plugin_PLUGIN_SERVER__TOOL`.
 pub fn plugin_server(server: &str, plugin: &str) {
-    let server = clean_name(server);
+    let server = server.to_string();
     let mut all = PLUGIN_SERVERS.lock().unwrap_or_else(|e| e.into_inner());
     all.retain(|(s, _)| *s != server);
     all.push((server, plugin.to_string()));
@@ -52,12 +52,28 @@ pub fn their_tool_name(tool: &str) -> String {
     if tool.contains("__") && !tool.starts_with("mcp__") {
         let server = tool.split("__").next().unwrap_or("");
         let plugins = PLUGIN_SERVERS.lock().unwrap_or_else(|e| e.into_inner());
-        if let Some((_, plugin)) = plugins.iter().find(|(s, _)| s == server) {
+        if let Some((_, plugin)) = plugins.iter().find(|(s, _)| clean_name(s) == server) {
             return format!("mcp__plugin_{}_{tool}", clean_name(plugin));
         }
         return format!("mcp__{tool}");
     }
     tool.to_string()
+}
+
+/// With an original identity from the registry, always recognize the MCP tool even
+/// if a compatibility hook name was shortened or contains an ambiguous separator.
+/// Match existing hook names, using the original server for plugin provenance.
+pub fn their_tool_name_in(tool: &str, info: &HookInfo) -> String {
+    let Some(identity) = &info.mcp_tool else { return their_tool_name(tool) };
+    let plugins = PLUGIN_SERVERS.lock().unwrap_or_else(|e| e.into_inner());
+    if let Some((_, plugin)) = plugins.iter().find(|(s, _)| s == &identity.server) {
+        return format!("mcp__plugin_{}_{tool}", clean_name(plugin));
+    }
+    if tool.starts_with("mcp__") {
+        tool.to_string()
+    } else {
+        format!("mcp__{tool}")
+    }
 }
 
 /// The name a model-switch matcher is tried on: an Anthropic model's own id (`claude-opus-5-5`), without a provider's

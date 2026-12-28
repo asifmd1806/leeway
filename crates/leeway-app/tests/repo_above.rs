@@ -5,13 +5,11 @@
 use leeway_app::{Backend, PluginInfo, Sink};
 use leeway_core::plugin::Registry;
 use serde_json::{json, Value};
-use std::path::Path;
-use std::process::Command;
 use std::sync::Arc;
 
-fn git(dir: &Path, args: &[&str]) -> bool {
-    Command::new("git").arg("-C").arg(dir).args(args).output().map(|o| o.status.success()).unwrap_or(false)
-}
+#[path = "common/git.rs"]
+mod git_fixture;
+use git_fixture::git;
 
 fn backend() -> Backend {
     let sink: Sink = Arc::new(|_| {});

@@ -10,7 +10,7 @@ use leeway_core::provider::{Provider, ProviderError, Response};
 use leeway_core::testing::{reply, ScriptedProvider};
 use serde_json::{json, Value};
 use std::sync::{Arc, Mutex, MutexGuard};
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 // The tests set the home folder for the whole process, so they run one at a time.
 static ONE: Mutex<()> = Mutex::new(());
@@ -19,13 +19,9 @@ fn one() -> MutexGuard<'static, ()> {
     ONE.lock().unwrap_or_else(|e| e.into_inner())
 }
 
-fn wait(what: &str, mut done: impl FnMut() -> bool) {
-    let deadline = Instant::now() + Duration::from_secs(30);
-    while !done() {
-        assert!(Instant::now() < deadline, "waited too long for {what}");
-        std::thread::sleep(Duration::from_millis(50));
-    }
-}
+#[path = "common/poll.rs"]
+mod poll;
+use poll::wait;
 
 fn backend(replies: Vec<Result<Response, ProviderError>>) -> Backend {
     let model = ScriptedProvider::new(replies);

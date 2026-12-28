@@ -6,9 +6,10 @@
 
 import { create } from "zustand";
 import { invoke, WEB } from "@/lib/transport";
-import type { ForkParent, SessionThreads, ThreadInfo, WaitingItem } from "@/lib/types";
+import type { ForkParent, ThreadInfo, WaitingItem } from "@/lib/types";
 import { resume, showPage, useApp } from "./app";
 import { toast } from "./toast";
+import { refreshSessionThreads } from "./sessionThreads";
 
 interface Threads {
   threads: ThreadInfo[]; // the open session's threads, oldest first
@@ -23,7 +24,7 @@ const get = useThreads.getState;
 export async function refreshThreads() {
   const id = useApp.getState().sessionId;
   if (!id) return set({ threads: [], of: null });
-  const r = await invoke<SessionThreads>("session_threads", { id }).catch(() => null);
+  const r = await refreshSessionThreads(id);
   if (r && useApp.getState().sessionId === id) set({ threads: r.threads, of: r.parent || null });
 }
 

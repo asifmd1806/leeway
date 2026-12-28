@@ -56,6 +56,7 @@ pub mod undo;
 pub mod util;
 pub mod worktree;
 
+pub use leeway_host::persistence;
 pub use agent::{Agent, Event, RunStatus};
 pub use config::Config;
 pub use item::{Item, Part};

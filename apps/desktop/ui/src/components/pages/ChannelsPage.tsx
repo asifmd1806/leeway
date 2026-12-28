@@ -9,6 +9,7 @@ import { Dialog } from "@/components/ui/dialog";
 import { Menu, MenuContent, MenuItem, MenuTrigger } from "@/components/ui/menu";
 import { invoke } from "@/lib/transport";
 import type { Bot } from "@/lib/types";
+import { deliveryFeedback, type ChannelAssignmentReceipt } from "@/lib/channelDelivery";
 import {
   editMentions,
   emptyMentionDraft,
@@ -31,14 +32,7 @@ interface ChannelMessage {
   operation_id?: string | null;
   task_status?: string | null;
   mentions?: { targets: string[]; channel: boolean; required: boolean } | null;
-  assignments?: {
-    bot: string;
-    task: string;
-    delivery: string;
-    status?: string;
-    outcome?: string;
-    interaction?: boolean;
-  }[];
+  assignments?: ChannelAssignmentReceipt[];
   reactions?: { bot: string; emoji: string }[];
 }
 interface Channel {
@@ -77,18 +71,7 @@ function Message({
     }, {}),
   );
   const author = person ? "You" : name(message.author);
-  const uncertain =
-    person &&
-    (message.delivery === "pending" ||
-      message.delivery === "uncertain" ||
-      message.task_status?.startsWith("uncertain"));
-  const needsAttention = person && message.task_status === "waiting on you";
-  const active = person && message.task_status === "working";
-  const stopped =
-    person &&
-    (message.task_status === "failed" ||
-      message.task_status === "stopped" ||
-      message.task_status === "turn finished · no channel result");
+  const feedback = deliveryFeedback(message);
   return (
     <article className="group flex gap-3 rounded-md px-3 py-2 hover:bg-side">
       {person ? (
@@ -169,37 +152,11 @@ function Message({
           )}
           {message.text}
         </p>
-        {uncertain ? (
-          <p className="my-1 text-xs text-text-2" role="status">
-            Delivery uncertain. Check linked task before sending again.
+        {feedback.map((row) => (
+          <p key={row.key} className={cn("my-1 text-xs", row.emphasis ? "text-text-2" : "text-text-3")} role="status">
+            {row.bot && <>@{name(row.bot)} · </>}{row.text}
           </p>
-        ) : needsAttention || active || stopped ? (
-          <p className="my-1 text-xs text-text-3" role="status">
-            {message.task_status}
-          </p>
-        ) : null}
-        {person &&
-          message.assignments?.map((a) => {
-            const status = a.outcome ?? a.status ?? "";
-            if (a.interaction) {
-              if (["done", "no reply", "reacted"].includes(status)) return null;
-              if (a.delivery === "queued" || status === "working") return null;
-              return status ? (
-                <p key={a.task} className="my-1 text-xs text-text-3" role="status">
-                  @{name(a.bot)} ·{" "}
-                  {a.delivery === "uncertain" ? "Delivery uncertain. Review before sending again." : status}
-                </p>
-              ) : null;
-            }
-            const unresolved = a.delivery !== "submitted" || status.startsWith("uncertain");
-            if (!unresolved && ["done", "no reply", "turn finished", "completed"].includes(status)) return null;
-            if (!unresolved && !status) return null;
-            return (
-              <p key={a.task} className="my-1 text-xs text-text-3" role="status">
-                @{name(a.bot)} · {unresolved ? "Delivery uncertain. Check linked task before sending again." : status}
-              </p>
-            );
-          })}
+        ))}
         {!!reactions.length && (
           <div className="flex flex-wrap gap-1 pt-1">
             {reactions.map(([emoji, actors]) => (

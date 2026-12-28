@@ -10,6 +10,7 @@ import { invoke } from "@/lib/transport";
 import type { Bot, Catalog } from "@/lib/types";
 import { openBot, removeBot, setPrimaryBot, showPage, useApp } from "@/store/app";
 import { PageHead, PageWrap, SearchBox } from "./common";
+import "./bot-gallery.css";
 
 export const openBotDialog = () => useApp.setState({ botDialog: true });
 
@@ -80,24 +81,30 @@ function BotCard({ b, workbench }: { b: Bot; workbench: string }) {
       onKeyDown={(e) => {
         if (e.key === "Enter" && e.target === e.currentTarget) open();
       }}
-      className="flex min-w-0 cursor-pointer flex-col gap-3 rounded-md border border-border bg-bg p-4 transition-colors hover:border-border-strong hover:bg-side"
+      className="bot-gallery-card relative flex min-w-0 cursor-pointer flex-col gap-2.5 rounded-xl border border-border bg-bg p-3.5 transition-colors hover:border-border-strong hover:bg-side focus-visible:outline focus-visible:outline-text"
     >
-      <div className="flex min-w-0 items-center gap-3">
-        <BotPicture name={b.name} picture={b.picture} dim={b.paused || b.offline} />
-        <span className="flex min-w-0 flex-1 items-center gap-2">
-          <span className="truncate text-card-title">{b.name}</span>
-          {b.primary && (
-            <Tip label="Primary bot">
-              <Star role="img" aria-label="Primary bot" className="size-[13px] shrink-0 fill-current text-text-2" />
-            </Tip>
-          )}
-        </span>
-        {b.offline && <Tag>offline</Tag>}
-        {b.paused && <Tag>paused</Tag>}
+      <div className="absolute right-3 top-3">
         <BotMenu b={b} />
       </div>
-      <p className="m-0 line-clamp-3 text-[14px] leading-[1.55] text-text-2">{b.purpose}</p>
-      <dl className="m-0 mt-auto grid grid-cols-[96px_minmax(0,1fr)] gap-x-2 gap-y-2 text-[13px]">
+      <div className="flex min-w-0 items-center gap-3">
+        <BotPicture name={b.name} picture={b.picture} dim={b.paused || b.offline} size="card" />
+        <div className="min-w-0 flex-1">
+          <div className="flex min-w-0 items-center gap-1.5 pr-5">
+            <span className="truncate text-card-title" title={b.name}>
+              {b.name}
+            </span>
+            {b.primary && (
+              <Tip label="Primary bot">
+                <Star role="img" aria-label="Primary bot" className="size-[13px] shrink-0 fill-current text-text-2" />
+              </Tip>
+            )}
+          </div>
+          <p className="mb-0 mt-1 line-clamp-3 text-[13px] leading-[1.4] text-text-2" title={b.purpose}>
+            {b.purpose}
+          </p>
+        </div>
+      </div>
+      <dl className="m-0 mt-auto grid grid-cols-[82px_minmax(0,1fr)] gap-x-2 gap-y-1 text-[12px]">
         <dt className="text-text-3">Runs on</dt>
         <dd className="m-0 flex min-w-0 items-center gap-1.5" title={folderLabel(b.workdir)}>
           {b.workdir.kind === "ssh" ? (
@@ -110,7 +117,11 @@ function BotCard({ b, workbench }: { b: Bot; workbench: string }) {
         <dt className="text-text-3">Workbench</dt>
         <dd className="m-0 truncate">{workbench}</dd>
       </dl>
-      <div className="border-t border-border pt-3 text-[12px] text-text-3">Active {ago(b.last_active)}</div>
+      <div className="flex min-w-0 items-center gap-1.5 border-t border-border pt-2 text-[11.5px] text-text-3">
+        <span className="min-w-0 flex-1 truncate">Last active {ago(b.last_active)}</span>
+        {b.offline && <Tag>offline</Tag>}
+        {b.paused && <Tag>paused</Tag>}
+      </div>
     </div>
   );
 }

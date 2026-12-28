@@ -1,5 +1,6 @@
 import { Copy, Minus, Square, X } from "lucide-react";
 import { useEffect, useState, useSyncExternalStore } from "react";
+import { useGlassAppearance } from "@/lib/appearance";
 import { cn } from "@/lib/cn";
 import { IS_MAC, appWindow, type AppWindow } from "@/lib/transport";
 import { useRailExpanded } from "./railParts";
@@ -62,8 +63,21 @@ export function useMacLights() {
 }
 
 // Whether the bar beside the rail leaves room for the traffic lights: they show and the rail is narrow.
-export function useLightsBesideRail() {
+// Glass has a dedicated native title strip above the panes; Classic retains its original shared title row.
+export function useGlassWindowChrome() {
   const lights = useMacLights();
+  const glass = useGlassAppearance();
+  return lights && glass;
+}
+
+export function useClassicMacLights() {
+  const lights = useMacLights();
+  const glass = useGlassAppearance();
+  return lights && !glass;
+}
+
+export function useLightsBesideRail() {
+  const lights = useClassicMacLights();
   const [wide] = useRailExpanded();
   return lights && !wide;
 }

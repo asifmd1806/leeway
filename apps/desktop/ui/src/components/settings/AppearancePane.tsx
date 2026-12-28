@@ -6,6 +6,8 @@ import {
   appearanceStyle,
   CLASSIC_BACKGROUNDS,
   GLASS_BACKGROUNDS,
+  DEFAULT_LOOK,
+  glassFrostVariables,
   CHARSETS,
   CODE_THEMES,
   DARK_THEMES,
@@ -146,6 +148,88 @@ function AccentPick() {
   );
 }
 
+function GlassTransparencyPick() {
+  const { control } = useFormContext<Form>();
+  return (
+    <Controller
+      control={control}
+      name="glass_transparency"
+      render={({ field }) => (
+        <div className="flex flex-col gap-1.5">
+          <div className="flex items-center justify-between gap-2">
+            <label htmlFor="a-glass-transparency" className="text-[12.5px] font-semibold">
+              Glass transparency
+            </label>
+            <button
+              type="button"
+              onClick={() => field.onChange(DEFAULT_LOOK.glass_transparency)}
+              className="text-[12px] text-text-2 hover:text-text hover:underline"
+            >
+              Reset
+            </button>
+          </div>
+          <input
+            id="a-glass-transparency"
+            type="range"
+            min={0}
+            max={100}
+            step={5}
+            value={field.value}
+            onChange={(e) => field.onChange(e.currentTarget.valueAsNumber)}
+            onBlur={field.onBlur}
+            aria-valuetext={`${field.value}% wallpaper visibility`}
+            className="w-full accent-accent"
+          />
+          <div className="flex justify-between text-[11.5px] text-text-3">
+            <span>More solid</span>
+            <span>{field.value}%</span>
+            <span>More transparent</span>
+          </div>
+          <p className="m-0 text-[12px] text-text-3">
+            Adjusts the app wallpaper behind glass panes. Reduce transparency and high contrast still take precedence.
+          </p>
+        </div>
+      )}
+    />
+  );
+}
+
+function GlassWallpaperPick() {
+  const { control } = useFormContext<Form>();
+  return (
+    <Controller
+      control={control}
+      name="glass_background"
+      render={({ field }) => (
+        <div role="radiogroup" aria-label="Glass wallpaper" className="grid grid-cols-3 gap-2">
+          {GLASS_BACKGROUNDS.map((b) => (
+            <label key={b.id} className="group min-w-0 cursor-pointer text-center">
+              <input
+                type="radio"
+                name={field.name}
+                value={b.id}
+                checked={field.value === b.id}
+                onChange={() => field.onChange(b.id)}
+                onBlur={field.onBlur}
+                className="peer sr-only"
+              />
+              <span
+                aria-hidden
+                data-appearance="glass"
+                data-background={b.id}
+                className="appearance-wallpaper-swatch block aspect-[2/1] rounded-md border border-border-strong peer-checked:ring-2 peer-checked:ring-accent peer-focus-visible:outline-2 peer-focus-visible:outline-offset-2 peer-focus-visible:outline-accent"
+              />
+              <span className="mt-1 block text-[11.5px] leading-tight text-text-2 peer-checked:font-semibold peer-checked:text-text">
+                {b.label}
+              </span>
+            </label>
+          ))}
+        </div>
+      )}
+    />
+  );
+}
+
 const Pair = ({ children }: { children: React.ReactNode }) => (
   <div className="grid grid-cols-2 gap-x-3">{children}</div>
 );
@@ -204,6 +288,7 @@ function Preview() {
         data-accent={accent}
         data-code={code}
         {...style}
+        style={glassFrostVariables(watch("glass_transparency")) as React.CSSProperties}
         className="appearance-preview-shell flex flex-col overflow-hidden rounded-md border border-border-strong bg-bg text-text shadow-pop"
       >
         <div className="flex items-center gap-2 border-b border-border bg-side px-3 py-2 font-ui text-[12.5px]">
@@ -299,13 +384,14 @@ export function AppearancePane() {
           />
         </Row>
         {style === "glass" ? (
-          <Row label="Glass wallpaper" htmlFor="a-glass-background">
-            <FormSelect<Form>
-              id="a-glass-background"
-              name="glass_background"
-              options={GLASS_BACKGROUNDS.map((b) => ({ value: b.id, label: b.label }))}
-            />
-          </Row>
+          <>
+            <Row label="Glass wallpaper">
+              <GlassWallpaperPick />
+            </Row>
+            <div className="py-2">
+              <GlassTransparencyPick />
+            </div>
+          </>
         ) : (
           <Row label="Solid background" htmlFor="a-classic-background">
             <FormSelect<Form>

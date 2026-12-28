@@ -3,7 +3,16 @@
 
 import { z } from "zod";
 import { settingsPerm } from "@/store/app";
-import { cleanFontName, cleanLook, DEFAULT_LOOK, isKnownFont, motionOf, OTHER, viewOf } from "@/lib/appearance";
+import {
+  cleanFontName,
+  cleanLook,
+  DEFAULT_LOOK,
+  glassTransparency,
+  isKnownFont,
+  motionOf,
+  OTHER,
+  viewOf,
+} from "@/lib/appearance";
 import { chatOf, type UiPrefs } from "@/store/ui";
 import { isEffort } from "./efforts";
 import type {
@@ -52,6 +61,7 @@ export const schema = z.object({
   style: z.enum(["classic", "glass"]),
   classic_background: z.string(),
   glass_background: z.string(),
+  glass_transparency: z.number().min(0).max(100),
   reduce_transparency: z.boolean(),
   light_theme: z.string(),
   dark_theme: z.string(),
@@ -229,6 +239,7 @@ export function fromInfo(info: AppInfo, ui: UiPrefs): Form {
     style: a.style,
     classic_background: a.classic_background,
     glass_background: a.glass_background,
+    glass_transparency: a.glass_transparency,
     reduce_transparency: a.reduce_transparency,
     light_theme: a.light_theme,
     dark_theme: a.dark_theme,
@@ -277,10 +288,11 @@ export function lookFrom(f: Partial<Form>): Appearance {
     return v === OTHER ? cleanFontName(f[`${kind}_custom`]) || DEFAULT_LOOK[`${kind}_font`] : v;
   };
   return {
-    theme: f.theme || "system",
+    theme: f.theme || DEFAULT_LOOK.theme,
     style: f.style || DEFAULT_LOOK.style,
     classic_background: f.classic_background || DEFAULT_LOOK.classic_background,
     glass_background: f.glass_background || DEFAULT_LOOK.glass_background,
+    glass_transparency: glassTransparency(f.glass_transparency),
     reduce_transparency: !!f.reduce_transparency,
     light_theme: f.light_theme || DEFAULT_LOOK.light_theme,
     dark_theme: f.dark_theme || DEFAULT_LOOK.dark_theme,

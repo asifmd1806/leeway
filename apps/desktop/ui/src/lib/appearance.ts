@@ -98,13 +98,23 @@ export const GLASS_BACKGROUNDS = [
   { id: "sunset", label: "Mauve sunset" },
   { id: "ocean", label: "Blue hour" },
   { id: "forest", label: "Forest mist" },
+  { id: "midnight", label: "Midnight ink" },
+  { id: "violet", label: "Violet haze" },
+  { id: "charcoal", label: "Graphite" },
+  { id: "dusk", label: "Desert dusk" },
+  { id: "aurora", label: "Aurora" },
+  { id: "glacier", label: "Glacier" },
+  { id: "rosewood", label: "Rosewood" },
+  { id: "jade", label: "Jade tide" },
+  { id: "lavender", label: "Lavender sky" },
 ];
 
 export const DEFAULT_LOOK: Appearance = {
-  theme: "system",
-  style: "classic",
+  theme: "dark",
+  style: "glass",
   classic_background: "theme",
   glass_background: "sunset",
+  glass_transparency: 20,
   reduce_transparency: false,
   light_theme: "leeway",
   dark_theme: "leeway",
@@ -231,15 +241,31 @@ const within = (v: unknown, lo: number, hi: number, fallback: number) => {
 };
 const font = (v: unknown, fallback: string) => cleanFontName(v) || fallback;
 
+/** Wallpaper visibility, bounded to keep text readable in both palettes. */
+export function glassTransparency(value: unknown): number {
+  return typeof value === "number" && Number.isFinite(value)
+    ? Math.round(Math.min(100, Math.max(0, value)))
+    : DEFAULT_LOOK.glass_transparency;
+}
+
+export function glassFrostVariables(value: unknown) {
+  const amount = glassTransparency(value) / 100;
+  return {
+    "--frost-alpha-light": (0.96 - amount * 0.22).toFixed(3),
+    "--frost-alpha-dark": (0.97 - amount * 0.32).toFixed(3),
+  };
+}
+
 // A look as it may be kept: known values only, sizes in range, font names that can't break out of a CSS font list.
 export function cleanLook(look?: Partial<Appearance> | null): Appearance {
   const a = lookOf(look);
   const d = DEFAULT_LOOK;
   return {
-    theme: a.theme === "light" || a.theme === "dark" ? a.theme : "system",
-    style: a.style === "glass" ? "glass" : "classic",
+    theme: a.theme === "light" || a.theme === "dark" || a.theme === "system" ? a.theme : d.theme,
+    style: a.style === "glass" || a.style === "classic" ? a.style : d.style,
     classic_background: oneOf(a.classic_background, CLASSIC_BACKGROUNDS, d.classic_background),
     glass_background: oneOf(a.glass_background, GLASS_BACKGROUNDS, d.glass_background),
+    glass_transparency: glassTransparency(a.glass_transparency),
     reduce_transparency: !!a.reduce_transparency,
     light_theme: oneOf(a.light_theme, LIGHT_THEMES, d.light_theme),
     dark_theme: oneOf(a.dark_theme, DARK_THEMES, d.dark_theme),
@@ -282,6 +308,11 @@ export function appearanceStyle(look?: Partial<Appearance> | null, osReduced = !
   };
 }
 
+// Whether glass is actually active, including OS accessibility preferences, not just the saved choice.
+export function useGlassAppearance() {
+  return useSyncExternalStore(onAppearance, () => appearanceStyle(current)["data-appearance"] === "glass");
+}
+
 export function applyAppearance(look?: Partial<Appearance> | null) {
   const a = cleanLook(look);
   current = a;
@@ -294,6 +325,8 @@ export function applyAppearance(look?: Partial<Appearance> | null) {
   const style = appearanceStyle(a);
   root.dataset.appearance = style["data-appearance"];
   root.dataset.background = style["data-background"];
+  for (const [key, value] of Object.entries(glassFrostVariables(a.glass_transparency)))
+    root.style.setProperty(key, value);
   root.dataset.palette = paletteOf(scheme, a);
   root.dataset.accent = oneOf(a.accent, ACCENTS, "mono");
   root.dataset.code = scheme === "dark" ? a.code_dark : a.code_light;

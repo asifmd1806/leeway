@@ -10,8 +10,9 @@ import { FormSelect } from "@/components/ui/select";
 import { Tip } from "@/components/ui/tip";
 import { cn } from "@/lib/cn";
 import { useKept } from "@/lib/kept";
+import { useInstalledWorkbenchChoices } from "@/lib/workbenchChoices";
 import { invoke } from "@/lib/transport";
-import type { Bot, BotPictureValue, Catalog, ModelChoice } from "@/lib/types";
+import type { Bot, BotPictureValue, ModelChoice } from "@/lib/types";
 import { openBot, refreshProjects, useApp } from "@/store/app";
 import { refreshHosts, useHosts } from "@/store/hosts";
 import { toast } from "@/store/toast";
@@ -327,14 +328,7 @@ function Computers({ form }: { form: UseFormReturn<Form> }) {
 }
 
 function WorkbenchChoice({ form }: { form: UseFormReturn<Form> }) {
-  const [rows, setRows] = useState<{ name: string; title: string }[] | null>(null);
-  useEffect(() => {
-    invoke<Catalog>("list_workbenches")
-      .then((c) =>
-        setRows(c.workbenches.filter((r) => r.installed).map((r) => ({ name: r.name, title: r.title || r.name }))),
-      )
-      .catch(() => setRows([]));
-  }, []);
+  const { rows, options } = useInstalledWorkbenchChoices();
   return (
     <label className="flex flex-col gap-1.5">
       <span className="font-semibold">Workbench</span>
@@ -345,7 +339,7 @@ function WorkbenchChoice({ form }: { form: UseFormReturn<Form> }) {
           name="workbench"
           control={form.control}
           label="Workbench"
-          options={[{ value: "", label: "None" }, ...rows.map((r) => ({ value: r.name, label: r.title }))]}
+          options={options}
         />
       )}
     </label>

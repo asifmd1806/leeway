@@ -1193,7 +1193,13 @@ mod tests {
         row.extra.insert("future_schedule".into(), json!({"kept": true}));
         row.runs.push(Run {
             id: "run-1".into(), status: "running".into(), runner: Some("runner-1".into()),
-            due: cursor - 86400.0, started: cursor - 86400.0, count: 1, ..Run::default()
+            due: cursor - 86400.0, started: cursor - 86400.0, ..Run::default()
+        });
+        // A single run omits count in the existing JSON schema; its canonical decoded count is zero.
+        // A missed run with a count greater than one must persist that explicit count.
+        row.runs.insert(0, Run {
+            id: "missed-1".into(), status: "missed".into(), count: 3,
+            due: cursor - 4.0 * 86400.0, ..Run::default()
         });
         let runner = Runner { id: "runner-1".into(), kind: "app".into(), pid: 12, started: at, beat: at };
         let before = upcoming_week(&[row.clone()], &Default::default(), at, &TimeZone::get(zone).unwrap(), 0).unwrap();

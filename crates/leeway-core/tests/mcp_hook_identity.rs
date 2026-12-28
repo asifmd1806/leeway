@@ -47,7 +47,7 @@ impl Hook for RecordingHook {
     fn before_tool(&self, ev: &ToolEvent<'_>) -> HookResponse {
         self.record("pre", ev.tool, ev.info);
         if ev.args["block"] == true {
-            HookResponse::blocked("denied by the legacy hook".into())
+            HookResponse::blocked("denied by the legacy hook")
         } else {
             HookResponse::default()
         }

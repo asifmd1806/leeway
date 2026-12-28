@@ -223,7 +223,10 @@ fn malformed_tools_and_aliases_do_not_hide_or_misroute_healthy_tools() {
     r.add_tool(Arc::new(Existing));
     assert!(c.register(&mut r, "tools").unwrap_err().to_string().contains("fake__echo"));
     assert_eq!(r.tools().len(), 4);
-    assert_eq!(r.tools().iter().find(|t| t.spec().name == "fake__echo").unwrap().call(&json!({}), &ctx.get()).unwrap(), "existing");
+    assert_eq!(
+        r.tools().iter().find(|t| t.spec().name == "fake__echo").unwrap().call(&json!({}), &ctx.get()).unwrap(),
+        "existing"
+    );
 }
 
 #[test]

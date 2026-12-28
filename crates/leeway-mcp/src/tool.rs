@@ -14,11 +14,12 @@ use std::time::Duration;
 /// Other names use a digest of the original, length-delimited identity (never of a lossy sanitized name).
 pub fn tool_name(server: &str, tool: &str) -> String {
     let safe = |s: &str| {
-        !s.is_empty()
-            && !s.contains("__")
-            && s.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-')
+        !s.is_empty() && !s.contains("__") && s.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-')
     };
-    if safe(server) && safe(tool) && !server.ends_with('_') && !tool.starts_with('_')
+    if safe(server)
+        && safe(tool)
+        && !server.ends_with('_')
+        && !tool.starts_with('_')
         && server.len() + tool.len() + 2 <= 64
     {
         return format!("{server}__{tool}");
@@ -31,6 +32,24 @@ pub fn tool_name(server: &str, tool: &str) -> String {
     // This namespace has no double underscore, so it cannot collide with a legacy-form name.
     let suffix: String = digest.as_ref()[..30].iter().map(|b| format!("{b:02x}")).collect();
     format!("mcp-{suffix}")
+}
+
+/// Compatibility spelling for existing hooks. Reconstruct from the original server/tool
+/// rather than attempting to reverse the callable name's digest. Hook matching must not
+/// change just because a provider API requires a collision-resistant name.
+fn legacy_hook_name(server: &str, tool: &str) -> String {
+    let clean = |s: &str| -> String {
+        s.chars().map(|c| if c.is_ascii_alphanumeric() || c == '_' || c == '-' { c } else { '_' }).collect()
+    };
+    let full = format!("{}__{}", clean(server), clean(tool));
+    if full.len() <= 64 {
+        return full;
+    }
+    let mut h: u64 = 0xcbf29ce484222325;
+    for b in full.bytes() {
+        h = (h ^ b as u64).wrapping_mul(0x100000001b3);
+    }
+    format!("{}_{:08x}", &full[..55], h as u32)
 }
 
 /// Check the object-shaped input schema before modifying or presenting it.
@@ -231,6 +250,14 @@ impl Tool for McpTool {
         self.spec.clone()
     }
 
+    fn hook_name(&self) -> String {
+        legacy_hook_name(self.server(), self.remote_name())
+    }
+
+    fn mcp_identity(&self) -> Option<leeway_core::tool::McpIdentity> {
+        Some(leeway_core::tool::McpIdentity { server: self.server().to_string(), tool: self.remote_name().to_string() })
+    }
+
     fn mcp_server(&self) -> Option<String> {
         Some(self.server().to_string())
     }
@@ -282,9 +309,16 @@ mod tests {
     #[test]
     fn identities_with_punctuation_or_separators_do_not_alias() {
         let pairs = [
-            ("files", "read.foo"), ("files", "read/foo"), ("files", "read_foo"),
-            ("a.b", "write"), ("a_b", "write"), ("a__b", "c"), ("a", "b__c"),
-            ("a_", "b"), ("a", "_b"), ("🐱", "read"),
+            ("files", "read.foo"),
+            ("files", "read/foo"),
+            ("files", "read_foo"),
+            ("a.b", "write"),
+            ("a_b", "write"),
+            ("a__b", "c"),
+            ("a", "b__c"),
+            ("a_", "b"),
+            ("a", "_b"),
+            ("🐱", "read"),
         ];
         let names: std::collections::HashSet<_> = pairs.iter().map(|(s, t)| tool_name(s, t)).collect();
         assert_eq!(names.len(), pairs.len());
@@ -293,6 +327,14 @@ mod tests {
             assert!(n.len() <= 64 && n.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-'));
             assert_eq!(n, tool_name(s, t));
         }
+    }
+
+    #[test]
+    fn hooks_keep_the_previous_names_for_nonstandard_mcp_tools() {
+        assert_eq!(legacy_hook_name("files", "read_file"), tool_name("files", "read_file"));
+        assert_eq!(legacy_hook_name("my server", "a.b/c"), "my_server__a_b_c");
+        assert_ne!(legacy_hook_name("my server", "a.b/c"), tool_name("my server", "a.b/c"));
+        assert!(legacy_hook_name(&"server".repeat(9), &"tool".repeat(9)).contains("__"));
     }
 
     #[test]
@@ -310,7 +352,10 @@ mod tests {
         ];
         let kept = valid_definitions("fake", defs, None);
         assert_eq!(kept.len(), 2);
-        assert_eq!(kept[0], json!({"name": "good", "inputSchema": {"description": "kept", "type": "object", "properties": {}}}));
+        assert_eq!(
+            kept[0],
+            json!({"name": "good", "inputSchema": {"description": "kept", "type": "object", "properties": {}}})
+        );
         assert_eq!(kept[1]["name"], "older");
     }
 }

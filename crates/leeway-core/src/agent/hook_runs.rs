@@ -45,6 +45,7 @@ impl Agent {
             context_input_tokens: self.last_usage.as_ref().map(|u| u.input_tokens),
             cache_creation_tokens: self.last_usage.as_ref().map(|u| u.cache_write_tokens),
             tool_call_seq: self.meta.meter.tool_calls,
+            mcp_tool: None,
             session_dir: Some(self.session.dir.clone()),
             agent_id: self.subagent.as_ref().map(|s| s.agent_id.clone()),
             agent_type: self.subagent.as_ref().map(|s| s.agent_type.clone()),
@@ -88,9 +89,21 @@ impl Agent {
     }
 
     /// [`Agent::moment`] without keeping what the hooks did, for a caller that adds its own message.
-    pub(super) fn moment_quiet(&mut self, event: &str, subject: &str, fields: Value) -> HookResponse {
+    pub(super) fn moment_quiet(&mut self, event: &str, subject: &str, mut fields: Value) -> HookResponse {
         let sid = self.hook_session();
-        let info = self.hook_info();
+        let mut info = self.hook_info();
+        let hook_name = if matches!(event, "PermissionRequest" | "PermissionDenied") {
+            self.registry.tools().iter().find(|t| t.spec().name == subject).map(|t| {
+                info.mcp_tool = t.mcp_identity();
+                t.hook_name()
+            })
+        } else {
+            None
+        };
+        let subject = hook_name.as_deref().unwrap_or(subject);
+        if hook_name.is_some() && fields.get("tool_name").is_some() {
+            fields["tool_name"] = json!(subject);
+        }
         let wd = self.workdir.clone();
         let ev = SessionEvent { session: &sid, cwd: &wd, info: &info };
         self.run_hooks(event, |h| h.moment(&ev, event, subject, &fields))

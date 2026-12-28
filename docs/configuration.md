@@ -128,7 +128,12 @@ working folder. When paths in two lists overlap, the deeper one wins; `deny_read
 ## MCP servers
 
 Each server in `mcp_servers` is started (a local program, over stdio) or reached (a URL, over Streamable HTTP) when
-a session starts, and every tool it lists becomes a tool the model can call, named `SERVER__TOOL`. A project's own
+a session starts, and every valid tool it lists becomes a tool the model can call. Ordinary unambiguous names retain
+`SERVER__TOOL`; names containing unsupported characters, ambiguous separators or excessive length use a stable
+`mcp-…` identifier derived from the original server and tool names. Code-mode calls still use original names.
+Existing permission rules for previously sanitized names should be checked before trusting them. Invalid or duplicate
+tool definitions are skipped and logged individually, and an MCP direct tool cannot replace an existing native or plugin
+tool with the same name. A project's own
 servers (`mcp_servers` on the project in `~/.leeway/projects.json`, set in the app's project settings) join these for
 that project's sessions, and win over a server of the same name here:
 

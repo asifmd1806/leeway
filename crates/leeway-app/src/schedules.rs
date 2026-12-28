@@ -706,22 +706,11 @@ fn new_id() -> String {
 impl Schedules {
     /// Read `path`; a missing file is no schedules.
     pub fn load(path: &Path) -> anyhow::Result<Schedules> {
-        match std::fs::read_to_string(path) {
-            Ok(s) if s.trim().is_empty() => Ok(Schedules::default()),
-            Ok(s) => serde_json::from_str(&s).map_err(|e| anyhow::anyhow!("{}: {e}", path.display())),
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(Schedules::default()),
-            Err(e) => Err(anyhow::anyhow!("{}: {e}", path.display())),
-        }
+        leeway_core::json_store::load(path, leeway_core::json_store::EmptyFile::Default)
     }
 
     fn save(&self, path: &Path) -> anyhow::Result<()> {
-        if let Some(dir) = path.parent() {
-            std::fs::create_dir_all(dir)?;
-        }
-        let tmp = path.with_extension(format!("json.{}.tmp", std::process::id()));
-        std::fs::write(&tmp, serde_json::to_string_pretty(self)?)?;
-        std::fs::rename(&tmp, path)?;
-        Ok(())
+        leeway_core::json_store::save(path, self)
     }
 
     /// Read `path` under its lock, let `f` change it, and write it back if `f` succeeded.
@@ -1184,6 +1173,115 @@ mod tests {
         // A set saved before the modes falls back to Auto.
         let old: Permissions = serde_json::from_value(json!({"mode": "none", "tools": ["bash"]})).unwrap();
         assert_eq!(old.mode(), Mode::Auto);
+    }
+
+    #[test]
+    fn schedule_store_preserves_cursor_runs_extras_and_calendar_projection() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("schedules.json");
+        assert!(Schedules::load(&path).unwrap().schedules.is_empty());
+        for blank in ["", " \n"] {
+            std::fs::write(&path, blank).unwrap();
+            assert!(Schedules::load(&path).unwrap().schedules.is_empty());
+        }
+        let zone = "Asia/Kolkata";
+        let at = ts("2026-12-28T08:30", zone);
+        let cursor = ts("2026-12-30T09:00", zone);
+        let mut row = calendar_schedule(
+            "stored", Recurrence::Daily { times: vec!["09:00".into()] }, zone, Some(cursor),
+        );
+        row.extra.insert("future_schedule".into(), json!({"kept": true}));
+        row.runs.push(Run {
+            id: "run-1".into(), status: "running".into(), runner: Some("runner-1".into()),
+            due: cursor - 86400.0, started: cursor - 86400.0, ..Run::default()
+        });
+        // A single run omits count in the existing JSON schema; its canonical decoded count is zero.
+        // A missed run with a count greater than one must persist that explicit count.
+        row.runs.insert(0, Run {
+            id: "missed-1".into(), status: "missed".into(), count: 3,
+            due: cursor - 4.0 * 86400.0, ..Run::default()
+        });
+        let runner = Runner { id: "runner-1".into(), kind: "app".into(), pid: 12, started: at, beat: at };
+        let before = upcoming_week(&[row.clone()], &Default::default(), at, &TimeZone::get(zone).unwrap(), 0).unwrap();
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o600)).unwrap();
+        }
+        Schedules::update(&path, |all| {
+            all.schedules.push(row.clone());
+            all.runners.push(runner.clone());
+            all.extra.insert("future_store".into(), json!("kept"));
+            Ok(())
+        }).unwrap();
+        let saved = Schedules::load(&path).unwrap();
+        assert_eq!(saved.schedules, vec![row]);
+        assert_eq!(saved.runners, vec![runner]);
+        assert_eq!(saved.extra["future_store"], "kept");
+        let after = upcoming_week(&saved.schedules, &Default::default(), at, &TimeZone::get(zone).unwrap(), 0).unwrap();
+        assert_eq!(serde_json::to_value(after).unwrap(), serde_json::to_value(before).unwrap());
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            assert_eq!(std::fs::metadata(&path).unwrap().permissions().mode() & 0o777, 0o600);
+        }
+        assert!(!lock_path(&path).exists());
+    }
+
+    #[test]
+    fn schedule_store_aborts_malformed_and_failed_updates_and_cleans_up() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("schedules.json");
+        std::fs::write(&path, "{broken").unwrap();
+        let mut called = false;
+        assert!(Schedules::update(&path, |_| { called = true; Ok(()) }).is_err());
+        assert!(!called);
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), "{broken");
+        assert!(!lock_path(&path).exists());
+
+        std::fs::write(&path, "{}").unwrap();
+        let original = std::fs::read(&path).unwrap();
+        assert!(Schedules::update::<()>(&path, |all| {
+            all.extra.insert("unsaved".into(), json!(true));
+            anyhow::bail!("aborted mutation")
+        }).is_err());
+        assert_eq!(std::fs::read(&path).unwrap(), original);
+        assert!(!lock_path(&path).exists());
+
+        let blocked = dir.path().join("blocked.json");
+        std::fs::create_dir(&blocked).unwrap();
+        assert!(Schedules::default().save(&blocked).is_err());
+        assert!(blocked.is_dir());
+        assert_eq!(std::fs::read_dir(dir.path()).unwrap().count(), 2);
+    }
+
+    #[test]
+    fn schedule_store_preserves_each_concurrent_locked_cursor_update() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("schedules.json");
+        let start = 1_000_000.0;
+        Schedules::update(&path, |all| {
+            all.schedules.push(calendar_schedule(
+                "cursor", Recurrence::Daily { times: vec!["09:00".into()] }, "UTC", Some(start),
+            ));
+            Ok(())
+        }).unwrap();
+        std::thread::scope(|scope| {
+            for _ in 0..4 {
+                scope.spawn(|| {
+                    for _ in 0..10 {
+                        Schedules::update(&path, |all| {
+                            let row = &mut all.schedules[0];
+                            row.next_run = Some(row.next_run.unwrap() + 86400.0);
+                            Ok(())
+                        }).unwrap();
+                    }
+                });
+            }
+        });
+        assert_eq!(Schedules::load(&path).unwrap().schedules[0].next_run, Some(start + 40.0 * 86400.0));
+        assert!(!lock_path(&path).exists());
+        assert_eq!(std::fs::read_dir(dir.path()).unwrap().count(), 1);
     }
 
     #[test]

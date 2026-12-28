@@ -349,8 +349,19 @@ fn channels_and_threads_are_persistent_and_dispatch_only_explicit_tasks() {
         .to_string();
     wait_outcome("list-0001", "done");
     let scoped_log = std::fs::read_to_string(home.join("sessions").join(scoped_id).join("transcript.json")).unwrap();
-    assert!(scoped_log.contains(&task));
-    assert!(!scoped_log.contains(&sid), "legacy private task not exposed to channel lookup");
+    // The public transcript contains the legacy channel result message ID (which includes its
+    // task ID). Inspect the actual scoped tool result, not the public message history.
+    let transcript: Value = serde_json::from_str(&scoped_log).unwrap();
+    let output = transcript["items"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|item| item["type"] == "tool_result" && item["call_id"] == "list")
+        .unwrap()["output"]
+        .as_str()
+        .unwrap();
+    assert!(output.contains(&task));
+    assert!(!output.contains(&sid), "legacy task not exposed to scoped channel lookup");
     let delegated_count =
         call("session_threads", json!({"id":a["chat"]})).unwrap()["threads"].as_array().unwrap().len();
     // A follow-up in this same thread can update the existing normal task; it does not create a second one.

@@ -7,7 +7,7 @@ import { watchWaiting } from "../threads";
 import { watchNotifications } from "../notifications";
 import { applyUi, takeOldChoices } from "../ui";
 import { hasKept } from "../../lib/persisted";
-import { shouldOfferGuide } from "../../lib/onboarding";
+import { hasExistingGuideSettings, shouldOfferGuide } from "../../lib/onboarding";
 import { guideWasKept, openGuide, useOnboarding } from "../onboarding";
 import type { AppInfo } from "../../lib/types";
 import { onEvent } from "./events";
@@ -53,13 +53,7 @@ export async function start() {
 // A newly opened browser/window against an existing backend is not a new installation.
 // The optional offer needs a successful, empty inventory; a failed request must not look like an empty one.
 async function offerGuide(info: AppInfo, previouslyKept: boolean) {
-  const existingSettings =
-    previouslyKept ||
-    !!info.legacy_ui ||
-    !!info.settings.last_workdir ||
-    !!info.settings.provider ||
-    !!info.settings.model ||
-    !!info.settings.plugins?.length;
+  const existingSettings = hasExistingGuideSettings(info, previouslyKept) || !!info.legacy_ui;
   const hasProvider =
     !!info.chatgpt?.signed_in ||
     info.providers.some((p) => !!p.added || !!p.key_command || (!!p.key && p.key !== "missing"));

@@ -19,6 +19,12 @@ export function guideStep(step: number, delta: number): GuideProgress {
   return { step: Math.min(GUIDE_STEPS.length - 1, Math.max(0, step + delta)), status: "started" };
 }
 
+// Older backends cannot establish an untouched installation. Keep the guide manually available, but
+// never infer fresh state from a partially populated settings object.
+export function hasExistingGuideSettings(info: { settings_configured?: boolean }, previouslyKept: boolean): boolean {
+  return previouslyKept || info.settings_configured !== false;
+}
+
 // Only offer automatically when all evidence is known and empty. A configured install is never interrupted.
 export function shouldOfferGuide(input: {
   kept: boolean;

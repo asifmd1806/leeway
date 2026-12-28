@@ -2,6 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
   guideProgress,
+  hasExistingGuideSettings,
   guideStep,
   initialGuide,
   shouldOfferGuide,
@@ -39,6 +40,13 @@ test("first-run offer requires confirmed empty inventory and no previous setting
     assert.equal(shouldOfferGuide({ ...fresh, [key]: 1 }), false);
     assert.equal(shouldOfferGuide({ ...fresh, [key]: undefined }), false);
   }
+});
+
+test("the backend must explicitly confirm an untouched installation before auto-offering setup", () => {
+  assert.equal(hasExistingGuideSettings({ settings_configured: false }, false), false);
+  assert.equal(hasExistingGuideSettings({ settings_configured: true }, false), true);
+  assert.equal(hasExistingGuideSettings({ settings_configured: false }, true), true);
+  assert.equal(hasExistingGuideSettings({}, false), true, "older backend is unknown, not fresh");
 });
 
 test("guide progress is bounded; invalid saved data is ignored", () => {

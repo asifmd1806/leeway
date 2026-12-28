@@ -250,6 +250,8 @@ pub struct AppInfo {
     pub version: &'static str,
     pub home: String,
     pub settings: DesktopSettings,
+    /// Whether settings have been saved or the configuration differs from an untouched installation.
+    pub settings_configured: bool,
     /// What a new session would get, after config.json and the app's settings.
     pub effective: Value,
     pub providers: Vec<ProviderInfo>,
@@ -1082,6 +1084,12 @@ impl Backend {
         let sandbox_set = home_config.contains_key("sandbox");
         s.sandbox = home_config.get("sandbox").map(|v| serde_json::from_value(v.clone()).unwrap_or_default());
         let legacy_ui = s.legacy_ui.clone();
+        // Even saved default-valued preferences count: a browser connecting to a configured backend is
+        // not a first-run installation. Config and spend limits can be saved independently of desktop.json.
+        let settings_configured = DesktopSettings::path(&home()).exists()
+            || !home_config.is_empty()
+            || SpendBook::default_book().limits_path().exists()
+            || s != DesktopSettings::default();
         let cwd = s.last_workdir.clone().unwrap_or_else(|| PathBuf::from("."));
         let cfg = self.new_config(&s, &cwd).map_err(err)?;
         let probe = (self.registry)(&cfg, &cwd, Use::Probe).map_err(err)?;
@@ -1186,6 +1194,7 @@ impl Backend {
             home: home().display().to_string(),
             effective: serde_json::to_value(&cfg).map_err(err)?,
             settings: s,
+            settings_configured,
             providers,
             plugins: {
                 let mut all = self.plugins.clone();

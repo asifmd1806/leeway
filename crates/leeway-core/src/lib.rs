@@ -36,6 +36,7 @@ pub mod models_file;
 pub mod permission;
 pub mod plan;
 pub mod plugin;
+mod process;
 pub mod project;
 pub mod provider;
 pub mod review;

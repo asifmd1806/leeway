@@ -92,12 +92,38 @@ fn git(dir: &Path, args: &[&str]) -> anyhow::Result<String> {
     Ok(String::from_utf8_lossy(&out.stdout).trim().to_string())
 }
 
-/// Whether there is a Git checkout with a local commit or a configured remote to fetch one from.
-/// A new, empty local repository cannot have a worktree yet.
+/// Pick a remote for independent work. Prefer origin; an ambiguous set is never resolved by guessing.
+fn default_remote(dir: &Path) -> anyhow::Result<Option<String>> {
+    let remotes = git(dir, &["remote"])?;
+    let names: Vec<&str> = remotes.lines().collect();
+    match names.as_slice() {
+        [] => Ok(None),
+        [only] => Ok(Some((*only).into())),
+        _ if names.contains(&"origin") => Ok(Some("origin".into())),
+        _ => anyhow::bail!("several remotes and no origin; choose an explicit branch or commit to start from"),
+    }
+}
+
+/// Whether a Git checkout can be isolated, or must fail closed until a configured remote is available.
+/// A genuinely empty remote must be bootstrapped in place (including the first push); unlike an offline
+/// remote, it has no current base to fetch. Only probe the remote when there are no cached tracking refs.
 pub fn can_isolate(dir: &Path) -> bool {
-    crate::review::in_git_repo(dir)
-        && (git(dir, &["rev-parse", "--verify", "--quiet", "HEAD^{commit}"]).is_ok()
-            || git(dir, &["remote"]).is_ok_and(|r| !r.is_empty()))
+    if !crate::review::in_git_repo(dir) {
+        return false;
+    }
+    match default_remote(dir) {
+        Ok(None) => git(dir, &["rev-parse", "--verify", "--quiet", "HEAD^{commit}"]).is_ok(),
+        Ok(Some(remote)) => {
+            let tracking = format!("refs/remotes/{remote}");
+            if git(dir, &["for-each-ref", "--format=%(refname)", &tracking]).is_ok_and(|r| !r.is_empty()) {
+                return true;
+            }
+            // A successful empty query means there is nothing to base a worktree on yet. An error or any
+            // existing refs (even if HEAD is broken) is not permission to fall back to local work.
+            !git(dir, &["ls-remote", "--refs", "--", &remote]).is_ok_and(|r| r.is_empty())
+        }
+        Err(_) => true,
+    }
 }
 
 /// Resolve the independent task's default base against the remote's actual HEAD, not a cached origin/HEAD
@@ -105,23 +131,16 @@ pub fn can_isolate(dir: &Path) -> bool {
 /// With no remote a local repository can still be used. A configured but unreachable or ambiguous remote
 /// is an error, not a reason to silently use HEAD.
 fn default_base(dir: &Path) -> anyhow::Result<(String, Option<String>)> {
-    let remotes = git(dir, &["remote"])?;
-    let names: Vec<&str> = remotes.lines().collect();
-    let remote = match names.as_slice() {
-        [] => {
-            let reference = git(dir, &["symbolic-ref", "--short", "-q", "HEAD"]).ok().filter(|b| !b.is_empty());
-            return Ok(("HEAD".into(), reference));
-        }
-        [only] => *only,
-        _ if names.contains(&"origin") => "origin",
-        _ => anyhow::bail!("several remotes and no origin; choose an explicit branch or commit to start from"),
+    let Some(remote) = default_remote(dir)? else {
+        let reference = git(dir, &["symbolic-ref", "--short", "-q", "HEAD"]).ok().filter(|b| !b.is_empty());
+        return Ok(("HEAD".into(), reference));
     };
     let fail = |e: anyhow::Error| {
         anyhow::anyhow!(
             "could not refresh {remote}'s default branch: {e:#}. Retry when the remote is available, or choose an explicit branch/commit (which may be stale)"
         )
     };
-    let head = git(dir, &["ls-remote", "--symref", "--", remote, "HEAD"]).map_err(&fail)?;
+    let head = git(dir, &["ls-remote", "--symref", "--", &remote, "HEAD"]).map_err(&fail)?;
     let branch = head
         .lines()
         .find_map(|line| {
@@ -134,7 +153,7 @@ fn default_base(dir: &Path) -> anyhow::Result<(String, Option<String>)> {
     let reference = format!("refs/remotes/{remote}/{branch}");
     git(dir, &["check-ref-format", &reference])?;
     let spec = format!("+refs/heads/{branch}:{reference}");
-    let args = ["fetch", "--no-tags", "--no-recurse-submodules", "--no-write-fetch-head", "--", remote, &spec];
+    let args = ["fetch", "--no-tags", "--no-recurse-submodules", "--no-write-fetch-head", "--", &remote, &spec];
     // Concurrent tasks can race on the same tracking ref. Retry only a ref lock failure; never use stale data
     // after a failed fetch. That retry still fetches the advertised default branch.
     if let Err(e) = git(dir, &args) {
@@ -212,6 +231,21 @@ pub fn make_scoped(
     let w = Worktree { repo, checkout, branch, base, from: branch_from, owner: owner.to_string(), scope };
     w.add(&top, &["-b", &w.branch, &place, &w.base])?;
     let workdir = rel.map(|r| w.checkout.join(r)).unwrap_or_else(|| w.checkout.clone());
+    let valid = workdir.is_dir()
+        && workdir
+            .canonicalize()
+            .ok()
+            .zip(w.checkout.canonicalize().ok())
+            .is_some_and(|(dir, checkout)| dir.starts_with(checkout));
+    if !valid {
+        // add() succeeded and neither the caller nor the model has received this checkout, so only our
+        // new unused branch/worktree is removed. Never record a move into a nonexistent project folder.
+        let cleanup = discard(&w).err().map(|e| format!("; cleanup failed: {e:#}")).unwrap_or_default();
+        anyhow::bail!(
+            "the project folder {} does not exist inside worktree base {}; choose a branch or commit containing the project folder, or use the repository root{cleanup}",
+            workdir.display(), w.base
+        );
+    }
     Ok(Some((w, workdir)))
 }
 
@@ -527,6 +561,18 @@ mod tests {
         assert_eq!(git(&local, &["rev-parse", "HEAD"]).unwrap(), personal);
         assert_eq!(git(&local, &["symbolic-ref", "--short", "HEAD"]).unwrap(), "personal");
 
+        // A local feature-only project folder cannot be used as a working directory on the remote base;
+        // fail recoverably and leave neither a broken checkout nor a new branch.
+        let only = local.join("feature-only");
+        std::fs::create_dir_all(&only).unwrap();
+        std::fs::write(only.join("a.txt"), "local project").unwrap();
+        git(&local, &["add", "feature-only"]).unwrap();
+        git(&local, &["commit", "-qm", "feature project"]).unwrap();
+        let err = make(&only, root.path(), "missing-project", None).unwrap_err().to_string();
+        assert!(err.contains("does not exist inside worktree base"), "{err}");
+        assert!(git(&local, &["rev-parse", "--verify", "--quiet", "leeway/missing-project"]).is_err());
+        assert!(!root.path().join("local/leeway-missing-project").exists());
+
         // A specifically requested base is honored without reaching the remote, even offline.
         let missing = storage.path().join("missing.git");
         git(&local, &["remote", "set-url", "origin", missing.to_str().unwrap()]).unwrap();
@@ -537,6 +583,27 @@ mod tests {
         assert_eq!(explicit.base, personal);
         assert!(explicit.checkout.join("local.txt").is_file());
         assert!(!explicit.checkout.join("remote.txt").exists());
+    }
+
+    #[test]
+    fn an_empty_remote_can_be_bootstrapped_before_worktree_isolation() {
+        let root = tempfile::tempdir().unwrap();
+        let bare = root.path().join("empty.git");
+        git(root.path(), &["init", "--bare", "-q", "-b", "main", bare.to_str().unwrap()]).unwrap();
+        let local = root.path().join("local");
+        git(root.path(), &["clone", "--quiet", bare.to_str().unwrap(), local.to_str().unwrap()]).unwrap();
+        assert!(!can_isolate(&local));
+        std::fs::write(local.join("a.txt"), "first").unwrap();
+        git(&local, &["add", "."]).unwrap();
+        git(&local, &["-c", "user.email=a@b.c", "-c", "user.name=A", "commit", "-qm", "first"]).unwrap();
+        // The initial push must also be possible; the remote is still empty.
+        assert!(!can_isolate(&local));
+        git(&local, &["push", "--quiet", "-u", "origin", "HEAD:refs/heads/main"]).unwrap();
+        assert!(can_isolate(&local));
+        let worktrees = root.path().join("worktrees");
+        let (w, dir) = make(&local, &worktrees, "next-task", None).unwrap().unwrap();
+        assert_eq!(w.from.as_deref(), Some("refs/remotes/origin/main"));
+        assert!(dir.join("a.txt").is_file());
     }
 
     #[test]

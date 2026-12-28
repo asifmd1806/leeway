@@ -81,7 +81,7 @@ impl Backend {
 
     /// The Scheduled page's actions: `list`, `create`, `edit`, `remove`, `pause`, `resume`, `run_now`, `stop`,
     /// `answer` (allow or decline the tool call a run is waiting on), `preview` (the next runs of a recurrence
-    /// being edited, before its `ends` if given, as Unix seconds) and `recommend` (a schedule suggested from recent chats; nothing is made).
+    /// being edited, before its `ends` if given, as Unix seconds), `upcoming_week` (read-only due dates) and `recommend` (a schedule suggested from recent chats; nothing is made).
     pub fn schedules(&self, action: &str, args: Value) -> Res<Value> {
         let path = sched::default_path();
         let e = |e: anyhow::Error| format!("{e:#}");
@@ -158,6 +158,24 @@ impl Backend {
                     at = n;
                 }
                 Ok(json!({"describe": when.describe(), "next": next, "ends": ends}))
+            }
+            "upcoming_week" => {
+                let offset = match args.get("offset") {
+                    None => 0,
+                    Some(v) => v.as_u64().filter(|n| *n <= sched::MAX_CALENDAR_WEEKS as u64).ok_or_else(|| {
+                        format!("calendar week offset must be between 0 and {}", sched::MAX_CALENDAR_WEEKS)
+                    })? as u32,
+                };
+                let all = Schedules::load(&path).map_err(e)?;
+                let week = sched::upcoming_week(
+                    &all.schedules,
+                    &crate::scheduler::paused_bots(),
+                    leeway_core::util::now(),
+                    &jiff::tz::TimeZone::system(),
+                    offset,
+                )
+                .map_err(e)?;
+                serde_json::to_value(week).map_err(err)
             }
             "recommend" => {
                 let project = args.get("project").and_then(Value::as_str).filter(|p| !p.is_empty());

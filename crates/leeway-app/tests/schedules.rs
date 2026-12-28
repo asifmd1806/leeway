@@ -84,8 +84,20 @@ fn a_schedule_runs_in_a_session_that_follows_its_permission_mode() {
     assert_eq!(p["describe"], "every day at 18:30");
     assert!(p["next"].as_array().unwrap().iter().all(Value::is_number) && p["next"].as_array().unwrap().len() == 3);
 
+    // Upcoming calendar projection uses the same persisted cadence without modifying the cursor.
+    let week = s("upcoming_week", json!({"offset": 1})).unwrap();
+    assert_eq!(week["days"].as_array().unwrap().len(), 7);
+    let occurrences =
+        week["days"].as_array().unwrap().iter().flat_map(|d| d["occurrences"].as_array().unwrap()).collect::<Vec<_>>();
+    assert_eq!(occurrences.len(), 5);
+    assert!(occurrences.iter().all(|r| r["schedule"] == id && r["due"].is_number()));
+    assert_eq!(s("list", json!({})).unwrap()["schedules"][0]["next_run"], made["next_run"]);
+    assert!(s("upcoming_week", json!({"offset": 53})).is_err());
+
     // Pause and resume.
     assert!(s("pause", json!({"key": id})).unwrap()["next_run"].is_null());
+    let paused_week = s("upcoming_week", json!({"offset": 1})).unwrap();
+    assert!(paused_week["days"].as_array().unwrap().iter().all(|d| d["occurrences"].as_array().unwrap().is_empty()));
     assert!(s("resume", json!({"key": id})).unwrap()["next_run"].is_number());
 
     let last_run = || {

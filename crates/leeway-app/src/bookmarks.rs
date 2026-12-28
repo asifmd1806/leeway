@@ -48,22 +48,12 @@ pub fn default_path() -> PathBuf {
 impl Bookmarks {
     /// Read `path`; a missing file is no bookmarks.
     pub fn load(path: &Path) -> anyhow::Result<Bookmarks> {
-        match std::fs::read_to_string(path) {
-            Ok(s) => serde_json::from_str(&s).map_err(|e| anyhow::anyhow!("{}: {e}", path.display())),
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(Bookmarks::default()),
-            Err(e) => Err(anyhow::anyhow!("{}: {e}", path.display())),
-        }
+        leeway_core::json_store::load(path, leeway_core::json_store::EmptyFile::Reject)
     }
 
     /// Write `path` whole, through a temporary file so a crash never leaves half a file.
     pub fn save(&self, path: &Path) -> anyhow::Result<()> {
-        if let Some(dir) = path.parent() {
-            std::fs::create_dir_all(dir)?;
-        }
-        let tmp = path.with_extension(format!("json.{}.tmp", std::process::id()));
-        std::fs::write(&tmp, serde_json::to_string_pretty(self)?)?;
-        std::fs::rename(&tmp, path)?;
-        Ok(())
+        leeway_core::json_store::save(path, self)
     }
 
     /// Bookmark a reply. A reply bookmarked already keeps its bookmark, which is returned.
@@ -108,6 +98,36 @@ impl Bookmarks {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn bookmark_store_missing_is_empty_but_blank_and_malformed_are_errors() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("bookmarks.json");
+        assert!(Bookmarks::load(&path).unwrap().bookmarks.is_empty());
+        for raw in ["", "\n  ", "{broken"] {
+            std::fs::write(&path, raw).unwrap();
+            assert!(Bookmarks::load(&path).unwrap_err().to_string().contains("bookmarks.json"));
+            assert_eq!(std::fs::read_to_string(&path).unwrap(), raw);
+        }
+        let mut store = Bookmarks::default();
+        store.extra.insert("future".into(), Value::String("kept".into()));
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o600)).unwrap();
+        }
+        store.save(&path).unwrap();
+        assert_eq!(Bookmarks::load(&path).unwrap().extra["future"], "kept");
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            assert_eq!(std::fs::metadata(&path).unwrap().permissions().mode() & 0o777, 0o600);
+        }
+        let blocked = dir.path().join("blocked.json");
+        std::fs::create_dir(&blocked).unwrap();
+        assert!(store.save(&blocked).is_err());
+        assert_eq!(std::fs::read_dir(dir.path()).unwrap().count(), 2);
+    }
 
     #[test]
     fn add_find_remove_and_keep_unknown_keys() {

@@ -367,22 +367,12 @@ fn new_section_id() -> String {
 impl Projects {
     /// Read `path`; a missing file is no projects.
     pub fn load(path: &Path) -> anyhow::Result<Projects> {
-        match std::fs::read_to_string(path) {
-            Ok(s) => serde_json::from_str(&s).map_err(|e| anyhow::anyhow!("{}: {e}", path.display())),
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(Projects::default()),
-            Err(e) => Err(anyhow::anyhow!("{}: {e}", path.display())),
-        }
+        crate::json_store::load(path, crate::json_store::EmptyFile::Reject)
     }
 
     /// Write `path` whole, through a temporary file so a crash never leaves half a file.
     pub fn save(&self, path: &Path) -> anyhow::Result<()> {
-        if let Some(dir) = path.parent() {
-            std::fs::create_dir_all(dir)?;
-        }
-        let tmp = path.with_extension(format!("json.{}.tmp", std::process::id()));
-        std::fs::write(&tmp, serde_json::to_string_pretty(self)?)?;
-        std::fs::rename(&tmp, path)?;
-        Ok(())
+        crate::json_store::save(path, self)
     }
 
     pub fn get(&self, id: &str) -> Option<&Project> {
@@ -974,6 +964,61 @@ mod tests {
         assert!(!serde_json::to_string(&bare).unwrap().contains("workbench"));
         assert!(ps.update(&bare.id, edit(serde_json::json!({"workbench": "dev"}))).is_err());
         assert!(ps.update(&bare.id, edit(serde_json::json!({"workbench": null}))).is_ok());
+    }
+
+    #[test]
+    fn project_store_rejects_blank_or_broken_files_and_preserves_permissions() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("projects.json");
+        assert!(Projects::load(&path).unwrap().projects.is_empty());
+        for raw in ["", " \n", "{broken"] {
+            std::fs::write(&path, raw).unwrap();
+            let err = Projects::load(&path).unwrap_err().to_string();
+            assert!(err.contains("projects.json"), "{err}");
+            assert_eq!(std::fs::read_to_string(&path).unwrap(), raw);
+        }
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o600)).unwrap();
+            Projects::default().save(&path).unwrap();
+            assert_eq!(std::fs::metadata(&path).unwrap().permissions().mode() & 0o777, 0o600);
+        }
+        // Failed replacement must not leave our temporary file behind.
+        let blocked = dir.path().join("blocked.json");
+        std::fs::create_dir(&blocked).unwrap();
+        assert!(Projects::default().save(&blocked).is_err());
+        assert!(blocked.is_dir());
+        assert_eq!(std::fs::read_dir(dir.path()).unwrap().count(), 2);
+    }
+
+    #[test]
+    fn concurrent_project_snapshot_writes_never_expose_partial_json() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("projects.json");
+        let snapshot = |writer: &str| {
+            let mut ps = Projects::default();
+            ps.extra.insert("future".into(), Value::String(writer.repeat(4096)));
+            ps
+        };
+        snapshot("A").save(&path).unwrap();
+        std::thread::scope(|scope| {
+            for writer in ["A", "B"] {
+                let path = &path;
+                let snapshot = snapshot(writer);
+                scope.spawn(move || {
+                    for _ in 0..16 {
+                        snapshot.save(path).unwrap();
+                    }
+                });
+            }
+            for _ in 0..32 {
+                let got = Projects::load(&path).unwrap();
+                let text = got.extra["future"].as_str().unwrap();
+                assert!(text == "A".repeat(4096) || text == "B".repeat(4096));
+            }
+        });
+        assert_eq!(std::fs::read_dir(dir.path()).unwrap().count(), 1);
     }
 
     #[test]

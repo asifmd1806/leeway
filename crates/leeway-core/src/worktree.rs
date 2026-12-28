@@ -122,10 +122,15 @@ fn default_base(dir: &Path) -> anyhow::Result<(String, Option<String>)> {
         )
     };
     let head = git(dir, &["ls-remote", "--symref", "--", remote, "HEAD"]).map_err(&fail)?;
-    let branch = head.lines().find_map(|line| {
-        let (reference, name) = line.strip_prefix("ref: ")?.split_once('\t')?;
-        (name == "HEAD").then_some(reference.strip_prefix("refs/heads/")?)
-    }).ok_or_else(|| anyhow::anyhow!("remote {remote} does not advertise a default branch; choose an explicit branch or commit"))?;
+    let branch = head
+        .lines()
+        .find_map(|line| {
+            let (reference, name) = line.strip_prefix("ref: ")?.split_once('\t')?;
+            (name == "HEAD").then_some(reference.strip_prefix("refs/heads/")?)
+        })
+        .ok_or_else(|| {
+            anyhow::anyhow!("remote {remote} does not advertise a default branch; choose an explicit branch or commit")
+        })?;
     let reference = format!("refs/remotes/{remote}/{branch}");
     git(dir, &["check-ref-format", &reference])?;
     let spec = format!("+refs/heads/{branch}:{reference}");
@@ -186,7 +191,8 @@ pub fn make_scoped(
         Some(b) => (b.to_string(), Some(b.to_string())),
         None => default_base(dir)?,
     };
-    let base = match git(dir, &["rev-parse", "--verify", "--quiet", "--end-of-options", &format!("{start}^{{commit}}")]) {
+    let base = match git(dir, &["rev-parse", "--verify", "--quiet", "--end-of-options", &format!("{start}^{{commit}}")])
+    {
         Ok(base) => base,
         Err(_) if from.is_none() && start == "HEAD" => return Ok(None),
         Err(e) => anyhow::bail!("cannot resolve the chosen worktree base {start}: {e:#}"),
@@ -232,10 +238,15 @@ impl crate::tool::Tool for CreateWorktree {
     }
 
     fn call(&self, args: &serde_json::Value, ctx: &crate::tool::ToolContext<'_>) -> Result<String, String> {
-        let text = |key: &str| args.get(key).and_then(serde_json::Value::as_str).map(str::trim).filter(|s| !s.is_empty());
+        let text =
+            |key: &str| args.get(key).and_then(serde_json::Value::as_str).map(str::trim).filter(|s| !s.is_empty());
         let owner = ctx.session_dir.file_name().and_then(|n| n.to_str()).ok_or("cannot identify this session")?;
         if let Some(w) = ctx.config.worktree.as_ref().filter(|w| w.made_by(owner)) {
-            return Err(format!("{CREATE_TOOL}: this session already works in its worktree {} on branch {}", w.checkout.display(), w.branch));
+            return Err(format!(
+                "{CREATE_TOOL}: this session already works in its worktree {} on branch {}",
+                w.checkout.display(),
+                w.branch
+            ));
         }
         if move_path(ctx.session_dir).is_file() {
             return Err(format!("{CREATE_TOOL}: a worktree is already pending; wait for the next model step"));
@@ -314,6 +325,17 @@ impl Worktree {
         self.owner == id || (self.owner.is_empty() && self.branch == format!("{BRANCH_PREFIX}{id}"))
     }
 
+    /// An independent session may write only in its own checkout. A synchronous helper may also use
+    /// its parent's checkout, while a helper that explicitly creates a separate worktree owns that one.
+    pub fn permits_write(&self, dir: &Path, id: &str, parent: Option<&str>) -> bool {
+        (self.made_by(id) || parent.is_some_and(|p| self.made_by(p)))
+            && dir
+                .canonicalize()
+                .ok()
+                .zip(self.checkout.canonicalize().ok())
+                .is_some_and(|(dir, checkout)| dir.starts_with(checkout))
+    }
+
     /// What would be lost if it were taken away now. A worktree that is gone has no changes; a branch that is gone
     /// has no commits.
     pub fn unsaved(&self) -> anyhow::Result<Unsaved> {
@@ -343,7 +365,12 @@ impl Worktree {
             self.add(&self.repo, &[&place, &self.branch])
         } else {
             let from = self.from.as_deref().unwrap_or(&self.base);
-            let start = if git(&self.repo, &["rev-parse", "--verify", "--quiet", "--end-of-options", &format!("{from}^{{commit}}")]).is_ok() {
+            let start = if git(
+                &self.repo,
+                &["rev-parse", "--verify", "--quiet", "--end-of-options", &format!("{from}^{{commit}}")],
+            )
+            .is_ok()
+            {
                 from
             } else {
                 &self.base
@@ -408,6 +435,11 @@ mod tests {
         assert!(w.checkout.starts_with(root.path()) && w.checkout.ends_with("leeway-s1"));
         assert_eq!(w.owner, "s1");
         assert_eq!(dir, w.checkout.join("app"));
+        assert!(w.permits_write(&dir, "s1", None));
+        assert!(w.permits_write(&dir, "helper", Some("s1")));
+        assert!(w.permits_write(&dir, "s1", Some("parent")));
+        assert!(!w.permits_write(&dir, "independent-task", None));
+        assert!(!w.permits_write(r.path(), "s1", None));
         assert_eq!(std::fs::read_to_string(dir.join("a.txt")).unwrap(), "a");
         assert_eq!(w.map(&r.path().join("app")), w.checkout.join("app"));
         assert_eq!(w.map(Path::new("/elsewhere")), PathBuf::from("/elsewhere"));
@@ -484,6 +516,13 @@ mod tests {
         }
         std::fs::write(one.1.join("a.txt"), "first task").unwrap();
         assert_eq!(std::fs::read_to_string(two.1.join("a.txt")).unwrap(), "a");
+        // An independent task started from the first task's checkout still starts at the remote default,
+        // rather than sharing the parent's files or branching from its incidental local work.
+        let (nested, nested_dir) = make(&one.1, root.path(), "nested", None).unwrap().unwrap();
+        assert_eq!(nested.repo, one.0.repo);
+        assert_eq!(nested.base, tip);
+        assert_eq!(std::fs::read_to_string(nested_dir.join("a.txt")).unwrap(), "a");
+        assert_eq!(std::fs::read_to_string(one.1.join("a.txt")).unwrap(), "first task");
         assert_eq!(std::fs::read_to_string(local.join("app/a.txt")).unwrap(), "uncommitted");
         assert_eq!(git(&local, &["rev-parse", "HEAD"]).unwrap(), personal);
         assert_eq!(git(&local, &["symbolic-ref", "--short", "HEAD"]).unwrap(), "personal");
@@ -583,8 +622,10 @@ mod tests {
     fn a_folder_outside_git_or_without_commits_is_used_in_place() {
         let plain = tempfile::tempdir().unwrap();
         let root = tempfile::tempdir().unwrap();
+        assert!(!can_isolate(plain.path()));
         assert!(make(plain.path(), root.path(), "s1", None).unwrap().is_none());
         assert!(Command::new("git").arg("-C").arg(plain.path()).args(["init", "-q"]).status().unwrap().success());
+        assert!(!can_isolate(plain.path()));
         assert!(make(plain.path(), root.path(), "s1", None).unwrap().is_none());
     }
 

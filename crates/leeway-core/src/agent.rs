@@ -335,7 +335,7 @@ impl Agent {
         crate::plan::install(&mut registry, &config);
         crate::artifact::install(&mut registry, &config, &session.dir);
         let isolated = meta.requires_worktree && crate::worktree::can_isolate(&workdir);
-        if isolated {
+        if meta.requires_worktree && crate::review::in_git_repo(&workdir) {
             registry.add_tool(Arc::new(crate::worktree::CreateWorktree));
         }
         let raw_prompt = match std::fs::read_to_string(session.prompt_path()) {
@@ -655,7 +655,9 @@ impl Agent {
         // original project before mapping sources into the new checkout; the parent retains its files.
         let original = |p: &Path| {
             if let Some(first) = &self.config.worktree {
-                if let Ok(rel) = p.strip_prefix(&first.checkout) {
+                let real = p.canonicalize().unwrap_or_else(|_| p.to_path_buf());
+                let checkout = first.checkout.canonicalize().unwrap_or_else(|_| first.checkout.clone());
+                if let Ok(rel) = real.strip_prefix(checkout) {
                     return first.repo.join(rel);
                 }
             }

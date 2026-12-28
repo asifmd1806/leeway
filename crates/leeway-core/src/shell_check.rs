@@ -73,8 +73,9 @@ pub fn commands(command: &str) -> Option<Vec<Vec<String>>> {
 pub fn changes_git(command: &str) -> bool {
     let Some(commands) = commands(command) else { return false };
     commands.iter().any(|w| {
-        let program = w.first().map(|p| p.rsplit('/').next().unwrap_or(p)).unwrap_or("");
-        match program {
+        let w = program(w);
+        let name = w.first().map(|p| base(p)).unwrap_or("");
+        match name {
             "git" => git_writes(w),
             "sh" | "bash" | "zsh" | "dash" => w
                 .iter()
@@ -86,11 +87,11 @@ pub fn changes_git(command: &str) -> bool {
     })
 }
 
-fn git_writes(w: &[String]) -> bool {
-    // Skip git's own options before the subcommand (`git -C dir commit`).
+/// Parse the same Git global options for inspection, mutation and destructive-operation checks.
+fn git_subcommand_index(w: &[String]) -> usize {
     let mut i = 1;
     while let Some(x) = w.get(i) {
-        if matches!(x.as_str(), "-C" | "-c" | "--git-dir" | "--work-tree" | "--namespace") {
+        if matches!(x.as_str(), "-C" | "-c" | "--git-dir" | "--work-tree" | "--namespace" | "--config-env") {
             i += 2;
         } else if x.starts_with('-') {
             i += 1;
@@ -98,6 +99,11 @@ fn git_writes(w: &[String]) -> bool {
             break;
         }
     }
+    i
+}
+
+fn git_writes(w: &[String]) -> bool {
+    let i = git_subcommand_index(w);
     let Some(sub) = w.get(i) else { return false };
     let rest = &w[i + 1..];
     let any = |flags: &[&str]| rest.iter().any(|a| flags.contains(&a.as_str()));
@@ -167,19 +173,43 @@ pub fn needs_worktree(command: &str) -> bool {
                 let w = program(words);
                 let name = w.first().map(|s| base(s)).unwrap_or("");
                 let sub = w.get(1).map(String::as_str).unwrap_or("");
-                if w.iter().any(|s| matches!(s.as_str(), "--fix" | "--write" | "--in-place" | "--update-snapshots" | "-u")) {
+                if w.iter()
+                    .any(|s| matches!(s.as_str(), "--fix" | "--write" | "--in-place" | "--update-snapshots" | "-u"))
+                {
                     return true;
                 }
                 !match name {
-                    "cargo" => matches!(sub, "test" | "t" | "check" | "c" | "build" | "b" | "clippy" | "nextest" | "tree" | "metadata"),
-                    "npm" | "pnpm" | "yarn" | "bun" => matches!(sub, "test" | "t" | "build" | "lint" | "typecheck" | "ls" | "list")
-                        || (matches!(sub, "run" | "run-script") && w.get(2).is_some_and(|s| matches!(s.as_str(), "test" | "build" | "lint" | "typecheck" | "check" | "format:check" | "fmt:check" | "tsc") || s.starts_with("test:"))),
+                    "cargo" => matches!(
+                        sub,
+                        "test" | "t" | "check" | "c" | "build" | "b" | "clippy" | "nextest" | "tree" | "metadata"
+                    ),
+                    "npm" | "pnpm" | "yarn" | "bun" => {
+                        matches!(sub, "test" | "t" | "build" | "lint" | "typecheck" | "ls" | "list")
+                            || (matches!(sub, "run" | "run-script")
+                                && w.get(2).is_some_and(|s| {
+                                    matches!(
+                                        s.as_str(),
+                                        "test"
+                                            | "build"
+                                            | "lint"
+                                            | "typecheck"
+                                            | "check"
+                                            | "format:check"
+                                            | "fmt:check"
+                                            | "tsc"
+                                    ) || s.starts_with("test:")
+                                }))
+                    }
                     "go" => matches!(sub, "build" | "test" | "vet" | "list" | "doc" | "env"),
-                    "python" | "python3" => sub == "-m" && w.get(2).is_some_and(|s| matches!(s.as_str(), "pytest" | "unittest" | "mypy")),
-                    "pytest" | "jest" | "vitest" | "mocha" | "mypy" | "pyright" | "shellcheck" | "tsc" | "eslint" => true,
+                    "python" | "python3" => {
+                        sub == "-m" && w.get(2).is_some_and(|s| matches!(s.as_str(), "pytest" | "unittest" | "mypy"))
+                    }
+                    "pytest" | "jest" | "vitest" | "mocha" | "mypy" | "pyright" | "shellcheck" | "tsc" | "eslint" => {
+                        true
+                    }
                     "make" => operands(w).iter().all(|s| matches!(*s, "all" | "build" | "test" | "check" | "lint")),
                     "rustfmt" | "black" | "prettier" | "ruff" => has(w, &["--check"]),
-                    "git" => matches!(sub, "fetch"),
+                    "git" => w.get(git_subcommand_index(w)).is_some_and(|s| s == "fetch"),
                     _ => false,
                 }
             })
@@ -510,17 +540,7 @@ fn destroys(words: &[String]) -> Option<String> {
 
 /// What a git command destroys: uncommitted work, history, branches or what others pulled.
 fn git(w: &[String]) -> Option<String> {
-    // Skip git's own options before the subcommand (`git -C dir push`).
-    let mut i = 1;
-    while let Some(x) = w.get(i) {
-        if matches!(x.as_str(), "-C" | "-c" | "--git-dir" | "--work-tree") {
-            i += 2;
-        } else if x.starts_with('-') {
-            i += 1;
-        } else {
-            break;
-        }
-    }
+    let i = git_subcommand_index(w);
     let sub = w.get(i)?.as_str();
     let args = &w[i..];
     let say = |s: &str| Some(s.to_string());
@@ -692,16 +712,12 @@ fn quiet(words: &[String]) -> Kind {
         n if READERS.contains(&n) => Kind::Reads,
         _ if version => Kind::Reads,
         "git" => {
-            let sub = w.iter().skip(1).find(|x| !x.starts_with('-')).map(String::as_str).unwrap_or("");
+            let sub = w.get(git_subcommand_index(w)).map(String::as_str).unwrap_or("");
             match sub {
                 "status" | "log" | "diff" | "show" | "rev-parse" | "ls-files" | "ls-tree" | "blame" | "grep"
                 | "describe" | "shortlog" | "reflog" | "cat-file" | "merge-base" | "rev-list" | "name-rev"
                 | "config" | "remote" | "for-each-ref" | "show-ref" | "whatchanged" => Kind::Reads,
-                "branch" | "tag" | "stash"
-                    if w.len() <= 3 || has(w, &["--list", "-l", "-a", "-r", "-v", "-vv", "list", "show"]) =>
-                {
-                    Kind::Reads
-                }
+                "branch" | "tag" | "stash" | "worktree" if !git_writes(w) => Kind::Reads,
                 "fetch" | "add" | "commit" | "pull" | "switch" | "checkout" | "worktree" | "merge" | "cherry-pick"
                 | "push" | "stash" | "branch" | "tag" | "init" | "clone" => Kind::Routine,
                 _ => Kind::Unclear,
@@ -771,10 +787,34 @@ fn quiet(words: &[String]) -> Kind {
 mod tests {
     #[test]
     fn worktree_gate_distinguishes_inspection_and_tests_from_source_mutation() {
-        for command in ["git status", "git diff", "cat src/lib.rs", "cargo test --locked", "npm run test", "cargo fmt --check", "rustfmt --check src/lib.rs"] {
+        for command in [
+            "git status",
+            "git diff",
+            "git -C . status",
+            "git -c color.ui=false diff",
+            "git -C . branch --list",
+            "git --git-dir=.git --work-tree=. log",
+            "cat src/lib.rs",
+            "cargo test --locked",
+            "npm run test",
+            "cargo fmt --check",
+            "rustfmt --check src/lib.rs",
+        ] {
             assert!(!super::needs_worktree(command), "{command}");
         }
-        for command in ["echo edited > src/lib.rs", "sed -i 's/a/b/' src/lib.rs", "python -c 'open(\"file\",\"w\")'", "git branch topic", "git commit -m fix", "cargo fmt", "rustfmt src/lib.rs", "npm install", "eslint --fix src"] {
+        for command in [
+            "echo edited > src/lib.rs",
+            "sed -i 's/a/b/' src/lib.rs",
+            "python -c 'open(\"file\",\"w\")'",
+            "git branch topic",
+            "git -C . branch topic",
+            "git -c color.ui=false commit -m fix",
+            "git commit -m fix",
+            "cargo fmt",
+            "rustfmt src/lib.rs",
+            "npm install",
+            "eslint --fix src",
+        ] {
             assert!(super::needs_worktree(command), "{command}");
         }
     }

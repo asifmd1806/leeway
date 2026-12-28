@@ -5,9 +5,9 @@
 use leeway_core::git::commit_hooks::CommitCall;
 use leeway_core::git::{Local, Repo};
 use leeway_core::hooks::{Hook, ToolEvent};
+pub use leeway_core::shell_check::changes_git;
 use leeway_core::tool::{Tool, ToolContext, ToolSpec};
 use leeway_core::worktree::CreateWorktree;
-pub use leeway_core::shell_check::changes_git;
 use serde_json::{json, Value};
 
 /// The git tools, in the order the model is told about them.

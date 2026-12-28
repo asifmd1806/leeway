@@ -141,12 +141,20 @@ impl Agent {
                 "git_commit" | "git_create_branch" | "git_push" => true,
                 _ => false,
             };
-            let owner = self.subagent.as_ref().map(|s| s.parent_session.as_str()).unwrap_or(&self.meta.session_id);
-            let own = self.config.worktree.as_ref().is_some_and(|w| w.made_by(owner)
-                && self.workdir.canonicalize().ok().zip(w.checkout.canonicalize().ok()).is_some_and(|(dir, checkout)| dir.starts_with(checkout)));
+            let parent = self.subagent.as_ref().map(|s| s.parent_session.as_str());
+            let own = self
+                .config
+                .worktree
+                .as_ref()
+                .is_some_and(|w| w.permits_write(&self.workdir, &self.meta.session_id, parent));
             if writes && !own && crate::worktree::can_isolate(&self.workdir) {
+                // A session may have initialized its first Git repository after starting. Make the
+                // action available now if it wasn't offered when the session started.
+                if !self.registry.tools().iter().any(|t| t.spec().name == crate::worktree::CREATE_TOOL) {
+                    self.registry.add_tool(Arc::new(crate::worktree::CreateWorktree));
+                }
                 let reason = if self.subagent.is_some() {
-                    "This helper cannot edit the shared checkout. Ask its parent to establish its own worktree before delegating code changes."
+                    "This helper cannot edit the shared checkout. Ask the parent to establish its own worktree, or call git_create_worktree for independent work and report the resulting branch and path."
                 } else {
                     "This task does not own a worktree. Call git_create_worktree first (omit from for the fresh remote default), wait for the next model call, then inspect and retry in that checkout."
                 };

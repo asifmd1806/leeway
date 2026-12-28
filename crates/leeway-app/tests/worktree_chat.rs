@@ -59,12 +59,20 @@ fn a_reopened_chat_shows_its_worktree_and_the_project_folder() {
     let work = work.canonicalize().unwrap();
 
     let mut batch = tool_call("c3", "git_create_worktree", json!({})).unwrap();
-    batch.items.extend(tool_call("c4", "bash", json!({"command": "echo bad > a.txt", "description": "Try writing in the same batch"})).unwrap().items);
+    batch.items.extend(
+        tool_call("c4", "bash", json!({"command": "echo bad > a.txt", "description": "Try writing in the same batch"}))
+            .unwrap()
+            .items,
+    );
     let model = ScriptedProvider::new(vec![
         tool_call("c1", "bash", json!({"command": "cat a.txt", "description": "Read before editing"})),
         tool_call("c2", "bash", json!({"command": "echo bad > a.txt", "description": "Try writing before isolation"})),
         Ok(batch),
-        tool_call("c5", "bash", json!({"command": "echo good > a.txt && pwd", "description": "Write in the isolated checkout"})),
+        tool_call(
+            "c5",
+            "bash",
+            json!({"command": "echo good > a.txt && pwd", "description": "Write in the isolated checkout"}),
+        ),
         reply("Ready."),
     ]);
     let (b, rx) = backend(&model);

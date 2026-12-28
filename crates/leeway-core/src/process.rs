@@ -131,6 +131,11 @@ mod tests {
     #[test]
     #[ignore = "helper invoked by finite_input_delivers_exact_bytes_and_eof"]
     fn echo_stdin_in_child() {
+        // A developer running the ignored tests manually must never read their
+        // terminal stdin or write a file in the source checkout.
+        if std::env::var("LEEWAY_PROCESS_TEST_CHILD").as_deref() != Ok("1") {
+            return;
+        }
         let mut bytes = Vec::new();
         io::stdin().read_to_end(&mut bytes).unwrap();
         std::fs::write("stdin-received.bin", bytes).unwrap();
@@ -143,6 +148,7 @@ mod tests {
         let mut cmd = std::process::Command::new(std::env::current_exe().unwrap());
         cmd.args(["--exact", "process::tests::echo_stdin_in_child", "--ignored"])
             .current_dir(dir.path())
+            .env("LEEWAY_PROCESS_TEST_CHILD", "1")
             .stdin(finite_stdin(&bytes).unwrap())
             .stdout(Stdio::null())
             .stderr(Stdio::null());

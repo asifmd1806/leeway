@@ -330,6 +330,73 @@ fn project_picks(config: &Config) -> HashMap<Slot, Pick> {
     picks_in(&k)
 }
 
+/// Structured video must use the explicit call, project, or Studio pick without fitting it to another model.
+fn chosen_video(config: &Config) -> Option<Pick> {
+    project_picks(config).remove(&Slot::Video).or_else(|| picks().remove(&Slot::Video))
+}
+
+/// Resolve a role-aware video request without silently switching an explicitly chosen model or provider.
+/// An explicit provider requires an exact model. Neither override changes stored selections.
+pub fn use_video_named(
+    config: &Config,
+    kind: Kind,
+    provider: Option<&str>,
+    model: Option<&str>,
+) -> Result<(String, Use), String> {
+    let pick = match (provider, model) {
+        (Some(provider), Some(model)) => Pick { provider: provider.into(), model: model.into(), voice: String::new() },
+        (Some(_), None) => return Err("an explicit video provider requires an exact model".into()),
+        (None, model) => {
+            let mut pick = match chosen_video(config) {
+                Some(p) => p,
+                None if model.is_some() => {
+                    return Err("name the provider with an explicit model when no video model is picked".into())
+                }
+                None => first_for(config, kind)
+                    .ok_or("No video provider is configured. Add one in Settings > Providers.")?,
+            };
+            if let Some(model) = model {
+                pick.model = model.into();
+            }
+            pick
+        }
+    };
+    if pick.model.trim().is_empty() {
+        return Err("Pick an exact video model on the project or in Settings > Studio.".into());
+    }
+    let endpoint = m::endpoint(config, &pick.provider)?;
+    if !endpoint.protocol.kinds().contains(&kind) {
+        return Err(format!("{} does not support this kind of video request", endpoint.name));
+    }
+    Ok((pick.provider, Use { endpoint, model: pick.model, voice: pick.voice }))
+}
+
+/// Capability evidence for a selected model, without provider traffic or exposing credentials.
+fn capability(config: &Config, pick: &Pick) -> Value {
+    m::protocol_of(config, &pick.provider)
+        .map(|protocol| m::video_model_capabilities(protocol, &pick.model))
+        .unwrap_or(Value::Null)
+}
+
+pub fn configured_video_capabilities(config: &Config) -> Value {
+    let providers: Vec<Value> = m::providers(config)
+        .into_iter()
+        .filter_map(|(id, label)| {
+            let protocol = m::protocol_of(config, &id)?;
+            if !protocol.kinds().contains(&Kind::ImageToVideo) {
+                return None;
+            }
+            Some(json!({"provider": id, "label": label, "protocol": protocol.id()}))
+        })
+        .collect();
+    let selected = chosen_video(config).map(|p| {
+        json!({
+            "provider": p.provider, "model": p.model, "capabilities": capability(config, &p)
+        })
+    });
+    json!({"selected": selected, "configured_video_providers": providers})
+}
+
 /// A Studio project's own picks, as its page draws them: for each slot some provider makes, what Studio would use
 /// (`default`), the project's pick as `provider/model` (empty: Studio's), and every provider's models for it.
 pub fn project_view(config: &Config, media: &Map<String, Value>, listed: &[String]) -> Value {
@@ -360,9 +427,17 @@ pub fn project_view(config: &Config, media: &Map<String, Value>, listed: &[Strin
             if !value.is_empty() && !options.iter().any(|o| o["value"] == value) {
                 options.insert(0, json!({"value": value, "label": value}));
             }
-            Some(
-                json!({"id": slot.id(), "label": slot.label(), "value": value, "default": default, "options": options}),
-            )
+            let mut row =
+                json!({"id": slot.id(), "label": slot.label(), "value": value, "default": default, "options": options});
+            if slot == Slot::Video {
+                let effective = own
+                    .get(&slot)
+                    .cloned()
+                    .or_else(|| studio.get(&slot).cloned())
+                    .or_else(|| first_for(config, slot.kinds()[0]));
+                row["capabilities"] = effective.as_ref().map_or(Value::Null, |p| capability(config, p));
+            }
+            Some(row)
         })
         .collect();
     json!({"slots": rows})
@@ -480,6 +555,9 @@ pub fn view(config: &Config, listed: &[String]) -> Value {
                 "model": pick.model, "models": models,
                 "providers": offered.iter().map(|(n, l)| json!({"id": n, "name": l})).collect::<Vec<_>>(),
             });
+            if slot == Slot::Video && !provider.is_empty() {
+                row["capabilities"] = capability(config, &pick);
+            }
             if slot == Slot::TextToSpeech {
                 let listed = (!provider.is_empty()).then(|| m::endpoint(config, &provider).and_then(|e| voices(&e)));
                 let (list, error) = match listed {
@@ -613,6 +691,55 @@ pub(crate) mod tests {
         assert_eq!(use_for(&c, Kind::TextToImage).unwrap().model, "fal-ai/one");
         assert!(check_pick(&c, "speech_to_text", "studio-proxy").is_err());
         leeway_providers::http::set_api_key("STUDIO_PROXY_KEY", None);
+    }
+
+    #[test]
+    fn structured_video_uses_exact_project_and_call_overrides_without_switching() {
+        let (_one, _dir) = home();
+        let model = "kling/v4/reference-to-video";
+        let mut c = config(json!({
+            "video-proxy": {"type": "fal", "label": "Video Proxy", "api_base": "https://fal.example.com",
+                "api_key_env": "VIDEO_PROXY_TEST_KEY", "list_models": false,
+                "models": {"ordinary-video": {"input": ["text"], "output": "video"},
+                    "kling/v4/reference-to-video": {"input": ["image"], "output": "video"}}},
+            "other-video-proxy": {"type": "fal", "label": "Other Video Proxy", "api_base": "https://other.example.com",
+                "api_key_env": "OTHER_VIDEO_PROXY_TEST_KEY", "list_models": false,
+                "models": {"kling/v4/reference-to-video": {"input": ["image"], "output": "video"}}}
+        }));
+        leeway_providers::http::set_api_key("VIDEO_PROXY_TEST_KEY", Some("k".into()));
+        leeway_providers::http::set_api_key("OTHER_VIDEO_PROXY_TEST_KEY", Some("k".into()));
+        pick(&c, "video", "video-proxy", "ordinary-video", "").unwrap();
+        // The chosen text-only model is not silently fitted to a different image-to-video model.
+        assert_eq!(use_video_named(&c, Kind::ImageToVideo, None, None).unwrap().1.model, "ordinary-video");
+        assert_eq!(use_video_named(&c, Kind::ImageToVideo, None, Some(model)).unwrap().1.model, model);
+        assert_eq!(
+            use_video_named(&c, Kind::ImageToVideo, Some("other-video-proxy"), Some(model)).unwrap().0,
+            "other-video-proxy"
+        );
+        assert!(use_video_named(&c, Kind::ImageToVideo, Some("other-video-proxy"), None).is_err());
+        assert_eq!(picks()[&Slot::Video].model, "ordinary-video");
+        let path = leeway_core::project::default_path();
+        let mut all = leeway_core::project::Projects::default();
+        let id = all
+            .create(leeway_core::project::Draft {
+                name: "Film".into(),
+                workdir: Some(leeway_core::project::Folder::local(std::env::temp_dir())),
+                workbench: Some("studio".into()),
+                ..Default::default()
+            })
+            .unwrap()
+            .id;
+        all.set_media(&id, "video", "other-video-proxy", model).unwrap();
+        all.save(&path).unwrap();
+        c.project = Some(id.clone());
+        assert_eq!(use_video_named(&c, Kind::ImageToVideo, None, None).unwrap().0, "other-video-proxy");
+        assert_eq!(configured_video_capabilities(&c)["selected"]["capabilities"]["max_total_images"], 10);
+        let view = project_view(&c, &all.get(&id).unwrap().media, &["video-proxy".into(), "other-video-proxy".into()]);
+        let row = view["slots"].as_array().unwrap().iter().find(|s| s["id"] == "video").unwrap();
+        assert_eq!(row["capabilities"]["max_total_images"], 10);
+        assert_eq!(picks()[&Slot::Video].model, "ordinary-video");
+        leeway_providers::http::set_api_key("VIDEO_PROXY_TEST_KEY", None);
+        leeway_providers::http::set_api_key("OTHER_VIDEO_PROXY_TEST_KEY", None);
     }
 
     #[test]

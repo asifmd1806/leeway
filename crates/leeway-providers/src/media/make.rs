@@ -611,9 +611,13 @@ fn common_inputs(ask: &Ask, image_field: &str, seconds_as_text: bool) -> Result<
 fn fal_make(u: &Use, ask: &Ask, kind: Kind) -> Result<Started, String> {
     let e = &u.endpoint;
     let model = u.model.trim().trim_matches('/');
-    // fal's video models mostly take their length as text, such as "5".
-    let input =
-        with_options(common_inputs(ask, "image_url", matches!(kind, Kind::TextToVideo | Kind::ImageToVideo))?, ask);
+    // fal's video models mostly take their length as text, such as "5", but the exact Kling 4.0
+    // reference endpoint takes an integer. Known reference endpoints use native first-frame fields.
+    let (image_field, duration_text) = video::fal_input_shape(model);
+    let input = with_options(
+        common_inputs(ask, image_field, duration_text && matches!(kind, Kind::TextToVideo | Kind::ImageToVideo))?,
+        ask,
+    );
     let job = e.post_json(&format!("/{model}"), &input, 300)?;
     let field = |k: &str| job[k].as_str().map(str::to_owned).ok_or_else(|| format!("{} answered no job", e.name));
     Ok(Started::Job(Handle {

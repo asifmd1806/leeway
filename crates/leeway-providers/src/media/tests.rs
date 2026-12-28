@@ -655,8 +655,18 @@ fn typed_fal_video_preserves_anchors_and_labelled_appearance_inputs() {
             start_frame: Some(start_frame),
             end_frame: Some(end_frame),
             reference_images: vec![
-                ReferenceImage { path: character, role: ReferenceRole::Character, label: "Mira".into(), description: "Keep her red scarf".into() },
-                ReferenceImage { path: environment, role: ReferenceRole::Environment, label: "Courtyard".into(), description: "Keep the stone arch".into() },
+                ReferenceImage {
+                    path: character,
+                    role: ReferenceRole::Character,
+                    label: "Mira".into(),
+                    description: "Keep her red scarf".into(),
+                },
+                ReferenceImage {
+                    path: environment,
+                    role: ReferenceRole::Environment,
+                    label: "Courtyard".into(),
+                    description: "Keep the stone arch".into(),
+                },
             ],
         }),
         ..Ask::default()
@@ -667,10 +677,13 @@ fn typed_fal_video_preserves_anchors_and_labelled_appearance_inputs() {
     let body: Value = serde_json::from_slice(&body).unwrap();
     assert_eq!(body["start_image_url"], format!("data:image/png;base64,{}", b64(b"start")));
     assert_eq!(body["end_image_url"], format!("data:image/png;base64,{}", b64(b"end")));
-    assert_eq!(body["image_urls"], json!([
-        format!("data:image/png;base64,{}", b64(b"character")),
-        format!("data:image/jpeg;base64,{}", b64(b"environment"))
-    ]));
+    assert_eq!(
+        body["image_urls"],
+        json!([
+            format!("data:image/png;base64,{}", b64(b"character")),
+            format!("data:image/jpeg;base64,{}", b64(b"environment"))
+        ])
+    );
     assert!(body.get("image_url").is_none());
     let text = body["prompt"].as_str().unwrap();
     assert!(text.contains("@Image1 is a character reference for Mira. Keep her red scarf"));
@@ -684,16 +697,31 @@ fn typed_omni_video_preserves_reference_images_and_rejects_unverified_mix() {
     let p = png(dir.path());
     let end = dir.path().join("end.png");
     std::fs::write(&end, b"ending").unwrap();
-    let reply = || ok(json!({"steps": [{"content": [{"type": "video", "mime_type": "video/mp4", "data": b64(b"movie")}]}]}));
+    let reply =
+        || ok(json!({"steps": [{"content": [{"type": "video", "mime_type": "video/mp4", "data": b64(b"movie")}]}]}));
     let (base, sent) = serve(vec![reply(), reply()]);
     let u = using(Protocol::Gemini, &base, "gemini-omni-1.2-flash");
-    let reference = ReferenceImage { path: p.clone(), role: ReferenceRole::Object, label: "key".into(), description: "Same brass key".into() };
+    let reference = ReferenceImage {
+        path: p.clone(),
+        role: ReferenceRole::Object,
+        label: "key".into(),
+        description: "Same brass key".into(),
+    };
     let mut ask = Ask {
         prompt: "A key on the table".into(),
         seconds: Some(5.0),
-        video_refs: Some(VideoReferences { reference_images: vec![reference.clone(), ReferenceImage {
-            path: end.clone(), role: ReferenceRole::Style, label: "lighting".into(), description: String::new(),
-        }], ..VideoReferences::default() }),
+        video_refs: Some(VideoReferences {
+            reference_images: vec![
+                reference.clone(),
+                ReferenceImage {
+                    path: end.clone(),
+                    role: ReferenceRole::Style,
+                    label: "lighting".into(),
+                    description: String::new(),
+                },
+            ],
+            ..VideoReferences::default()
+        }),
         ..Ask::default()
     };
     assert!(matches!(start(&u, Kind::ImageToVideo, &ask).unwrap(), Started::Done(_)));
@@ -706,7 +734,8 @@ fn typed_omni_video_preserves_reference_images_and_rejects_unverified_mix() {
     assert!(input[2]["text"].as_str().unwrap().contains("Image 2 is a style reference for lighting"));
     assert_eq!(body["response_format"]["duration"], "5s");
 
-    ask.video_refs = Some(VideoReferences { start_frame: Some(p.clone()), end_frame: Some(end.clone()), reference_images: vec![] });
+    ask.video_refs =
+        Some(VideoReferences { start_frame: Some(p.clone()), end_frame: Some(end.clone()), reference_images: vec![] });
     assert!(matches!(start(&u, Kind::ImageToVideo, &ask).unwrap(), Started::Done(_)));
     let body: Value = serde_json::from_slice(&sent.recv().unwrap().1).unwrap();
     let input = body["input"].as_array().unwrap();
@@ -737,4 +766,105 @@ fn capability_registry_matches_exact_model_and_protocol_without_guessing() {
     assert_eq!(p["frames_with_reference_images"], "unknown");
     assert_eq!(video_model_capabilities(Protocol::Runway, "gemini-omni-1.2-flash")["reference_images"], "unknown");
     assert_eq!(video_model_capabilities(Protocol::Gemini, "gemini-omni-1.3-flash")["reference_images"], "unknown");
+}
+
+#[test]
+fn kling_v4_maps_initial_and_repair_anchors_and_enforces_shared_budget() {
+    let tmp = tempfile::tempdir().unwrap();
+    let file = |name: &str, bytes: &[u8]| {
+        let path = tmp.path().join(name);
+        std::fs::write(&path, bytes).unwrap();
+        path
+    };
+    let first = file("prior.png", b"previous last frame");
+    let last = file("next.png", b"next first frame");
+    let character = file("character.png", b"character appearance");
+    let environment = file("environment.jpg", b"environment appearance");
+    let image = |bytes: &[u8], mime: &str| format!("data:{mime};base64,{}", b64(bytes));
+    let fake_job = || ok(json!({"request_id": "r1", "status_url": "{base}/status", "response_url": "{base}/result"}));
+    let (base, sent) = serve(vec![fake_job(), fake_job(), fake_job(), fake_job()]);
+    let u = using(Protocol::Fal, &base, "kling/v4/reference-to-video");
+    let mut ask = Ask {
+        prompt: "Continue the scene".into(),
+        seconds: Some(20.0),
+        aspect: Some("4:3".into()),
+        video_refs: Some(VideoReferences {
+            start_frame: Some(first),
+            reference_images: vec![
+                ReferenceImage {
+                    path: character,
+                    role: ReferenceRole::Character,
+                    label: "Mira".into(),
+                    description: "Keep scarf".into(),
+                },
+                ReferenceImage {
+                    path: environment,
+                    role: ReferenceRole::Environment,
+                    label: "Courtyard".into(),
+                    description: "Keep arch".into(),
+                },
+            ],
+            ..VideoReferences::default()
+        }),
+        ..Ask::default()
+    };
+    assert!(matches!(start(&u, Kind::ImageToVideo, &ask).unwrap(), Started::Job(_)));
+    let (head, body) = sent.recv().unwrap();
+    assert!(head.starts_with("POST /kling/v4/reference-to-video"));
+    let initial: Value = serde_json::from_slice(&body).unwrap();
+    assert_eq!(initial["start_image_url"], image(b"previous last frame", "image/png"));
+    assert!(initial.get("end_image_url").is_none());
+    assert_eq!(initial["duration"], 20);
+    assert_eq!(initial["aspect_ratio"], "4:3");
+    assert_eq!(
+        initial["image_urls"],
+        json!([image(b"character appearance", "image/png"), image(b"environment appearance", "image/jpeg")])
+    );
+    assert!(initial["prompt"].as_str().unwrap().contains("@Image1 is a character reference for Mira"));
+    assert!(initial["prompt"].as_str().unwrap().contains("@Image2 is a environment reference for Courtyard"));
+
+    ask.prompt = "Correct the scarf colour; keep both neighboring seams".into();
+    ask.video_refs.as_mut().unwrap().end_frame = Some(last);
+    assert!(matches!(start(&u, Kind::ImageToVideo, &ask).unwrap(), Started::Job(_)));
+    let repair: Value = serde_json::from_slice(&sent.recv().unwrap().1).unwrap();
+    assert_eq!(repair["start_image_url"], initial["start_image_url"]);
+    assert_eq!(repair["end_image_url"], image(b"next first frame", "image/png"));
+    assert_eq!(repair["image_urls"], initial["image_urls"]);
+    assert!(repair["prompt"].as_str().unwrap().starts_with("Correct the scarf colour"));
+    assert!(!repair["prompt"].as_str().unwrap().contains("Continue the scene"));
+    assert!(!repair.as_object().unwrap().contains_key("image_url"));
+
+    let offline = using(Protocol::Fal, "http://127.0.0.1:1", "kling/v4/reference-to-video");
+    let original = ask.video_refs.clone().unwrap();
+    let refs = ask.video_refs.as_mut().unwrap();
+    let r = refs.reference_images[0].clone();
+    refs.reference_images.resize(8, r.clone());
+    assert!(matches!(start(&u, Kind::ImageToVideo, &ask).unwrap(), Started::Job(_)));
+    let boundary: Value = serde_json::from_slice(&sent.recv().unwrap().1).unwrap();
+    assert_eq!(boundary["image_urls"].as_array().unwrap().len(), 8);
+    assert_eq!(boundary["start_image_url"], initial["start_image_url"]);
+    assert_eq!(boundary["end_image_url"], repair["end_image_url"]);
+    ask.video_refs.as_mut().unwrap().reference_images.resize(9, r);
+    assert!(start(&offline, Kind::ImageToVideo, &ask).unwrap_err().contains("10 total images"));
+    ask.video_refs = Some(original.clone());
+    ask.options.insert("middle_image_urls".into(), json!(["unbudgeted"]));
+    assert!(start(&offline, Kind::ImageToVideo, &ask).unwrap_err().contains("options.middle_image_urls"));
+    ask.options.clear();
+    ask.seconds = Some(31.0);
+    assert!(start(&offline, Kind::ImageToVideo, &ask).unwrap_err().contains("3 to 30"));
+    ask.seconds = Some(30.0);
+    ask.aspect = Some("5:4".into());
+    assert!(start(&offline, Kind::ImageToVideo, &ask).unwrap_err().contains("aspect ratio"));
+    let legacy =
+        Ask { image: original.start_frame, prompt: "Legacy start image".into(), seconds: Some(5.0), ..Ask::default() };
+    assert!(matches!(start(&u, Kind::ImageToVideo, &legacy).unwrap(), Started::Job(_)));
+    let legacy: Value = serde_json::from_slice(&sent.recv().unwrap().1).unwrap();
+    assert_eq!(legacy["start_image_url"], initial["start_image_url"]);
+    assert_eq!(legacy["duration"], 5);
+    assert!(legacy.get("image_url").is_none());
+    let p = video_model_capabilities(Protocol::Fal, "kling/v4/reference-to-video");
+    assert_eq!(p["max_total_images"], 10);
+    assert_eq!(p["duration_seconds"]["max"], 30);
+    assert_eq!(p["live_adapter_test"], "unknown");
+    assert_eq!(video_model_capabilities(Protocol::Runway, "kling/v4/reference-to-video")["mapping_status"], "unknown");
 }

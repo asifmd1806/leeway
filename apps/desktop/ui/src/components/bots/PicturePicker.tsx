@@ -37,16 +37,23 @@ export function PicturePicker({
   return (
     <div className="min-w-0 space-y-2">
       <fieldset className="min-w-0">
-        <legend className="mb-1 text-[11px] font-medium text-text-2">Bot avatars</legend>
-        <div className="grid grid-cols-[repeat(auto-fit,minmax(56px,1fr))] gap-1">
+        <legend className="mb-1 text-[11px] font-medium text-text-2">Bot avatars ({BOT_AVATARS.length})</legend>
+        <div className="grid max-h-[216px] grid-cols-[repeat(auto-fit,minmax(56px,1fr))] gap-1 overflow-y-auto p-1">
           {BOT_AVATARS.map(({ id, label }) => {
             const p: BotPictureValue = { kind: "icon", name: id };
             return (
-              <label key={id} className="relative cursor-pointer">
-                <input type="radio" name={group} aria-label={label + " avatar"} checked={same(value, p)} onChange={() => onChange(p)} className="peer sr-only" />
-                <span className="flex flex-col items-center gap-1 rounded-lg border border-transparent p-1 text-[10px] text-text-2 peer-checked:border-text peer-checked:bg-surface-2 peer-focus-visible:ring-2 peer-focus-visible:ring-text">
+              <label key={id} className="relative min-w-0 cursor-pointer">
+                <input
+                  type="radio"
+                  name={group}
+                  aria-label={label + " avatar"}
+                  checked={same(value, p)}
+                  onChange={() => onChange(p)}
+                  className="peer sr-only"
+                />
+                <span className="flex flex-col items-center gap-1 rounded-lg border border-transparent p-1 text-center text-[10px] text-text-2 peer-checked:border-text peer-checked:bg-surface-2 peer-focus-visible:ring-2 peer-focus-visible:ring-text">
                   <BotPicture name={label} picture={p} size="md" />
-                  {label}
+                  <span className="w-full break-words">{label}</span>
                 </span>
               </label>
             );
@@ -54,46 +61,46 @@ export function PicturePicker({
         </div>
       </fieldset>
       <div role="radiogroup" aria-label="Other pictures" className="flex flex-wrap items-center gap-1">
-      {choices.map(([label, p]) => {
-        const on = same(value, p);
-        return (
+        {choices.map(([label, p]) => {
+          const on = same(value, p);
+          return (
+            <button
+              key={label}
+              type="button"
+              role="radio"
+              aria-checked={on}
+              aria-label={label}
+              onClick={() => onChange(p)}
+              className={cn("rounded-full p-[2px] outline-offset-2", on ? "ring-[1.5px] ring-text" : "ring-0")}
+            >
+              <BotPicture name={name || "?"} picture={p} size="pick" />
+            </button>
+          );
+        })}
+        <Tip label="Choose image">
           <button
-            key={label}
             type="button"
-            role="radio"
-            aria-checked={on}
-            aria-label={label}
-            onClick={() => onChange(p)}
-            className={cn("rounded-full p-[2px] outline-offset-2", on ? "ring-[1.5px] ring-text" : "ring-0")}
+            aria-label="Choose image"
+            onClick={() => file.current?.click()}
+            className="grid size-9 place-items-center rounded-full border border-dashed border-border-strong text-text-2 hover:bg-surface-2 hover:text-text m-[2px]"
           >
-            <BotPicture name={name || "?"} picture={p} size="pick" />
+            <ImagePlus size={16} strokeWidth={1.75} />
           </button>
-        );
-      })}
-      <Tip label="Choose image">
-        <button
-          type="button"
-          aria-label="Choose image"
-          onClick={() => file.current?.click()}
-          className="grid size-9 place-items-center rounded-full border border-dashed border-border-strong text-text-2 hover:bg-surface-2 hover:text-text m-[2px]"
-        >
-          <ImagePlus size={16} strokeWidth={1.75} />
-        </button>
-      </Tip>
-      <input
-        ref={file}
-        type="file"
-        accept="image/png,image/jpeg,image/webp,image/gif"
-        className="hidden"
-        onChange={(e) => {
-          const f = e.target.files?.[0];
-          e.target.value = "";
-          if (f)
-            squareImage(f)
-              .then((data) => onChange({ kind: "image", data }))
-              .catch(() => toast("That file isn't an image Leeway can use.", 6000));
-        }}
-      />
+        </Tip>
+        <input
+          ref={file}
+          type="file"
+          accept="image/png,image/jpeg,image/webp,image/gif"
+          className="hidden"
+          onChange={(e) => {
+            const f = e.target.files?.[0];
+            e.target.value = "";
+            if (f)
+              squareImage(f)
+                .then((data) => onChange({ kind: "image", data }))
+                .catch(() => toast("That file isn't an image Leeway can use.", 6000));
+          }}
+        />
       </div>
     </div>
   );

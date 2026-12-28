@@ -367,4 +367,4 @@ general bot-authored posts, and automatic task resumption are outside this featu
 
 ### Bot avatars
 
-Choose an illustrated, bundled PNG in New bot or the bot's Settings. These original portraits work offline and use stable names, so the selected picture stays with the bot. Letters, existing icons and personal uploaded images remain available.
+Choose from 64 illustrated, bundled PNG portraits in New bot or the bot's Settings. These original portraits work offline and use stable names, so the selected picture stays with the bot. Letters, existing icons and personal uploaded images remain available.

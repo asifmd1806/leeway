@@ -1,6 +1,6 @@
 import { zodResolver } from "@hookform/resolvers/zod";
 import { Folder, Laptop, Server } from "lucide-react";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useForm, type UseFormReturn } from "react-hook-form";
 import { z } from "zod";
 import { PicturePicker } from "@/components/bots/PicturePicker";
@@ -17,7 +17,7 @@ import { refreshHosts, useHosts } from "@/store/hosts";
 import { toast } from "@/store/toast";
 import { hostState, pickFolder, Steps } from "./ProjectDialog";
 
-// New bot, in three steps: the bot (its name, picture and what it's for), where it runs (this computer or an SSH host
+// New bot, in four steps: name and purpose, icon, where it runs (this computer or an SSH host
 // from Settings > SSH hosts, and its home folder there, ~/leeway-bots/NAME unless another is chosen), then the one
 // workbench its chats get and the model they start on. The computer and workbench stay as picked.
 
@@ -32,13 +32,14 @@ const schema = z.object({
 });
 type Form = z.infer<typeof schema>;
 
-const STEPS = ["Bot", "Location", "Details"] as const;
+export const BOT_STEPS = ["Bot", "Icon", "Location", "Details"] as const;
 const STEP_FIELDS: (keyof Form)[][] = [
-  ["name", "picture", "purpose"],
+  ["name", "purpose"],
+  ["picture"],
   ["computer", "workdir"],
   ["workbench", "model"],
 ];
-const LAST = STEPS.length - 1;
+const LAST = BOT_STEPS.length - 1;
 
 // The home folder a bot gets when none is chosen, as the backend makes it.
 export function defaultHome(name: string) {
@@ -67,6 +68,12 @@ export function BotDialog() {
       open={live}
       onClose={close}
       title="New bot"
+      describe="Set up a bot in four steps. Your choices are retained as you navigate."
+      preventOutsideDismiss
+      className={cn(
+        "max-h-[calc(100dvh-20px)] transition-[width,height] duration-150 motion-reduce:transition-none",
+        step === 1 ? "h-[min(82dvh,660px)] w-[min(880px,calc(100vw-20px))]" : "w-[min(620px,calc(100vw-20px))]",
+      )}
       footer={
         <>
           <Button onClick={close}>Cancel</Button>
@@ -98,7 +105,12 @@ function BotForm({ step, onStep, onDone }: { step: number; onStep: (n: number) =
   const { register, handleSubmit, formState, watch, setValue, getValues } = form;
   const [error, setError] = useState<string | null>(null);
   const firstError = formState.errors.name?.message || formState.errors.purpose?.message;
-  const name = watch("name");
+  const name = watch("name") || "";
+  const [own, setOwn] = useState<BotPictureValue | null>(null);
+  const heading = useRef<HTMLHeadingElement>(null);
+  useEffect(() => {
+    if (step > 0) heading.current?.focus();
+  }, [step]);
 
   const save = handleSubmit(async (f) => {
     try {
@@ -146,7 +158,8 @@ function BotForm({ step, onStep, onDone }: { step: number; onStep: (n: number) =
         if (
           e.key === "Enter" &&
           (e.target as HTMLElement).tagName === "INPUT" &&
-          (e.target as HTMLInputElement).type === "text"
+          (e.target as HTMLInputElement).type === "text" &&
+          step !== 1
         ) {
           e.preventDefault();
           void submit();
@@ -154,62 +167,95 @@ function BotForm({ step, onStep, onDone }: { step: number; onStep: (n: number) =
       }}
       className="flex flex-col gap-4"
     >
-      <Steps step={step} onStep={onStep} labels={STEPS} />
-      {step === 0 && (
-        <>
-          <label className="flex flex-col gap-1.5">
-            <span className="font-semibold">Name</span>
-            <input
-              className="field"
-              maxLength={100}
-              placeholder="Scout"
-              spellCheck={false}
-              autoComplete="off"
-              autoFocus
-              {...register("name")}
+      <Steps step={step} onStep={onStep} labels={BOT_STEPS} />
+      <div key={step} className="bot-wizard-step flex min-w-0 flex-col gap-4">
+        <div>
+          <h2 ref={heading} tabIndex={-1} className="m-0 text-[22px] font-semibold tracking-tight outline-none">
+            {
+              ["Tell us about your bot", "Choose your bot’s icon", "Where will it work?", "Configure its workspace"][
+                step
+              ]
+            }
+          </h2>
+          <p className="m-0 mt-1 text-[13px] text-text-2">
+            {
+              [
+                "Give it a name and describe the work it should own.",
+                "Choose a character, use a simple icon or upload your own image.",
+                "Choose a computer and home folder for its work.",
+                "Choose the workbench and model it will use.",
+              ][step]
+            }
+          </p>
+        </div>
+        <div className="flex min-w-0 flex-col gap-4">
+          {step === 0 && (
+            <>
+              <label className="flex flex-col gap-1.5">
+                <span className="font-semibold">Name</span>
+                <input
+                  className="field"
+                  maxLength={100}
+                  placeholder="Scout"
+                  spellCheck={false}
+                  autoComplete="off"
+                  autoFocus
+                  {...register("name")}
+                />
+              </label>
+              <label className="flex flex-col gap-1.5">
+                <span className="font-semibold">Purpose</span>
+                <textarea
+                  className="field min-h-[88px] resize-y"
+                  maxLength={1000}
+                  rows={4}
+                  placeholder="Keeps an eye on our competitors' pricing pages and writes me a summary every Monday."
+                  {...register("purpose")}
+                />
+              </label>
+            </>
+          )}
+          {step === 1 && (
+            <PicturePicker
+              name={name}
+              value={form.watch("picture")}
+              own={own}
+              onChange={(picture) => {
+                if (picture.kind === "image") setOwn(picture);
+                form.setValue("picture", picture);
+              }}
             />
-          </label>
-          <PictureChoice form={form} name={name} />
-          <label className="flex flex-col gap-1.5">
-            <span className="font-semibold">Purpose</span>
-            <textarea
-              className="field min-h-[88px] resize-y"
-              maxLength={1000}
-              rows={4}
-              placeholder="Keeps an eye on our competitors' pricing pages and writes me a summary every Monday."
-              {...register("purpose")}
-            />
-          </label>
-        </>
-      )}
-      {step === 1 && (
-        <>
-          <Computers form={form} />
-          <div className="flex flex-col gap-1.5">
-            <span className="font-semibold">Home folder</span>
-            <div className="flex gap-1.5">
-              <input
-                className="field flex-1 font-code text-[12.5px]"
-                placeholder={defaultHome(name)}
-                spellCheck={false}
-                aria-label="Home folder"
-                {...register("workdir")}
-              />
-              <Tip label="Choose a folder">
-                <Button size="icon" aria-label="Choose the home folder" onClick={() => void pickHome()}>
-                  <Folder />
-                </Button>
-              </Tip>
-            </div>
-          </div>
-        </>
-      )}
-      {step === 2 && (
-        <>
-          <WorkbenchChoice form={form} />
-          <ModelChoiceField form={form} />
-        </>
-      )}
+          )}
+          {step === 2 && (
+            <>
+              <Computers form={form} />
+              <div className="flex flex-col gap-1.5">
+                <span className="font-semibold">Home folder</span>
+                <div className="flex gap-1.5">
+                  <input
+                    className="field flex-1 font-code text-[12.5px]"
+                    placeholder={defaultHome(name)}
+                    spellCheck={false}
+                    aria-label="Home folder"
+                    {...register("workdir")}
+                  />
+                  <Tip label="Choose a folder">
+                    <Button size="icon" aria-label="Choose the home folder" onClick={() => void pickHome()}>
+                      <Folder />
+                    </Button>
+                  </Tip>
+                </div>
+              </div>
+            </>
+          )}
+          {step === 3 && (
+            <>
+              <WorkbenchChoice form={form} />
+              <ModelChoiceField form={form} />
+            </>
+          )}
+        </div>
+      </div>
       {(error || firstError) && (
         <p className="m-0 rounded-sm border border-border-strong px-2.5 py-2 text-[12.5px]">{error || firstError}</p>
       )}
@@ -276,17 +322,6 @@ function Computers({ form }: { form: UseFormReturn<Form> }) {
           );
         })}
       </div>
-    </div>
-  );
-}
-
-// The picture: the bot's first letter, a built-in icon, or an image of the person's own.
-function PictureChoice({ form, name }: { form: UseFormReturn<Form>; name: string }) {
-  const picture = form.watch("picture");
-  return (
-    <div className="flex flex-col gap-1.5">
-      <span className="font-semibold">Picture</span>
-      <PicturePicker name={name} value={picture} onChange={(p) => form.setValue("picture", p)} />
     </div>
   );
 }

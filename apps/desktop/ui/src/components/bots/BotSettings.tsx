@@ -1,6 +1,6 @@
 import { Laptop, Server } from "lucide-react";
 import { useEffect, useState, type ReactNode } from "react";
-import { PicturePicker } from "@/components/bots/PicturePicker";
+import { PictureEditor } from "@/components/bots/PicturePicker";
 import { Select } from "@/components/ui/select";
 import { Switch } from "@/components/ui/switch";
 import { cn } from "@/lib/cn";
@@ -158,7 +158,7 @@ function PictureField({ b, save }: { b: Bot; save: Save }) {
   useEffect(() => {
     if (b.picture.kind === "image") setOwn(b.picture);
   }, [b.picture]);
-  return <PicturePicker name={b.name} value={b.picture} own={own} onChange={(picture) => void save({ picture })} />;
+  return <PictureEditor name={b.name} value={b.picture} own={own} onChange={(picture) => void save({ picture })} />;
 }
 
 function ModelField({ b, save }: { b: Bot; save: Save }) {

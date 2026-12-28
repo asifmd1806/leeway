@@ -1819,3 +1819,14 @@ html.island #root {
     -webkit-backdrop-filter: none;
   }
 }
+
+/* Bot setup: a restrained transition, not a moving modal. */
+@keyframes bot-wizard-enter {
+  from { opacity: 0; transform: translateY(5px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+.bot-wizard-step { animation: bot-wizard-enter 180ms ease-out both; }
+@media (prefers-reduced-motion: reduce) {
+  .bot-wizard-step { animation: none; }
+}
+:root.reduce-motion .bot-wizard-step { animation: none; }

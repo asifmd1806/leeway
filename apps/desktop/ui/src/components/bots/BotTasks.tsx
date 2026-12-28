@@ -27,11 +27,10 @@ import {
   Sparkles,
   X,
 } from "lucide-react";
-import { Popover } from "radix-ui";
 import { useCallback, useEffect, useMemo, useState, type FormEvent, type ReactNode } from "react";
 import { BotPicture } from "@/components/bots/BotPicture";
 import { BotRoutines, useArtifacts } from "@/components/bots/BotViews";
-import { PicturePicker } from "@/components/bots/PicturePicker";
+import { PictureEditor } from "@/components/bots/PicturePicker";
 import { ArtifactThumbs, useFreshArtifacts, useTaskArtifacts } from "@/components/bots/TaskArtifacts";
 import { ArtifactRow } from "@/components/side/Artifacts";
 import { Button } from "@/components/ui/button";
@@ -306,30 +305,25 @@ function PictureEdit({ b }: { b: Bot }) {
     }
   };
   return (
-    <Popover.Root>
-      <span className="relative">
-        <BotPicture name={b.name} picture={b.picture} size="lg" dim={b.paused} />
-        <Popover.Trigger asChild>
+    <PictureEditor
+      name={b.name}
+      value={b.picture}
+      own={own}
+      onChange={(p) => void save(p)}
+      trigger={(open) => (
+        <span className="relative">
+          <BotPicture name={b.name} picture={b.picture} size="lg" dim={b.paused} />
           <button
             type="button"
+            onClick={open}
             aria-label="Change picture"
             className="absolute -bottom-0.5 -right-0.5 grid size-7 place-items-center rounded-full border border-border-strong bg-bg text-text-2 shadow-pop hover:text-text [&_svg]:size-3.5"
           >
             <Pencil />
           </button>
-        </Popover.Trigger>
-      </span>
-      <Popover.Portal>
-        <Popover.Content
-          align="center"
-          sideOffset={6}
-          collisionPadding={8}
-          className="float z-40 max-w-[300px] rounded-md border border-border-strong bg-bg p-2 shadow-pop"
-        >
-          <PicturePicker name={b.name} value={b.picture} own={own} onChange={(p) => void save(p)} />
-        </Popover.Content>
-      </Popover.Portal>
-    </Popover.Root>
+        </span>
+      )}
+    />
   );
 }
 

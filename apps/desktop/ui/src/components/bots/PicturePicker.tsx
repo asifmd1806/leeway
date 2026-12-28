@@ -1,65 +1,176 @@
-import { ImagePlus } from "lucide-react";
-import { useRef } from "react";
+import { Check, ImagePlus, Search, X } from "lucide-react";
+import { useId, useRef, useState, type ReactNode } from "react";
 import { BOT_ICONS, BotPicture } from "@/components/bots/BotPicture";
-import { Tip } from "@/components/ui/tip";
+import { Button } from "@/components/ui/button";
+import { Dialog } from "@/components/ui/dialog";
+import { BOT_AVATARS, filterAvatars, matchesPictureStyle } from "@/lib/botAvatars";
 import { cn } from "@/lib/cn";
 import type { BotPictureValue } from "@/lib/types";
 import { toast } from "@/store/toast";
 
-// Picking a bot's picture, in New bot and its Settings: its first letter, the built-in icons, and an image of the
-// person's own (once chosen, it stays in the row to pick again).
-export function PicturePicker({
-  name,
-  value,
-  onChange,
-  own,
-}: {
+type Props = {
   name: string;
   value: BotPictureValue;
   onChange: (p: BotPictureValue) => void;
-  own?: BotPictureValue | null; // an image chosen earlier, kept in the row while another picture is picked
-}) {
-  const file = useRef<HTMLInputElement>(null);
-  const letter: BotPictureValue = value.kind === "letter" ? value : { kind: "letter", tone: 0 };
-  const image = value.kind === "image" ? value : own?.kind === "image" ? own : null;
-  const choices: [string, BotPictureValue][] = [
-    ["Letter", letter],
-    ...BOT_ICONS.map(([n]): [string, BotPictureValue] => [n[0].toUpperCase() + n.slice(1), { kind: "icon", name: n }]),
-    ...(image ? [["Your image", image] as [string, BotPictureValue]] : []),
-  ];
-  const same = (a: BotPictureValue, b: BotPictureValue) =>
+  own?: BotPictureValue | null;
+};
+
+function same(a: BotPictureValue, b: BotPictureValue) {
+  return (
     a.kind === b.kind &&
     (a.kind === "letter" ||
       (a.kind === "icon" && b.kind === "icon" && a.name === b.name) ||
-      (a.kind === "image" && b.kind === "image" && a.data === b.data));
-  return (
-    <div role="radiogroup" aria-label="Picture" className="flex flex-wrap items-center gap-1">
-      {choices.map(([label, p]) => {
-        const on = same(value, p);
-        return (
-          <button
-            key={label}
-            type="button"
-            role="radio"
-            aria-checked={on}
-            aria-label={label}
-            onClick={() => onChange(p)}
-            className={cn("rounded-full p-[2px] outline-offset-2", on ? "ring-[1.5px] ring-text" : "ring-0")}
+      (a.kind === "image" && b.kind === "image" && a.data === b.data))
+  );
+}
+function pictureLabel(p: BotPictureValue) {
+  return p.kind === "letter"
+    ? "Initial"
+    : p.kind === "image"
+      ? "Custom image"
+      : BOT_AVATARS.find((a) => a.id === p.name)?.label || p.name[0].toUpperCase() + p.name.slice(1);
+}
+
+// Shared by the four-step wizard and the wide edit dialog. Native radios keep keyboard choice available.
+export function PicturePicker({ name, value, onChange, own }: Props) {
+  const group = useId();
+  const file = useRef<HTMLInputElement>(null);
+  const [query, setQuery] = useState("");
+  const letter: BotPictureValue = value.kind === "letter" ? value : { kind: "letter", tone: 0 };
+  const image = value.kind === "image" ? value : own?.kind === "image" ? own : null;
+  const choices: [string, BotPictureValue, string][] = [
+    ["Initial", letter, "letter name text initials"],
+    ...BOT_ICONS.map(([n]): [string, BotPictureValue, string] => [
+      n[0].toUpperCase() + n.slice(1),
+      { kind: "icon", name: n },
+      "simple icon symbol outline",
+    ]),
+    ...(image ? [["Your image", image, "custom upload photo file"] as [string, BotPictureValue, string]] : []),
+  ];
+  const avatars = filterAvatars(query);
+  const styles = choices.filter(([label, , tags]) => matchesPictureStyle(query, label, tags));
+  const upload = matchesPictureStyle(query, "Upload image", "custom own picture photo file");
+  const resultCount = avatars.length + styles.length + Number(upload);
+  const empty = resultCount === 0;
+  const reset = () => setQuery("");
+  const card = (label: string, p: BotPictureValue, src?: string) => (
+    <label key={label} className="relative min-w-0 cursor-pointer">
+      <input
+        type="radio"
+        name={group}
+        aria-label={src ? label + " avatar" : label}
+        checked={same(value, p)}
+        onChange={() => onChange(p)}
+        className="peer sr-only"
+      />
+      <span className="group flex h-full min-h-[105px] flex-col items-center justify-center gap-0.5 rounded-lg border border-border bg-surface px-1 py-1.5 text-center text-[12px] font-medium text-text outline-offset-2 transition-[border-color,background-color,box-shadow,transform] duration-150 hover:border-border-strong hover:bg-surface-2 motion-safe:hover:-translate-y-0.5 motion-reduce:transition-none peer-checked:border-text peer-checked:bg-surface-2 peer-checked:ring-1 peer-checked:ring-text peer-focus-visible:ring-2 peer-focus-visible:ring-text">
+        {same(value, p) && (
+          <span
+            aria-hidden
+            className="absolute right-1.5 top-1.5 grid size-5 place-items-center rounded-full bg-text text-bg"
           >
-            <BotPicture name={name || "?"} picture={p} size="pick" />
+            <Check size={13} />
+          </span>
+        )}
+        {src ? (
+          <img src={src} alt="" className="size-[86px] object-contain sm:size-[90px]" />
+        ) : (
+          <BotPicture name={name} picture={p} size="lg" />
+        )}
+        <span className="w-full break-words">{label}</span>
+      </span>
+    </label>
+  );
+  return (
+    <div className="min-w-0 space-y-2">
+      <div className="flex flex-wrap items-center gap-3">
+        <div className="relative min-w-[180px] flex-1">
+          <Search
+            size={17}
+            aria-hidden
+            className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-text-3"
+          />
+          <input
+            type="text"
+            role="searchbox"
+            inputMode="search"
+            aria-label="Search icons"
+            placeholder="Search icons…"
+            value={query}
+            onChange={(e) => setQuery(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === "Enter") e.preventDefault();
+            }}
+            className="field h-10 w-full pl-9 pr-8"
+          />
+          {query && (
+            <button
+              type="button"
+              aria-label="Clear search"
+              className="absolute right-2 top-1/2 -translate-y-1/2 text-text-2"
+              onClick={() => setQuery("")}
+            >
+              <X size={16} />
+            </button>
+          )}
+        </div>
+        <div className="flex items-center gap-2 text-[12px] text-text-2" aria-live="polite">
+          <BotPicture name={name} picture={value} size="pick" />
+          <div>
+            <div className="text-[10px] text-text-3">Selected</div>
+            <div className="text-[12px] font-semibold">{pictureLabel(value)}</div>
+          </div>
+        </div>
+      </div>
+      <div className="flex items-center justify-between text-[11px] text-text-2">
+        <span role="status">
+          {query ? resultCount + (resultCount === 1 ? " result" : " results") : BOT_AVATARS.length + " character icons"}
+        </span>
+        {query && (
+          <button type="button" onClick={reset} className="underline">
+            Clear search
           </button>
-        );
-      })}
-      <Tip label="Choose image">
-        <button
-          type="button"
-          aria-label="Choose image"
-          onClick={() => file.current?.click()}
-          className="grid size-9 place-items-center rounded-full border border-dashed border-border-strong text-text-2 hover:bg-surface-2 hover:text-text m-[2px]"
-        >
-          <ImagePlus size={16} strokeWidth={1.75} />
-        </button>
-      </Tip>
+        )}
+      </div>
+      <fieldset className="min-w-0">
+        <legend className="sr-only">Bot icon choices</legend>
+        {empty ? (
+          <div className="grid min-h-[180px] place-content-center rounded-lg border border-dashed border-border px-4 text-center">
+            <Search className="mx-auto mb-2 text-text-3" size={22} />
+            <strong>No matching icons</strong>
+            <span className="text-[12px] text-text-2">Try another name, or clear the search.</span>
+            <Button type="button" className="mx-auto mt-3" onClick={reset}>
+              Show all icons
+            </Button>
+          </div>
+        ) : (
+          <div className="min-h-[110px] p-0.5">
+            {avatars.length > 0 && (
+              <div className="grid grid-cols-[repeat(auto-fill,minmax(94px,1fr))] gap-1.5">
+                {avatars.map((a) => card(a.label, { kind: "icon", name: a.id }, a.path))}
+              </div>
+            )}
+            {(styles.length > 0 || upload) && (
+              <div className={cn(avatars.length > 0 && "mt-4 border-t border-border pt-3")}>
+                <div className="mb-2 text-[12px] font-semibold text-text-2">Other styles</div>
+                <div className="grid grid-cols-[repeat(auto-fill,minmax(94px,1fr))] gap-1.5">
+                  {styles.map(([label, p]) => card(label, p))}
+                  {upload && (
+                    <button
+                      type="button"
+                      onClick={() => file.current?.click()}
+                      className="flex min-h-[105px] flex-col items-center justify-center gap-2 rounded-xl border border-dashed border-border-strong p-2 text-[12px] text-text-2 hover:bg-surface-2 hover:text-text"
+                    >
+                      <ImagePlus size={25} />
+                      Upload image
+                    </button>
+                  )}
+                </div>
+              </div>
+            )}
+          </div>
+        )}
+      </fieldset>
       <input
         ref={file}
         type="file"
@@ -75,6 +186,73 @@ export function PicturePicker({
         }}
       />
     </div>
+  );
+}
+
+// Settings and task header open the same roomy picker; only Apply commits a change.
+export function PictureEditor({
+  name,
+  value,
+  onChange,
+  own,
+  trigger,
+}: Props & { trigger?: (open: () => void) => ReactNode }) {
+  const [open, setOpen] = useState(false);
+  const [draft, setDraft] = useState(value);
+  const [uploaded, setUploaded] = useState<BotPictureValue | null>(null);
+  const start = () => {
+    setDraft(value);
+    setUploaded(own || null);
+    setOpen(true);
+  };
+  return (
+    <>
+      {trigger ? (
+        trigger(start)
+      ) : (
+        <Button type="button" onClick={start}>
+          <BotPicture name={name} picture={value} size="pick" />
+          Change icon
+        </Button>
+      )}
+      <Dialog
+        open={open}
+        onClose={() => setOpen(false)}
+        title="Change bot icon"
+        describe="Choose a character, icon, or your own image."
+        preventOutsideDismiss
+        className="h-[min(82dvh,660px)] max-h-[calc(100dvh-20px)] w-[min(880px,calc(100vw-20px))]"
+        footer={
+          <>
+            <Button type="button" onClick={() => setOpen(false)}>
+              Cancel
+            </Button>
+            <Button
+              type="button"
+              variant="primary"
+              onClick={() => {
+                onChange(draft);
+                setOpen(false);
+              }}
+            >
+              Apply icon
+            </Button>
+          </>
+        }
+      >
+        {open && (
+          <PicturePicker
+            name={name}
+            value={draft}
+            own={uploaded}
+            onChange={(p) => {
+              if (p.kind === "image") setUploaded(p);
+              setDraft(p);
+            }}
+          />
+        )}
+      </Dialog>
+    </>
   );
 }
 

@@ -12,7 +12,8 @@ import type { Form } from "./form";
 import { providerName } from "./ModelPane";
 import { Help, NoProviders } from "./parts";
 import { resetProviderPage, useProviderPage } from "./sections";
-import { host, signInText, shortStatus, pickerOf, Footer, BackLink, Dot } from "./providerParts";
+import { host, signInText, shortStatus, pickerOf, BackLink, Dot } from "./providerParts";
+import { SettingsFormFooter } from "./formParts";
 
 export function ProviderList({ info }: { info: AppInfo }) {
   const { watch } = useFormContext<Form>();
@@ -265,14 +266,14 @@ export function AddProvider({ info }: { info: AppInfo }) {
           your company's proxy.
         </Help>
       </section>
-      <Footer>
+      <SettingsFormFooter>
         <span className="min-w-0 flex-1 truncate text-[12.5px] text-text-3">
           {names.length
             ? `${names.length > 1 ? `${names.slice(0, -1).join(", ")} and ${names[names.length - 1]} are` : `${names[0]} is`} already added.`
             : "Pick a service, or a custom endpoint."}
         </span>
         <Button onClick={resetProviderPage}>Cancel</Button>
-      </Footer>
+      </SettingsFormFooter>
     </div>
   );
 }

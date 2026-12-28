@@ -6,8 +6,8 @@
 // The relay always runs this app's own version, so there is nothing about it to set here.
 
 import { ArrowLeft, Check, FileInput, LoaderCircle, Pencil, Plus, Trash2 } from "lucide-react";
-import { useEffect, useState, type ReactNode } from "react";
-import { createPortal } from "react-dom";
+import { useEffect, useState } from "react";
+import { SettingsFieldRow, SettingsFormFooter } from "./formParts";
 import { Button } from "@/components/ui/button";
 import { Dialog } from "@/components/ui/dialog";
 import { Segmented, Tag } from "@/components/ui/misc";
@@ -318,27 +318,6 @@ function List() {
 
 // ---- the add and edit form ------------------------------------------------------------------------------------------
 
-function Row({ label, htmlFor, children }: { label: string; htmlFor?: string; children: ReactNode }) {
-  return (
-    <div className="grid grid-cols-[120px_minmax(0,1fr)] items-start gap-3 border-b border-border px-4 py-3 text-[13px] last:border-b-0 max-sm:grid-cols-1 max-sm:gap-1.5">
-      {htmlFor ? (
-        <label htmlFor={htmlFor} className="pt-[7px] text-text-3">
-          {label}
-        </label>
-      ) : (
-        <span className="pt-[7px] text-text-3">{label}</span>
-      )}
-      <div className="flex min-w-0 flex-col gap-1.5">{children}</div>
-    </div>
-  );
-}
-
-function Footer({ children }: { children: ReactNode }) {
-  const [el, setEl] = useState<HTMLElement | null>(null);
-  useEffect(() => setEl(document.getElementById("settings-footer")), []);
-  return el ? createPortal(children, el) : null;
-}
-
 const mono = "field w-full font-code text-[12.5px] text-text [font-variant-ligatures:none]";
 
 function HostForm({
@@ -403,21 +382,21 @@ function HostForm({
           }
         }}
       >
-        <Row label="Name" htmlFor="host-name">
+        <SettingsFieldRow label="Name" htmlFor="host-name">
           <input id="host-name" className={mono} placeholder="gpu-box" autoFocus={isNew} {...text("name")} />
-        </Row>
-        <Row label="Host name" htmlFor="host-hostname">
+        </SettingsFieldRow>
+        <SettingsFieldRow label="Host name" htmlFor="host-hostname">
           <input
             id="host-hostname"
             className={mono}
             placeholder={inherited?.hostname || "10.0.0.5"}
             {...text("hostname")}
           />
-        </Row>
-        <Row label="User" htmlFor="host-user">
+        </SettingsFieldRow>
+        <SettingsFieldRow label="User" htmlFor="host-user">
           <input id="host-user" className={mono} placeholder={inherited?.user || "ubuntu"} {...text("user")} />
-        </Row>
-        <Row label="Port" htmlFor="host-port">
+        </SettingsFieldRow>
+        <SettingsFieldRow label="Port" htmlFor="host-port">
           <input
             id="host-port"
             className={cn(mono, "max-w-[120px]")}
@@ -430,8 +409,8 @@ function HostForm({
               })
             }
           />
-        </Row>
-        <Row label="Sign in with">
+        </SettingsFieldRow>
+        <SettingsFieldRow label="Sign in with">
           <Segmented
             label="Sign in with"
             value={e.auth || "key"}
@@ -441,18 +420,18 @@ function HostForm({
               { value: "password", label: "Password" },
             ]}
           />
-        </Row>
+        </SettingsFieldRow>
         {(e.auth || "key") === "key" ? (
-          <Row label="Identity file" htmlFor="host-identity">
+          <SettingsFieldRow label="Identity file" htmlFor="host-identity">
             <input
               id="host-identity"
               className={mono}
               placeholder={inherited?.identity_file || "~/.ssh/id_ed25519"}
               {...text("identity_file")}
             />
-          </Row>
+          </SettingsFieldRow>
         ) : (
-          <Row label="Password" htmlFor="host-password">
+          <SettingsFieldRow label="Password" htmlFor="host-password">
             <input
               id="host-password"
               type="password"
@@ -464,28 +443,28 @@ function HostForm({
               disabled={!passwords}
             />
             {!passwords && <span className="text-[12px] text-text-3">Passwords need the desktop app.</span>}
-          </Row>
+          </SettingsFieldRow>
         )}
-        <Row label="Jump host" htmlFor="host-jump">
+        <SettingsFieldRow label="Jump host" htmlFor="host-jump">
           <input
             id="host-jump"
             className={mono}
             placeholder={inherited?.proxy_jump || "me@bastion"}
             {...text("proxy_jump")}
           />
-        </Row>
-        <Row label="Worktrees folder" htmlFor="host-worktrees">
+        </SettingsFieldRow>
+        <SettingsFieldRow label="Worktrees folder" htmlFor="host-worktrees">
           <input id="host-worktrees" className={mono} placeholder={DEFAULT_WORKTREES} {...text("worktrees")} />
-        </Row>
+        </SettingsFieldRow>
       </div>
       {error && <p className="m-0 rounded-sm border border-border-strong px-2.5 py-2 text-[12.5px]">{error}</p>}
-      <Footer>
+      <SettingsFormFooter>
         <span className="flex-1" />
         <Button onClick={close}>Cancel</Button>
         <Button variant="primary" disabled={busy || !e.name?.trim()} onClick={() => void save()}>
           {isNew ? "Add host" : "Save"}
         </Button>
-      </Footer>
+      </SettingsFormFooter>
     </div>
   );
 }

@@ -105,6 +105,7 @@ pub fn answer(project: &Path, action: &str, args: &Value) -> Result<Value, Strin
         Reply::Sound(wav) => json!({"sound": format!("data:audio/wav;base64,{}", b64(&wav))}),
         Reply::Looks(looks) => looks,
         Reply::Mix(_) => return Err("the panel doesn't take the edit's mix".into()),
+        Reply::Continuity(_) => return Err("continuity references are returned through the Studio tool".into()),
     })
 }
 

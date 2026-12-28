@@ -13,7 +13,7 @@
 //! Hooks still run first and can block a call in any mode.
 
 use crate::item::Item;
-use crate::provider::{Provider, ProviderError, Request, Usage};
+use crate::provider::{Provider, ProviderError, Usage};
 use serde_json::Value;
 use std::path::Path;
 
@@ -145,20 +145,6 @@ pub fn parse_verdict(answer: &str) -> Verdict {
     Verdict { safe, reason }
 }
 
-/// Where the recent part of `items` starts, about `chars` characters from the end.
-fn tail_start(items: &[Item], chars: usize) -> usize {
-    let mut total = 0;
-    let mut start = items.len();
-    for (i, it) in items.iter().enumerate().rev() {
-        total += it.text().chars().count();
-        start = i;
-        if total > chars {
-            break;
-        }
-    }
-    start
-}
-
 /// The session's first messages from the person (what the session is for; the very first can be the context
 /// block), shortened.
 fn first_request(items: &[Item]) -> String {
@@ -183,7 +169,7 @@ pub fn judge(
     args: &Value,
     session_id: &str,
 ) -> Result<(Verdict, Usage), ProviderError> {
-    let recent = crate::compaction::render(&items[tail_start(items, 8_000)..], 10_000);
+    let recent = crate::compaction::render(&items[crate::helper_call::tail_start(items, 8_000)..], 10_000);
     let call: String = serde_json::to_string(args).unwrap_or_default().chars().take(4000).collect();
     let text = leeway_prompts::render(
         "helpers/permission-check.md",
@@ -196,29 +182,16 @@ pub fn judge(
         },
     );
     let system = leeway_prompts::render("helpers/permission-check-system.md", ());
-    let ask = vec![Item::user_text(text)];
-    let mut cfg = config.clone();
-    cfg.stream = false;
-    cfg.max_output_tokens = Some(cfg.max_output_tokens.map_or(CHECK_OUTPUT_TOKENS, |m| m.min(CHECK_OUTPUT_TOKENS)));
-    let req = Request { system: &system, items: &ask, tools: &[], config: &cfg, session_id };
-    let resp = provider.complete(&req)?;
-    let answer: String = resp
-        .items
-        .iter()
-        .filter_map(|i| match i {
-            Item::Assistant { text } => Some(text.as_str()),
-            _ => None,
-        })
-        .collect::<Vec<_>>()
-        .join("\n");
-    let verdict = match &resp.incomplete {
+    let reply = crate::helper_call::complete(provider, config, &system, text, CHECK_OUTPUT_TOKENS, session_id)?;
+    let answer = reply.text;
+    let verdict = match &reply.incomplete {
         Some(_) if strip_thinking(&answer).trim().is_empty() => Verdict {
             safe: false,
             reason: format!("{COULDNT_CHECK}the model ran out of output tokens before answering"),
         },
         _ => parse_verdict(&answer),
     };
-    Ok((verdict, resp.usage))
+    Ok((verdict, reply.usage))
 }
 
 #[cfg(test)]
@@ -309,4 +282,40 @@ mod tests {
         assert!(!v.safe);
         assert_eq!(v.reason, "removes files outside the request");
     }
+    #[test]
+    fn judge_does_not_treat_tool_calls_or_reasoning_as_permission_and_propagates_error() {
+        use crate::provider::Response;
+        use crate::testing::ScriptedProvider;
+        let usage = Usage { input_tokens: 17, output_tokens: 9, ..Default::default() };
+        let p = ScriptedProvider::new(vec![
+            Ok(Response {
+                items: vec![
+                    Item::Reasoning { provider: "test".into(), data: serde_json::json!({"text": "SAFE"}) },
+                    Item::ToolCall { call_id: "c".into(), name: "SAFE".into(), arguments: "{}".into() },
+                ],
+                usage,
+                incomplete: Some("max_output_tokens".into()),
+            }),
+            Ok(Response {
+                items: vec![Item::Assistant { text: "ASK: 不安全".into() }, Item::Assistant { text: "SAFE".into() }],
+                usage,
+                incomplete: None,
+            }),
+            Err(ProviderError::Network("offline".into())),
+        ]);
+        let cfg = crate::Config { stream: true, max_output_tokens: Some(9_000), ..Default::default() };
+        let args = serde_json::json!({"command": "echo hi"});
+        let check = || judge(&p, &cfg, &[], Path::new("/w"), "bash", &args, "check-session");
+        let (verdict, counted) = check().unwrap();
+        assert!(!verdict.safe && verdict.reason.contains("ran out of output tokens"));
+        assert_eq!(counted, usage);
+        let (verdict, counted) = check().unwrap();
+        assert!(!verdict.safe);
+        assert_eq!(verdict.reason, "不安全");
+        assert_eq!(counted, usage);
+        assert!(matches!(check(), Err(ProviderError::Network(s)) if s == "offline"));
+        assert!(p.configs.lock().unwrap().iter().all(|c| !c.stream && c.max_output_tokens == Some(CHECK_OUTPUT_TOKENS)));
+        assert_eq!(p.requests().len(), 3);
+    }
+
 }

@@ -26,6 +26,7 @@ pub mod config;
 pub mod context;
 pub mod eval;
 pub mod git;
+mod helper_call;
 pub mod hooks;
 pub mod item;
 pub mod manifest;

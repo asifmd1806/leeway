@@ -1,12 +1,13 @@
 //! The Security workbench's vulnerability database: the panel's Update now reads NVD's feeds, GitHub's advisories,
-//! CISA's known exploited list and ExploitDB's index (served here by a local stand-in), the agent looks a version up and adds a Metasploit
-//! module name to an entry, and the panel shows the entry with the change.
+//! CISA's known exploited list and ExploitDB's index (served here by a local stand-in). The UI retains the same
+//! shared catalog API, and agent sessions discover the CLI skill instead of separate vulnerability tools.
 #![allow(clippy::unwrap_used)]
 
 use leeway_app::{Backend, BaseRegistry, PluginInfo, Sink};
 use leeway_core::plugin::Plugin;
 use leeway_core::provider::Provider;
-use leeway_core::testing::{call as tool_call, reply, ScriptedProvider};
+use leeway_core::testing::{reply, ScriptedProvider};
+use leeway_workbench_security::vulndb as db;
 use serde_json::{json, Value};
 use std::io::{BufRead, BufReader, Write};
 use std::net::TcpListener;
@@ -102,21 +103,7 @@ fn update_now_fills_the_database_and_the_agent_looks_up_and_adds_to_it() {
     std::fs::create_dir_all(&work).unwrap();
     let work = work.canonicalize().unwrap();
 
-    let model = ScriptedProvider::new(vec![
-        tool_call("c1", "vuln_search", json!({"query": "jquery 3.4.1"})),
-        tool_call(
-            "c2",
-            "vuln_update",
-            json!({"id": "CVE-2020-11023", "exploits": [{"source": "metasploit", "id": "auxiliary/scanner/http/jquery_placeholder"}], "notes": "On the marketing pages."}),
-        ),
-        tool_call(
-            "c3",
-            "vuln_add",
-            json!({"title": "Hard-coded admin password", "notes": "```\nimport os\n```", "affected": [{"product": "widget"}]}),
-        ),
-        reply("Done."),
-        reply("\"Lookup\""),
-    ]);
+    let model = ScriptedProvider::new(vec![reply("Done."), reply("\"Lookup\"")]);
     let m = model.clone();
     let base_reg = leeway_app::standard_registry(no_plugins);
     let registry: BaseRegistry = Arc::new(move |config, cwd, purpose| {
@@ -138,7 +125,9 @@ fn update_now_fills_the_database_and_the_agent_looks_up_and_adds_to_it() {
     let sec = |action: &str, args: Value| b.call("security", json!({"action": action, "args": args}));
 
     call("install_workbench", json!({"name": "security"})).unwrap();
-    assert!(home.join("workbenches/security/skills/vulnerabilities/SKILL.md").is_file());
+    let skill = std::fs::read_to_string(home.join("workbenches/security/skills/vulnerabilities/SKILL.md")).unwrap();
+    assert!(skill.contains("leeway-security search"));
+    assert!(skill.contains("leeway-security edit"));
 
     // Empty at first; Update now reads the feeds in the background.
     let s = sec("vulns_status", json!({})).unwrap();
@@ -179,7 +168,7 @@ fn update_now_fills_the_database_and_the_agent_looks_up_and_adds_to_it() {
     assert_eq!(s["products"], json!([{"key": "jquery:jquery", "count": 1}]));
     assert!(seen.lock().unwrap().iter().any(|p| p == "/nvd/nvdcve-2.0-2002.json.gz"));
 
-    // The agent looks the version up and adds what it learned.
+    // The agent receives the CLI skill and no obsolete model-facing catalog tools.
     let p = call(
         "create_project",
         json!({"name": "Northwind", "workdir": {"kind": "local", "path": work}, "workbench": "security"}),
@@ -192,10 +181,30 @@ fn update_now_fills_the_database_and_the_agent_looks_up_and_adds_to_it() {
     call("set_permission", json!({"mode": "bypass"})).unwrap();
     call("send_message", json!({"text": "What's known about jQuery 3.4.1?"})).unwrap();
     until(&rx, "turn_end");
-    let results = model.requests().last().unwrap().iter().map(|i| i.text()).collect::<Vec<_>>().join("\n");
-    assert!(results.contains("CVE-2020-11023 · Medium 6.9 · known exploited · public exploit (EDB-49766) · jquery 1.0.3 to before 3.5.0; jquery (npm) 1.0.3 to before 3.5.0 · fixed in 3.5.0"), "{results}");
-    assert!(results.contains("CVE-2020-11023 changed"), "{results}");
-    assert!(results.contains("never exploit code"), "{results}");
+    let instructions = std::fs::read_to_string(home.join("workbenches/security/INSTRUCTIONS.md")).unwrap();
+    assert!(instructions.contains("leeway-security search"));
+    assert!(wbs[0]["skills"].as_array().unwrap().iter().any(|s| s == "vulnerabilities"));
+    let offered = wbs[0]["tools"].as_array().unwrap();
+    assert!(offered.iter().all(|t| !t.as_str().unwrap_or("").starts_with("vuln_")), "{offered:?}");
+    assert!(offered.iter().any(|t| t == "report_write"));
+
+    // The CLI uses these same public APIs (its binary entry point is covered by leeway-cli integration tests).
+    let q = db::Query { query: "jquery 3.4.1".into(), limit: 20, ..Default::default() };
+    let found = db::search(&home, &q).unwrap();
+    assert_eq!(found.total, 1);
+    assert!(found.entries[0].line().contains("CVE-2020-11023"));
+    let change: db::Change = serde_json::from_value(json!({
+        "id": "CVE-2020-11023",
+        "exploits": [{"source": "metasploit", "id": "auxiliary/scanner/http/jquery_placeholder"}],
+        "notes": "On the marketing pages."
+    })).unwrap();
+    let entry = db::write(&home, change, "fixture-chat", false).unwrap();
+    assert_eq!(entry.notes, "On the marketing pages.");
+    let invalid: db::Change = serde_json::from_value(json!({
+        "title": "Synthetic entry", "notes": "```not metadata```",
+        "affected": [{"product": "widget"}]
+    })).unwrap();
+    assert!(db::write(&home, invalid, "fixture-chat", true).unwrap_err().contains("never exploit code"));
 
     // The panel shows the entry with the agent's change, and the person can add their own.
     let f = sec("vulns_search", json!({"query": "jquery", "version": "3.4.1"})).unwrap();

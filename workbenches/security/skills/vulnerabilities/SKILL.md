@@ -1,31 +1,46 @@
 ---
 name: vulnerabilities
-description: What a vulnerability database entry needs to include, and how to use the database during an assessment; read it before looking up or adding entries.
+description: Use Leeway's shared vulnerability reference catalog through its CLI, including lookup, freshness and explicitly authorized metadata changes.
 ---
 
-The vulnerability database lists known vulnerabilities and the public exploits that exist for them, by product and
-version or by CVE. It is filled from NVD, GitHub's reviewed advisories, CISA's known exploited list and ExploitDB's
-index, and from entries people add. Every security project shares it. It holds pointers to public sources, never exploit code or payloads, and it
-runs nothing.
+The Security catalog is shared by every security project on this computer. It contains public reference metadata
+from NVD, reviewed GitHub advisories, CISA KEV, ExploitDB's index, and local entries. It stores reference pointers,
+never exploit code, payloads or attack instructions; updating it touches no target. Use the catalog through the
+bundled `leeway-security` command in Bash, not by opening its database or parsing feeds yourself. The standalone
+terminal command `leeway security` has exactly the same actions and output.
 
-Looking things up:
+Read-only lookup and freshness:
 
-- When you find a product's version on an in-scope target, search for it (`vuln_search`) and read the entries that
-  matter (`vuln_get`). Note in the assessment what you looked up and what the database said.
-- An entry is what its sources say, not proof the target is vulnerable. A version match is a lead to check within
-  the rules of engagement; say how it was confirmed, or why it wasn't.
-- No entry means nothing is known to the database, not that the version is safe.
-- For a dependency list (a lockfile, a package manifest), look up each package and version with `vuln_search`. A
-  match is on product name and version, so check that it is the same package before you rely on it.
+- `leeway-security status --json` reports each source's count, last successful read (Unix seconds; zero means never),
+  partial state and error, and whether a refresh is running.
+- `leeway-security search "example-package" --version 1.2 --limit 20 --json` returns matching entries, total,
+  matched products, catalog-empty indicator and source status. Use `--severity low` (repeat for more values),
+  `--known-exploited` or `--exploit` only as metadata filters. Limit is 1–100, default 20. No full catalog dump.
+- `leeway-security get ID --json` returns one record by CVE, GHSA, EDB or local V- id. Read only the records
+  relevant to the assessment. With large results, redirect the JSON to a file in the session's permitted folder
+  and inspect only the required fields; without `--json`, the CLI prints human-readable text.
+- An entry reports what its sources say, not proof that a target is vulnerable. No match is not proof of safety.
+  Check product identity, affected range, source date and advisory references; note what you looked up.
 
-An entry (`vuln_add`, `vuln_update`) needs to include:
+Refresh and local changes (only when the person has authorized the action):
 
-1. The product, the affected version range, and the fixed version.
-2. The vulnerability's identifier: the CVE where there is one, and GitHub's GHSA id where GitHub has one.
-3. Its severity.
-4. Whether it's known to be exploited.
-5. Pointers to any public exploit (ExploitDB id, Metasploit module name) and the advisory links.
-6. When it was last checked (a change records this).
+- `leeway-security update --json` (alias `refresh`) explicitly reads the four public metadata sources and waits.
+  Check status first; if a refresh is already running, do not start another. Exit 0 means every source completed;
+  exit 1 means an error, refused concurrent refresh or incomplete source (including throttled/partial GitHub).
+  Inspect the returned per-source state, retain previous successful data, and report incomplete freshness honestly.
+  Do not silently retry or schedule refreshes.
+- `leeway-security add --input change.json --json` creates local reference metadata.
+- `leeway-security edit --input change.json --json` updates an existing id. Use `--input -` to read JSON from
+  stdin instead of a file. Inspect the record first; only change the fields requested. Existing fields and notes
+  not addressed by the change stay intact. The catalog records the current chat as the writer.
+- The JSON object accepts `id` (required for edit, optional CVE for add), `title`, `summary`, `severity`,
+  `cvss`, `affected` (objects containing product, optional vendor, version or start/end range and fixed version),
+  `references` (public advisory links), `exploits` (public index pointers only), and `notes`.
+  A new local entry needs an affected product and a title or summary. Never add exploit code, payloads or instructions.
+- In JSON mode, read/search/write errors produce an `error` object and exit 1; successful read or write exits 0.
+  Invalid command syntax exits 2. Refresh returns status even on partial reads. `leeway-security --help` lists actions;
+  `leeway-security search --help` lists filters.
 
-Store pointers to public sources only. Never paste exploit code, payloads or step-by-step attack instructions into
-an entry.
+The Bash sandbox and approval policy still apply. If the bundled helper cannot be created, try the same standalone `leeway security` command only if installed on PATH.
+If neither is available or sandbox/network policy denies the operation, report the specific blocker and ask through the usual
+approval mechanism when authorized. Do not bypass controls, change feed addresses, use raw SQL, or fetch directly.

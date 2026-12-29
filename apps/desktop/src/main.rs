@@ -87,6 +87,8 @@ fn main() {
     leeway_app::secrets::askpass_if_asked();
     // Run as the agent's `browser` command (see leeway_browser::cli): do that and exit.
     leeway_app::browser::cli::run_if_asked();
+    // The agent's bundled vulnerability catalog command, using the same parser as the standalone CLI.
+    leeway_app::security_cli::run_if_asked();
     // Started as the terminal keeper, which runs the window's terminals so they outlive the app (see
     // leeway_app::keeper): serve and exit.
     leeway_app::keeper::run_if_asked();

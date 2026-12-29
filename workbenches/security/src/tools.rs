@@ -1,10 +1,8 @@
-//! The tools the agent gets in a security project: its reports ([`crate::reports`]) and the vulnerability database
-//! every security project shares ([`crate::vulndb`]). The engagement, assessments and findings are Markdown files the
-//! agent writes with its own file tools, as the workbench's skills say.
+//! The tools the agent gets in a security project for its reports ([`crate::reports`]). The vulnerability catalog
+//! uses the `leeway security` CLI and bundled skill; engagement, assessments and findings use ordinary file tools.
 
 use crate::engagement;
 use crate::reports::{self, Change, Sources};
-use crate::vulndb::{self, Query};
 use leeway_core::tool::{Tool, ToolContext, ToolSpec};
 use serde_json::{json, Value};
 use std::path::Path;
@@ -16,10 +14,6 @@ pub fn all() -> Vec<Arc<dyn Tool>> {
         Arc::new(ReportGet),
         Arc::new(ReportWrite),
         Arc::new(ReportRefresh),
-        Arc::new(VulnSearch),
-        Arc::new(VulnGet),
-        Arc::new(VulnWrite { add: true }),
-        Arc::new(VulnWrite { add: false }),
     ]
 }
 
@@ -219,181 +213,6 @@ impl Tool for ReportRefresh {
     }
 }
 
-// ---------------------------------------------------------------------------------------------------------------
-// The vulnerability database (shared by every security project)
-
-fn vulndb_home() -> std::path::PathBuf {
-    leeway_core::config::home()
-}
-
-/// What to say when the database is empty.
-fn empty_db() -> Result<Option<String>, String> {
-    Ok(vulndb::is_empty(&vulndb_home())?
-        .then(|| "The vulnerability database is empty: the person can fill it from NVD, GitHub's advisories, CISA's known exploited list and ExploitDB's index with Update now on the Vulnerabilities panel.".into()))
-}
-
-pub struct VulnSearch;
-
-impl Tool for VulnSearch {
-    fn spec(&self) -> ToolSpec {
-        ToolSpec {
-            name: "vuln_search".into(),
-            description: leeway_prompts::render("workbenches/security/tools/vuln_search.md", ()),
-            parameters: json!({
-                "type": "object",
-                "properties": {
-                    "query": {"type": "string", "description": "A product, service, server or package, optionally with its version; or a CVE, GHSA- or EDB- id."},
-                    "version": {"type": "string", "description": "Only entries that affect this version."},
-                    "severity": {"type": "array", "items": {"type": "string", "enum": vulndb::SEVERITIES}, "description": "Only these severities."},
-                    "known_exploited": {"type": "boolean", "description": "Only entries on CISA's known exploited list."},
-                    "exploit": {"type": "boolean", "description": "Only entries with a public exploit."},
-                    "limit": {"type": "integer", "description": "At most this many (default 20, at most 100)."}
-                }
-            }),
-        }
-    }
-
-    fn call(&self, args: &Value, _ctx: &ToolContext<'_>) -> Result<String, String> {
-        let mut q: Query = serde_json::from_value(args.clone()).map_err(|e| format!("vuln_search: {e}"))?;
-        q.limit = if q.limit == 0 { 20 } else { q.limit.min(100) };
-        let home = vulndb_home();
-        let f = vulndb::search(&home, &q)?;
-        if f.entries.is_empty() {
-            if let Some(e) = empty_db()? {
-                return Ok(e);
-            }
-            let what = if q.query.trim().is_empty() {
-                "the filters".to_string()
-            } else {
-                format!(
-                    "{:?}{}",
-                    q.query.trim(),
-                    if q.version.trim().is_empty() { String::new() } else { format!(" version {}", q.version.trim()) }
-                )
-            };
-            return Ok(format!("Nothing in the database matches {what}. That means no known entry, not that it's safe: the database only holds what its sources list."));
-        }
-        let mut out = format!(
-            "{} entr{}{}:\n",
-            f.total,
-            if f.total == 1 { "y" } else { "ies" },
-            if f.total > f.entries.len() { format!(", the first {} shown", f.entries.len()) } else { String::new() }
-        );
-        for v in &f.entries {
-            out.push_str(&v.line());
-            out.push('\n');
-        }
-        if !f.products.is_empty() {
-            out.push_str(&format!("Products matched: {}\n", f.products.join(", ")));
-        }
-        let st = vulndb::status(&home)?;
-        let ages: Vec<String> = st
-            .sources
-            .iter()
-            .filter(|s| s.updated > 0.0)
-            .map(|s| format!("{} {}", label(&s.name), vulndb::date(s.updated)))
-            .collect();
-        if !ages.is_empty() {
-            out.push_str(&format!("Sources last read: {}\n", ages.join(", ")));
-        }
-        Ok(out)
-    }
-
-    fn reads_only(&self, _args: &Value) -> bool {
-        true
-    }
-}
-
-fn label(source: &str) -> &str {
-    match source {
-        "nvd" => "NVD",
-        "kev" => "CISA KEV",
-        "exploitdb" => "ExploitDB",
-        "github" => "GitHub",
-        s => s,
-    }
-}
-
-pub struct VulnGet;
-
-impl Tool for VulnGet {
-    fn spec(&self) -> ToolSpec {
-        ToolSpec {
-            name: "vuln_get".into(),
-            description: leeway_prompts::render("workbenches/security/tools/vuln_get.md", ()),
-            parameters: json!({
-                "type": "object",
-                "properties": {"id": {"type": "string", "description": "A CVE, a GHSA- id, an EDB- id, or a V- id."}},
-                "required": ["id"]
-            }),
-        }
-    }
-
-    fn call(&self, args: &Value, _ctx: &ToolContext<'_>) -> Result<String, String> {
-        let id = opt(args, "id").unwrap_or_default();
-        vulndb::get(&vulndb_home(), &id).map(|v| v.text()).map_err(|e| format!("vuln_get: {e}"))
-    }
-
-    fn reads_only(&self, _args: &Value) -> bool {
-        true
-    }
-}
-
-/// `vuln_add` and `vuln_update`.
-pub struct VulnWrite {
-    pub add: bool,
-}
-
-impl Tool for VulnWrite {
-    fn spec(&self) -> ToolSpec {
-        let range = json!({
-            "type": "object",
-            "properties": {
-                "vendor": {"type": "string"},
-                "product": {"type": "string"},
-                "version": {"type": "string", "description": "One affected version, or * for every version."},
-                "start": {"type": "string", "description": "The first affected version."},
-                "start_excl": {"type": "boolean", "description": "The range starts after `start`."},
-                "end": {"type": "string", "description": "The last affected version, or with end_excl the first fixed one."},
-                "end_excl": {"type": "boolean", "description": "`end` is the first version that isn't affected."},
-                "fixed": {"type": "string", "description": "The fixed version, when it isn't `end`."},
-                "text": {"type": "string", "description": "The versions in words, when they aren't a range."}
-            },
-            "required": ["product"]
-        });
-        let props = json!({
-            "id": {"type": "string", "description": if self.add { "The CVE, if there is one. Leave it out for an entry with no CVE (it gets a V- id)." } else { "The entry's id: a CVE, EDB- or V- id." }},
-            "title": {"type": "string"},
-            "summary": {"type": "string", "description": "What the vulnerability is and what it allows, in a few sentences."},
-            "severity": {"type": "string", "enum": vulndb::SEVERITIES},
-            "cvss": {"type": "number"},
-            "affected": {"type": "array", "items": range, "description": if self.add { "The products and versions it affects." } else { "Replaces the affected ranges." }},
-            "references": {"type": "array", "items": {"type": "object", "properties": {"url": {"type": "string"}, "kind": {"type": "string", "description": "Vendor advisory, Patch, Advisory, Exploit…"}}, "required": ["url"]}, "description": "Advisory and other public links, added to the entry's."},
-            "exploits": {"type": "array", "items": {"type": "object", "properties": {"source": {"type": "string", "description": "exploitdb, metasploit, or another source's name."}, "id": {"type": "string", "description": "ExploitDB's number or Metasploit's module name."}, "title": {"type": "string"}}, "required": ["source", "id"]}, "description": "Pointers to public exploits, added to the entry's."},
-            "notes": {"type": "string"}
-        });
-        ToolSpec {
-            name: if self.add { "vuln_add" } else { "vuln_update" }.into(),
-            description: leeway_prompts::render(
-                if self.add {
-                    "workbenches/security/tools/vuln_add.md"
-                } else {
-                    "workbenches/security/tools/vuln_update.md"
-                },
-                (),
-            ),
-            parameters: json!({"type": "object", "properties": props, "required": if self.add { json!(["affected"]) } else { json!(["id"]) }}),
-        }
-    }
-
-    fn call(&self, args: &Value, ctx: &ToolContext<'_>) -> Result<String, String> {
-        let name = if self.add { "vuln_add" } else { "vuln_update" };
-        let c: vulndb::Change = serde_json::from_value(args.clone()).map_err(|e| format!("{name}: {e}"))?;
-        let v = vulndb::write(&vulndb_home(), c, &by(ctx), self.add).map_err(|e| format!("{name}: {e}"))?;
-        Ok(format!("{} {}: {}", v.id, if self.add { "added" } else { "changed" }, v.line()))
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -404,9 +223,9 @@ mod tests {
         let mut names: Vec<&str> = specs.iter().map(|s| s.name.as_str()).collect();
         names.sort();
         names.dedup();
-        assert_eq!(names.len(), 8);
+        assert_eq!(names, ["report_get", "report_list", "report_refresh", "report_write"]);
         assert!(specs.iter().all(|s| s.parameters["type"] == "object"));
         let writes: Vec<String> = all().iter().filter(|t| !t.reads_only(&json!({}))).map(|t| t.spec().name).collect();
-        assert_eq!(writes, ["report_write", "report_refresh", "vuln_add", "vuln_update"]);
+        assert_eq!(writes, ["report_write", "report_refresh"]);
     }
 }

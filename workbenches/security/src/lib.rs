@@ -10,6 +10,7 @@
 
 pub mod activity;
 pub mod assessments;
+pub mod cli;
 pub mod engagement;
 pub mod guard;
 pub mod reports;
@@ -38,7 +39,7 @@ impl Workbench for Security {
                  that pull them in, and a database of known vulnerabilities and public exploits by product and version. \
                  Leeway stops any call that names a target the engagement lists as out of scope, in every approval mode.",
             )
-            .version("0.1.0")
+            .version("0.1.1")
             .starters(&["Set up the engagement for ", "Read the engagement and plan the first day's work", "Which targets haven't been assessed yet?"])
     }
 
@@ -70,6 +71,7 @@ impl Workbench for Security {
             registry.add_tool(t);
         }
         registry.add_hook(Arc::new(guard::Guard { home: None }));
+        registry.add_environment(Arc::new(cli::Command));
         add_files(registry, NAME, dir);
         Ok(())
     }
@@ -85,10 +87,14 @@ mod tests {
         assert_eq!(s.about().name, NAME);
         assert_eq!(s.panels().len(), 4);
         assert!(s.panels().iter().all(|p| p.view.app_drawn()));
-        assert_eq!(s.tools().len(), 8);
+        assert_eq!(s.tools().len(), 4);
         assert!(s.files().iter().any(|(p, _)| *p == "skills/engagement/SKILL.md"));
         assert!(s.files().iter().any(|(p, _)| *p == "skills/assessment/SKILL.md"));
         assert!(s.files().iter().any(|(p, _)| *p == "skills/report/SKILL.md"));
-        assert!(s.files().iter().any(|(p, _)| *p == "skills/vulnerabilities/SKILL.md"));
+        let skill = s.files().into_iter().find(|(p, _)| *p == "skills/vulnerabilities/SKILL.md").unwrap().1;
+        for action in ["status", "update", "search", "get", "add", "edit"] {
+            assert!(skill.contains(&format!("leeway-security {action}")), "{action} missing from skill");
+        }
+        assert!(s.tools().iter().all(|t| !t.spec().name.starts_with("vuln_")));
     }
 }

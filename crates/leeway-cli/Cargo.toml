@@ -23,6 +23,7 @@ leeway-providers.workspace = true
 leeway-mcp.workspace = true
 leeway-market.workspace = true
 leeway-app.workspace = true
+leeway-workbench-security.workspace = true
 leeway-secrets.workspace = true
 tracing.workspace = true
 leeway-log.workspace = true

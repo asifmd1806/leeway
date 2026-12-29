@@ -760,7 +760,7 @@ the GitHub CLI's own sign-in (`gh auth token`), and sends the token to `api.gith
 is dropped and the read goes on without it. An advisory with a CVE joins that CVE's entry: its GHSA id, its package
 ranges (named with the registry, such as `lodash (npm)`), its link, and its summary or severity where NVD has none.
 One without a CVE is an entry of its own under its GHSA id. A withdrawn advisory is taken out. A GHSA id finds its
-entry in a search or `vuln_get`.
+entry in a search or `leeway security get`.
 
 An entry holds the products and affected version ranges with the fixed version, the CVE (or an `EDB-` id for an
 exploit with no CVE, or a `V-` id for an entry added by hand with neither), severity and CVSS, a summary, whether it's
@@ -771,14 +771,27 @@ update doesn't undo it. Versions compare the way people read them (1.10 after 1.
 8.2). The workbench's `vulnerabilities` skill says what an entry needs to include and how to use the database during
 an assessment.
 
-| Tool | Does |
-|---|---|
-| `vuln_search` | Entries by product and version, CVE, GHSA or ExploitDB id, severity, known exploited, public exploit. |
-| `vuln_get` | One entry in full. |
-| `vuln_add` | Adds an entry. |
-| `vuln_update` | Changes an entry: versions, severity, references, exploit pointers, notes. Marks it checked. |
+The bundled `vulnerabilities` skill describes the Security CLI. Its commands use the same database and update
+engine as the panel, and they are invoked from the agent's Bash tool instead of separate model-facing catalog tools.
+Agent sessions get a bundled `leeway-security` Bash command pointing to the current Leeway desktop/CLI executable,
+using the same parser and operations as standalone `leeway security`. No extra CLI installation, binary download,
+or service is required; if the helper cannot be created its unavailability is reported.
 
-The two that write are approved like any other change.
+| Command | Does |
+|---|---|
+| `leeway security status [--json]` | Each source's count, freshness, partial state, error and running update. |
+| `leeway security update [--json]` | Explicit metadata refresh; waits for completion. Alias: `refresh`. |
+| `leeway security search [QUERY] [--version VERSION] [--severity LEVEL] [--limit N] [--json]` | Bounded local search by product/version or id, with source freshness. |
+| `leeway security get ID [--json]` | One record in full. |
+| `leeway security add --input FILE [--json]` | Adds local metadata from a JSON change object. |
+| `leeway security edit --input FILE [--json]` | Changes an existing id, leaving unspecified fields and notes intact. |
+
+`--input -` reads JSON from stdin. Search is limited to 100 entries (default 20), and `--known-exploited` and
+`--exploit` filter metadata. Refresh exits 0 only when every source completed; partial/error/refused refresh exits
+1 with source status or a structured error. Other catalog operations return 0 on success, 1 on failure; invalid
+syntax exits 2. The usual Bash sandbox and approval rules apply. Agents should explicitly ask before refreshing or
+changing the shared catalog unless the person already authorized that work. No target access or exploit contents
+are part of these commands.
 
 **The scope check.** Before a shell command (the `browser` command too), an MCP tool or a web fetch runs, Leeway
 reads the host names, URLs, IPv4 addresses and ranges in its arguments and checks them against `## Out of scope` in

@@ -18,6 +18,7 @@ use leeway_core::manifest::DirPlugin;
 use leeway_core::plugin::{Plugin, Registry};
 use leeway_core::session::Session;
 use leeway_core::{Agent, Config, Event, RunStatus};
+use leeway_workbench_security::cli as security_cmd;
 use serde_json::{json, Map, Value};
 use std::io::{BufRead, Write};
 use std::path::{Path, PathBuf};
@@ -196,6 +197,11 @@ enum Cmd {
     Workbench {
         #[command(subcommand)]
         action: Option<WorkbenchCmd>,
+    },
+    /// Shared Security vulnerability catalog: status, explicit refresh, search, record lookup and local metadata edits.
+    Security {
+        #[command(subcommand)]
+        action: security_cmd::SecurityCmd,
     },
     /// Scheduled sessions: recurring tasks with instructions, a schedule and a permission set.
     Schedule {
@@ -957,6 +963,7 @@ fn main() {
     leeway_app::secrets::askpass_if_asked();
     // Run as the agent's `browser` command (see leeway_browser::cli): do that and exit.
     leeway_app::browser::cli::run_if_asked();
+    security_cmd::run_if_asked();
     // Started by `leeway serve` as Leeway's daemon, when the desktop app's isn't running, or as the daemon's terminal
     // keeper (see leeway_app::daemon, leeway_app::keeper): serve and exit.
     leeway_app::keeper::run_if_asked();
@@ -1013,6 +1020,9 @@ fn run(cli: Cli) -> anyhow::Result<i32> {
                 | Cmd::Hooks { .. }
         )
     );
+    // The shared Security command uses the updater's existing GitHub environment/gh sign-in behavior.
+    // Neither standalone nor bundled helper reads unrelated saved model keys.
+    let quiet = quiet || matches!(&cli.command, Some(Cmd::Security { .. }));
     if !quiet {
         secrets_cmd::load_saved_keys();
     }
@@ -1155,6 +1165,9 @@ fn run(cli: Cli) -> anyhow::Result<i32> {
         Some(Cmd::Bot { action }) => return bot_cmd::run(action.as_ref().unwrap_or(&bot_cmd::BotCmd::List)),
         Some(Cmd::Sections { action }) => return section_cmd(action.as_ref().unwrap_or(&SectionCmd::List)),
         Some(Cmd::Workbench { action }) => return workbench_cmd(action.as_ref().unwrap_or(&WorkbenchCmd::List)),
+        Some(Cmd::Security { action }) => {
+            return security_cmd::run(action, &leeway_core::config::home(), cli.json);
+        }
         Some(Cmd::Schedule { action }) => {
             let extra = cli.plugins.clone();
             return schedule_cmd::run(action.as_ref().unwrap_or(&schedule_cmd::ScheduleCmd::List), || {

@@ -84,9 +84,13 @@ fn a_reopened_chat_shows_its_worktree_and_the_project_folder() {
     assert_eq!(initial.matches("<worktree_policy>").count(), 1);
     let mut batch = tool_call("c2", "git_create_worktree", json!({})).unwrap();
     batch.items.extend(
-        tool_call("c3", "bash", json!({"command": "echo good > a.txt && pwd", "description": "Write in the recorded checkout"}))
-            .unwrap()
-            .items,
+        tool_call(
+            "c3",
+            "bash",
+            json!({"command": "echo good > a.txt && pwd", "description": "Write in the recorded checkout"}),
+        )
+        .unwrap()
+        .items,
     );
     model.push(vec![Ok(batch), reply("Ready.")]);
     b.call("send_message", json!({"text": "Now edit the file in its own worktree."})).unwrap();

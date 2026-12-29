@@ -608,7 +608,10 @@ mod tests {
         let (w, _) = make(r.path(), root.path(), "owner", None).unwrap().unwrap();
         let initial = policy_note(true, true, true, None, "task", None);
         assert!(initial.contains("Before independent code-changing work"), "{initial}");
-        assert!(initial.contains("git_create_worktree") && initial.contains("never create or switch to a worktree with bash"));
+        assert!(
+            initial.contains("git_create_worktree")
+                && initial.contains("never create or switch to a worktree with bash")
+        );
         assert!(initial.contains("Read-only inspection and test-only tasks may stay"));
         let owned = policy_note(true, true, true, Some(&w), "owner", None);
         assert!(owned.contains("Continue in that checkout for follow-ups"), "{owned}");

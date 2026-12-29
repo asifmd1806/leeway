@@ -63,11 +63,13 @@ impl Registry {
     pub fn core(config: &Config, cwd: &Path) -> Registry {
         let mut r = Registry::new();
         r.hooks_off = config.disable_all_hooks;
-        r.add_tool(Arc::new(crate::bash::BashTool::default()));
+        let mut tools: Vec<Arc<dyn Tool>> = vec![Arc::new(crate::bash::BashTool::default())];
         // Review comments on diffs (docs/review-comments.md): only where there is a repository to review.
         if config.review_comments && crate::review::in_git_repo(cwd) {
-            r.add_tool(Arc::new(crate::review::ReviewTool));
+            tools.push(Arc::new(crate::review::ReviewTool));
         }
+        // This is a fixed, developer-owned inventory, not external configuration.
+        r.try_add_tools(tools).expect("built-in tool names must be unique");
         let mut hooks = CommandHooks::from_setting(config.hooks.as_ref());
         if !hooks.is_empty() {
             hooks.label = "config.json hooks".into();
@@ -77,7 +79,8 @@ impl Registry {
         r
     }
 
-    /// Add a tool. A tool with the same name replaces the earlier one, so a plugin can override `bash`.
+    /// Add an intentional override. A tool with the same name replaces the earlier one, so a plugin can override `bash`.
+    /// For inventories and external catalogs that must be unique, use `try_add_tools` instead.
     pub fn add_tool(&mut self, tool: Arc<dyn Tool>) -> &mut Self {
         let name = tool.spec().name;
         self.tools.retain(|t| t.spec().name != name);
@@ -87,6 +90,41 @@ impl Registry {
             None => self.tool_origins.remove(&name),
         };
         self
+    }
+
+    /// Check a whole proposed inventory against the installed tools and itself before changing the registry.
+    /// MCP identities are reported with their original names; regular tools retain the registered name and origin.
+    pub fn check_tool_names(&self, tools: &[Arc<dyn Tool>]) -> anyhow::Result<()> {
+        let origin = |tool: &dyn Tool, plugin: Option<&str>| {
+            if let Some(id) = tool.mcp_identity() {
+                format!("MCP server {:?} tool {:?}", id.server, id.tool)
+            } else {
+                format!("{} tool {:?}", plugin.unwrap_or("native"), tool.spec().name)
+            }
+        };
+        let mut names = BTreeMap::new();
+        for t in &self.tools {
+            let name = t.spec().name;
+            let who = origin(t.as_ref(), self.tool_origin(&name));
+            names.insert(name, who);
+        }
+        for t in tools {
+            let name = t.spec().name;
+            let who = origin(t.as_ref(), self.installing.as_deref());
+            if let Some(previous) = names.insert(name.clone(), who.clone()) {
+                anyhow::bail!("duplicate tool name {name:?}: {previous} conflicts with {who}");
+            }
+        }
+        Ok(())
+    }
+
+    /// Register unique tools atomically; no prior tool is replaced and no partial batch is installed on error.
+    pub fn try_add_tools(&mut self, tools: Vec<Arc<dyn Tool>>) -> anyhow::Result<()> {
+        self.check_tool_names(&tools)?;
+        for tool in tools {
+            self.add_tool(tool);
+        }
+        Ok(())
     }
 
     /// Send the file at `path` to the model at the start of a session, as instructions from `plugin`.
@@ -248,5 +286,43 @@ impl Registry {
     /// Every skill from every source; a later source's skill replaces an earlier one with the same name.
     pub fn skills(&self, cwd: &Path) -> Vec<crate::skills::Skill> {
         crate::skills::merge(&self.skill_sources, cwd)
+    }
+}
+
+#[cfg(test)]
+mod checked_tool_tests {
+    use super::*;
+    use crate::tool::{ToolContext, ToolSpec};
+    use serde_json::{json, Value};
+
+    struct Native(&'static str);
+    impl Tool for Native {
+        fn spec(&self) -> ToolSpec {
+            ToolSpec { name: self.0.into(), description: "native test tool".into(), parameters: json!({"type": "object"}) }
+        }
+        fn call(&self, _: &Value, _: &ToolContext<'_>) -> Result<String, String> { Ok("native".into()) }
+    }
+
+    #[test]
+    fn actual_core_inventory_uses_the_checked_registration_path() {
+        let tmp = tempfile::tempdir().unwrap();
+        assert!(std::process::Command::new("git").args(["init", "-q"]).current_dir(tmp.path()).status().unwrap().success());
+        let config = Config { review_comments: true, ..Config::default() };
+        let r = Registry::core(&config, tmp.path());
+        let names: Vec<String> = r.tools().iter().map(|t| t.spec().name).collect();
+        assert!(names.iter().any(|name| name == "bash"));
+        assert_eq!(names.len(), 2, "{names:?}");
+    }
+
+    #[test]
+    fn dev_inventory_collision_is_an_error_and_batch_is_atomic() {
+        let mut r = Registry::new();
+        r.try_add_tools(vec![Arc::new(Native("one"))]).unwrap();
+        let err = r.try_add_tools(vec![Arc::new(Native("two")), Arc::new(Native("one"))]).unwrap_err();
+        assert!(err.to_string().contains("duplicate tool name \"one\""));
+        assert_eq!(r.tools().len(), 1);
+        let err = r.try_add_tools(vec![Arc::new(Native("two")), Arc::new(Native("two"))]).unwrap_err();
+        assert!(err.to_string().contains("duplicate tool name \"two\""));
+        assert_eq!(r.tools().len(), 1);
     }
 }

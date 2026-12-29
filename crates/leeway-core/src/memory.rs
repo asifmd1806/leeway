@@ -114,13 +114,31 @@ pub fn record(list: &mut Vec<MemoryChange>, changes: &[(String, &'static str)], 
 
 /// `MEMORY.md` in `dir`, if it exists.
 pub fn index_path(dir: &Path) -> Option<PathBuf> {
-    let p = dir.join(INDEX);
-    p.is_file().then_some(p)
+    let root = dir.canonicalize().ok()?;
+    let p = root.join(INDEX).canonicalize().ok()?;
+    (p.starts_with(&root) && p.is_file()).then_some(p)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[cfg(unix)]
+    #[test]
+    fn index_cannot_read_a_symlink_outside_memory() {
+        let tmp = tempfile::tempdir().unwrap();
+        let dir = tmp.path().join("memory");
+        std::fs::create_dir(&dir).unwrap();
+        let outside = tmp.path().join("outside.md");
+        std::fs::write(&outside, "private outside text").unwrap();
+        std::os::unix::fs::symlink(&outside, dir.join(INDEX)).unwrap();
+        assert!(index_path(&dir).is_none());
+        std::fs::remove_file(dir.join(INDEX)).unwrap();
+        let inside = dir.join("notes.md");
+        std::fs::write(&inside, "allowed inside text").unwrap();
+        std::os::unix::fs::symlink(&inside, dir.join(INDEX)).unwrap();
+        assert_eq!(index_path(&dir), Some(inside.canonicalize().unwrap()));
+    }
 
     #[test]
     fn sees_files_appear_change_and_go() {

@@ -45,6 +45,7 @@ impl Agent {
             context_input_tokens: self.last_usage.as_ref().map(|u| u.input_tokens),
             cache_creation_tokens: self.last_usage.as_ref().map(|u| u.cache_write_tokens),
             tool_call_seq: self.meta.meter.tool_calls,
+            mcp_tool: None,
             session_dir: Some(self.session.dir.clone()),
             agent_id: self.subagent.as_ref().map(|s| s.agent_id.clone()),
             agent_type: self.subagent.as_ref().map(|s| s.agent_type.clone()),
@@ -69,6 +70,7 @@ impl Agent {
             parent_session,
             parent_transcript: parent_dir.join("transcript.json"),
         });
+        self.refresh_worktree_policy();
     }
 
     /// The session id hooks are told: the session's, or for a subagent the session that started it.
@@ -90,7 +92,10 @@ impl Agent {
     /// [`Agent::moment`] without keeping what the hooks did, for a caller that adds its own message.
     pub(super) fn moment_quiet(&mut self, event: &str, subject: &str, fields: Value) -> HookResponse {
         let sid = self.hook_session();
-        let info = self.hook_info();
+        let mut info = self.hook_info();
+        if matches!(event, "PermissionRequest" | "PermissionDenied") {
+            info.mcp_tool = self.registry.tools().iter().find(|t| t.spec().name == subject).and_then(|t| t.mcp_identity());
+        }
         let wd = self.workdir.clone();
         let ev = SessionEvent { session: &sid, cwd: &wd, info: &info };
         self.run_hooks(event, |h| h.moment(&ev, event, subject, &fields))

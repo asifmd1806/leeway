@@ -202,6 +202,7 @@ fn info() -> HookInfo {
         context_input_tokens: Some(1200),
         cache_creation_tokens: Some(300),
         tool_call_seq: 4,
+        mcp_tool: None,
         session_dir: None,
         agent_id: None,
         agent_type: None,
@@ -227,6 +228,29 @@ fn permission_modes_take_the_hook_names() {
     assert_eq!(permission_mode(Some(Mode::Auto)), "acceptEdits");
     assert_eq!(permission_mode(Some(Mode::Bypass)), "bypassPermissions");
     assert_eq!(permission_mode(None), "bypassPermissions");
+}
+
+#[test]
+fn explicit_mcp_identity_keeps_hooks_and_original_names() {
+    let h = quiet(None);
+    let cwd = Path::new("/w");
+    let args = json!({});
+    let mut info = info();
+    info.mcp_tool = Some(leeway_core::tool::McpIdentity {
+        server: "hook-test.server__with_punctuation".into(),
+        tool: "write/file".into(),
+    });
+    // The original server includes a separator and punctuation, so splitting the normalized name is not enough.
+    plugin_server("hook-test.server__with_punctuation", "hook-test-plugin");
+    let name = "hook-test_server__with_punctuation__write_file";
+    let canonical = their_tool_name_in(name, &info);
+    assert_eq!(canonical, format!("mcp__plugin_hook-test-plugin_{name}"));
+    assert!(matches(Some("mcp__.*"), &canonical));
+    let ev = ToolEvent { session: "s1", cwd, tool: name, args: &args, tool_use_id: None, info: &info };
+    let payload = h.payload("PreToolUse", "s1", cwd, &info, Some(ToolPart { event: &ev, outcome: None }));
+    assert_eq!(payload["tool_name"], canonical);
+    assert_eq!(payload["mcp_server"], "hook-test.server__with_punctuation");
+    assert_eq!(payload["mcp_tool"], "write/file");
 }
 
 #[test]

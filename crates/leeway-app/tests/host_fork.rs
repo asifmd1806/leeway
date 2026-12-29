@@ -9,16 +9,19 @@
 #![allow(clippy::unwrap_used)]
 #![cfg(unix)]
 
-use leeway_app::{Backend, BaseRegistry, PluginInfo, Sink};
+use leeway_app::{Backend, BaseRegistry, Sink};
 use leeway_core::artifact::{self, How, MadeBy};
 use leeway_core::hooks::reply_key;
 use leeway_core::plugin::Registry;
 use leeway_core::provider::Provider;
 use leeway_core::testing::{reply, ScriptedProvider};
 use serde_json::{json, Value};
-use std::process::Command;
 use std::sync::{mpsc, Arc, Mutex};
 use std::time::Duration;
+
+#[path = "common/relay.rs"]
+mod relay;
+use relay::{host_command, plugins, serve_host};
 
 fn registry() -> BaseRegistry {
     let m = ScriptedProvider::new(vec![reply("First."), reply("Second."), reply("Third, in the fork.")]);
@@ -33,28 +36,11 @@ fn registry() -> BaseRegistry {
     })
 }
 
-fn plugins() -> Vec<PluginInfo> {
-    vec![PluginInfo { name: "none".into(), description: String::new() }]
-}
-
 /// The host's side: a relay on standard input and output. Does nothing unless `a_host_chat_forks_on_the_host`
 /// started it.
 #[test]
 fn serve_as_fork_host() {
-    let Ok(home) = std::env::var("LEEWAY_TEST_HOST_HOME") else {
-        return;
-    };
-    std::env::set_var("LEEWAY_HOME", &home);
-    println!();
-    let hub = leeway_app::hostd::Hub::new();
-    let backend = Arc::new(Backend::new(registry(), plugins(), hub.sink()));
-    let socket = std::path::PathBuf::from(&home).join("hostd.sock");
-    let listener = std::os::unix::net::UnixListener::bind(&socket).unwrap();
-    // SAFETY: geteuid has no preconditions.
-    let me = unsafe { libc::geteuid() };
-    std::thread::spawn(move || leeway_app::hostd::accept(listener, hub, backend, me));
-    let no_start = || Err(std::io::Error::other("the daemon runs already"));
-    leeway_app::hostd::bridge(std::io::stdin(), std::io::stdout(), &socket, &no_start).unwrap();
+    serve_host(registry);
 }
 
 /// Wait for the turn to end; the id of the session it ran in.
@@ -100,10 +86,7 @@ fn a_host_chat_forks_on_the_host() {
     // No model-written titles, so the scripted replies all go to the turns.
     call("save_settings", json!({"settings": {"session": {"titles": false}}, "keys": {}})).unwrap();
 
-    let mut host = Command::new(std::env::current_exe().unwrap());
-    host.args(["serve_as_fork_host", "--exact", "--nocapture", "--test-threads=1"])
-        .env("LEEWAY_TEST_HOST_HOME", &there)
-        .env("LEEWAY_HOME", &there);
+    let host = host_command("serve_as_fork_host", &there);
     backend.remote_hosts().adopt("testbox", host).unwrap();
     let shop = call(
         "create_project",

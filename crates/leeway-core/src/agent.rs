@@ -195,6 +195,8 @@ pub struct Agent {
     pub items: Vec<Item>,
     pub meta: Meta,
     prompt: String,
+    /// The part of the system prompt before the current worktree policy template.
+    prompt_base_len: usize,
     notes: Vec<String>,
     // IDs of inbox records staged in the transcript, retained until its durable receipt is acknowledged.
     inbox_receipts: Vec<String>,
@@ -334,6 +336,10 @@ impl Agent {
         crate::thread::install(&mut registry, &config, &meta);
         crate::plan::install(&mut registry, &config);
         crate::artifact::install(&mut registry, &config, &session.dir);
+        let isolated = meta.requires_worktree && crate::review::in_git_repo(&workdir);
+        if isolated {
+            registry.add_tool(Arc::new(crate::worktree::CreateWorktree));
+        }
         let raw_prompt = match std::fs::read_to_string(session.prompt_path()) {
             Ok(p) => p,
             Err(_) => {
@@ -353,6 +359,7 @@ impl Agent {
         if meta.channel_interaction {
             prompt.push_str("\nThis is a single public channel interaction, not your private chat. Only the current addressed message and quoted public thread history are supplied. Never expose private memory or other conversations. Follow the channel purpose and sender's response requirement. Reply naturally only when meaningful; optional silence and a single standard reaction are supported. Use channel_task to list, start or update genuine work on the bot's normal task board, only for this thread. Do not invent a task merely to answer. Never claim a delegated result you haven't verified. Do not try to read private chat transcripts or publish details from unrelated tasks.\n");
         }
+        let prompt_base_len = prompt.len();
         let elapsed_base = meta.meter.elapsed_s;
         let mut trace = crate::trace::Tracer::for_session(&session.log_dir(), &meta.session_id, meta.created);
         // A subagent's steps go into the trace of the session whose tool call started it.
@@ -367,6 +374,7 @@ impl Agent {
             items: Vec::new(),
             meta,
             prompt,
+            prompt_base_len,
             notes: Vec::new(),
             inbox_receipts: Vec::new(),
             saved: Vec::new(),
@@ -402,6 +410,7 @@ impl Agent {
             subagent: None,
             stop_cause: None,
         };
+        agent.refresh_worktree_policy();
         agent.load_transcript()?;
         if !agent.items.is_empty() {
             let added = item::pair_calls(&mut agent.items, NO_RESULT);
@@ -569,6 +578,31 @@ impl Agent {
         &self.prompt
     }
 
+    /// Render policy using the session's current context. In particular, a first tool-created
+    /// worktree replaces the original instructions, rather than appending another copy.
+    fn refresh_worktree_policy(&mut self) {
+        let git_repository = crate::review::in_git_repo(&self.workdir);
+        let mut tool_available = git_repository
+            && self.registry.tools().iter().any(|t| t.spec().name == crate::worktree::CREATE_TOOL && t.offered());
+        if self.meta.requires_worktree && git_repository && !tool_available {
+            self.registry.add_tool(Arc::new(crate::worktree::CreateWorktree));
+            tool_available = true;
+        }
+        let note = crate::worktree::policy_note(
+            git_repository,
+            tool_available,
+            self.meta.requires_worktree,
+            self.config.worktree.as_ref(),
+            &self.meta.session_id,
+            self.subagent.as_ref().map(|s| s.parent_session.as_str()),
+        );
+        self.prompt.truncate(self.prompt_base_len);
+        if !note.trim().is_empty() {
+            self.prompt.push_str("\n\n");
+            self.prompt.push_str(&note);
+        }
+    }
+
     /// The tools offered to the model now (see [`crate::tool::Tool::offered`]). While the sandbox is off, or set so
     /// commands can never leave it, tools that run commands are offered without `outside_sandbox`, so the model has
     /// nothing to ask the person about and just runs the command.
@@ -644,8 +678,20 @@ impl Agent {
     fn take_move(&mut self) {
         let Some(m) = crate::worktree::take_move(&self.session.dir) else { return };
         let w = m.worktree;
-        self.meta.worktree_of = Some(self.workdir.canonicalize().unwrap_or_else(|_| self.workdir.clone()));
-        self.config.source_dirs = self.config.source_dirs.iter().map(|d| w.map(d)).collect();
+        // An independent child can start in an inherited worktree. Map its old checkout back to the
+        // original project before mapping sources into the new checkout; the parent retains its files.
+        let original = |p: &Path| {
+            if let Some(first) = &self.config.worktree {
+                let real = p.canonicalize().unwrap_or_else(|_| p.to_path_buf());
+                let checkout = first.checkout.canonicalize().unwrap_or_else(|_| first.checkout.clone());
+                if let Ok(rel) = real.strip_prefix(checkout) {
+                    return first.repo.join(rel);
+                }
+            }
+            p.to_path_buf()
+        };
+        self.meta.worktree_of = Some(original(&self.workdir.canonicalize().unwrap_or_else(|_| self.workdir.clone())));
+        self.config.source_dirs = self.config.source_dirs.iter().map(|d| w.map(&original(d))).collect();
         self.config.workdir = Some(m.workdir.clone());
         self.config.worktree = Some(w.clone());
         self.workdir = m.workdir.clone();
@@ -654,6 +700,7 @@ impl Agent {
             let _ = std::fs::write(self.session.config_path(), text);
         }
         install_subagent(&mut self.registry, &self.config, &self.workdir);
+        self.refresh_worktree_policy();
         self.save_meta();
         self.session.journal("worktree", json!({"workdir": m.workdir, "branch": w.branch}));
         let mut folders = self.config.source_dirs.clone();
@@ -1351,6 +1398,7 @@ impl Agent {
         self.stop_continuations = 0;
         loop {
             self.take_move();
+            self.refresh_worktree_policy();
             if let Some(why) = self.hook_stop.take() {
                 self.save_transcript(true)?;
                 self.save_meta();

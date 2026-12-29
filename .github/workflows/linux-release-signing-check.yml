@@ -1,0 +1,21 @@
+# Lightweight disposable-key regression; never publishes, uses production secrets or builds Leeway.
+name: Linux release signing check
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/desktop-release.yml'
+      - '.github/workflows/linux-release-signing-check.yml'
+      - '.github/scripts/sign-linux-release.sh'
+      - '.github/scripts/test-linux-release-signing.sh'
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - name: Verify with a disposable signing key
+        run: bash .github/scripts/test-linux-release-signing.sh

@@ -9,42 +9,39 @@ and [MSIX package requirements](https://learn.microsoft.com/windows/apps/publish
 Tauri v2 builds MSI and NSIS installers but does not natively build our Store MSIX. The scaffold is a
 separate, manually invoked Windows SDK MakeAppx path, using the actual unbundled Tauri release application.
 See [manual MSIX packaging](https://learn.microsoft.com/windows/msix/desktop/desktop-to-uwp-manual-conversion)
-and the [Tauri CLI](https://v2.tauri.app/reference/cli/). No Partner Center account or reserved product
-identity is assumed. This creates a **candidate**, not a certified, signed or public Store package.
+and the [Tauri CLI](https://v2.tauri.app/reference/cli/). The owner has supplied reserved product identity metadata, but previous Store submissions have not been checked. This creates a **candidate**, not a certified, signed or public Store package.
 
-## Owner prerequisites
+## Reserved product identity and candidate version
 
-The owner should create the appropriate Microsoft Store developer account through Partner Center, reserve the
-product name, and obtain the following exact values from the product's **Product identity** page:
+The owner provided the exact Partner Center product identity. It is recorded in
+`apps/desktop/store/partner-center-identity.json` (public package metadata, no credentials).
+The package Name is `NidhaAI.TryLeeway`, Publisher is
+`CN=9CCB7C07-3382-4B98-8D5C-3D754C50BD72`, publisher label is NidhaAI and app display name is Leeway.
+The expected PFN is `NidhaAI.TryLeeway_2w8mj2e8f783g`; Windows'
+[PackageFamilyNameFromId](https://learn.microsoft.com/windows/win32/api/appmodel/nf-appmodel-packagefamilynamefromid)
+must compute it from the Name and Publisher before a candidate is built. Package SID and Store ID are
+recorded for later identity verification; neither is a signing credential or a manifest capability.
 
-- Package identity **Name**
-- Package identity **Publisher** (complete X.500 distinguished name; not the human-readable publisher label)
-- **PublisherDisplayName**
-- Reserved app display name
-
-Do not guess or substitute a production identifier. See the [Store readiness checklist](https://learn.microsoft.com/windows/apps/publish/store-readiness-checklist).
-The build keeps the Store package identity separate from the existing Tauri identifier `dev.leeway.desktop`.
-MSIX package versions have four numeric components with a nonzero first component and Store-reserved last
-component `0` ([Microsoft version rules](https://learn.microsoft.com/windows/apps/publish/publish-your-app/package-version-numbering)).
-Since Leeway's app version starts with 0, select a separate monotonic Store version track, for example the
-*version format* `1.1.<build>.0`, with each component 0..65535. The actual version must be higher than every
-prior submitted Store package for the same identity and architecture. No production version or app is reserved here.
+The separate PR-only Windows candidate job uses the actual source app version in Tauri configuration and
+a **diagnostic-only** four-component package version `1.<CI run number>.<attempt>.0`. This does not
+assert a monotonic Store submission history. The bundle is explicitly not for submission, distribution or
+installation. Before choosing a real Store package version, inspect previous Partner Center submissions
+for this identity/architecture, choose a strictly higher value, and confirm the fourth component is zero
+([Microsoft version rules](https://learn.microsoft.com/windows/apps/publish/publish-your-app/package-version-numbering)).
+The existing Tauri identifier and ordinary release version track remain unchanged.
 
 ## Produce a local candidate
 
 On a Windows 11 x64 build machine, install the normal Leeway prerequisites (MSVC, Node/npm, Rust targeting
 `x86_64-pc-windows-msvc`, Tauri CLI v2 on PATH), Python 3, Git, and the Windows SDK (MakeAppx). The initial
-candidate targets Windows 11 x64, rather than assuming older Windows has a compatible runtime. Replace
-every angle-bracket placeholder below with the real Partner Center value and use a **new, empty name** for
-the output directory. The command rejects placeholders and invalid versions; none of the examples identify
-a real reserved package.
+candidate targets Windows 11 x64, rather than assuming older Windows has a compatible runtime. Use the supplied identity values from the JSON file and a **new, empty name** for the output directory. The manual command below still requires a separately confirmed app and Store version.
 
 ```powershell
 python apps/desktop/store/build_msix.py `
-  --package-name "<exact Package/Identity Name>" `
-  --publisher "<exact Package/Identity Publisher>" `
-  --publisher-display-name "<exact PublisherDisplayName>" `
-  --display-name "<reserved app display name>" `
+  --package-name "NidhaAI.TryLeeway" `
+  --publisher "CN=9CCB7C07-3382-4B98-8D5C-3D754C50BD72" `
+  --publisher-display-name "NidhaAI" `
+  --display-name "Leeway" `
   --app-version "<actual 3-part Leeway version>" `
   --package-version "<monotone 4-part Store version, ending in .0>" `
   --output "C:\LeewayBuilds\Store-Candidate-1" `
@@ -126,5 +123,4 @@ path; it does not sign standalone downloads. There is no Store upload workflow i
 From any machine, run `python apps/desktop/store/test_build_msix.py -v`. The tests verify exact escaped
 identity, full-trust manifest, valid logo dimensions, versions and missing/unsafe inputs, Store updater
 config isolation, and invalid binary rejection. The focused Windows CI check also compiles a disposable
-tiny test executable and uses MakeAppx to validate an actual unsigned synthetic MSIX. It does not compile,
-install, execute, sign or publish Leeway, and therefore does not establish runtime or certification readiness.
+tiny test executable and uses MakeAppx to validate an actual unsigned synthetic MSIX. The separate same-repository PR candidate job compiles the exact checked-out Leeway Store profile on Windows and stores only the unsigned MSIX and provenance/checksum as short-lived CI artifacts. It does not install, execute, sign, submit or publish Leeway, and therefore does not establish runtime or certification readiness.

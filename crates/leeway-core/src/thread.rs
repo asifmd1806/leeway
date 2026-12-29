@@ -20,8 +20,8 @@
 //! thread when anything changed since it last saw them, so the parent knows where its threads stand without keeping
 //! every report.
 //!
-//! Threads share the parent's working folder; the parent is told not to give two threads the same files. (A worktree
-//! per thread can replace that later: see [`ThreadHost`].)
+//! Threads start in the parent's working folder; independent coding threads create their own worktree before
+//! editing (see [`crate::worktree`]). Read-only threads can inspect the starting folder.
 
 use crate::catalog::{self, HelperModel};
 use crate::meter::Meter;
@@ -29,7 +29,7 @@ use crate::models_file::Helpers;
 use crate::plugin::Registry;
 use crate::session::{Meta, Session};
 use crate::tool::{Tool, ToolContext, ToolSpec};
-use crate::util::now;
+use crate::util::{flatten_whitespace, now};
 use leeway_prompts::{context, render};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
@@ -763,8 +763,12 @@ pub fn forget_status_note(parent: &Path) {
 }
 
 fn one_line(text: &str, max: usize) -> String {
-    let flat: String = text.split_whitespace().collect::<Vec<_>>().join(" ");
-    if flat.chars().count() <= max { flat } else { format!("{}…", flat.chars().take(max).collect::<String>()) }
+    let flat = flatten_whitespace(text);
+    if flat.chars().count() <= max {
+        flat
+    } else {
+        format!("{}…", flat.chars().take(max).collect::<String>())
+    }
 }
 
 /// The question a reply ends with, when its last line asks one: that line's last sentence.
@@ -1312,6 +1316,18 @@ mod tests {
     use super::*;
 
     #[test]
+    fn bounded_preview_keeps_its_character_limit_and_ellipsis() {
+        assert_eq!(one_line(" \t", 0), "");
+        assert_eq!(one_line("a", 0), "…");
+        assert_eq!(one_line(" é\n世界 ", 4), "é 世界");
+        assert_eq!(one_line(" é\n世界 ", 3), "é 世…");
+        for max in [120, 200, 300, 400] {
+            let long = "🙂".repeat(max + 1);
+            assert_eq!(one_line(&long, max), format!("{}…", "🙂".repeat(max)));
+        }
+    }
+
+    #[test]
     fn links_written_at_once_all_stay() {
         let dir = tempfile::tempdir().unwrap();
         let parent = dir.path().to_path_buf();
@@ -1425,13 +1441,22 @@ mod tests {
 
     #[test]
     fn a_thread_on_another_model_keeps_artifacts_and_its_plan() {
-        let parent = crate::Config { provider: "a".into(), model: "big".into(), ..crate::Config::default() };
+        let parent = crate::Config::layered(&[serde_json::json!({
+            "provider": "a", "model": "big", "headers": {"X-Fake-Sentinel": "old"},
+            "request_extra": {"old": true}
+        })])
+        .unwrap();
         let other = HelperModel { provider: "a".into(), model: "small".into(), reasoning_effort: None };
         let c = thread_config(&parent, Some(&other), Path::new("/work"));
         assert_eq!(c.model, "small");
         assert!(c.artifacts && c.artifacts_auto && c.plan && c.canvas && c.subagents);
         assert!(!c.threads);
         assert_eq!(c.workdir.as_deref(), Some(Path::new("/work")));
+        assert_eq!(c.headers["X-Fake-Sentinel"], "old");
+        let cross = HelperModel { provider: "b".into(), ..other.clone() };
+        let switched = thread_config(&parent, Some(&cross), Path::new("/work"));
+        assert!(switched.headers.is_empty() && switched.request_extra.is_none());
+        assert!(switched.artifacts && switched.plan && !switched.threads);
         // A parent with them off passes that on.
         let off = crate::Config { artifacts: false, artifacts_auto: false, ..parent.clone() };
         let c = thread_config(&off, Some(&other), Path::new("/work"));

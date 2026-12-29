@@ -96,17 +96,10 @@ impl Backend {
     pub fn check_model(&self, provider: &str, model: &str) -> Res<Value> {
         let s = DesktopSettings::load(&home());
         let cwd = s.last_workdir.clone().unwrap_or_else(|| PathBuf::from("."));
-        let mut cfg = self.new_config(&s, &cwd).map_err(err)?;
+        let cfg = self.new_config(&s, &cwd).map_err(err)?;
         let probe = (self.registry)(&cfg, &cwd, Use::Probe).map_err(err)?;
         if !probe.provider_names().iter().any(|n| n == provider) {
             return Err(format!("unknown provider {provider:?}"));
-        }
-        // The address and key variable in the person's settings belong to the provider those settings pick.
-        if cfg.provider != provider {
-            cfg.api_base = None;
-            cfg.api_key_env = None;
-            cfg.request_extra = None;
-            cfg.headers.clear();
         }
         Ok(match catalog::check_model(&probe, &cfg, provider, model) {
             Ok(()) => json!({"ok": true}),
@@ -120,17 +113,10 @@ impl Backend {
     pub fn provider_models(&self, provider: &str, refresh: bool) -> Res<Value> {
         let s = DesktopSettings::load(&home());
         let cwd = s.last_workdir.clone().unwrap_or_else(|| PathBuf::from("."));
-        let mut cfg = self.new_config(&s, &cwd).map_err(err)?;
+        let cfg = self.new_config(&s, &cwd).map_err(err)?;
         let probe = (self.registry)(&cfg, &cwd, Use::Probe).map_err(err)?;
         if !probe.provider_names().iter().any(|n| n == provider) {
             return Err(format!("unknown provider {provider:?}"));
-        }
-        // The address and key variable in the person's settings belong to the provider those settings pick.
-        if cfg.provider != provider {
-            cfg.api_base = None;
-            cfg.api_key_env = None;
-            cfg.request_extra = None;
-            cfg.headers.clear();
         }
         // Prices and sizes the provider's own list leaves out come from models.dev's catalog; offline, the cached copy.
         let _ = leeway_providers::models::refresh_models_dev(refresh);
@@ -373,12 +359,7 @@ impl Backend {
         if !probe.provider_names().iter().any(|n| n == provider) || model.is_empty() {
             return;
         }
-        if config.provider != provider {
-            // The address and key variable in the settings belong to the settings' provider.
-            config.api_base = None;
-            config.api_key_env = None;
-        }
-        config.provider = provider.to_string();
+        config.select_provider(provider);
         config.model = model.to_string();
     }
 

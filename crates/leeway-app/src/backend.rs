@@ -46,9 +46,9 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 mod artifacts;
+pub(crate) mod bot_channels;
 mod bot_tasks;
 mod bots;
-pub(crate) mod bot_channels;
 mod chat;
 mod dispatch;
 mod forks;
@@ -137,10 +137,10 @@ pub fn standard_registry(catalog: fn() -> Vec<Box<dyn Plugin>>) -> BaseRegistry 
         }
         if purpose == Use::Session && !servers.is_empty() {
             let c = leeway_mcp::connect(&servers, cwd);
-            if let Err(e) = c.register(&mut r, &config.mcp_mode) {
-                tracing::warn!(target: "mcp", "{e}");
+            match c.register(&mut r, &config.mcp_mode) {
+                Ok(()) => leeway_mcp::search::add_search_tool(&mut r, Some(&c), config),
+                Err(e) => tracing::warn!(target: "mcp", "{e}"),
             }
-            leeway_mcp::search::add_search_tool(&mut r, Some(&c), config);
             if !c.failures.is_empty() {
                 for f in &c.failures {
                     tracing::warn!(target: "mcp", server = %f.server, "MCP server {} did not start: {}", f.server, f.error);
@@ -890,7 +890,7 @@ pub fn session_config(registry: &BaseRegistry, s: &DesktopSettings, workdir: &Pa
                 entries.iter().map(|e| e.name.as_str()).filter(|n| added(n) && chats(n)).collect();
             names.sort();
             if let Some(n) = names.first() {
-                cfg.provider = n.to_string();
+                cfg.select_provider(n);
                 cfg.model = first_model(&probe, &entries, n).unwrap_or_default();
             }
         }
@@ -905,6 +905,17 @@ pub fn session_config(registry: &BaseRegistry, s: &DesktopSettings, workdir: &Pa
         }
     }
     Ok(cfg)
+}
+
+/// Resolve the project portion of a **new** session's configuration, independently of its model policy.
+/// Shared by scheduled/automated sessions and the app's new chats and project inspection. For an existing
+/// session the saved sources/workbench must stay as they were; resume and MCP-specific inspection don't use this.
+pub(crate) fn apply_new_project_context(config: &mut Config, project: Option<&Project>) {
+    if let Some(p) = project {
+        config.source_dirs = p.source_dirs();
+        p.apply(config);
+    }
+    catalog().settle(config, project.and_then(|p| p.workbench.as_deref()));
 }
 
 /// The model a provider starts with when none is named: its own default, else the first one ticked for the picker.
@@ -1046,6 +1057,18 @@ impl Backend {
     /// Settings for a new session (see [`session_config`]).
     fn new_config(&self, s: &DesktopSettings, workdir: &Path) -> anyhow::Result<Config> {
         session_config(&self.registry, s, workdir)
+    }
+
+    /// New interactive chats and the project page use the same context and model-selection policy.
+    /// A project's chosen provider is probed only after that context has been applied; if unavailable,
+    /// the settings' model remains. Automated execution has its own explicit-override policy (scheduler).
+    fn new_project_config(&self, s: &DesktopSettings, dir: &Path, project: Option<&Project>) -> anyhow::Result<Config> {
+        let mut config = self.new_config(s, dir)?;
+        apply_new_project_context(&mut config, project);
+        if let Some(m) = project.and_then(|p| p.model.as_deref()) {
+            self.use_project_model(&mut config, dir, m);
+        }
+        Ok(config)
     }
 
     pub fn app_info(&self) -> Res<AppInfo> {

@@ -225,10 +225,8 @@ pub fn start(target: &str, version: &str, url: &str, args: &[&str]) -> Result<Co
     Ok(cmd)
 }
 
-/// The SHA-256 of `data` as lower-case hex.
-pub fn sha256_hex(data: &[u8]) -> String {
-    ring::digest::digest(&ring::digest::SHA256, data).as_ref().iter().map(|b| format!("{b:02x}")).collect()
-}
+/// The SHA-256 of `data` as lower-case hex (kept at this public installer path for callers).
+pub use crate::sha256_hex;
 
 /// The `(os, arch)` this program runs on, named as the script names them, when a copy of it would run on another
 /// computer of the same kind: a static (musl) Linux build or a macOS build. A glibc Linux build may need a newer C

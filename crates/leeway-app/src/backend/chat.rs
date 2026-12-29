@@ -58,15 +58,7 @@ impl Backend {
         let mut s = DesktopSettings::load(&home());
         s.last_workdir = Some(dir.clone());
         s.save(&home()).map_err(err)?;
-        let mut config = self.new_config(&s, &dir).map_err(err)?;
-        if let Some(p) = &project {
-            config.source_dirs = p.source_dirs();
-            p.apply(&mut config);
-        }
-        catalog().settle(&mut config, project.as_ref().and_then(|p| p.workbench.as_deref()));
-        if let Some(m) = project.as_ref().and_then(|p| p.model.as_deref()) {
-            self.use_project_model(&mut config, &dir, m);
-        }
+        let config = self.new_project_config(&s, &dir, project.as_ref()).map_err(err)?;
         let workbenches = config.workbenches.clone().unwrap_or_default();
         let project = project.map(|p| p.id);
         let mut preview = self.preview_activity(&config, &dir);
@@ -384,10 +376,7 @@ impl Backend {
         if !probe.provider_names().contains(&provider) {
             return Err(format!("unknown provider {provider:?}"));
         }
-        // The address and key variable in the person's settings belong to the provider those settings pick.
-        let (api_base, api_key_env) =
-            if cfg.provider == provider { (cfg.api_base.clone(), cfg.api_key_env.clone()) } else { (None, None) };
-        Ok(worker::Switch { provider, model, api_base, api_key_env })
+        Ok(worker::Switch::for_model(&cfg, &provider, &model))
     }
 
     /// Hand `cmd` to the open session, unless a turn is running.

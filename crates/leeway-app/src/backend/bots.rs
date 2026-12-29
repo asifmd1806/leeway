@@ -84,13 +84,7 @@ impl Backend {
         }
         let path = p.workdir.local_path().ok_or("the bot is on another computer")?;
         let dir = check_dir(&path.display().to_string()).map_err(|e| format!("{}: {e}", p.name))?;
-        let mut config = self.new_config(&DesktopSettings::load(&home()), &dir).map_err(err)?;
-        config.source_dirs = p.source_dirs();
-        p.apply(&mut config);
-        catalog().settle(&mut config, p.workbench.as_deref());
-        if let Some(m) = p.model.as_deref() {
-            self.use_project_model(&mut config, &dir, m);
-        }
+        let config = self.new_project_config(&DesktopSettings::load(&home()), &dir, Some(&p)).map_err(err)?;
         let session = Session::create_with(&Session::root(), &dir, &config, true).map_err(err)?;
         let meta = session.load_meta().map_err(err)?;
         let sid = meta.session_id.clone();

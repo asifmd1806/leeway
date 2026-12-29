@@ -11,6 +11,7 @@ import xml.etree.ElementTree as ET
 import zipfile
 
 import build_msix as msix
+import build_store_candidate as reserved
 
 
 class StorePackageTests(unittest.TestCase):
@@ -85,6 +86,30 @@ class StorePackageTests(unittest.TestCase):
                     self.assertFalse(self.args.output.exists())
                 finally:
                     setattr(self.args, field, old)
+
+    def test_reserved_identity_and_candidate_version_track(self):
+        data = reserved.identity()
+        self.assertEqual(data["name"], "NidhaAI.TryLeeway")
+        self.assertEqual(data["publisher"], "CN=9CCB7C07-3382-4B98-8D5C-3D754C50BD72")
+        self.assertEqual(data["package_family_name"], "NidhaAI.TryLeeway_2w8mj2e8f783g")
+        self.assertEqual(data["display_name"], "Leeway")
+        self.assertEqual(data["publisher_display_name"], "NidhaAI")
+        args = reserved.candidate_args(data, 3, 2, self.root / "reserved")
+        self.assertEqual(args.package_version, "1.3.2.0")
+        payload, _ = msix.prepare(args)
+        manifest = ET.parse(payload / "AppxManifest.xml").getroot()
+        identity = manifest.find(msix.tag(msix.F, "Identity"))
+        self.assertEqual(identity.get("Name"), data["name"])
+        self.assertEqual(identity.get("Publisher"), data["publisher"])
+        self.assertEqual(identity.get("Version"), "1.3.2.0")
+        for run, attempt in [(0, 1), (1, 0), (65536, 1), (1, 65536)]:
+            with self.assertRaises(ValueError):
+                reserved.candidate_args(data, run, attempt, self.root / "bad")
+
+    @unittest.skipUnless(os.name == "nt", "Windows native package identity API")
+    def test_windows_computes_reserved_package_family_name(self):
+        data = reserved.identity()
+        self.assertEqual(reserved.windows_family_name(data["name"], data["publisher"]), data["package_family_name"])
 
     def test_non_pe_is_refused(self):
         payload, _ = msix.prepare(self.args)

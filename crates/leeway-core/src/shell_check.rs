@@ -68,6 +68,89 @@ pub fn commands(command: &str) -> Option<Vec<Vec<String>>> {
     Some(split(command).into_iter().map(|p| p.words).collect())
 }
 
+/// Whether a bash command line runs a git command that changes a repository (a commit, a branch, a checkout...).
+/// Commands handed to `sh -c` and the like are looked at too.
+pub fn changes_git(command: &str) -> bool {
+    let Some(commands) = commands(command) else { return false };
+    commands.iter().any(|w| {
+        let w = program(w);
+        let name = w.first().map(|p| base(p)).unwrap_or("");
+        match name {
+            "git" => git_writes(w),
+            "sh" | "bash" | "zsh" | "dash" => w
+                .iter()
+                .position(|a| a == "-c" || a == "-lc")
+                .and_then(|i| w.get(i + 1))
+                .is_some_and(|c| changes_git(c)),
+            _ => false,
+        }
+    })
+}
+
+/// Parse the same Git global options for inspection, mutation and destructive-operation checks.
+fn git_subcommand_index(w: &[String]) -> usize {
+    let mut i = 1;
+    while let Some(x) = w.get(i) {
+        if matches!(x.as_str(), "-C" | "-c" | "--git-dir" | "--work-tree" | "--namespace" | "--config-env") {
+            i += 2;
+        } else if x.starts_with('-') {
+            i += 1;
+        } else {
+            break;
+        }
+    }
+    i
+}
+
+fn git_writes(w: &[String]) -> bool {
+    let i = git_subcommand_index(w);
+    let Some(sub) = w.get(i) else { return false };
+    let rest = &w[i + 1..];
+    let any = |flags: &[&str]| rest.iter().any(|a| flags.contains(&a.as_str()));
+    let named = rest.iter().any(|a| !a.starts_with('-'));
+    match sub.as_str() {
+        "commit" | "add" | "rm" | "mv" | "restore" | "reset" | "checkout" | "switch" | "merge" | "rebase"
+        | "cherry-pick" | "revert" | "pull" | "push" | "am" | "clean" | "update-ref" | "filter-branch"
+        | "filter-repo" | "replace" => true,
+        "branch" => {
+            let lists = any(&["--list", "-l", "--contains", "--no-contains", "--merged", "--no-merged", "--points-at"]);
+            any(&[
+                "-d",
+                "-D",
+                "--delete",
+                "-m",
+                "-M",
+                "--move",
+                "-c",
+                "-C",
+                "--copy",
+                "-f",
+                "--force",
+                "-u",
+                "--unset-upstream",
+            ]) || rest.iter().any(|a| a.starts_with("--set-upstream-to") || a.starts_with("--edit-description"))
+                || (named && !lists)
+        }
+        "tag" => {
+            let lists = any(&[
+                "-l",
+                "--list",
+                "--contains",
+                "--no-contains",
+                "--merged",
+                "--no-merged",
+                "--points-at",
+                "-v",
+                "--verify",
+            ]);
+            any(&["-d", "--delete"]) || (named && !lists)
+        }
+        "stash" => !matches!(rest.first().map(String::as_str), Some("list" | "show")),
+        "worktree" => !matches!(rest.first().map(String::as_str), Some("list") | None),
+        _ => false,
+    }
+}
+
 /// SQL and key-value commands that wipe data, found anywhere in the command (they're usually quoted).
 const SQL: [(&str, &str); 6] = [
     ("drop table", "It drops a database table."),
@@ -391,17 +474,7 @@ fn destroys(words: &[String]) -> Option<String> {
 
 /// What a git command destroys: uncommitted work, history, branches or what others pulled.
 fn git(w: &[String]) -> Option<String> {
-    // Skip git's own options before the subcommand (`git -C dir push`).
-    let mut i = 1;
-    while let Some(x) = w.get(i) {
-        if matches!(x.as_str(), "-C" | "-c" | "--git-dir" | "--work-tree") {
-            i += 2;
-        } else if x.starts_with('-') {
-            i += 1;
-        } else {
-            break;
-        }
-    }
+    let i = git_subcommand_index(w);
     let sub = w.get(i)?.as_str();
     let args = &w[i..];
     let say = |s: &str| Some(s.to_string());
@@ -573,16 +646,12 @@ fn quiet(words: &[String]) -> Kind {
         n if READERS.contains(&n) => Kind::Reads,
         _ if version => Kind::Reads,
         "git" => {
-            let sub = w.iter().skip(1).find(|x| !x.starts_with('-')).map(String::as_str).unwrap_or("");
+            let sub = w.get(git_subcommand_index(w)).map(String::as_str).unwrap_or("");
             match sub {
                 "status" | "log" | "diff" | "show" | "rev-parse" | "ls-files" | "ls-tree" | "blame" | "grep"
                 | "describe" | "shortlog" | "reflog" | "cat-file" | "merge-base" | "rev-list" | "name-rev"
                 | "config" | "remote" | "for-each-ref" | "show-ref" | "whatchanged" => Kind::Reads,
-                "branch" | "tag" | "stash"
-                    if w.len() <= 3 || has(w, &["--list", "-l", "-a", "-r", "-v", "-vv", "list", "show"]) =>
-                {
-                    Kind::Reads
-                }
+                "branch" | "tag" | "stash" | "worktree" if !git_writes(w) => Kind::Reads,
                 "fetch" | "add" | "commit" | "pull" | "switch" | "checkout" | "worktree" | "merge" | "cherry-pick"
                 | "push" | "stash" | "branch" | "tag" | "init" | "clone" => Kind::Routine,
                 _ => Kind::Unclear,
@@ -651,6 +720,23 @@ fn quiet(words: &[String]) -> Kind {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    // The worktree prompt no longer gates commands. Preserve the established Git permissions and
+    // Dev hook's recognition of mutations through command wrappers and value-taking global options.
+    #[test]
+    fn git_safety_classification_is_retained_without_worktree_gating() {
+        assert!(changes_git("env GIT_AUTHOR_NAME=Bot git commit -m fix"));
+        assert!(changes_git("command git worktree add /tmp/other"));
+        for command in ["git --namespace ns reset --hard", "git --config-env color.ui=COLOR reset --hard"] {
+            assert!(matches!(classify(command), Kind::Destructive(_)), "{command}");
+        }
+        for command in ["git branch topic", "git tag v1", "git stash push"] {
+            assert_eq!(classify(command), Kind::Routine, "{command}");
+        }
+        for command in ["git -C . status", "git -c color.ui=false diff", "git branch --list"] {
+            assert_eq!(classify(command), Kind::Reads, "{command}");
+        }
+    }
 
     fn d(cmd: &str) -> bool {
         matches!(classify(cmd), Kind::Destructive(_))

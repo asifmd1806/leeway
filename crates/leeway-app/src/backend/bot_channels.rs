@@ -175,8 +175,71 @@ fn update<T>(path: &Path, apply: impl FnOnce(&mut Vec<Channel>) -> Res<T>) -> Re
     Ok(result)
 }
 
+fn local_project<'a>(store: &'a Projects, id: &str) -> Option<&'a Project> {
+    store.projects.iter().find(|p| p.id == id && p.is_bot() && p.workdir.is_local())
+}
+
 fn local_bot(store: &Projects, id: &str) -> bool {
-    store.projects.iter().any(|p| p.id == id && p.is_bot() && p.workdir.is_local())
+    local_project(store, id).is_some()
+}
+
+/// The roster may contain inactive bots, but dispatch always needs a local active bot with a chat.
+/// Callers recheck at each trust boundary; the UI's eligible-member list is never authority.
+enum TargetUnavailable {
+    NotLocal,
+    Load(String),
+    Paused,
+    MissingChat,
+}
+
+fn active_target<'a>(store: &'a Projects, id: &str) -> Result<(&'a Project, String), TargetUnavailable> {
+    let p = local_project(store, id).ok_or(TargetUnavailable::NotLocal)?;
+    let b = bot::Bot::load(p).map_err(|e| TargetUnavailable::Load(err(e)))?;
+    if b.paused { return Err(TargetUnavailable::Paused); }
+    let chat = b.chat.ok_or(TargetUnavailable::MissingChat)?;
+    Ok((p, chat))
+}
+
+fn validate_text(text: &str) -> Res<()> {
+    if text.is_empty() || text.len() > 8192 { return Err("Write a message of 1–8192 bytes.".into()); }
+    Ok(())
+}
+
+fn validate_parent(channel: &Channel, parent: Option<&str>) -> Res<()> {
+    if parent.is_some_and(|id| !channel.messages.iter().any(|m| m.id == id && m.parent_id.is_none())) {
+        return Err("Reply to an existing top-level message in this channel.".into());
+    }
+    Ok(())
+}
+
+fn validate_operation<'a>(draft: &'a ChannelPost, missing: &str) -> Res<&'a str> {
+    let operation = draft.operation_id.as_deref().ok_or(missing)?;
+    if !(8..=80).contains(&operation.len()) || !operation.chars().all(|c| c.is_ascii_alphanumeric() || c == '-') {
+        return Err("Invalid operation ID.".into());
+    }
+    Ok(operation)
+}
+
+/// Common persisted person record. Reservation fields are filled only after validation of a new
+/// request; replay returns the existing immutable record instead of constructing one.
+fn person_message(draft: ChannelPost, operation_id: Option<String>) -> ChannelMessage {
+    ChannelMessage {
+        id: new_session_id(),
+        author: "person".into(),
+        target: draft.target,
+        text: draft.text.trim().into(),
+        t: now(),
+        delivery: None,
+        task_id: None,
+        parent_id: draft.parent_id,
+        operation_id,
+        task_status: None,
+        mentions: None,
+        assignments: vec![],
+        reactions: vec![],
+        source_message: None,
+        queue_order: None,
+    }
 }
 
 fn create(channels: &mut Vec<Channel>, draft: ChannelDraft) -> Res<Channel> {
@@ -207,38 +270,15 @@ fn create(channels: &mut Vec<Channel>, draft: ChannelDraft) -> Res<Channel> {
 
 fn post(channels: &mut [Channel], store: &Projects, draft: ChannelPost) -> Res<Channel> {
     let channel = channels.iter_mut().find(|c| c.id == draft.id).ok_or("Unknown channel.")?;
-    let text = draft.text.trim();
-    if text.is_empty() || text.len() > 8192 {
-        return Err("Write a message of 1–8192 bytes.".into());
-    }
+    validate_text(draft.text.trim())?;
     if draft.target.as_ref().is_some_and(|id| !channel.participants.contains(id) || !local_bot(store, id)) {
         return Err("The target must be an existing local participant.".into());
     }
     if draft.send_as_task || draft.mentions.is_some() {
         return Err("A structured mention must be explicitly sent.".into());
     }
-    if let Some(parent) = draft.parent_id.as_deref() {
-        if !channel.messages.iter().any(|m| m.id == parent && m.parent_id.is_none()) {
-            return Err("Reply to an existing top-level message in this channel.".into());
-        }
-    }
-    channel.messages.push(ChannelMessage {
-        id: new_session_id(),
-        author: "person".into(),
-        target: draft.target,
-        text: text.into(),
-        t: now(),
-        delivery: None,
-        task_id: None,
-        parent_id: draft.parent_id,
-        operation_id: None,
-        task_status: None,
-        mentions: None,
-        assignments: vec![],
-        reactions: vec![],
-        source_message: None,
-        queue_order: None,
-    });
+    validate_parent(channel, draft.parent_id.as_deref())?;
+    channel.messages.push(person_message(draft, None));
     Ok(channel.clone())
 }
 
@@ -248,10 +288,7 @@ fn reserve(channels: &mut [Channel], store: &Projects, draft: ChannelPost) -> Re
     if draft.mentions.is_some() {
         return reserve_mentions(channels, store, draft);
     }
-    let operation = draft.operation_id.as_deref().ok_or("A channel task needs an operation ID.")?;
-    if !(8..=80).contains(&operation.len()) || !operation.chars().all(|c| c.is_ascii_alphanumeric() || c == '-') {
-        return Err("Invalid operation ID.".into());
-    }
+    let operation = validate_operation(&draft, "A channel task needs an operation ID.")?;
     let channel = channels.iter_mut().find(|c| c.id == draft.id).ok_or("Unknown channel.")?;
     let text = draft.text.trim();
     if let Some(m) = channel.messages.iter().find(|m| m.operation_id.as_deref() == Some(operation)) {
@@ -261,51 +298,27 @@ fn reserve(channels: &mut [Channel], store: &Projects, draft: ChannelPost) -> Re
         return Ok((channel.clone(), None));
     }
     let target = draft.target.as_deref().ok_or("Select a bot to assign this task.")?;
-    if !channel.participants.iter().any(|id| id == target) || !local_bot(store, target) {
+    if !channel.participants.iter().any(|id| id == target) {
         return Err("The target must be a local channel member.".into());
     }
-    let p = store.projects.iter().find(|p| p.id == target).ok_or("Unknown target.")?;
-    let bot = bot::Bot::load(p).map_err(err)?;
-    if bot.paused || bot.chat.is_none() {
-        return Err("The bot must be active and have an existing chat.".into());
-    }
-    if text.is_empty() || text.len() > 8192 {
-        return Err("Write a message of 1–8192 bytes.".into());
-    }
-    if draft
-        .parent_id
-        .as_ref()
-        .is_some_and(|parent| !channel.messages.iter().any(|m| m.id == *parent && m.parent_id.is_none()))
-    {
-        return Err("Reply to an existing top-level message in this channel.".into());
-    }
-    let id = new_session_id();
-    channel.messages.push(ChannelMessage {
-        id: id.clone(),
-        author: "person".into(),
-        target: draft.target,
-        text: text.into(),
-        t: now(),
-        delivery: Some("pending".into()),
-        task_id: Some(new_session_id()),
-        parent_id: draft.parent_id,
-        operation_id: Some(operation.into()),
-        task_status: None,
-        mentions: None,
-        assignments: vec![],
-        reactions: vec![],
-        source_message: None,
-        queue_order: None,
-    });
+    active_target(store, target).map_err(|e| match e {
+        TargetUnavailable::NotLocal => "The target must be a local channel member.".into(),
+        TargetUnavailable::Load(e) => e,
+        TargetUnavailable::Paused | TargetUnavailable::MissingChat => "The bot must be active and have an existing chat.".into(),
+    })?;
+    validate_text(text)?;
+    validate_parent(channel, draft.parent_id.as_deref())?;
+    let operation_id = Some(operation.to_owned());
+    let mut message = person_message(draft, operation_id);
+    message.delivery = Some("pending".into());
+    message.task_id = Some(new_session_id());
+    let id = message.id.clone();
+    channel.messages.push(message);
     Ok((channel.clone(), Some(id)))
 }
 
 fn eligible(store: &Projects, id: &str) -> bool {
-    let Some(p) = store.projects.iter().find(|p| p.id == id && p.is_bot() && p.workdir.is_local()) else {
-        return false;
-    };
-    let Ok(b) = bot::Bot::load(p) else { return false };
-    !b.paused && b.chat.is_some()
+    active_target(store, id).is_ok()
 }
 
 /// Explicit recipient snapshot; no text parsing grants authority. The client supplies the exact
@@ -315,10 +328,7 @@ fn reserve_mentions(
     store: &Projects,
     mut draft: ChannelPost,
 ) -> Res<(Channel, Option<String>)> {
-    let operation = draft.operation_id.as_deref().ok_or("A mention needs an operation ID.")?;
-    if !(8..=80).contains(&operation.len()) || !operation.chars().all(|c| c.is_ascii_alphanumeric() || c == '-') {
-        return Err("Invalid operation ID.".into());
-    }
+    let operation = validate_operation(&draft, "A mention needs an operation ID.")?.to_owned();
     if draft.target.is_some() {
         return Err("Use only the structured mention recipients.".into());
     }
@@ -335,7 +345,7 @@ fn reserve_mentions(
         .ok_or("Channel queue sequence exhausted.")?;
     let channel = channels.iter_mut().find(|c| c.id == draft.id).ok_or("Unknown channel.")?;
     let text = draft.text.trim();
-    if let Some(m) = channel.messages.iter().find(|m| m.operation_id.as_deref() == Some(operation)) {
+    if let Some(m) = channel.messages.iter().find(|m| m.operation_id.as_deref() == Some(operation.as_str())) {
         if m.text != text || m.parent_id != draft.parent_id || m.mentions.as_ref() != Some(&mentions) {
             return Err("This operation already belongs to a different request.".into());
         }
@@ -373,13 +383,8 @@ fn reserve_mentions(
             }
         }
     }
-    if text.is_empty() || text.len() > 8192 {
-        return Err("Write a message of 1–8192 bytes.".into());
-    }
-    if draft.parent_id.as_ref().is_some_and(|id| !channel.messages.iter().any(|m| m.id == *id && m.parent_id.is_none()))
-    {
-        return Err("Reply to an existing top-level message in this channel.".into());
-    }
+    validate_text(text)?;
+    validate_parent(channel, draft.parent_id.as_deref())?;
     // All target task IDs and pending receipts are saved in one channel update before any worker starts.
     let assignments = mentions
         .targets
@@ -396,24 +401,12 @@ fn reserve_mentions(
             owner: None,
         })
         .collect();
-    let id = new_session_id();
-    channel.messages.push(ChannelMessage {
-        id: id.clone(),
-        author: "person".into(),
-        target: None,
-        text: text.into(),
-        t: now(),
-        delivery: None,
-        task_id: None,
-        parent_id: draft.parent_id,
-        operation_id: Some(operation.into()),
-        task_status: None,
-        mentions: Some(mentions),
-        assignments,
-        reactions: vec![],
-        source_message: None,
-        queue_order: Some(sequence),
-    });
+    let mut message = person_message(draft, Some(operation));
+    message.mentions = Some(mentions);
+    message.assignments = assignments;
+    message.queue_order = Some(sequence);
+    let id = message.id.clone();
+    channel.messages.push(message);
     Ok((channel.clone(), Some(id)))
 }
 
@@ -662,15 +655,11 @@ fn start_interaction(pool: &crate::pool::Pool, linked: &ChannelOrigin) -> Res<()
         return Err("The bot is not a channel member.".into());
     }
     let store = Projects::load(&project::default_path()).map_err(err)?;
-    let p = store
-        .projects
-        .iter()
-        .find(|p| p.id == linked.bot && p.is_bot() && p.workdir.is_local())
-        .ok_or("Unknown local bot.")?;
-    let b = bot::Bot::load(p).map_err(err)?;
-    if b.paused || b.chat.is_none() {
-        return Err("The bot is unavailable.".into());
-    }
+    let (p, _chat) = active_target(&store, &linked.bot).map_err(|e| match e {
+        TargetUnavailable::NotLocal => "Unknown local bot.".into(),
+        TargetUnavailable::Load(e) => e,
+        TargetUnavailable::Paused | TargetUnavailable::MissingChat => "The bot is unavailable.".into(),
+    })?;
     let (mut config, dir) =
         crate::scheduler::project_config(&pool.registry, Some(p), p.model.as_deref()).map_err(err)?;
     config.threads = false;
@@ -900,16 +889,12 @@ impl Backend {
             return Err("The bot is not a channel member.".into());
         }
         let store = Projects::load(&project::default_path()).map_err(err)?;
-        let p = store
-            .projects
-            .iter()
-            .find(|p| p.id == origin.bot && p.is_bot() && p.workdir.is_local())
-            .ok_or("The target must be local.")?;
-        let b = bot::Bot::load(p).map_err(err)?;
-        if b.paused {
-            return Err("The bot is paused.".into());
-        }
-        let chat = b.chat.ok_or("Open the bot's chat first.")?;
+        let (p, chat) = active_target(&store, &origin.bot).map_err(|e| match e {
+            TargetUnavailable::NotLocal => "The target must be local.".into(),
+            TargetUnavailable::Load(e) => e,
+            TargetUnavailable::Paused => "The bot is paused.".into(),
+            TargetUnavailable::MissingChat => "Open the bot's chat first.".into(),
+        })?;
         if self.session_on_host(&chat).is_some() {
             return Err("Remote channel tasks are not supported.".into());
         }
@@ -919,11 +904,7 @@ impl Backend {
         if meta.project.as_deref() != Some(origin.bot.as_str()) || meta.thread_of.is_some() {
             return Err("Invalid target chat.".into());
         }
-        let (mut config, dir) =
-            crate::scheduler::project_config(&self.registry, Some(p), p.model.as_deref()).map_err(err)?;
-        config.threads = false;
-        config.workdir = Some(dir.clone());
-        let task = Session::create_as(&root, &origin.task, &dir, &config, true).map_err(err)?;
+        let task = super::bot_tasks::prepare_local_task(&self.registry, p, &root, super::bot_tasks::TaskIdentity::Reserved(&origin.task))?;
         let title = format!(
             "Channel #{channel_name}: {}",
             leeway_core::title::fallback(
@@ -943,6 +924,30 @@ impl Backend {
 mod tests {
     #![allow(clippy::unwrap_used)]
     use super::*;
+
+    #[test]
+    fn common_channel_request_limits_are_byte_based_and_operation_ids_are_ascii() {
+        assert!(validate_text("").is_err());
+        assert!(validate_text(&"雪".repeat(2730)).is_ok());
+        assert!(validate_text(&"雪".repeat(2731)).is_err());
+        assert!(validate_text(&"x".repeat(8192)).is_ok());
+        assert!(validate_text(&"x".repeat(8193)).is_err());
+        let mut draft = ChannelPost {
+            id: "room".into(), target: None, text: " hi ".into(), send_as_task: true,
+            parent_id: None, operation_id: None, mentions: None,
+        };
+        assert_eq!(validate_operation(&draft, "operation missing").unwrap_err(), "operation missing");
+        for op in ["too-short?", "short", "unicode雪-123", "with_underscore", "bad space"] {
+            draft.operation_id = Some(op.to_owned());
+            assert_eq!(validate_operation(&draft, "missing").unwrap_err(), "Invalid operation ID.");
+        }
+        draft.operation_id = Some("Abc-1234".into());
+        assert_eq!(validate_operation(&draft, "missing").unwrap(), "Abc-1234");
+        let record = person_message(draft, Some("Abc-1234".into()));
+        assert_eq!(record.text, "hi");
+        assert_eq!(record.author, "person");
+        assert!(record.assignments.is_empty() && record.task_id.is_none());
+    }
 
     #[test]
     fn notes_round_trip_and_failed_mutation_is_not_written() {

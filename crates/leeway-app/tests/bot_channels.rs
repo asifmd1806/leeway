@@ -477,4 +477,27 @@ fn channels_and_threads_are_persistent_and_dispatch_only_explicit_tasks() {
     call("post_bot_channel_note",json!({"id":id,"parent_id":root_id,"text":"@channel reserved","send_as_task":true,"operation_id":"interrupted-fanout-0001","mentions":{"targets":ids,"channel":true,"required":false}})).unwrap();
     assert!(!home.join("sessions/missing-fanout-001").exists());
     assert!(!home.join("sessions/missing-fanout-002").exists());
+    // Existing receipts remain immutable after roster changes; new operations still fail closed.
+    call("update_bot_channel_participants", json!({"id":id,"participants":[]})).unwrap();
+    let old_legacy = call("post_bot_channel_note", request.clone()).unwrap();
+    let replay = old_legacy["messages"].as_array().unwrap().iter().filter(|m| m["operation_id"] == "test-operation-0001").collect::<Vec<_>>();
+    assert_eq!(replay.len(), 1);
+    assert_eq!(replay[0]["task_id"], sid.as_str());
+    let mut replaced = request.clone();
+    replaced["operation_id"] = json!("new-legacy-0001");
+    assert!(call("post_bot_channel_note", replaced).is_err());
+    let fanout_request = json!({"id":id,"text":"@channel @Scout thoughts?","parent_id":root_id,"send_as_task":true,"operation_id":"fanout-0001","mentions":{"targets":[b["id"],a["id"],a["id"]],"channel":true,"required":true}});
+    let replay = call("post_bot_channel_note", fanout_request.clone()).unwrap();
+    let rows: Vec<_> = replay["messages"].as_array().unwrap().iter().filter(|m| m["operation_id"] == "fanout-0001").collect();
+    assert_eq!(rows.len(), 1);
+    assert_eq!(rows[0]["id"], fan_id);
+    assert_eq!(rows[0]["assignments"].as_array().unwrap().len(), 2);
+    let original = fan["messages"].as_array().unwrap().iter().find(|m| m["id"] == fan_id).unwrap();
+    for (saved, first) in rows[0]["assignments"].as_array().unwrap().iter().zip(original["assignments"].as_array().unwrap()) {
+        assert_eq!(saved["bot"], first["bot"]);
+        assert_eq!(saved["task"], first["task"]);
+    }
+    let mut new_fanout = fanout_request;
+    new_fanout["operation_id"] = json!("new-fanout-0001");
+    assert!(call("post_bot_channel_note", new_fanout).is_err());
 }

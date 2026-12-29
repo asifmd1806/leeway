@@ -230,35 +230,6 @@ pub fn make_scoped(
     Ok(Some((w, workdir)))
 }
 
-/// The tracked worktree policy for the current model request. All wording and branching live in the
-/// template; Rust provides the facts, without inferring the person's intent from shell commands.
-pub fn policy_note(
-    git_repository: bool,
-    tool_available: bool,
-    independent_session: bool,
-    current: Option<&Worktree>,
-    session_id: &str,
-    parent_id: Option<&str>,
-) -> String {
-    let owns_worktree = current.is_some_and(|w| w.made_by(session_id));
-    let parent_owns_worktree = parent_id.is_some_and(|id| current.is_some_and(|w| w.made_by(id)));
-    leeway_prompts::render(
-        "session/worktree-policy.md",
-        leeway_prompts::context! {
-            git_repository,
-            tool_available,
-            independent_session,
-            helper => parent_id.is_some(),
-            has_worktree => current.is_some(),
-            owns_worktree,
-            parent_owns_worktree,
-            branch => current.map(|w| w.branch.as_str()),
-            checkout => current.map(|w| w.checkout.display().to_string()),
-            tool => CREATE_TOOL,
-        },
-    )
-}
-
 /// Shared tool used by Dev and new project/bot sessions, even without Dev installed.
 pub const CREATE_TOOL: &str = "git_create_worktree";
 
@@ -606,6 +577,14 @@ mod tests {
         let r = repo();
         let root = tempfile::tempdir().unwrap();
         let (w, _) = make(r.path(), root.path(), "owner", None).unwrap().unwrap();
+        let policy_note = |repo, tool, independent, current, session_id, parent_id| {
+            crate::system_prompt::SystemPrompt {
+                base_prompt: Some(""),
+                worktree: crate::system_prompt::WorktreeContext::new(repo, tool, independent, current, session_id, parent_id),
+                ..Default::default()
+            }
+            .render()
+        };
         let initial = policy_note(true, true, true, None, "task", None);
         assert!(initial.contains("Before independent code-changing work"), "{initial}");
         assert!(

@@ -195,8 +195,8 @@ pub struct Agent {
     pub items: Vec<Item>,
     pub meta: Meta,
     prompt: String,
-    /// The part of the system prompt before the current worktree policy template.
-    prompt_base_len: usize,
+    /// Editable prompt.md loaded at session start; treated as data on every render.
+    prompt_source: String,
     notes: Vec<String>,
     // IDs of inbox records staged in the transcript, retained until its durable receipt is acknowledged.
     inbox_receipts: Vec<String>,
@@ -347,19 +347,6 @@ impl Agent {
                 crate::default_prompt()
             }
         };
-        let tool_names: Vec<String> = registry.tools().iter().filter(|t| t.offered()).map(|t| t.spec().name).collect();
-        let mut prompt = raw_prompt
-            .replace("{transcript_path}", &session.transcript_path().display().to_string())
-            .replace("{image_part}", crate::IMAGE_PART)
-            .replace("{tool_names}", &tool_names.join(", "));
-        // A bot's sessions are told who they work for; built afresh each time, so a changed purpose or a new bot shows.
-        if let Some(bot) = &config.bot {
-            prompt.push_str(&crate::bot::prompt_block(bot, meta.thread_of.is_some()));
-        }
-        if meta.channel_interaction {
-            prompt.push_str("\nThis is a single public channel interaction, not your private chat. Only the current addressed message and quoted public thread history are supplied. Never expose private memory or other conversations. Follow the channel purpose and sender's response requirement. Reply naturally only when meaningful; optional silence and a single standard reaction are supported. Use channel_task to list, start or update genuine work on the bot's normal task board, only for this thread. Do not invent a task merely to answer. Never claim a delegated result you haven't verified. Do not try to read private chat transcripts or publish details from unrelated tasks.\n");
-        }
-        let prompt_base_len = prompt.len();
         let elapsed_base = meta.meter.elapsed_s;
         let mut trace = crate::trace::Tracer::for_session(&session.log_dir(), &meta.session_id, meta.created);
         // A subagent's steps go into the trace of the session whose tool call started it.
@@ -373,8 +360,8 @@ impl Agent {
             provider,
             items: Vec::new(),
             meta,
-            prompt,
-            prompt_base_len,
+            prompt: String::new(),
+            prompt_source: raw_prompt,
             notes: Vec::new(),
             inbox_receipts: Vec::new(),
             saved: Vec::new(),
@@ -410,7 +397,7 @@ impl Agent {
             subagent: None,
             stop_cause: None,
         };
-        agent.refresh_worktree_policy();
+        agent.refresh_system_prompt();
         agent.load_transcript()?;
         if !agent.items.is_empty() {
             let added = item::pair_calls(&mut agent.items, NO_RESULT);
@@ -578,9 +565,9 @@ impl Agent {
         &self.prompt
     }
 
-    /// Render policy using the session's current context. In particular, a first tool-created
+    /// Render the entire system prompt from the session's current context. A first tool-created
     /// worktree replaces the original instructions, rather than appending another copy.
-    fn refresh_worktree_policy(&mut self) {
+    fn refresh_system_prompt(&mut self) {
         let git_repository = crate::review::in_git_repo(&self.workdir);
         let mut tool_available = git_repository
             && self.registry.tools().iter().any(|t| t.spec().name == crate::worktree::CREATE_TOOL && t.offered());
@@ -588,19 +575,22 @@ impl Agent {
             self.registry.add_tool(Arc::new(crate::worktree::CreateWorktree));
             tool_available = true;
         }
-        let note = crate::worktree::policy_note(
-            git_repository,
-            tool_available,
-            self.meta.requires_worktree,
-            self.config.worktree.as_ref(),
-            &self.meta.session_id,
-            self.subagent.as_ref().map(|s| s.parent_session.as_str()),
+        let tools: Vec<String> = self.registry.tools().iter().filter(|t| t.offered()).map(|t| t.spec().name).collect();
+        self.prompt = crate::system_prompt::request(
+            &self.prompt_source,
+            &self.session.transcript_path(),
+            &tools,
+            self.config.bot.as_ref().map(|b| crate::system_prompt::BotContext::new(b, self.meta.thread_of.is_some())),
+            self.meta.channel_interaction,
+            crate::system_prompt::WorktreeContext::new(
+                git_repository,
+                tool_available,
+                self.meta.requires_worktree,
+                self.config.worktree.as_ref(),
+                &self.meta.session_id,
+                self.subagent.as_ref().map(|s| s.parent_session.as_str()),
+            ),
         );
-        self.prompt.truncate(self.prompt_base_len);
-        if !note.trim().is_empty() {
-            self.prompt.push_str("\n\n");
-            self.prompt.push_str(&note);
-        }
     }
 
     /// The tools offered to the model now (see [`crate::tool::Tool::offered`]). While the sandbox is off, or set so
@@ -700,7 +690,7 @@ impl Agent {
             let _ = std::fs::write(self.session.config_path(), text);
         }
         install_subagent(&mut self.registry, &self.config, &self.workdir);
-        self.refresh_worktree_policy();
+        self.refresh_system_prompt();
         self.save_meta();
         self.session.journal("worktree", json!({"workdir": m.workdir, "branch": w.branch}));
         let mut folders = self.config.source_dirs.clone();
@@ -1398,7 +1388,7 @@ impl Agent {
         self.stop_continuations = 0;
         loop {
             self.take_move();
-            self.refresh_worktree_policy();
+            self.refresh_system_prompt();
             if let Some(why) = self.hook_stop.take() {
                 self.save_transcript(true)?;
                 self.save_meta();

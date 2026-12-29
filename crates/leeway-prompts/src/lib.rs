@@ -17,6 +17,7 @@ use minijinja::syntax::SyntaxConfig;
 use minijinja::{AutoEscape, Environment, UndefinedBehavior};
 
 pub use minijinja::{context, Value};
+pub use minijinja::value::Serde;
 
 include!(concat!(env!("OUT_DIR"), "/templates.rs"));
 
@@ -77,6 +78,20 @@ mod tests {
             let mut ctx = std::collections::BTreeMap::new();
             for var in t.undeclared_variables(true) {
                 ctx.insert(var.clone(), minijinja::Value::from(var));
+            }
+            // The top-level system prompt uses a structured context instead of independent flat values.
+            if name == "session/system-prompt.md" {
+                ctx.insert("prompt".into(), context! {
+                    base_prompt => Value::from(()),
+                    resolve_legacy => false, interactive => false, thread_source => false,
+                    asked_source => Value::from(()), agent_source => Value::from(()), bot => Value::from(()),
+                    channel_interaction => false,
+                    worktree => context! {
+                        git_repository => false, tool_available => false, independent_session => false,
+                        helper => false, has_worktree => false, owns_worktree => false,
+                        parent_owns_worktree => false, branch => Value::from(()), checkout => Value::from(()),
+                    }
+                });
             }
             let text = t.render(Value::from(ctx)).unwrap_or_else(|e| panic!("prompts/{name}: {e:#}"));
             assert!(!text.trim().is_empty(), "prompts/{name} renders empty");

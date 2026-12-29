@@ -131,6 +131,7 @@ pub struct Link {
     /// Held while reconnecting, so callers that find it lost at the same time reconnect once.
     reconnecting: Mutex<()>,
     down: AtomicBool,
+    catalog_error: RwLock<Option<String>>,
 }
 
 impl Link {
@@ -143,6 +144,7 @@ impl Link {
             client: RwLock::new(Arc::new(client)),
             reconnecting: Mutex::new(()),
             down: AtomicBool::new(false),
+            catalog_error: RwLock::new(None),
         });
         report(&name, State::Connected, 0, None);
         hold(&name);
@@ -171,6 +173,15 @@ impl Link {
     /// Whether the last reconnect gave up.
     pub fn is_down(&self) -> bool {
         self.down.load(Ordering::SeqCst)
+            || self.catalog_error.read().unwrap_or_else(|e| e.into_inner()).is_some()
+    }
+
+    /// Do not call a server whose refreshed catalog has become ambiguous.
+    pub(crate) fn check_catalog(&self) -> Result<(), CallError> {
+        if let Some(error) = self.catalog_error.read().unwrap_or_else(|e| e.into_inner()).as_ref() {
+            return Err(CallError::Failed(format!("MCP catalog rejected: {error}")));
+        }
+        Ok(())
     }
 
     /// Send a request once. Lost responses may follow successful external side effects, so
@@ -182,6 +193,7 @@ impl Link {
         timeout: Duration,
         cancel: Option<&AtomicBool>,
     ) -> Result<Value, CallError> {
+        self.check_catalog()?;
         let first = self.client();
         if first.is_closed() {
             let down = self.down.swap(false, Ordering::SeqCst);
@@ -226,6 +238,7 @@ impl Link {
                     self.down.store(false, Ordering::SeqCst);
                     report(self.name(), State::Connected, 0, None);
                     self.relist();
+                    self.check_catalog().map_err(|e| e.to_string())?;
                     return Ok(());
                 }
                 Err(e) => last = format!("{e:#}"),
@@ -244,8 +257,21 @@ impl Link {
     pub fn relist(&self) {
         let timeout = Duration::from_secs(self.spec.startup_timeout_s);
         if let Ok(defs) = self.client().list_tools(timeout) {
-            let kept = crate::tool::valid_definitions(self.name(), defs, self.spec.tools.as_deref());
-            crate::search::index::listed(self.name(), &kept);
+            match crate::tool::valid_definitions(self.name(), defs, self.spec.tools.as_deref()) {
+                Ok(kept) => {
+                    let had_error = self.catalog_error.write().unwrap_or_else(|e| e.into_inner()).take().is_some();
+                    crate::search::index::listed(self.name(), &kept);
+                    if had_error {
+                        report(self.name(), State::Connected, 0, None);
+                    }
+                }
+                Err(error) => {
+                    let error = error.to_string();
+                    *self.catalog_error.write().unwrap_or_else(|e| e.into_inner()) = Some(error.clone());
+                    crate::search::index::failed(self.name(), &error);
+                    report(self.name(), State::Disconnected, 0, Some(error));
+                }
+            }
         }
     }
 }

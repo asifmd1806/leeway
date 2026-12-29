@@ -128,14 +128,13 @@ working folder. When paths in two lists overlap, the deeper one wins; `deny_read
 ## MCP servers
 
 Each server in `mcp_servers` is started (a local program, over stdio) or reached (a URL, over Streamable HTTP) when
-a session starts, and every valid tool it lists becomes a tool the model can call. Ordinary unambiguous names retain
-`SERVER__TOOL`; names containing unsupported characters, ambiguous separators or excessive length use a stable
-`mcp-…` identifier derived from the original server and tool names. Code-mode calls still use original names.
-Existing permission rules for previously sanitized names should be checked before trusting them. Hook matchers
-keep their old compatibility spelling; hook payloads include the original `mcp_server` and `mcp_tool` so policies can
-distinguish tools whose old names were ambiguous. Invalid or duplicate
-tool definitions are skipped and logged individually, and an MCP direct tool cannot replace an existing native or plugin
-tool with the same name. A project's own
+a session starts, and every valid tool it lists becomes a tool the model can call, named `SERVER__TOOL`.
+Unsupported characters are normalized to underscores; names longer than 64 characters or empty/control-character names
+are rejected. Leeway checks the complete selected inventory before registering any MCP routes, including code mode.
+If two original identities normalize to the same name, or a name conflicts with an existing tool, registration reports
+both identities and leaves the previous registry intact. No hash, truncation, or silent replacement is used.
+Code-mode calls and hook metadata retain the original server and tool names. Malformed input schemas are skipped
+individually without dropping unrelated valid definitions; ambiguous names reject the catalog. A project's own
 servers (`mcp_servers` on the project in `~/.leeway/projects.json`, set in the app's project settings) join these for
 that project's sessions, and win over a server of the same name here:
 

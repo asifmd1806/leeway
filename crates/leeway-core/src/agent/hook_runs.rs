@@ -89,20 +89,11 @@ impl Agent {
     }
 
     /// [`Agent::moment`] without keeping what the hooks did, for a caller that adds its own message.
-    pub(super) fn moment_quiet(&mut self, event: &str, subject: &str, mut fields: Value) -> HookResponse {
+    pub(super) fn moment_quiet(&mut self, event: &str, subject: &str, fields: Value) -> HookResponse {
         let sid = self.hook_session();
         let mut info = self.hook_info();
-        let hook_name = if matches!(event, "PermissionRequest" | "PermissionDenied") {
-            self.registry.tools().iter().find(|t| t.spec().name == subject).map(|t| {
-                info.mcp_tool = t.mcp_identity();
-                t.hook_name()
-            })
-        } else {
-            None
-        };
-        let subject = hook_name.as_deref().unwrap_or(subject);
-        if hook_name.is_some() && fields.get("tool_name").is_some() {
-            fields["tool_name"] = json!(subject);
+        if matches!(event, "PermissionRequest" | "PermissionDenied") {
+            info.mcp_tool = self.registry.tools().iter().find(|t| t.spec().name == subject).and_then(|t| t.mcp_identity());
         }
         let wd = self.workdir.clone();
         let ev = SessionEvent { session: &sid, cwd: &wd, info: &info };

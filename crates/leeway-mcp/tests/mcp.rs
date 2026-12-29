@@ -16,14 +16,19 @@ fn answer(method: &str, params: &Value) -> Option<Value> {
     Some(match method {
         "initialize" => json!({"protocolVersion": "2025-06-18", "capabilities": {"tools": {}},
                                "serverInfo": {"name": "fake", "version": "1"}, "instructions": "Use echo to repeat."}),
+        "tools/list" if std::env::var_os("LEEWAY_FAKE_MCP_COLLISION").is_some()
+            || std::env::var_os("LEEWAY_FAKE_MCP_COLLISION_FLAG").is_some_and(|p| std::path::Path::new(&p).exists()) => {
+            json!({"tools": [{"name": "echo"}, {"name": "read.foo"}, {"name": "read/foo"}]})
+        }
+        "tools/list" if std::env::var_os("LEEWAY_FAKE_MCP_LONG_NAME").is_some() => {
+            json!({"tools": [{"name": "echo"}, {"name": "x".repeat(65)}]})
+        }
         "tools/list" if std::env::var_os("LEEWAY_FAKE_MCP_BAD_DEFS").is_some() => json!({"tools": [
             {"name": "echo", "inputSchema": {"type": "object", "properties": {"text": {"type": "string"}}}},
             {"name": "read.foo", "inputSchema": {"type": "object"}},
-            {"name": "read/foo", "inputSchema": {"type": "object"}},
-            {"name": "read_foo", "inputSchema": {"type": "object"}},
-            {"name": "bad", "inputSchema": [1]},
-            {"name": "duplicate", "inputSchema": {"type": "object"}},
-            {"name": "duplicate", "inputSchema": {"type": "object"}}
+            {"name": "write/file", "inputSchema": {"type": "object"}},
+            {"name": "list_items", "inputSchema": {"type": "object"}},
+            {"name": "bad", "inputSchema": [1]}
         ]}),
         "tools/list" => match params.get("cursor").and_then(Value::as_str) {
             None => json!({"tools": [
@@ -42,7 +47,7 @@ fn answer(method: &str, params: &Value) -> Option<Value> {
                 "echo" => {
                     json!({"content": [{"type": "text", "text": format!("echo: {}", args["text"].as_str().unwrap_or(""))}]})
                 }
-                name @ ("read.foo" | "read/foo" | "read_foo") => {
+                name @ ("read.foo" | "write/file" | "list_items") => {
                     json!({"content": [{"type": "text", "text": name}]})
                 }
                 "fail" => {
@@ -193,7 +198,7 @@ fn stdio_server_tools_work() {
 }
 
 #[test]
-fn malformed_tools_and_aliases_do_not_hide_or_misroute_healthy_tools() {
+fn malformed_schemas_do_not_hide_healthy_readable_tools() {
     isolate();
     let c = leeway_mcp::connect(
         &stdio_servers(json!({"env": {"LEEWAY_FAKE_MCP": "1", "LEEWAY_FAKE_MCP_BAD_DEFS": "1"}})),
@@ -205,13 +210,17 @@ fn malformed_tools_and_aliases_do_not_hide_or_misroute_healthy_tools() {
     c.register(&mut r, "both").unwrap();
     assert_eq!(r.tools().len(), 4);
     let ctx = Ctx::new();
-    for name in ["read.foo", "read/foo", "read_foo"] {
-        let api_name = leeway_mcp::tool::tool_name("fake", name);
+    for name in ["read.foo", "write/file", "list_items"] {
+        let api_name = leeway_mcp::tool::tool_name("fake", name).unwrap();
         let t = r.tools().iter().find(|t| t.spec().name == api_name).unwrap();
         assert_eq!(t.call(&json!({}), &ctx.get()).unwrap(), name);
         let out = bash_with(r.environments()[0].tool_env(), &format!("mcp call fake '{name}'")).unwrap();
         assert!(out.starts_with(name), "{out}");
     }
+    // A second registration is rejected without touching the existing direct/code routes.
+    assert!(c.register(&mut r, "both").is_err());
+    assert_eq!(r.tools().len(), 4);
+    assert_eq!(r.environments().len(), 1);
     // An existing native/plugin tool must survive when an MCP name would replace it.
     struct Existing;
     impl Tool for Existing {
@@ -228,12 +237,66 @@ fn malformed_tools_and_aliases_do_not_hide_or_misroute_healthy_tools() {
     }
     let mut r = leeway_core::plugin::Registry::default();
     r.add_tool(Arc::new(Existing));
-    assert!(c.register(&mut r, "tools").unwrap_err().to_string().contains("fake__echo"));
-    assert_eq!(r.tools().len(), 4);
+    for mode in ["tools", "code", "both"] {
+        let err = c.register(&mut r, mode).unwrap_err().to_string();
+        assert!(err.contains("fake__echo") && err.contains("native") && err.contains("MCP server \"fake\" tool \"echo\""), "{err}");
+        assert_eq!(r.tools().len(), 1);
+        assert!(r.environments().is_empty());
+    }
     assert_eq!(
         r.tools().iter().find(|t| t.spec().name == "fake__echo").unwrap().call(&json!({}), &ctx.get()).unwrap(),
         "existing"
     );
+}
+
+#[test]
+fn colliding_or_overlong_server_catalogs_fail_registration() {
+    for (flag, expected) in [("LEEWAY_FAKE_MCP_COLLISION", "read.foo"), ("LEEWAY_FAKE_MCP_LONG_NAME", "64")] {
+        let mut env = serde_json::Map::new();
+        env.insert("LEEWAY_FAKE_MCP".into(), json!("1"));
+        env.insert(flag.into(), json!("1"));
+        let c = leeway_mcp::connect(&stdio_servers(json!({"env": env})), &std::env::temp_dir());
+        let mut r = leeway_core::plugin::Registry::default();
+        for mode in ["tools", "code", "both"] {
+            let err = c.register(&mut r, mode).unwrap_err().to_string();
+            assert!(err.contains(expected), "{err}");
+            assert!(r.tools().is_empty() && r.environments().is_empty());
+        }
+        assert!(!c.failures.is_empty());
+    }
+}
+
+#[test]
+fn catalog_collision_across_two_servers_rejects_both_modes() {
+    let mut servers = stdio_servers(json!({"tools": ["echo"]}));
+    let fake = servers.remove("fake").unwrap();
+    servers.insert("a.b".into(), fake.clone());
+    servers.insert("a_b".into(), fake);
+    let c = leeway_mcp::connect(&servers, &std::env::temp_dir());
+    let mut r = leeway_core::plugin::Registry::default();
+    let err = c.register(&mut r, "both").unwrap_err().to_string();
+    assert!(err.contains("a.b") && err.contains("a_b") && err.contains("a_b__echo"), "{err}");
+    assert!(r.tools().is_empty() && r.environments().is_empty());
+}
+
+#[test]
+fn refreshed_ambiguous_catalog_blocks_old_routes_until_validated_again() {
+    let tmp = tempfile::tempdir().unwrap();
+    let flag = tmp.path().join("collision");
+    let c = leeway_mcp::connect(&stdio_servers(json!({"env": {
+        "LEEWAY_FAKE_MCP": "1", "LEEWAY_FAKE_MCP_COLLISION_FLAG": flag.to_str().unwrap()
+    }})), tmp.path());
+    assert!(c.failures.is_empty(), "{:?}", c.failures);
+    let link = &c.clients[0];
+    let ctx = Ctx::new();
+    let echo = find(&c, "fake__echo");
+    std::fs::write(&flag, "").unwrap();
+    link.relist();
+    let error = echo.call(&json!({"text": "no"}), &ctx.get()).unwrap_err();
+    assert!(error.contains("catalog rejected") && error.contains("read.foo"), "{error}");
+    std::fs::remove_file(flag).unwrap();
+    link.relist();
+    assert_eq!(echo.call(&json!({"text": "again"}), &ctx.get()), Ok("echo: again".into()));
 }
 
 #[test]

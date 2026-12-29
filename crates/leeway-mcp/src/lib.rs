@@ -88,51 +88,52 @@ pub struct Connected {
     pub tools: Vec<Arc<McpTool>>,
     pub clients: Vec<Arc<Link>>,
     pub failures: Vec<Failure>,
+    /// A name collision or invalid identity rejects the entire MCP inventory, not only one route.
+    pub catalog_error: Option<tool::CatalogError>,
 }
 
 impl Connected {
-    /// Add the servers' tools to `r` by each server's `mode`, else `default_mode` (the `mcp_mode` setting): as tools,
-    /// through code mode (the `mcp` command, added as an environment that also describes it to the model), or both.
+    /// Validate every mode against the existing registry, even code-only tools.
+    pub fn validate_names(&self, r: &Registry) -> anyhow::Result<()> {
+        if let Some(error) = &self.catalog_error {
+            return Err(error.clone().into());
+        }
+        if !self.tools.is_empty() && r.environments().iter().any(|e| e.name() == "mcp-code") {
+            anyhow::bail!("MCP code mode is already registered; rebuild the registry instead of adding another catalog");
+        }
+        let tools: Vec<Arc<dyn Tool>> = self.tools.iter().map(|t| t.clone() as Arc<dyn Tool>).collect();
+        r.check_tool_names(&tools)
+    }
+
+    /// Add all of the servers' tools transactionally, after checking the complete inventory.
     pub fn register(&self, r: &mut Registry, default_mode: &str) -> anyhow::Result<()> {
         let default = Mode::parse(default_mode)
             .ok_or_else(|| anyhow::anyhow!("mcp_mode must be \"tools\", \"code\" or \"both\", not {default_mode:?}"))?;
+        self.validate_names(r)?;
+        let mut direct: Vec<Arc<dyn Tool>> = vec![];
         let mut code = vec![];
-        let mut occupied: std::collections::HashSet<_> = r.tools().iter().map(|t| t.spec().name).collect();
-        let mut collisions = vec![];
         for t in &self.tools {
             let m = t.mode.unwrap_or(default);
-            let mut direct = false;
             if m != Mode::Code {
-                let name = t.spec().name;
-                if occupied.insert(name.clone()) {
-                    r.add_tool(t.clone());
-                    direct = true;
-                } else {
-                    collisions.push(format!("{} / {} ({name})", t.server(), t.remote_name()));
-                }
+                direct.push(t.clone());
             }
             if m != Mode::Tools {
-                code.push((t.clone(), direct));
+                code.push((t.clone(), m == Mode::Both));
             }
         }
-        if !code.is_empty() {
-            let servers = self
-                .clients
-                .iter()
-                .map(|c| code::ServerInfo {
-                    name: c.name().to_string(),
-                    instructions: c.client().instructions().map(str::to_string),
-                })
-                .collect();
-            let cm =
-                CodeMode::start(code, servers).map_err(|e| anyhow::anyhow!("MCP code mode could not start: {e}"))?;
-            r.add_environment(Arc::new(cm));
-        }
-        if !collisions.is_empty() {
-            anyhow::bail!(
-                "MCP direct tool name conflict(s); skipped without replacing existing tools: {}",
-                collisions.join(", ")
-            );
+        // Start the code environment before mutating the registry so any startup error leaves it intact.
+        let environment = if code.is_empty() {
+            None
+        } else {
+            let servers = self.clients.iter().map(|c| code::ServerInfo {
+                name: c.name().to_string(),
+                instructions: c.client().instructions().map(str::to_string),
+            }).collect();
+            Some(CodeMode::start(code, servers).map_err(|e| anyhow::anyhow!("MCP code mode could not start: {e}"))?)
+        };
+        r.try_add_tools(direct)?;
+        if let Some(env) = environment {
+            r.add_environment(Arc::new(env));
         }
         Ok(())
     }
@@ -178,11 +179,25 @@ pub fn connect(servers: &serde_json::Map<String, serde_json::Value>, cwd: &Path)
                 out.tools.extend(tools);
             }
             Err(e) => {
+                if let Some(error) = e.downcast_ref::<tool::CatalogError>() {
+                    if out.catalog_error.is_none() {
+                        out.catalog_error = Some(error.clone());
+                    }
+                }
                 let error = format!("{e:#}");
                 search::index::failed(&spec.name, &error);
                 out.failures.push(Failure { server: spec.name.clone(), error })
             }
         }
+    }
+    if out.catalog_error.is_none() {
+        if let Err(error) = tool::validate_identities(out.tools.iter().map(|t| (t.server(), t.remote_name()))) {
+            out.failures.push(Failure { server: "MCP catalog".into(), error: error.to_string() });
+            out.catalog_error = Some(error);
+        }
+    }
+    if out.catalog_error.is_some() {
+        out.tools.clear();
     }
     out
 }

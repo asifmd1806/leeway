@@ -43,7 +43,6 @@ impl Agent {
             self.trace.fail("bad_request", &problem);
             return problem;
         }
-        let hook_name = tool.hook_name();
         let output_path = self.session.outputs_dir().join(format!("t{:03}_c{k}.txt", self.meta.meter.turn));
         self.session.mark_doing(&crate::session::Doing::tool(name, &logged));
         self.observe(Event::ToolStart { name: name.into(), args: args.clone(), output_path: output_path.clone() });
@@ -54,7 +53,7 @@ impl Agent {
         let ev = ToolEvent {
             session: &sid,
             cwd: &wd,
-            tool: &hook_name,
+            tool: name,
             args: &args,
             tool_use_id: Some(call_id),
             info: &info,
@@ -220,7 +219,7 @@ impl Agent {
         let ev = ToolEvent {
             session: &sid,
             cwd: &wd,
-            tool: &hook_name,
+            tool: name,
             args: &args,
             tool_use_id: Some(call_id),
             info: &info,

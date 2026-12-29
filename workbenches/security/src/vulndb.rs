@@ -5,7 +5,7 @@
 //! ```text
 //! security/vulndb/
 //!   catalog.sqlite3  indexed, authoritative SQLite catalog (including local edits)
-//!   catalog.sqlite3-wal / -shm  transient SQLite coordination files
+//!   catalog.sqlite3-wal / -shm  SQLite coordination files retained for read-only clients
 //!
 //! Older JSON/JSONL source files are imported transactionally once, and retained as originals.
 //! ```
@@ -1022,6 +1022,12 @@ impl Status {
     pub fn filled(&self) -> bool {
         self.sources.iter().any(|s| s.updated > 0.0)
     }
+}
+
+/// Explicitly prepares the catalog for a trusted desktop panel. Import/migration and
+/// WAL recovery are write operations; read-only consumers never call this implicitly.
+pub fn prepare(home: &Path) -> Result<(), String> {
+    store::prepare(home)
 }
 
 /// The database state is read from the same authoritative store as the records.

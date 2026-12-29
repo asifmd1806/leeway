@@ -316,6 +316,9 @@ impl Backend {
         };
         match action {
             "vulns_status" => {
+                // Desktop owns the explicit initialization/migration step. The CLI
+                // and agent's ordinary reads never create or migrate catalog files.
+                vdb::prepare(&home)?;
                 if vdb::due(&home)? {
                     vdb::start(home.clone())?;
                 }

@@ -2,7 +2,7 @@
 //! lookup indexes and import state. JSON payload columns preserve the structured metadata
 //! (ranges, references and provenance) exactly; they are never a filesystem cache.
 use super::*;
-use rusqlite::{params, params_from_iter, Connection, OptionalExtension, TransactionBehavior};
+use rusqlite::{params, params_from_iter, Connection, FileControl, OpenFlags, OptionalExtension, TransactionBehavior};
 use serde::de::DeserializeOwned;
 use std::fs::{self, File};
 use std::time::{Duration, Instant};
@@ -128,6 +128,11 @@ pub(super) fn open(home: &Path) -> Result<Connection, String> {
     db.pragma_update(None, "foreign_keys", "ON").map_err(sql)?;
     // WAL allows readers to keep a consistent snapshot while an update publishes a batch.
     enable_wal(&db)?;
+    // Readers under the agent filesystem policy cannot create WAL/SHM files.
+    // SQLite's supported persistent-WAL control keeps both after the writer closes,
+    // while allowing the usual checkpoint and subsequent concurrent snapshots.
+    let mut persist = 1;
+    db.file_control(Some("main"), FileControl::PersistWal(&mut persist)).map_err(sql)?;
     let version: i32 = db.pragma_query_value(None, "user_version", |r| r.get(0)).map_err(sql)?;
     if version == VERSION {
         return Ok(db);
@@ -149,8 +154,96 @@ pub(super) fn open(home: &Path) -> Result<Connection, String> {
     Ok(db)
 }
 
+const PREPARE_REQUIRED: &str =
+    "vulnerability catalog needs initialization or migration; open the Security panel or explicitly run the authorized catalog update";
+
+fn file_exists(path: &Path) -> Result<bool, String> {
+    match fs::symlink_metadata(path) {
+        Ok(meta) if meta.is_file() => Ok(true),
+        Ok(_) => Err(format!("catalog path is not a regular file: {}", path.display())),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(false),
+        Err(e) => Err(format!("cannot read catalog path {}: {e}", path.display())),
+    }
+}
+
+fn legacy_present(root: &Path) -> Result<bool, String> {
+    // The old layouts may contain source directories or a partially written feed.
+    // Merely detect their presence, never parse or migrate them on a read path.
+    for old in [
+        "nvd",
+        "github",
+        "mine",
+        "kev.json",
+        "exploitdb.json",
+        "status.json",
+        "index.json",
+        "catalog.sqlite3-wal",
+        "catalog.sqlite3-shm",
+    ] {
+        match fs::symlink_metadata(root.join(old)) {
+            Ok(_) => return Ok(true),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => (),
+            Err(e) => return Err(format!("cannot inspect legacy catalog: {e}")),
+        }
+    }
+    Ok(false)
+}
+
+fn open_read_only(home: &Path) -> Result<Connection, String> {
+    let root = dir(home);
+    let path = root.join("catalog.sqlite3");
+    let db = if !file_exists(&path)? {
+        if legacy_present(&root)? {
+            return Err(PREPARE_REQUIRED.into());
+        }
+        // A virgin home is logically empty. Never create a database, directory,
+        // sidecar or migration file just to answer a read-only query.
+        let db = Connection::open_in_memory().map_err(sql)?;
+        db.execute_batch(SCHEMA).map_err(sql)?;
+        db
+    } else {
+        // Existing WAL/SHM files are required for a read-only WAL database.
+        // Do not let SQLite create them implicitly, even when the caller
+        // happens to have writable filesystem permissions.
+        if !file_exists(&root.join("catalog.sqlite3-wal"))? || !file_exists(&root.join("catalog.sqlite3-shm"))? {
+            return Err(PREPARE_REQUIRED.into());
+        }
+        let db = Connection::open_with_flags(path, OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_NO_MUTEX)
+            .map_err(|e| format!("cannot open catalog read-only: {e}; {PREPARE_REQUIRED}"))?;
+        db.busy_timeout(Duration::from_secs(15)).map_err(sql)?;
+        let version: i32 = db
+            .pragma_query_value(None, "user_version", |r| r.get(0))
+            .map_err(|e| format!("cannot read catalog schema: {e}; {PREPARE_REQUIRED}"))?;
+        if version == 0 {
+            return Err(PREPARE_REQUIRED.into());
+        }
+        if version != VERSION {
+            return Err(format!("unsupported vulnerability catalog schema {version}"));
+        }
+        db
+    };
+    // Keep transient sorting/intersection tables in memory, so an ordinary
+    // read doesn't require a writable SQLite temporary directory either.
+    db.pragma_update(None, "temp_store", "MEMORY").map_err(sql)?;
+    db.pragma_update(None, "query_only", "ON").map_err(sql)?;
+    Ok(db)
+}
+
+/// Explicit preparation for a trusted desktop entry point, or an authorized write.
+/// Normal catalog reads do not perform this operation.
+pub(super) fn prepare(home: &Path) -> Result<(), String> {
+    // The panel polls status. Do not reopen a healthy catalog read/write on
+    // every poll. This trusted entry point may prepare a legacy/incomplete
+    // catalog (ordinary read-only consumers never fall back to a writer).
+    if open_read_only(home).is_ok() {
+        Ok(())
+    } else {
+        open(home).map(drop)
+    }
+}
+
 pub(super) fn read<T>(home: &Path, f: impl FnOnce(&Connection) -> Result<T, String>) -> Result<T, String> {
-    let mut db = open(home)?;
+    let mut db = open_read_only(home)?;
     let tx = db.transaction().map_err(sql)?;
     let result = f(&tx)?;
     tx.commit().map_err(sql)?;
@@ -701,6 +794,68 @@ mod tests {
     }
 
     #[test]
+    fn virgin_reads_create_no_files_and_existing_catalog_uses_read_only_connection() {
+        let tmp = tempfile::tempdir().unwrap();
+        let h = tmp.path();
+        let root = dir(h);
+        assert_eq!(super::super::status(h).unwrap().sources.len(), SOURCES.len());
+        assert!(super::super::is_empty(h).unwrap());
+        assert_eq!(super::super::search(h, &Query::default()).unwrap().total, 0);
+        assert!(!root.exists());
+        let v = pretend("CVE-2099-0008", "specific");
+        write(h, |db| nvd_year(db, 2099, std::slice::from_ref(&v))).unwrap();
+        let db_path = root.join("catalog.sqlite3");
+        let wal = root.join("catalog.sqlite3-wal");
+        let shm = root.join("catalog.sqlite3-shm");
+        assert!(wal.is_file() && shm.is_file(), "writer must retain both sidecars");
+        let bytes = fs::read(&db_path).unwrap();
+        read(h, |db| {
+            assert!(db.is_readonly("main").map_err(sql)?);
+            assert!(db.execute("DELETE FROM records", []).is_err());
+            assert_eq!(record(db, "nvd", &v.id)?.unwrap(), v);
+            Ok(())
+        })
+        .unwrap();
+        assert_eq!(fs::read(&db_path).unwrap(), bytes);
+
+        // If sidecars were manually removed, fail explicitly rather than let a
+        // read-only operation recreate them or treat the catalog as empty.
+        fs::remove_file(&wal).unwrap();
+        fs::remove_file(&shm).unwrap();
+        assert!(super::super::status(h).unwrap_err().contains("initialization or migration"));
+        assert!(!wal.exists() && !shm.exists());
+        prepare(h).unwrap();
+        assert_eq!(super::super::get(h, &v.id).unwrap(), v);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn initialized_catalog_reads_work_without_filesystem_write_permission() {
+        use std::os::unix::fs::PermissionsExt;
+        let tmp = tempfile::tempdir().unwrap();
+        let h = tmp.path();
+        let root = dir(h);
+        let v = pretend("CVE-2099-0009", "readonly");
+        write(h, |db| nvd_year(db, 2099, std::slice::from_ref(&v))).unwrap();
+        let paths = ["catalog.sqlite3", "catalog.sqlite3-wal", "catalog.sqlite3-shm"].map(|f| root.join(f));
+        for path in &paths {
+            fs::set_permissions(path, fs::Permissions::from_mode(0o400)).unwrap();
+        }
+        fs::set_permissions(&root, fs::Permissions::from_mode(0o500)).unwrap();
+        let result = super::super::search(h, &Query { query: "readonly".into(), ..Default::default() });
+        let got = super::super::get(h, &v.id);
+        let status = super::super::status(h);
+        // Restore test fixture permissions even if the read failed.
+        fs::set_permissions(&root, fs::Permissions::from_mode(0o700)).unwrap();
+        for path in &paths {
+            fs::set_permissions(path, fs::Permissions::from_mode(0o600)).unwrap();
+        }
+        assert_eq!(result.unwrap().entries, [v.clone()]);
+        assert_eq!(got.unwrap(), v);
+        assert_eq!(status.unwrap().sources.len(), SOURCES.len());
+    }
+
+    #[test]
     fn transactional_import_preserves_sources_aliases_ranges_and_local_edits() {
         let tmp = tempfile::tempdir().unwrap();
         let h = tmp.path();
@@ -738,6 +893,9 @@ mod tests {
             .unwrap(),
         );
 
+        assert!(super::super::get(h, ghsa).unwrap_err().contains("initialization or migration"));
+        assert!(!root.join("catalog.sqlite3").exists());
+        prepare(h).unwrap();
         let v = super::super::get(h, ghsa).unwrap();
         assert_eq!(v.id, id);
         assert_eq!(v.source, "nvd");
@@ -779,13 +937,16 @@ mod tests {
         let v = pretend("CVE-2099-0002", "widget");
         let bytes = format!("{}invalid-json\n", line(&v));
         legacy_file(&root, "nvd/2099.jsonl", &bytes);
-        assert!(super::super::status(h).unwrap_err().contains("cannot import"));
+        assert!(super::super::status(h).unwrap_err().contains("initialization or migration"));
+        assert!(!root.join("catalog.sqlite3").exists());
+        assert!(prepare(h).unwrap_err().contains("cannot import"));
         let db = Connection::open(root.join("catalog.sqlite3")).unwrap();
         let version: i32 = db.pragma_query_value(None, "user_version", |r| r.get(0)).unwrap();
         assert_eq!(version, 0);
         drop(db);
         assert_eq!(fs::read_to_string(root.join("nvd/2099.jsonl")).unwrap(), bytes);
         legacy_file(&root, "nvd/2099.jsonl", line(&v));
+        prepare(h).unwrap();
         assert_eq!(super::super::get(h, &v.id).unwrap(), v);
     }
 

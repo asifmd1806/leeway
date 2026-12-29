@@ -736,15 +736,17 @@ ExploitDB's or Metasploit's index does. It is shared by every security project a
 ```
 ~/.leeway/security/vulndb/
   catalog.sqlite3     authoritative indexed catalog, source provenance, edits and update cursors
-  catalog.sqlite3-wal / -shm  transient SQLite coordination files
+  catalog.sqlite3-wal / -shm  SQLite coordination files retained for read-only clients
 ```
 
 Existing JSON and JSONL catalog files are imported once in a single verified transaction, and remain untouched
 as original copies. A malformed or incomplete legacy import reports an error instead of replacing data with an
 empty catalog. Close older versions of Leeway before upgrading; do not run them alongside the SQLite version.
-Each search reads a consistent snapshot while refresh batches publish transactionally. No system SQLite setup is
-required. Keep the SQLite catalog (and its live WAL, if present) together when backing up; closing Leeway first
-allows a consistent offline backup.
+Each search reads a consistent read-only snapshot while refresh batches publish transactionally. A new home
+returns an empty catalog without creating files. Opening the Security panel or an authorized update/write prepares
+or migrates the catalog. Missing SQLite sidecars or a pending migration are reported instead of creating or
+changing files on a read-only path. No system SQLite setup is required. Keep the catalog and its WAL/SHM together
+when backing up; closing Leeway first allows a consistent offline backup.
 
 It is filled from four public sources: NVD's JSON feeds for CVEs (every year the first time and after a week away,
 otherwise only the last eight days' changes), GitHub's reviewed advisories (all of them the first time, then only

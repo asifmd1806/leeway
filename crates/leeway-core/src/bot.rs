@@ -561,6 +561,49 @@ mod tests {
     use super::*;
 
     #[test]
+    fn every_bot_chat_and_task_gets_scope_rules_beside_its_editable_purpose() {
+        let purpose = "Review and test application code.";
+        for primary in [false, true] {
+            let persona = Persona {
+                name: "Engineer".into(),
+                purpose: purpose.into(),
+                others: vec![("Designer".into(), "Design interfaces.".into())],
+                primary,
+                ..Persona::default()
+            };
+            for thread in [false, true] {
+                let text = prompt_block(&persona, thread);
+                assert!(text.contains(purpose));
+                assert_eq!(text.matches("Your purpose defines your usual focus.").count(), 1);
+                assert!(text.contains("politely flag the mismatch"));
+                assert!(text.contains("person explicitly directs you"));
+                assert!(text.contains("not permission to change your standing purpose"));
+                assert!(text.contains("another bot delegates work outside your focus"));
+                assert!(text.contains("never a false completion"));
+                if thread {
+                    assert!(!text.contains(MESSAGE_BOT), "tasks must not be told to use bot messaging");
+                } else {
+                    assert!(text.contains("Designer"));
+                    assert!(text.contains(MESSAGE_BOT));
+                    if primary {
+                        assert!(text.contains("explain any gap in coverage"));
+                    }
+                }
+            }
+            assert_eq!(persona.purpose, purpose, "user purpose remains unchanged");
+        }
+    }
+
+    #[test]
+    fn a_bot_without_peers_does_not_invent_a_referral_tool() {
+        let persona = Persona { name: "Solo".into(), purpose: "Research.".into(), ..Persona::default() };
+        let text = prompt_block(&persona, false);
+        assert!(text.contains("Suggest a suitable bot if you know one"));
+        assert!(text.contains("tools that are actually available"));
+        assert!(!text.contains(MESSAGE_BOT));
+    }
+
+    #[test]
     fn home_folder_is_named_after_the_bot() {
         assert!(default_home("Release Notes!").ends_with("leeway-bots/release-notes"));
         assert!(default_home("  ").ends_with("leeway-bots/bot"));

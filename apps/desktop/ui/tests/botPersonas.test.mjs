@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { BOT_AVATARS } from "../src/lib/botAvatars.ts";
-import { identityForPortrait, portraitPersona } from "../src/lib/botPersonas.ts";
+import { COORDINATOR_PURPOSE, identityForPortrait, portraitPersona } from "../src/lib/botPersonas.ts";
 
 const portrait = (name) => ({ kind: "icon", name: `avatar-${name}` });
 const blank = { name: "", purpose: "" };
@@ -51,4 +51,15 @@ test("initials, simple icons, custom images and unknown portraits do not invent 
     const custom = { name: "N", purpose: "Own role" };
     assert.deepEqual(identityForPortrait(custom, { name: true, purpose: true }, picture), custom);
   }
+});
+
+test("Coordinator is a distinct editable purpose, not a portrait or authority grant", () => {
+  assert.ok(COORDINATOR_PURPOSE.length < 1000);
+  assert.match(COORDINATOR_PURPOSE, /stated purposes and known capabilities/);
+  assert.match(COORDINATOR_PURPOSE, /dependencies/);
+  assert.match(COORDINATOR_PURPOSE, /verify and combine outcomes/);
+  assert.doesNotMatch(COORDINATOR_PURPOSE, /always allow|bypass|primary bot|permission/i);
+  const coordinator = { name: "Atlas", purpose: COORDINATOR_PURPOSE };
+  assert.deepEqual(identityForPortrait(coordinator, { name: true, purpose: true }, portrait("chef")), coordinator);
+  assert.notEqual(portraitPersona(portrait("atlas")).purpose, COORDINATOR_PURPOSE);
 });

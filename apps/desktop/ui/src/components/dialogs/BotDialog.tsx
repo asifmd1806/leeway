@@ -9,7 +9,7 @@ import { Button } from "@/components/ui/button";
 import { Dialog } from "@/components/ui/dialog";
 import { FormSelect } from "@/components/ui/select";
 import { Tip } from "@/components/ui/tip";
-import { identityForPortrait, portraitPersona, type IdentityEdits } from "@/lib/botPersonas";
+import { COORDINATOR_PURPOSE, identityForPortrait, portraitPersona, type IdentityEdits } from "@/lib/botPersonas";
 import { cn } from "@/lib/cn";
 import { useKept } from "@/lib/kept";
 import { useInstalledWorkbenchChoices } from "@/lib/workbenchChoices";
@@ -292,8 +292,26 @@ function BotForm({ step, onStep, onDone }: { step: number; onStep: (n: number) =
                     Use suggested purpose
                   </button>
                 )}
+                <div className="flex flex-col items-start gap-1.5 rounded-md border border-border p-3">
+                  <span className="text-[12px] font-semibold">Suggested role · Coordinator</span>
+                  <p className="m-0 text-[12px] text-text-2">
+                    Coordinate work across bots, track dependencies, and bring verified results together.
+                  </p>
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    onClick={() => {
+                      edited.current.purpose = true;
+                      setValue("purpose", COORDINATOR_PURPOSE, { shouldValidate: true });
+                    }}
+                  >
+                    Use Coordinator purpose
+                  </Button>
+                </div>
                 <p className="m-0 text-[12px] text-text-2">
-                  A portrait suggests a focus, not tools or permissions. Your edits stay when you change portraits.
+                  A portrait or role suggests a focus, not tools, permissions or primary-bot status. Your edits stay
+                  when you change portraits.
                 </p>
               </div>
             </div>

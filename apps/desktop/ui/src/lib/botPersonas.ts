@@ -4,6 +4,10 @@ import type { BotPictureValue } from "@/lib/types";
 export type BotIdentity = { name: string; purpose: string };
 export type IdentityEdits = { name: boolean; purpose: boolean };
 
+// An explicit role suggestion independent of portrait. Selecting it changes only the editable purpose.
+export const COORDINATOR_PURPOSE =
+  "Clarify multi-bot objectives and success criteria. Choose bots by their stated purposes and known capabilities; delegate with the necessary context through available bot message and task tools. Coordinate dependencies and independent work, track reports and blockers, reassess failures, verify and combine outcomes, and escalate unresolved decisions or missing capabilities.";
+
 // Portraits are creative starting points, not capability or permission grants. Keep the suggestion local and editable.
 const ROLE_PURPOSES: Record<string, string> = {
   atlas: "Coordinate goals, organize tasks and keep track of progress and decisions.",

@@ -760,12 +760,18 @@ fn typed_omni_video_preserves_reference_images_and_rejects_unverified_mix() {
 
 #[test]
 fn capability_registry_matches_exact_model_and_protocol_without_guessing() {
-    let p = video_model_capabilities(Protocol::Gemini, "gemini-omni-1.2-flash");
+    let p = video_model_capabilities(Protocol::Gemini, "gemini-omni-1.2-flash").unwrap();
     assert_eq!(p["max_reference_images"], 6);
     assert_eq!(p["continuity_quality"], "unknown");
     assert_eq!(p["frames_with_reference_images"], "unknown");
-    assert_eq!(video_model_capabilities(Protocol::Runway, "gemini-omni-1.2-flash")["reference_images"], "unknown");
-    assert_eq!(video_model_capabilities(Protocol::Gemini, "gemini-omni-1.3-flash")["reference_images"], "unknown");
+    assert_eq!(
+        video_model_capabilities(Protocol::Runway, "gemini-omni-1.2-flash").unwrap()["reference_images"],
+        "unknown"
+    );
+    assert_eq!(
+        video_model_capabilities(Protocol::Gemini, "gemini-omni-1.3-flash").unwrap()["reference_images"],
+        "unknown"
+    );
 }
 
 #[test]
@@ -862,9 +868,12 @@ fn kling_v4_maps_initial_and_repair_anchors_and_enforces_shared_budget() {
     assert_eq!(legacy["start_image_url"], initial["start_image_url"]);
     assert_eq!(legacy["duration"], 5);
     assert!(legacy.get("image_url").is_none());
-    let p = video_model_capabilities(Protocol::Fal, "kling/v4/reference-to-video");
+    let p = video_model_capabilities(Protocol::Fal, "kling/v4/reference-to-video").unwrap();
     assert_eq!(p["max_total_images"], 10);
     assert_eq!(p["duration_seconds"]["max"], 30);
     assert_eq!(p["live_adapter_test"], "unknown");
-    assert_eq!(video_model_capabilities(Protocol::Runway, "kling/v4/reference-to-video")["mapping_status"], "unknown");
+    assert_eq!(
+        video_model_capabilities(Protocol::Runway, "kling/v4/reference-to-video").unwrap()["mapping_status"],
+        "unknown"
+    );
 }

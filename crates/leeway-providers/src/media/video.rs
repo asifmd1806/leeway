@@ -53,80 +53,138 @@ impl VideoReferences {
     }
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "snake_case")]
 enum Adapter {
     FalO3,
     FalV4,
     GeminiOmni,
 }
 
-struct Profile {
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(super) struct Profile {
+    #[serde(deserialize_with = "deserialize_protocol")]
     protocol: Protocol,
-    model: &'static str,
+    model: String,
     adapter: Adapter,
-    source: &'static str,
-    /// A verified numeric limit on unpositioned reference images, not on all images.
+    source: String,
+    /// Explicit null means the numeric limit has not been verified.
+    #[serde(deserialize_with = "deserialize_limit")]
     max_references: Option<usize>,
-    /// Shared image budget when the vendor counts temporal anchors against appearance references.
+    #[serde(deserialize_with = "deserialize_limit")]
     max_total_images: Option<usize>,
     max_seconds: u32,
-    checked_on: &'static str,
+    checked_on: String,
 }
 
-// Keep a model and its exact endpoint together. Do not match all future versions by prefix.
-const PROFILES: &[Profile] = &[
-    Profile {
-        protocol: Protocol::Fal,
-        model: "fal-ai/kling-video/o3/standard/reference-to-video",
-        adapter: Adapter::FalO3,
-        source: "https://fal.ai/models/fal-ai/kling-video/o3/standard/reference-to-video/api",
-        // The documented four-image limit is for requests containing reference video, not these image-only requests.
-        max_references: None,
-        max_total_images: None,
-        max_seconds: 15,
-        checked_on: "2026-12-28",
-    },
-    Profile {
-        protocol: Protocol::Fal,
-        model: "fal-ai/kling-video/o3/4k/reference-to-video",
-        adapter: Adapter::FalO3,
-        source: "https://fal.ai/models/fal-ai/kling-video/o3/4k/reference-to-video/api",
-        max_references: Some(7),
-        max_total_images: None,
-        max_seconds: 15,
-        checked_on: "2026-12-28",
-    },
-    Profile {
-        protocol: Protocol::Fal,
-        model: "kling/v4/reference-to-video",
-        adapter: Adapter::FalV4,
-        source: "https://fal.ai/models/kling/v4/reference-to-video/api",
-        max_references: Some(10),
-        max_total_images: Some(10),
-        max_seconds: 30,
-        checked_on: "2026-12-28",
-    },
-    Profile {
-        protocol: Protocol::Gemini,
-        model: "gemini-omni-1.2-flash",
-        adapter: Adapter::GeminiOmni,
-        source: "https://ai.google.dev/gemini-api/docs/omni",
-        max_references: Some(6),
-        max_total_images: None,
-        max_seconds: 15,
-        checked_on: "2026-12-28",
-    },
-];
+fn deserialize_protocol<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Protocol, D::Error> {
+    let id = String::deserialize(d)?;
+    Protocol::from_id(&id).ok_or_else(|| serde::de::Error::custom(format!("unknown protocol {id}")))
+}
 
-fn profile(protocol: Protocol, model: &str) -> Option<&'static Profile> {
+fn deserialize_limit<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Option<usize>, D::Error> {
+    Option::<usize>::deserialize(d)
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(super) struct Registry {
+    schema_version: u32,
+    profiles: Vec<Profile>,
+}
+
+const BUNDLED: &str = include_str!("video-models.yaml");
+const MAX_REGISTRY_BYTES: u64 = 256 * 1024;
+
+impl Registry {
+    fn parse(text: &str) -> Result<Self, String> {
+        let registry: Self = serde_yaml_ng::from_str(text).map_err(|e| format!("invalid video registry YAML: {e}"))?;
+        if registry.schema_version != 2 || registry.profiles.is_empty() {
+            return Err("video registry needs schema_version 2 and at least one profile".into());
+        }
+        let mut seen = std::collections::HashSet::new();
+        for p in &registry.profiles {
+            let source_prefix = match (p.protocol, p.adapter) {
+                (Protocol::Fal, Adapter::FalO3 | Adapter::FalV4) => "https://fal.ai/",
+                (Protocol::Gemini, Adapter::GeminiOmni) => "https://ai.google.dev/",
+                _ => return Err(format!("{} has an adapter incompatible with {}", p.model, p.protocol.id())),
+            };
+            if p.model.is_empty()
+                || p.model != normalize_model(p.protocol, &p.model)
+                || p.model.chars().any(|c| c.is_whitespace() || c.is_control())
+                || !seen.insert((p.protocol.id(), p.model.as_str()))
+            {
+                return Err(format!("invalid or duplicate video model {}", p.model));
+            }
+            if !p.source.starts_with(source_prefix)
+                || p.source.len() == source_prefix.len()
+                || p.source.chars().any(char::is_whitespace)
+                || p.checked_on.parse::<jiff::civil::Date>().map(|d| d.to_string()).ok().as_deref()
+                    != Some(p.checked_on.as_str())
+            {
+                return Err(format!("{} requires an official source and valid ISO evidence date", p.model));
+            }
+            if p.max_seconds < 3
+                || (p.adapter == Adapter::GeminiOmni && p.max_seconds < 10)
+                || p.max_references == Some(0)
+                || p.max_total_images.is_some_and(|n| n < 2)
+                || p.max_total_images.zip(p.max_references).is_some_and(|(total, refs)| refs > total)
+                || (p.adapter == Adapter::FalV4 && (p.max_references.is_none() || p.max_total_images.is_none()))
+            {
+                return Err(format!("{} has inconsistent video input limits", p.model));
+            }
+        }
+        Ok(registry)
+    }
+
+    /// Local user-managed replacement is read once per lookup/request. A broken file is an explicit error,
+    /// never an implicit downgrade to legacy or a partly accepted registry.
+    pub(super) fn load() -> Result<Self, String> {
+        Self::load_from(&leeway_core::config::home().join("video-models.yaml"))
+    }
+
+    fn load_from(path: &std::path::Path) -> Result<Self, String> {
+        let bundled = Self::parse(BUNDLED)?;
+        let file = match std::fs::File::open(path) {
+            Ok(file) => file,
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(bundled),
+            Err(e) => return Err(format!("{}: {e}", path.display())),
+        };
+        use std::io::Read;
+        let mut text = String::new();
+        file.take(MAX_REGISTRY_BYTES + 1).read_to_string(&mut text).map_err(|e| format!("{}: {e}", path.display()))?;
+        if text.len() as u64 > MAX_REGISTRY_BYTES {
+            return Err(format!("{}: video registry exceeds 256 KiB", path.display()));
+        }
+        let registry = Self::parse(&text).map_err(|e| format!("{}: {e}", path.display()))?;
+        // Keep existing adapter identities to preserve legacy single-image request encoding.
+        for original in &bundled.profiles {
+            if registry.profile(original.protocol, &original.model).map(|p| p.adapter) != Some(original.adapter) {
+                return Err(format!("{}: keep the bundled model {} and its adapter", path.display(), original.model));
+            }
+        }
+        Ok(registry)
+    }
+
+    fn profile(&self, protocol: Protocol, model: &str) -> Option<&Profile> {
+        let model = normalize_model(protocol, model);
+        self.profiles.iter().find(|p| p.protocol == protocol && p.model == model)
+    }
+}
+
+fn normalize_model(protocol: Protocol, model: &str) -> &str {
     let model = model.trim().trim_matches('/');
-    let model = if protocol == Protocol::Gemini { model.trim_start_matches("models/") } else { model };
-    PROFILES.iter().find(|p| p.protocol == protocol && p.model == model)
+    if protocol == Protocol::Gemini {
+        model.trim_start_matches("models/")
+    } else {
+        model
+    }
 }
 
 /// The known fal reference endpoints also accept a legacy single start image. Their duration encoding differs.
-pub(super) fn fal_input_shape(model: &str) -> (&'static str, bool) {
-    match profile(Protocol::Fal, model).map(|p| p.adapter) {
+pub(super) fn fal_input_shape(registry: &Registry, model: &str) -> (&'static str, bool) {
+    match registry.profile(Protocol::Fal, model).map(|p| p.adapter) {
         Some(Adapter::FalV4) => ("start_image_url", false),
         Some(Adapter::FalO3) => ("start_image_url", true),
         _ => ("image_url", true),
@@ -177,13 +235,13 @@ fn profile_value(p: &Profile) -> Value {
 }
 
 /// The evidence-backed subset, to extend as each exact model's input schema is reviewed.
-pub fn video_capabilities() -> Vec<Value> {
-    PROFILES.iter().map(profile_value).collect()
+pub fn video_capabilities() -> Result<Vec<Value>, String> {
+    Ok(Registry::load()?.profiles.iter().map(profile_value).collect())
 }
 
 /// Unknown does not mean unsupported by the vendor; it means Leeway has not verified the schema.
-pub fn video_model_capabilities(protocol: Protocol, model: &str) -> Value {
-    profile(protocol, model).map(profile_value).unwrap_or_else(|| {
+pub fn video_model_capabilities(protocol: Protocol, model: &str) -> Result<Value, String> {
+    Ok(Registry::load()?.profile(protocol, model).map(profile_value).unwrap_or_else(|| {
         json!({
             "protocol": protocol.id(), "model": model,
             "source": null, "checked_on": null, "schema_version": 2, "mapping_status": "unknown",
@@ -196,7 +254,7 @@ pub fn video_model_capabilities(protocol: Protocol, model: &str) -> Value {
             "expressions": "unknown", "transitions_quality": "unknown",
             "continuity_quality": "unknown", "live_adapter_test": "unknown",
         })
-    })
+    }))
 }
 
 fn reject_options(ask: &Ask, reserved: &[&str]) -> Result<(), String> {
@@ -210,7 +268,13 @@ fn reject_options(ask: &Ask, reserved: &[&str]) -> Result<(), String> {
 
 /// Compile the entire role-aware input to the existing adapter's options. Never invent an image field
 /// for an unknown model, and never silently drop a reference or downgrade a frame to a generic image.
-pub(super) fn prepare(u: &Use, kind: Kind, ask: &Ask, refs: &VideoReferences) -> Result<Ask, String> {
+pub(super) fn prepare(
+    registry: &Registry,
+    u: &Use,
+    kind: Kind,
+    ask: &Ask,
+    refs: &VideoReferences,
+) -> Result<Ask, String> {
     if !matches!(kind, Kind::TextToVideo | Kind::ImageToVideo) {
         return Err("structured video references are only for video generation".into());
     }
@@ -226,7 +290,7 @@ pub(super) fn prepare(u: &Use, kind: Kind, ask: &Ask, refs: &VideoReferences) ->
     if refs.reference_images.iter().any(|r| r.label.trim().is_empty()) {
         return Err("every reference image needs a label identifying its intended subject or purpose".into());
     }
-    let p = profile(u.endpoint.protocol, &u.model).ok_or_else(|| {
+    let p = registry.profile(u.endpoint.protocol, &u.model).ok_or_else(|| {
         format!(
             "typed video reference capabilities are unknown for {} ({}); inspect media_video_capabilities or choose a verified model",
             u.endpoint.name, u.model
@@ -350,4 +414,66 @@ pub(super) fn prepare(u: &Use, kind: Kind, ask: &Ask, refs: &VideoReferences) ->
         }
     }
     Ok(out)
+}
+
+#[cfg(test)]
+mod registry_tests {
+    use super::*;
+
+    #[test]
+    fn bundled_registry_preserves_exact_profiles_and_unknown_limits() {
+        let r = Registry::parse(BUNDLED).unwrap();
+        assert_eq!(r.profiles.len(), 4);
+        let standard = r.profile(Protocol::Fal, "fal-ai/kling-video/o3/standard/reference-to-video").unwrap();
+        assert_eq!(standard.max_references, None);
+        assert_eq!(standard.max_total_images, None);
+        let v4 = r.profile(Protocol::Fal, "/kling/v4/reference-to-video/").unwrap();
+        assert_eq!(v4.max_references, Some(10));
+        assert_eq!(v4.max_total_images, Some(10));
+        assert_eq!(v4.max_seconds, 30);
+        assert_eq!(fal_input_shape(&r, "kling/v4/reference-to-video"), ("start_image_url", false));
+        assert!(r.profile(Protocol::Runway, &v4.model).is_none());
+        assert!(r.profile(Protocol::Gemini, "models/gemini-omni-1.2-flash").is_some());
+    }
+
+    #[test]
+    fn invalid_profiles_are_rejected_before_use() {
+        let duplicate =
+            BUNDLED.replace("kling/v4/reference-to-video\n", "fal-ai/kling-video/o3/4k/reference-to-video\n");
+        for invalid in [
+            duplicate,
+            BUNDLED.replace("schema_version: 2", "schema_version: 3"),
+            BUNDLED.replace("adapter: fal_v4", "adapter: unknown"),
+            BUNDLED.replace("adapter: fal_v4", "adapter: gemini_omni"),
+            BUNDLED.replace("max_total_images: 10", "max_total_images: 5"),
+            BUNDLED.replace("max_total_images: 10", "max_total_images: null"),
+            BUNDLED.replace("max_references: null", "unexpected_field: null"),
+            BUNDLED.replace("2026-12-28", "2026-02-30"),
+            BUNDLED.replace("https://fal.ai/", "https://example.invalid/"),
+        ] {
+            assert!(Registry::parse(&invalid).is_err(), "{invalid}");
+        }
+    }
+
+    #[test]
+    fn local_registry_reloads_data_and_never_silently_accepts_invalid_edits() {
+        let tmp = tempfile::tempdir().unwrap();
+        let path = tmp.path().join("video-models.yaml");
+        assert_eq!(Registry::load_from(&path).unwrap().profiles.len(), 4);
+        let edited = BUNDLED.replace("max_seconds: 30", "max_seconds: 28");
+        std::fs::write(&path, &edited).unwrap();
+        let old = Registry::load_from(&path).unwrap();
+        assert_eq!(old.profile(Protocol::Fal, "kling/v4/reference-to-video").unwrap().max_seconds, 28);
+        std::fs::write(&path, BUNDLED).unwrap();
+        let new = Registry::load_from(&path).unwrap();
+        assert_eq!(new.profile(Protocol::Fal, "kling/v4/reference-to-video").unwrap().max_seconds, 30);
+        assert_eq!(old.profile(Protocol::Fal, "kling/v4/reference-to-video").unwrap().max_seconds, 28);
+        let added = format!("{BUNDLED}\n  - protocol: fal\n    model: fixture/new-model\n    adapter: fal_o3\n    source: https://fal.ai/models/fixture/api\n    checked_on: \"2026-12-28\"\n    max_references: null\n    max_total_images: null\n    max_seconds: 10\n");
+        std::fs::write(&path, added).unwrap();
+        assert!(Registry::load_from(&path).unwrap().profile(Protocol::Fal, "fixture/new-model").is_some());
+        std::fs::write(&path, "malformed: [").unwrap();
+        assert!(Registry::load_from(&path).is_err());
+        std::fs::write(&path, BUNDLED.replace("adapter: fal_v4", "adapter: fal_o3")).unwrap();
+        assert!(Registry::load_from(&path).is_err());
+    }
 }

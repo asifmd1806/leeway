@@ -2,6 +2,7 @@
 type Support = "documented" | "unsupported" | "unknown";
 
 export interface VideoCapabilities {
+  registry_error?: string;
   model: string;
   source: string | null;
   checked_on: string | null;
@@ -23,6 +24,11 @@ const label = (s: Support) =>
 
 export function VideoCapabilitySummary({ value }: { value?: VideoCapabilities | null }) {
   if (!value) return null;
+  if (value.registry_error) return (
+    <p role="alert" className="mb-2 rounded-md border border-border px-2.5 py-1.5 text-[12px] text-text-2">
+      Video registry unavailable: {value.registry_error}
+    </p>
+  );
   const limit = value.max_total_images !== null
     ? `${value.max_total_images} images total, including anchors`
     : value.max_reference_images !== null

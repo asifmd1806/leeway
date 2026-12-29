@@ -377,7 +377,10 @@ pub fn use_video_named(
 /// Capability evidence for a selected model, without provider traffic or exposing credentials.
 fn capability(config: &Config, pick: &Pick) -> Value {
     m::protocol_of(config, &pick.provider)
-        .map(|protocol| m::video_model_capabilities(protocol, &pick.model))
+        .map(|protocol| {
+            m::video_model_capabilities(protocol, &pick.model)
+                .unwrap_or_else(|e| json!({"mapping_status": "registry_error", "registry_error": e}))
+        })
         .unwrap_or(Value::Null)
 }
 

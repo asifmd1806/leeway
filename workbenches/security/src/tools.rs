@@ -227,9 +227,9 @@ fn vulndb_home() -> std::path::PathBuf {
 }
 
 /// What to say when the database is empty.
-fn empty_db() -> Option<String> {
-    vulndb::is_empty(&vulndb_home())
-        .then(|| "The vulnerability database is empty: the person can fill it from NVD, GitHub's advisories, CISA's known exploited list and ExploitDB's index with Update now on the Vulnerabilities panel.".into())
+fn empty_db() -> Result<Option<String>, String> {
+    Ok(vulndb::is_empty(&vulndb_home())?
+        .then(|| "The vulnerability database is empty: the person can fill it from NVD, GitHub's advisories, CISA's known exploited list and ExploitDB's index with Update now on the Vulnerabilities panel.".into()))
 }
 
 pub struct VulnSearch;
@@ -257,9 +257,9 @@ impl Tool for VulnSearch {
         let mut q: Query = serde_json::from_value(args.clone()).map_err(|e| format!("vuln_search: {e}"))?;
         q.limit = if q.limit == 0 { 20 } else { q.limit.min(100) };
         let home = vulndb_home();
-        let f = vulndb::search(&home, &q);
+        let f = vulndb::search(&home, &q)?;
         if f.entries.is_empty() {
-            if let Some(e) = empty_db() {
+            if let Some(e) = empty_db()? {
                 return Ok(e);
             }
             let what = if q.query.trim().is_empty() {
@@ -286,7 +286,7 @@ impl Tool for VulnSearch {
         if !f.products.is_empty() {
             out.push_str(&format!("Products matched: {}\n", f.products.join(", ")));
         }
-        let st = vulndb::status(&home);
+        let st = vulndb::status(&home)?;
         let ages: Vec<String> = st
             .sources
             .iter()

@@ -319,91 +319,22 @@ fn read_page(body: &str) -> Result<(Vec<Entry>, String), String> {
 // ---------------------------------------------------------------------------------------------------------------
 // The files
 
-fn gdir(home: &Path) -> PathBuf {
-    dir(home).join("github")
-}
-
-/// The file an entry's advisories are kept in.
-fn file_of(home: &Path, id: &str) -> PathBuf {
-    if is_cve(id) {
-        gdir(home).join(format!("{}.jsonl", shard_of(id)))
-    } else {
-        gdir(home).join("other.jsonl")
-    }
-}
-
-fn files(home: &Path) -> Vec<PathBuf> {
-    let mut out: Vec<PathBuf> = std::fs::read_dir(gdir(home))
-        .map(|d| d.flatten().map(|e| e.path()).filter(|p| p.extension().is_some_and(|x| x == "jsonl")).collect())
-        .unwrap_or_default();
-    out.sort();
-    out
-}
-
-fn read_file(p: &Path, want: &dyn Fn(&str) -> bool) -> Vec<Vuln> {
-    let Ok(f) = std::fs::File::open(p) else {
-        return vec![];
-    };
-    BufReader::new(f)
-        .lines()
-        .map_while(Result::ok)
-        .filter(|l| line_id(l).is_some_and(want))
-        .filter_map(|l| serde_json::from_str(&l).ok())
-        .collect()
-}
-
-/// Every advisory kept, for the product index.
-pub(super) fn all(home: &Path) -> Vec<Vuln> {
-    files(home).iter().flat_map(|p| read_file(p, &|_| true)).collect()
-}
-
-/// How far the reading has got.
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
 #[serde(default)]
 struct State {
-    /// The latest `updated_at` read; the next update asks for what changed since.
     since: String,
-    /// Every advisory up to `since` has been read.
     complete: bool,
 }
 
-static IDS: std::sync::LazyLock<Cached<BTreeMap<String, String>>> = std::sync::LazyLock::new(Default::default);
-
-fn ids(home: &Path) -> Arc<BTreeMap<String, String>> {
-    cached(&IDS, gdir(home).join("ids.json"))
-}
-
-/// The entry a GHSA id is kept under (its CVE, or itself), when GitHub has it.
-pub fn alias(home: &Path, ghsa: &str) -> Option<String> {
-    ids(home).get(&norm_id(ghsa)).cloned()
-}
-
-/// How many advisories are kept.
-pub fn count(home: &Path) -> usize {
-    ids(home).len()
-}
-
-/// The advisories kept for each of these entry ids (CVEs, or GHSA ids of advisories with no CVE).
-pub(super) fn records(home: &Path, ids: &[String]) -> HashMap<String, Vec<Vuln>> {
-    let mut by_file: BTreeMap<PathBuf, HashSet<&str>> = BTreeMap::new();
-    for id in ids {
-        if is_cve(id) || is_ghsa(id) {
-            by_file.entry(file_of(home, id)).or_default().insert(id.as_str());
-        }
-    }
+pub(super) fn records(db: &Connection, ids: &[String]) -> Result<HashMap<String, Vec<Vuln>>, String> {
     let mut out: HashMap<String, Vec<Vuln>> = HashMap::new();
-    for (p, want) in by_file {
-        if !p.is_file() {
-            continue;
-        }
-        for v in read_file(&p, &|id| want.contains(id)) {
-            out.entry(v.id.clone()).or_default().push(v);
-        }
+    for v in store::records(db, NAME, ids)? {
+        out.entry(v.id.clone()).or_default().push(v);
     }
-    out
+    Ok(out)
 }
 
-/// Adds what GitHub's advisory says to an entry: its GHSA id and link, its packages, and what the entry lacks.
+/// Merge advisory metadata from another public source into a canonical entry.
 pub(super) fn merge(base: &mut Vuln, g: &Vuln) {
     for id in &g.ghsa {
         if !base.ghsa.contains(id) {
@@ -460,44 +391,6 @@ pub(super) fn entry(id: &str, recs: &[Vuln]) -> Option<Vuln> {
         v.title = first.title.clone();
     }
     Some(v)
-}
-
-/// Writes a batch of read advisories: each replaces what was kept for its GHSA id; a withdrawn one is taken out.
-fn apply(home: &Path, ids: &mut BTreeMap<String, String>, batch: BTreeMap<String, Option<Vuln>>) -> Result<(), String> {
-    let mut drop: BTreeMap<PathBuf, HashSet<String>> = BTreeMap::new();
-    let mut add: BTreeMap<PathBuf, Vec<Vuln>> = BTreeMap::new();
-    for (g, v) in batch {
-        if let Some(old) = ids.remove(&g) {
-            drop.entry(file_of(home, &old)).or_default().insert(g.clone());
-        }
-        if let Some(v) = v {
-            let p = file_of(home, &v.id);
-            drop.entry(p.clone()).or_default().insert(g.clone());
-            ids.insert(g, v.id.clone());
-            add.entry(p).or_default().push(v);
-        }
-    }
-    let paths: BTreeSet<PathBuf> = drop.keys().chain(add.keys()).cloned().collect();
-    for p in paths {
-        let gone = drop.remove(&p).unwrap_or_default();
-        let mut list: Vec<Vuln> =
-            read_file(&p, &|_| true).into_iter().filter(|v| !v.ghsa.iter().any(|g| gone.contains(g))).collect();
-        list.extend(add.remove(&p).unwrap_or_default());
-        list.sort_by(|a, b| {
-            (year_of(&a.id), a.id.rsplit('-').next().and_then(|n| n.parse::<u64>().ok()).unwrap_or(0), &a.id).cmp(&(
-                year_of(&b.id),
-                b.id.rsplit('-').next().and_then(|n| n.parse::<u64>().ok()).unwrap_or(0),
-                &b.id,
-            ))
-        });
-        let mut bytes = vec![];
-        for v in &list {
-            serde_json::to_writer(&mut bytes, v).map_err(|e| e.to_string())?;
-            bytes.push(b'\n');
-        }
-        write_file(&p, &bytes)?;
-    }
-    write_cached_json(&IDS, &gdir(home).join("ids.json"), ids)
 }
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -591,10 +484,13 @@ fn first_url(base: &str, since: &str, whole_days: bool) -> String {
 }
 
 /// Reads the advisories changed since the last update (all of them the first time), until GitHub's limit stops it.
-pub(super) fn update(home: &Path, fetch: &dyn Fetch, step: &mut dyn FnMut(String)) -> Result<Done, String> {
-    let state_path = gdir(home).join("state.json");
-    let state: State = read_json(&state_path);
-    let mut ids: BTreeMap<String, String> = read_json(&gdir(home).join("ids.json"));
+pub(super) fn update(
+    home: &Path,
+    fetch: &dyn Fetch,
+    lease: &str,
+    step: &mut dyn FnMut(String) -> Result<(), String>,
+) -> Result<Done, String> {
+    let state: State = store::read(home, |db| store::meta(db, "github_state"))?;
     let base = url();
     let origin: String = base.splitn(4, '/').take(3).collect::<Vec<_>>().join("/");
     let mut token = if signs_in(&base) { token() } else { None };
@@ -605,18 +501,18 @@ pub(super) fn update(home: &Path, fetch: &dyn Fetch, step: &mut dyn FnMut(String
     let mut read = 0usize;
     let mut pages = 0usize;
     let mut complete = false;
-    let flush = |pending: &mut BTreeMap<String, Option<Vuln>>,
-                 ids: &mut BTreeMap<String, String>,
-                 latest: &str,
-                 complete: bool|
-     -> Result<(), String> {
-        if !pending.is_empty() {
-            apply(home, ids, std::mem::take(pending))?;
-        }
-        write_json(&state_path, &State { since: latest.to_string(), complete })
+    let flush = |pending: &mut BTreeMap<String, Option<Vuln>>, latest: &str, complete: bool| -> Result<(), String> {
+        publish(home, lease, |db| {
+            if !pending.is_empty() {
+                store::github_batch(db, pending)?;
+            }
+            store::put_meta(db, "github_state", &State { since: latest.to_string(), complete })
+        })?;
+        pending.clear();
+        Ok(())
     };
     let res: Result<(), String> = loop {
-        step(format!("GitHub's advisories ({read} read)"));
+        step(format!("GitHub's advisories ({read} read)"))?;
         let page = match fetch.page(&url, token.as_deref().filter(|_| signs_in(&url))) {
             Ok(p) => p,
             // GitHub may not take a time in `updated`: ask by whole days instead (the boundary day is read again).
@@ -656,37 +552,34 @@ pub(super) fn update(home: &Path, fetch: &dyn Fetch, step: &mut dyn FnMut(String
             }
         }
         if pages.is_multiple_of(FLUSH_EVERY) {
-            if let Err(e) = flush(&mut pending, &mut ids, &latest, false) {
-                break Err(e);
-            }
+            flush(&mut pending, &latest, false)?;
         }
     };
     // What was read is kept, whatever stopped the reading.
-    let kept = flush(&mut pending, &mut ids, &latest, complete);
+    let kept = flush(&mut pending, &latest, complete);
     res?;
     kept?;
-    Ok(Done { count: ids.len(), complete })
+    Ok(Done { count: store::read(home, store::github_count)?, complete })
 }
 
 /// Writes GitHub's pages the way [`update`] would, from text already in hand. For tests and fixtures.
 pub fn fill(home: &Path, pages: &[&str]) -> Result<(), String> {
-    let mut ids: BTreeMap<String, String> = read_json(&gdir(home).join("ids.json"));
     let mut batch = BTreeMap::new();
     for p in pages {
         for (g, v) in read_page(p)?.0 {
             batch.insert(g, v);
         }
     }
-    apply(home, &mut ids, batch)?;
-    write_json(&gdir(home).join("state.json"), &State { since: String::new(), complete: true })?;
-    build_index(home)?;
-    let mut st = status(home);
-    let mut s = st.source(NAME);
-    s.updated = now();
-    s.count = ids.len();
-    st.set(s);
-    save_status(home, &st);
-    Ok(())
+    store::write(home, |db| {
+        store::github_batch(db, &batch)?;
+        store::put_meta(db, "github_state", &State { since: String::new(), complete: true })?;
+        let mut st = status_in(db)?;
+        let mut source = st.source(NAME);
+        source.updated = now();
+        source.count = store::github_count(db)?;
+        st.set(source);
+        store::put_meta(db, "status", &st)
+    })
 }
 
 #[cfg(test)]
@@ -695,18 +588,11 @@ mod tests {
     use super::*;
     use std::sync::Mutex;
 
-    #[test]
-    fn publishing_aliases_refreshes_their_cached_snapshot() {
-        let home = tempfile::tempdir().unwrap();
-        let h = home.path();
-        let path = gdir(h).join("ids.json");
-        let original = BTreeMap::from([("GHSA-aaaa-bbbb-cccc".to_string(), "synthetic-old".to_string())]);
-        let updated = BTreeMap::from([("GHSA-aaaa-bbbb-cccc".to_string(), "synthetic-new".to_string())]);
-        write_cached_json(&IDS, &path, &original).unwrap();
-        let first = ids(h);
-        write_cached_json(&IDS, &path, &updated).unwrap();
-        assert_eq!(*ids(h), updated);
-        assert_eq!(*first, original);
+    fn search(h: &Path, q: &Query) -> Found {
+        super::super::search(h, q).unwrap()
+    }
+    fn status(h: &Path) -> Status {
+        super::super::status(h).unwrap()
     }
 
     /// jQuery's advisory (CVE NVD has), Log4Shell (a CVE NVD's copy lacks), one with no CVE, and a withdrawn one.
@@ -851,7 +737,7 @@ mod tests {
         assert!(urls[0].0.ends_with("?type=reviewed&sort=updated&direction=asc&per_page=100"), "{urls:?}");
         // No sign-in is sent anywhere but GitHub's API.
         assert!(urls.iter().all(|(_, t)| !t));
-        assert!(!due(h));
+        assert!(!due(h).unwrap());
         // The next update starts from the last change it read, and finishes.
         f.0.lock().unwrap().clear();
         *f.1.lock().unwrap() = 5;

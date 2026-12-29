@@ -316,18 +316,18 @@ impl Backend {
         };
         match action {
             "vulns_status" => {
-                if vdb::due(&home) {
-                    vdb::start(home.clone());
+                if vdb::due(&home)? {
+                    vdb::start(home.clone())?;
                 }
-                let mut st = vdb::status(&home);
+                let mut st = vdb::status(&home)?;
                 st.running = st.running || vdb::updating();
                 let products: Vec<Value> =
-                    vdb::products(&home, 12).into_iter().map(|(k, n)| json!({"key": k, "count": n})).collect();
-                Ok(json!({"status": st, "products": products, "empty": vdb::is_empty(&home)}))
+                    vdb::products(&home, 12)?.into_iter().map(|(k, n)| json!({"key": k, "count": n})).collect();
+                Ok(json!({"status": st, "products": products, "empty": vdb::is_empty(&home)?}))
             }
             "vulns_search" => {
                 let q: vdb::Query = serde_json::from_value(args).map_err(|e| format!("not a search: {e}"))?;
-                let f = vdb::search(&home, &q);
+                let f = vdb::search(&home, &q)?;
                 Ok(
                     json!({"entries": f.entries.iter().map(shown).collect::<Vec<_>>(), "total": f.total, "products": f.products}),
                 )
@@ -343,9 +343,9 @@ impl Backend {
                 Ok(shown(&vdb::write(&home, c, vdb::YOU, add)?))
             }
             "vulns_update" => {
-                vdb::start(home.clone());
-                let mut st = vdb::status(&home);
-                st.running = true;
+                let started = vdb::start(home.clone())?;
+                let mut st = vdb::status(&home)?;
+                st.running = st.running || started || vdb::updating();
                 Ok(json!({"status": st}))
             }
             other => Err(format!("unknown security action {other:?}")),

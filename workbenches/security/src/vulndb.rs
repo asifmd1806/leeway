@@ -4,13 +4,10 @@
 //!
 //! ```text
 //! security/vulndb/
-//!   nvd/2024.jsonl      NVD's CVEs, one compact entry a line, by the year in the CVE id
-//!   index.json          product (vendor:product) -> CVE ids, built from the NVD files
-//!   kev.json            CISA's Known Exploited Vulnerabilities list
-//!   exploitdb.json      ExploitDB's public index: exploit ids, titles and the CVEs they name
-//!   github/             GitHub's reviewed advisories, with the packages they affect (see [`github`])
-//!   mine/<id>.json      entries the person or the agent added, and their changes to NVD entries
-//!   status.json         when each source was last read, and how many entries it gave
+//!   catalog.sqlite3  indexed, authoritative SQLite catalog (including local edits)
+//!   catalog.sqlite3-wal / -shm  transient SQLite coordination files
+//!
+//! Older JSON/JSONL source files are imported transactionally once, and retained as originals.
 //! ```
 //!
 //! It keeps catalogue entries and pointers (CVE, ExploitDB id, Metasploit module name, advisory links), never
@@ -18,15 +15,15 @@
 //! target.
 
 use leeway_core::util::now;
+use rusqlite::Connection;
 use serde::{Deserialize, Serialize};
 use std::cmp::Ordering;
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::io::{BufRead, BufReader, Read};
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, Mutex};
-use std::time::SystemTime;
 
 pub mod github;
+mod store;
 
 /// Who an app change is by.
 pub const YOU: &str = "you";
@@ -1027,30 +1024,15 @@ impl Status {
     }
 }
 
-fn read_json<T: for<'de> Deserialize<'de> + Default>(p: &Path) -> T {
-    std::fs::read(p).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default()
+/// The database state is read from the same authoritative store as the records.
+pub fn status(home: &Path) -> Result<Status, String> {
+    store::read(home, status_in)
 }
 
-fn write_file(p: &Path, bytes: &[u8]) -> Result<(), String> {
-    if let Some(d) = p.parent() {
-        std::fs::create_dir_all(d).map_err(|e| format!("can't make {}: {e}", d.display()))?;
-    }
-    let tmp = p.with_extension(format!("tmp{}", std::process::id()));
-    std::fs::write(&tmp, bytes).map_err(|e| format!("can't write {}: {e}", tmp.display()))?;
-    std::fs::rename(&tmp, p).map_err(|e| {
-        let _ = std::fs::remove_file(&tmp);
-        format!("can't write {}: {e}", p.display())
-    })
-}
-
-fn write_json<T: Serialize>(p: &Path, v: &T) -> Result<(), String> {
-    write_file(p, &serde_json::to_vec(v).map_err(|e| e.to_string())?)
-}
-
-/// The database's state. An update that stopped without saying so (Leeway quit) shows as not running after two hours.
-pub fn status(home: &Path) -> Status {
-    let mut s: Status = read_json(&dir(home).join("status.json"));
-    if s.running && now() - s.started > 7200.0 {
+fn status_in(db: &Connection) -> Result<Status, String> {
+    let mut s: Status = store::meta(db, "status")?;
+    let lease: RefreshLease = store::meta(db, "refresh_lease")?;
+    if s.running && (lease.token.is_empty() || now() - lease.heartbeat > 7200.0) {
         s.running = false;
         s.step.clear();
     }
@@ -1060,163 +1042,7 @@ pub fn status(home: &Path) -> Status {
         }
     }
     s.sources.sort_by_key(|x| SOURCES.iter().position(|n| *n == x.name).unwrap_or(9));
-    s
-}
-
-fn save_status(home: &Path, s: &Status) {
-    let _ = write_json(&dir(home).join("status.json"), s);
-}
-
-fn shard_path(home: &Path, year: i32) -> PathBuf {
-    dir(home).join("nvd").join(format!("{year}.jsonl"))
-}
-
-fn shards(home: &Path) -> Vec<i32> {
-    let mut out: Vec<i32> = std::fs::read_dir(dir(home).join("nvd"))
-        .map(|d| d.flatten().filter_map(|e| e.file_name().to_str()?.strip_suffix(".jsonl")?.parse().ok()).collect())
-        .unwrap_or_default();
-    out.sort();
-    out
-}
-
-/// The id at the start of a shard line (`{"id":"CVE-…"`), without reading the rest.
-fn line_id(line: &str) -> Option<&str> {
-    let rest = line.strip_prefix("{\"id\":\"")?;
-    Some(&rest[..rest.find('"')?])
-}
-
-/// The entries of one NVD file whose id `want` accepts.
-fn read_shard(home: &Path, year: i32, want: &dyn Fn(&str) -> bool) -> Vec<Vuln> {
-    let Ok(f) = std::fs::File::open(shard_path(home, year)) else {
-        return vec![];
-    };
-    BufReader::new(f)
-        .lines()
-        .map_while(Result::ok)
-        .filter(|l| line_id(l).is_some_and(want))
-        .filter_map(|l| serde_json::from_str(&l).ok())
-        .collect()
-}
-
-fn write_shard(home: &Path, year: i32, list: &mut [Vuln]) -> Result<(), String> {
-    list.sort_by_key(|v| (year_of(&v.id), v.id.rsplit('-').next().and_then(|n| n.parse::<u64>().ok()).unwrap_or(0)));
-    let mut bytes = vec![];
-    for v in list.iter() {
-        serde_json::to_writer(&mut bytes, v).map_err(|e| e.to_string())?;
-        bytes.push(b'\n');
-    }
-    write_file(&shard_path(home, year), &bytes)
-}
-
-/// Product (`vendor:product`, lower case) to the entry ids that affect it: NVD's CVEs, and GitHub's packages (the
-/// namespace as the vendor) to their CVEs or GHSA ids.
-#[derive(Clone, Debug, Default, Serialize, Deserialize)]
-#[serde(default)]
-pub struct Index {
-    pub products: BTreeMap<String, Vec<String>>,
-    /// How many CVEs NVD's copy holds.
-    pub nvd: usize,
-}
-
-fn build_index(home: &Path) -> Result<Index, String> {
-    let mut ix = Index::default();
-    let add = |ix: &mut Index, v: &Vuln| {
-        let mut seen = HashSet::new();
-        for a in &v.affected {
-            let mut k = a.key();
-            // A package with no namespace joins NVD's product of the same name ("jquery" and "jquery:jquery").
-            if a.vendor.is_empty() {
-                let same = format!("{0}:{0}", a.product.to_lowercase());
-                if ix.products.contains_key(&same) {
-                    k = same;
-                }
-            }
-            if seen.insert(k.clone()) {
-                ix.products.entry(k).or_default().push(v.id.clone());
-            }
-        }
-    };
-    for y in shards(home) {
-        for v in read_shard(home, y, &|_| true) {
-            ix.nvd += usize::from(!v.affected.is_empty());
-            add(&mut ix, &v);
-        }
-    }
-    for v in github::all(home) {
-        add(&mut ix, &v);
-    }
-    for ids in ix.products.values_mut() {
-        ids.sort();
-        ids.dedup();
-    }
-    write_cached_json(&INDEX, &dir(home).join("index.json"), &ix)?;
-    Ok(ix)
-}
-
-struct CachedFile<T> {
-    // Keep the handle open: on Windows especially, identity is only meaningful while the handle lives.
-    handle: same_file::Handle,
-    modified: SystemTime,
-    len: u64,
-    value: Arc<T>,
-}
-
-type Cached<T> = Mutex<HashMap<PathBuf, CachedFile<T>>>;
-
-/// Publish and invalidate under the cache lock. Failed writes keep the previous snapshot.
-fn write_cached_json<T: Serialize>(cache: &Cached<T>, p: &Path, value: &T) -> Result<(), String> {
-    let mut entries = cache.lock().unwrap_or_else(|e| e.into_inner());
-    write_json(p, value)?;
-    entries.remove(p);
-    Ok(())
-}
-
-/// Reads a file once per identity and stamp. Atomic replacement can preserve both modification time and size.
-fn cached<T: for<'de> Deserialize<'de> + Default + Send + Sync + 'static>(
-    cache: &'static Cached<T>,
-    p: PathBuf,
-) -> Arc<T> {
-    let mut entries = cache.lock().unwrap_or_else(|e| e.into_inner());
-    let Ok(file) = std::fs::File::open(&p) else {
-        entries.remove(&p);
-        return Arc::new(T::default());
-    };
-    // Stat and parse the same open file, not the path that another writer may have replaced.
-    let stamp = file.metadata().and_then(|m| Ok((m.modified()?, m.len()))).ok();
-    let Ok(handle) = same_file::Handle::from_file(file) else {
-        entries.remove(&p);
-        return Arc::new(read_json(&p));
-    };
-    if let (Some((modified, len)), Some(old)) = (stamp, entries.get(&p)) {
-        if old.handle == handle && old.modified == modified && old.len == len {
-            return old.value.clone();
-        }
-    }
-    let value: Arc<T> = Arc::new(serde_json::from_reader(BufReader::new(handle.as_file())).unwrap_or_default());
-    if let Some((modified, len)) = stamp {
-        entries.insert(p, CachedFile { handle, modified, len, value: value.clone() });
-    } else {
-        entries.remove(&p);
-    }
-    value
-}
-
-static INDEX: std::sync::LazyLock<Cached<Index>> = std::sync::LazyLock::new(Default::default);
-static KEV: std::sync::LazyLock<Cached<Vec<Kev>>> = std::sync::LazyLock::new(Default::default);
-static EDB: std::sync::LazyLock<Cached<Vec<Edb>>> = std::sync::LazyLock::new(Default::default);
-
-fn index(home: &Path) -> Arc<Index> {
-    cached(&INDEX, dir(home).join("index.json"))
-}
-fn kev(home: &Path) -> Arc<Vec<Kev>> {
-    cached(&KEV, dir(home).join("kev.json"))
-}
-fn edb(home: &Path) -> Arc<Vec<Edb>> {
-    cached(&EDB, dir(home).join("exploitdb.json"))
-}
-
-fn mine_dir(home: &Path) -> PathBuf {
-    dir(home).join("mine")
+    Ok(s)
 }
 
 fn valid_id(id: &str) -> Result<(), String> {
@@ -1231,28 +1057,14 @@ fn valid_id(id: &str) -> Result<(), String> {
     }
 }
 
-/// The entries and changes the person and the agent made.
-fn mine(home: &Path) -> Vec<Vuln> {
-    let mut out: Vec<Vuln> = std::fs::read_dir(mine_dir(home))
-        .map(|d| {
-            d.flatten()
-                .filter(|e| e.path().extension().is_some_and(|x| x == "json"))
-                .filter_map(|e| serde_json::from_slice(&std::fs::read(e.path()).ok()?).ok())
-                .collect()
-        })
-        .unwrap_or_default();
-    out.sort_by(|a: &Vuln, b| a.id.cmp(&b.id));
-    out
-}
-
 /// Whether an entry is the person's or a chat's own, rather than a feed's (or a change to one).
 fn own(v: &Vuln) -> bool {
     !matches!(v.source.as_str(), "" | "nvd" | "kev" | "exploitdb" | github::NAME)
 }
 
-fn mine_one(home: &Path, id: &str) -> Option<Vuln> {
-    valid_id(id).ok()?;
-    serde_json::from_slice(&std::fs::read(mine_dir(home).join(format!("{id}.json"))).ok()?).ok()
+fn mine_one(db: &Connection, id: &str) -> Result<Option<Vuln>, String> {
+    valid_id(id)?;
+    store::record(db, "mine", id)
 }
 
 /// Lays a hand-made change over a feed's entry: what the change says wins, lists add up.
@@ -1295,37 +1107,43 @@ fn overlay(base: &mut Vuln, m: &Vuln) {
 }
 
 /// The GitHub advisories kept under an entry's CVE, or its GHSA id, unless the entry came from GitHub itself.
-fn github_key(home: &Path, v: &Vuln) -> Option<String> {
+fn github_key(db: &Connection, v: &Vuln) -> Result<Option<String>, String> {
     if v.source == github::NAME {
-        None
+        Ok(None)
     } else if is_cve(&v.id) {
-        Some(v.id.clone())
+        Ok(Some(v.id.clone()))
     } else if github::is_ghsa(&v.id) {
-        github::alias(home, &v.id)
+        store::alias(db, &github::norm_id(&v.id))
     } else {
-        None
+        Ok(None)
     }
 }
 
-/// Adds what GitHub's advisories, CISA's list, ExploitDB's index and the hand-made changes say about each entry.
-fn complete(home: &Path, list: &mut [Vuln]) {
-    let keys: Vec<String> = list.iter().filter_map(|v| github_key(home, v)).collect();
-    let gh = if keys.is_empty() { HashMap::new() } else { github::records(home, &keys) };
-    let kev = kev(home);
-    let edb = edb(home);
-    let kev_by: HashMap<&str, &Kev> = kev.iter().map(|k| (k.cve.as_str(), k)).collect();
-    let mut edb_by: HashMap<&str, Vec<&Edb>> = HashMap::new();
-    if list.iter().any(|v| is_cve(&v.id)) {
-        for e in edb.iter() {
-            for c in &e.cves {
-                edb_by.entry(c.as_str()).or_default().push(e);
-            }
+/// Adds the relevant advisory, KEV, catalogue pointers and local overlay rows from one SQL snapshot.
+fn complete(db: &Connection, list: &mut [Vuln]) -> Result<(), String> {
+    let ids: Vec<String> = list.iter().map(|v| v.id.clone()).collect();
+    let mut keys = vec![];
+    for v in list.iter() {
+        if let Some(k) = github_key(db, v)? {
+            keys.push(k);
         }
     }
-    let mine = if list.len() == 1 { mine_one(home, &list[0].id).into_iter().collect() } else { mine(home) };
+    keys.sort();
+    keys.dedup();
+    let gh = github::records(db, &keys)?;
+    let kev = store::kev_for(db, &ids)?;
+    let edb = store::edb_for(db, &ids)?;
+    let kev_by: HashMap<&str, &Kev> = kev.iter().map(|k| (k.cve.as_str(), k)).collect();
+    let mut edb_by: HashMap<&str, Vec<&Edb>> = HashMap::new();
+    for e in &edb {
+        for c in &e.cves {
+            edb_by.entry(c.as_str()).or_default().push(e);
+        }
+    }
+    let mine = store::records(db, "mine", &ids)?;
     let changes: HashMap<&str, &Vuln> = mine.iter().filter(|m| !own(m)).map(|m| (m.id.as_str(), m)).collect();
     for v in list.iter_mut() {
-        if let Some(recs) = github_key(home, v).and_then(|k| gh.get(&k)) {
+        if let Some(recs) = github_key(db, v)?.and_then(|k| gh.get(&k)) {
             for r in recs {
                 github::merge(v, r);
             }
@@ -1344,23 +1162,27 @@ fn complete(home: &Path, list: &mut [Vuln]) {
             }
         }
     }
+    Ok(())
 }
 
 /// Whether nothing has been read into the database and nobody has added to it.
-pub fn is_empty(home: &Path) -> bool {
-    !status(home).filled() && mine(home).is_empty()
+pub fn is_empty(home: &Path) -> Result<bool, String> {
+    store::read(home, |db| Ok(!status_in(db)?.filled() && !store::has_mine(db)?))
 }
 
-/// An entry made from GitHub's advisories alone, when GitHub has it.
-fn github_entry(home: &Path, id: &str) -> Option<Vuln> {
-    let recs = github::records(home, &[id.to_string()]);
-    github::entry(id, recs.get(id)?)
+fn github_entry(db: &Connection, id: &str) -> Result<Option<Vuln>, String> {
+    let recs = github::records(db, &[id.to_string()])?;
+    Ok(recs.get(id).and_then(|r| github::entry(id, r)))
 }
 
 /// One entry, with everything known about it.
 pub fn get(home: &Path, id: &str) -> Result<Vuln, String> {
+    store::read(home, |db| lookup(db, id)?.ok_or_else(|| format!("{id} isn't in the database")))
+}
+
+fn lookup(db: &Connection, id: &str) -> Result<Option<Vuln>, String> {
     let id = id.trim();
-    let id = if id.to_ascii_uppercase().starts_with("CVE-") || id.to_ascii_uppercase().starts_with("EDB-") {
+    let mut id = if id.to_ascii_uppercase().starts_with("CVE-") || id.to_ascii_uppercase().starts_with("EDB-") {
         id.to_ascii_uppercase()
     } else if github::is_ghsa(id) {
         github::norm_id(id)
@@ -1368,18 +1190,20 @@ pub fn get(home: &Path, id: &str) -> Result<Vuln, String> {
         id.to_string()
     };
     valid_id(&id)?;
-    // A GitHub advisory with a CVE is part of that CVE's entry.
     if github::is_ghsa(&id) {
-        if let Some(to) = github::alias(home, &id).filter(|to| *to != id) {
-            return get(home, &to);
+        if let Some(to) = store::alias(db, &id)? {
+            id = to;
         }
     }
     let mut v = if is_cve(&id) {
-        read_shard(home, shard_of(&id), &|x| x == id).into_iter().next().or_else(|| github_entry(home, &id))
+        match store::record(db, "nvd", &id)? {
+            Some(v) => Some(v),
+            None => github_entry(db, &id)?,
+        }
     } else if github::is_ghsa(&id) {
-        github_entry(home, &id)
+        github_entry(db, &id)?
     } else if let Some(n) = id.strip_prefix("EDB-") {
-        edb(home).iter().find(|e| e.id == n).map(|e| Vuln {
+        store::edb_one(db, n)?.map(|e| Vuln {
             id: id.clone(),
             title: e.title.clone(),
             published: e.date.clone(),
@@ -1391,17 +1215,17 @@ pub fn get(home: &Path, id: &str) -> Result<Vuln, String> {
         None
     };
     if v.is_none() {
-        v = mine_one(home, &id);
+        v = mine_one(db, &id)?;
     }
     if v.is_none() && is_cve(&id) {
-        // Not in the NVD copy (not read yet, or too new): what CISA's list and ExploitDB say, if anything.
-        v = stubs(home, std::slice::from_ref(&id)).pop();
+        v = stubs(db, std::slice::from_ref(&id))?.pop();
     }
-    let v = v.ok_or_else(|| format!("{id} isn't in the database"))?;
-    let mut one = [v];
-    complete(home, &mut one);
-    let [v] = one;
-    Ok(v)
+    if let Some(mut v) = v {
+        complete(db, std::slice::from_mut(&mut v))?;
+        Ok(Some(v))
+    } else {
+        Ok(None)
+    }
 }
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -1486,96 +1310,102 @@ fn fits(v: &Vuln, keys: &BTreeSet<String>, qw: &[String], version: &str) -> bool
 
 /// Searches the database: by product and version, by CVE or ExploitDB id, or (with no query) CISA's known exploited
 /// list and the entries with public exploits.
-pub fn search(home: &Path, q: &Query) -> Found {
+pub fn search(home: &Path, q: &Query) -> Result<Found, String> {
+    store::read(home, |db| search_in(db, q))
+}
+
+/// Retains only the requested top-ranked records, while counting all distinct matches.
+struct Matches<'a> {
+    query: &'a Query,
+    limit: usize,
+    total: usize,
+    seen: HashSet<String>,
+    entries: Vec<Vuln>,
+}
+
+impl Matches<'_> {
+    fn add(&mut self, v: Vuln) {
+        if !self.seen.insert(v.id.clone()) || !wanted(self.query, &v) {
+            return;
+        }
+        self.total += 1;
+        let pos = self.entries.partition_point(|old| old.rank().cmp(&v.rank()).then_with(|| old.id.cmp(&v.id)).is_gt());
+        if pos < self.limit {
+            self.entries.insert(pos, v);
+            self.entries.truncate(self.limit);
+        }
+    }
+}
+
+fn search_in(db: &Connection, q: &Query) -> Result<Found, String> {
     let limit = if q.limit == 0 { 50 } else { q.limit.min(500) };
     let (text, mut version) = (q.query.trim().to_string(), q.version.trim().to_string());
     let upper = text.to_ascii_uppercase();
     if is_cve(&upper)
         || github::is_ghsa(&text)
         || (upper.starts_with("EDB-") && valid_id(&upper).is_ok())
-        || (!text.is_empty() && mine_one(home, &text).is_some())
+        || (!text.is_empty() && valid_id(&text).is_ok() && mine_one(db, &text)?.is_some())
     {
-        let entries: Vec<Vuln> = get(home, &text).into_iter().collect();
-        return Found { total: entries.len(), entries, products: vec![] };
+        let entries: Vec<Vuln> = lookup(db, &text)?.into_iter().collect();
+        return Ok(Found { total: entries.len(), entries, products: vec![] });
     }
     let mut product = text.clone();
     if version.is_empty() {
         (product, version) = split_version(&text);
     }
     let qw = words(&product);
-    let mut found: Vec<Vuln> = vec![];
+    let mut found = Matches { query: q, limit, total: 0, seen: HashSet::new(), entries: vec![] };
     let mut keys = BTreeSet::new();
     if qw.is_empty() {
-        // No product: browse what's known to be exploited, or has a public exploit.
-        if q.known_exploited || !q.exploit {
-            for k in kev(home).iter().rev() {
-                found.push(Vuln { id: k.cve.clone(), ..Default::default() });
+        let ids = if q.known_exploited || !q.exploit { store::kev_ids(db)? } else { store::exploit_ids(db)? };
+        for chunk in ids.chunks(256) {
+            for v in load(db, chunk)? {
+                found.add(v);
             }
-        } else {
-            let mut seen = HashSet::new();
-            for e in edb(home).iter().rev() {
-                for c in &e.cves {
-                    if seen.insert(c.clone()) {
-                        found.push(Vuln { id: c.clone(), ..Default::default() });
+        }
+    } else {
+        let matched = store::matching_products(db, &qw)?;
+        keys = matched.iter().cloned().collect();
+        store::product_pages(db, &matched, |ids| {
+            for v in load(db, ids)? {
+                if fits(&v, &keys, &qw, &version) {
+                    found.add(v);
+                }
+            }
+            Ok(())
+        })?;
+        if version.is_empty() {
+            store::matching_kev(db, &qw, |k| {
+                if !found.seen.contains(&k.cve) {
+                    if let Some(v) = lookup(db, &k.cve)? {
+                        found.add(v);
                     }
                 }
-                if found.len() >= 500 {
-                    break;
+                Ok(())
+            })?;
+        }
+        let vlow = version.to_lowercase();
+        let mut pending = HashSet::new();
+        let mut more: Vec<String> = vec![];
+        let flush = |found: &mut Matches<'_>, ids: &mut Vec<String>| -> Result<(), String> {
+            for v in load(db, ids)? {
+                if version.is_empty()
+                    || v.affected.is_empty()
+                    || v.affected.iter().any(|a| a.covers(&version))
+                    || v.source != "nvd"
+                {
+                    found.add(v);
                 }
             }
-        }
-        let ids: Vec<String> = found.iter().map(|v| v.id.clone()).collect();
-        found = load(home, &ids);
-    } else {
-        // The products the words match: the closest names first, then the ones with the most entries.
-        let ix = index(home);
-        let joined = qw.join(" ");
-        let mut matched: Vec<(&String, &Vec<String>)> =
-            ix.products.iter().filter(|(k, _)| key_matches(&qw, k)).collect();
-        matched.sort_by_key(|(k, ids)| {
-            let kw = key_words(k);
-            let product = k.split(':').nth(1).unwrap_or("").replace('_', " ");
-            (u8::from(product != joined), u8::from(kw.join(" ") != joined), kw.len(), std::cmp::Reverse(ids.len()))
-        });
-        matched.truncate(MAX_KEYS);
-        let mut ids: Vec<String> = vec![];
-        for (k, list) in &matched {
-            keys.insert((*k).clone());
-            ids.extend(list.iter().cloned());
-        }
-        ids.sort();
-        ids.dedup();
-        found = load(home, &ids);
-        found.retain(|v| fits(v, &keys, &qw, &version));
-        // CISA's list for products NVD hasn't been read for.
-        let have: HashSet<String> = found.iter().map(|v| v.id.clone()).collect();
-        let more: Vec<String> = kev(home)
-            .iter()
-            .filter(|k| {
-                !have.contains(&k.cve) && key_matches(&qw, &format!("{} {}", k.vendor, k.product)) && version.is_empty()
-            })
-            .map(|k| k.cve.clone())
-            .collect();
-        for id in more {
-            if let Ok(v) = get(home, &id) {
-                found.push(v);
-            }
-        }
-        // ExploitDB rows whose title names the product (and the version, when one is asked for): their CVEs NVD
-        // didn't match, and the exploits that have no CVE.
-        let vlow = version.to_lowercase();
-        let mut have: HashSet<String> = found.iter().map(|v| v.id.clone()).collect();
-        let mut more = vec![];
-        for e in edb(home).iter() {
-            let t = e.title.to_lowercase();
-            let tw = words(&t);
-            if !(qw.iter().all(|w| tw.iter().any(|x| x.starts_with(w.as_str())))
-                && (vlow.is_empty() || t.contains(&vlow)))
-            {
-                continue;
+            ids.clear();
+            Ok(())
+        };
+        store::matching_edb(db, &qw, |e| {
+            if !vlow.is_empty() && !e.title.to_lowercase().contains(&vlow) {
+                return Ok(());
             }
             if e.cves.is_empty() {
-                found.push(Vuln {
+                found.add(Vuln {
                     id: format!("EDB-{}", e.id),
                     title: e.title.clone(),
                     published: e.date.clone(),
@@ -1585,27 +1415,20 @@ pub fn search(home: &Path, q: &Query) -> Found {
                 });
             }
             for c in &e.cves {
-                if have.insert(c.clone()) {
+                if !found.seen.contains(c) && pending.insert(c.clone()) {
                     more.push(c.clone());
+                    if more.len() >= 256 {
+                        flush(&mut found, &mut more)?;
+                    }
                 }
             }
-        }
-        if !more.is_empty() {
-            let extra = load(home, &more);
-            // With a version asked for, an NVD entry has to cover it; the title already named it.
-            found.extend(extra.into_iter().filter(|v| {
-                version.is_empty()
-                    || v.affected.is_empty()
-                    || v.affected.iter().any(|a| a.covers(&version))
-                    || v.source != "nvd"
-            }));
-        }
+            Ok(())
+        })?;
+        flush(&mut found, &mut more)?;
     }
-    // The person's and the agent's own entries.
-    let have: HashSet<String> = found.iter().map(|v| v.id.clone()).collect();
-    for m in mine(home) {
-        if !own(&m) || have.contains(&m.id) || shadowed(home, &m) {
-            continue;
+    store::mine_pages(db, |mut m| {
+        if !own(&m) || found.seen.contains(&m.id) || shadowed(db, &m)? {
+            return Ok(());
         }
         let hit = if qw.is_empty() {
             true
@@ -1614,77 +1437,53 @@ pub fn search(home: &Path, q: &Query) -> Found {
                 || words(&m.headline()).iter().any(|w| qw.contains(w))
         };
         if hit && (version.is_empty() || m.affected.is_empty() || m.affected.iter().any(|a| a.covers(&version))) {
-            let mut one = [m];
-            complete(home, &mut one);
-            let [m] = one;
-            found.push(m);
+            complete(db, std::slice::from_mut(&mut m))?;
+            found.add(m);
         }
-    }
-    found.retain(|v| wanted(q, v));
-    found.sort_by(|a, b| b.rank().cmp(&a.rank()).then_with(|| b.id.cmp(&a.id)));
-    let total = found.len();
-    found.truncate(limit);
-    // Show the ranges of the products asked about first.
+        Ok(())
+    })?;
     if !keys.is_empty() {
-        for v in &mut found {
+        for v in &mut found.entries {
             v.affected.sort_by_key(|a| u8::from(!keys.contains(&a.key())));
         }
     }
-    Found { entries: found, total, products: keys.into_iter().collect() }
+    Ok(Found { entries: found.entries, total: found.total, products: keys.into_iter().collect() })
 }
 
-/// Whether an entry someone added under a GHSA id is GitHub's advisory now (shown under GitHub's entry instead).
-fn shadowed(home: &Path, m: &Vuln) -> bool {
-    github::is_ghsa(&m.id) && github::alias(home, &m.id).is_some()
+/// Whether an entry someone added under a GHSA id is now represented by a GitHub advisory.
+fn shadowed(db: &Connection, m: &Vuln) -> Result<bool, String> {
+    Ok(github::is_ghsa(&m.id) && store::alias(db, &github::norm_id(&m.id))?.is_some())
 }
 
-/// The NVD entries with these ids, completed.
-fn load(home: &Path, ids: &[String]) -> Vec<Vuln> {
-    let mut by_year: BTreeMap<i32, HashSet<&str>> = BTreeMap::new();
-    for id in ids {
-        if is_cve(id) {
-            by_year.entry(shard_of(id)).or_default().insert(id.as_str());
-        }
-    }
-    let mut out = vec![];
-    let mut got = HashSet::new();
-    for (y, want) in &by_year {
-        for v in read_shard(home, *y, &|id| want.contains(id)) {
-            got.insert(v.id.clone());
+fn load(db: &Connection, ids: &[String]) -> Result<Vec<Vuln>, String> {
+    let mut out = store::records(db, "nvd", ids)?;
+    let mut got: HashSet<String> = out.iter().map(|v| v.id.clone()).collect();
+    let rest: Vec<String> =
+        ids.iter().filter(|i| (is_cve(i) || github::is_ghsa(i)) && !got.contains(*i)).cloned().collect();
+    let recs = github::records(db, &rest)?;
+    for id in &rest {
+        if let Some(v) = recs.get(id).and_then(|r| github::entry(id, r)) {
+            got.insert(id.clone());
             out.push(v);
         }
     }
-    // Ids NVD hasn't got (its copy not read yet, too new, or not a CVE): GitHub's advisories, then what CISA's list
-    // and ExploitDB say.
-    let rest: Vec<String> =
-        ids.iter().filter(|i| (is_cve(i) || github::is_ghsa(i)) && !got.contains(*i)).cloned().collect();
-    if !rest.is_empty() {
-        let recs = github::records(home, &rest);
-        for id in &rest {
-            if let Some(v) = recs.get(id).and_then(|r| github::entry(id, r)) {
-                got.insert(id.clone());
-                out.push(v);
-            }
-        }
-    }
     let missing: Vec<String> = ids.iter().filter(|i| is_cve(i) && !got.contains(*i)).cloned().collect();
-    out.extend(stubs(home, &missing));
-    complete(home, &mut out);
-    out
+    out.extend(stubs(db, &missing)?);
+    complete(db, &mut out)?;
+    Ok(out)
 }
 
-/// Entries for CVEs NVD's copy hasn't got, from CISA's list and ExploitDB's titles. Not completed.
-fn stubs(home: &Path, ids: &[String]) -> Vec<Vuln> {
+/// Entries that are not in NVD's copy, from CISA's list and ExploitDB's catalogue metadata.
+fn stubs(db: &Connection, ids: &[String]) -> Result<Vec<Vuln>, String> {
     if ids.is_empty() {
-        return vec![];
+        return Ok(vec![]);
     }
     let want: HashSet<&str> = ids.iter().map(String::as_str).collect();
-    let kev = kev(home);
-    let kev_by: HashMap<&str, &Kev> =
-        kev.iter().filter(|k| want.contains(k.cve.as_str())).map(|k| (k.cve.as_str(), k)).collect();
-    let edb = edb(home);
+    let kev = store::kev_for(db, ids)?;
+    let edb = store::edb_for(db, ids)?;
+    let kev_by: HashMap<&str, &Kev> = kev.iter().map(|k| (k.cve.as_str(), k)).collect();
     let mut titles: HashMap<&str, &str> = HashMap::new();
-    for e in edb.iter() {
+    for e in &edb {
         for c in &e.cves {
             if want.contains(c.as_str()) {
                 titles.entry(c.as_str()).or_insert(e.title.as_str());
@@ -1716,16 +1515,11 @@ fn stubs(home: &Path, ids: &[String]) -> Vec<Vuln> {
             ..Default::default()
         });
     }
-    out
+    Ok(out)
 }
 
-/// The products with the most entries, for browsing: `(vendor:product, count)`.
-pub fn products(home: &Path, n: usize) -> Vec<(String, usize)> {
-    let ix = index(home);
-    let mut all: Vec<(String, usize)> = ix.products.iter().map(|(k, v)| (k.clone(), v.len())).collect();
-    all.sort_by(|a, b| b.1.cmp(&a.1).then_with(|| a.0.cmp(&b.0)));
-    all.truncate(n);
-    all
+pub fn products(home: &Path, n: usize) -> Result<Vec<(String, usize)>, String> {
+    store::read(home, |db| store::products(db, n))
 }
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -1817,14 +1611,13 @@ fn tidy(mut c: Change) -> Change {
     c
 }
 
-fn next_own_id(home: &Path) -> String {
-    let n = mine(home).iter().filter_map(|v| v.id.strip_prefix("V-")?.parse::<u32>().ok()).max().unwrap_or(0);
-    format!("V-{:04}", n + 1)
-}
-
 /// Adds an entry (`add`) or changes one (an NVD entry's change is kept beside it, so the next NVD update doesn't
 /// undo it). `by` is "you" or the chat. Returns the entry as it reads now.
 pub fn write(home: &Path, c: Change, by: &str, add: bool) -> Result<Vuln, String> {
+    store::write(home, |db| write_in(db, c, by, add))
+}
+
+fn write_in(db: &Connection, c: Change, by: &str, add: bool) -> Result<Vuln, String> {
     let c = tidy(c);
     check(&c)?;
     let id = c.id.trim().to_string();
@@ -1836,11 +1629,11 @@ pub fn write(home: &Path, c: Change, by: &str, add: bool) -> Result<Vuln, String
         if c.affected.is_empty() || (c.title.trim().is_empty() && c.summary.trim().is_empty()) {
             return Err("a new entry needs the product with its affected versions, and a title or summary".into());
         }
-        let id = next_own_id(home);
+        let id = store::next_own_id(db)?;
         (Vuln { id: id.clone(), source: by.to_string(), ..Default::default() }, id)
     } else {
         valid_id(&id)?;
-        let existing = get(home, &id).ok();
+        let existing = lookup(db, &id)?;
         if add && existing.is_some() && !is_cve(&id) {
             return Err(format!("{id} is already in the database; change it instead"));
         }
@@ -1851,10 +1644,10 @@ pub fn write(home: &Path, c: Change, by: &str, add: bool) -> Result<Vuln, String
             return Err("an entry's id is its CVE, or leave it empty for a new entry with no CVE".into());
         }
         // An entry of the person's or a chat's is kept whole; an NVD, CISA or ExploitDB entry only as the change.
-        let mine = mine_one(home, &id).filter(own);
+        let mine = mine_one(db, &id)?.filter(own);
         match (mine, existing) {
             (Some(m), _) => (m, id),
-            (None, Some(_)) => (mine_one(home, &id).unwrap_or(Vuln { id: id.clone(), ..Default::default() }), id),
+            (None, Some(_)) => (mine_one(db, &id)?.unwrap_or(Vuln { id: id.clone(), ..Default::default() }), id),
             (None, None) => (Vuln { id: id.clone(), source: by.to_string(), ..Default::default() }, id),
         }
     };
@@ -1889,8 +1682,8 @@ pub fn write(home: &Path, c: Change, by: &str, add: bool) -> Result<Vuln, String
     }
     entry.checked = now();
     entry.known_exploited = None;
-    write_json(&mine_dir(home).join(format!("{id}.json")), &entry)?;
-    get(home, &id)
+    store::mine_write(db, &entry)?;
+    lookup(db, &id)?.ok_or_else(|| format!("{id} was not published"))
 }
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -1994,10 +1787,10 @@ pub fn updating() -> bool {
 
 /// Whether the copy is old enough that opening the panel should update it: read before, more than a day ago (an
 /// hour, while GitHub's advisories are only partly read).
-pub fn due(home: &Path) -> bool {
-    let st = status(home);
+pub fn due(home: &Path) -> Result<bool, String> {
+    let st = status(home)?;
     let after = if st.source(github::NAME).partial { 3600.0 } else { 86400.0 };
-    st.filled() && !st.running && !updating() && now() - st.tried > after
+    Ok(st.filled() && !st.running && !updating() && now() - st.tried > after)
 }
 
 /// This year, for [`update`].
@@ -2005,27 +1798,66 @@ pub fn this_year() -> i32 {
     jiff::Timestamp::now().strftime("%Y").to_string().parse().unwrap_or(2026)
 }
 
-/// Reads the public feeds into the database: every NVD year the first time (and after a week), only the last days'
-/// changes otherwise; CISA's list and ExploitDB's index whole. One source failing doesn't stop the others. Refused
-/// while another update runs.
-pub fn update(home: &Path, fetch: &dyn Fetch, year_now: i32) -> Result<Status, String> {
-    let _done = Busy::take().ok_or("the database is already being updated")?;
-    Ok(run(home, fetch, year_now))
+#[derive(Default, Serialize, Deserialize)]
+#[serde(default)]
+struct RefreshLease {
+    token: String,
+    heartbeat: f64,
 }
 
-/// [`update`] in the background, from the web. False when an update is already running.
-pub fn start(home: PathBuf) -> bool {
+/// Every refresh has a durable cross-process lease. Expired workers cannot publish new rows.
+fn begin_update(home: &Path) -> Result<Option<(String, Status)>, String> {
+    store::write(home, |db| {
+        let mut st = status_in(db)?;
+        if st.running {
+            return Ok(None);
+        }
+        let token = leeway_core::util::new_session_id();
+        let lease = RefreshLease { token: token.clone(), heartbeat: now() };
+        st.running = true;
+        st.started = now();
+        store::put_meta(db, "refresh_lease", &lease)?;
+        store::put_meta(db, "status", &st)?;
+        Ok(Some((token, st)))
+    })
+}
+
+fn publish<T>(home: &Path, token: &str, f: impl FnOnce(&Connection) -> Result<T, String>) -> Result<T, String> {
+    store::write(home, |db| {
+        let mut lease: RefreshLease = store::meta(db, "refresh_lease")?;
+        if lease.token != token {
+            return Err("catalog update lease was replaced".into());
+        }
+        let result = f(db)?;
+        lease.heartbeat = now();
+        store::put_meta(db, "refresh_lease", &lease)?;
+        Ok(result)
+    })
+}
+
+/// Reads the public feeds into the database. Each complete NVD year/change feed, each GitHub batch and cursor,
+/// and each other source are published transactionally. A failed source does not erase its previous committed rows.
+pub fn update(home: &Path, fetch: &dyn Fetch, year_now: i32) -> Result<Status, String> {
+    let _done = Busy::take().ok_or("the database is already being updated")?;
+    let (token, st) = begin_update(home)?.ok_or("the database is already being updated")?;
+    run_leased(home, fetch, year_now, &token, st)
+}
+
+/// Starts a background refresh. Opening/migrating the catalog is checked before accepting it.
+pub fn start(home: PathBuf) -> Result<bool, String> {
     let Some(busy) = Busy::take() else {
-        return false;
+        return Ok(false);
+    };
+    let Some((token, st)) = begin_update(&home)? else {
+        return Ok(false);
     };
     std::thread::spawn(move || {
         let _done = busy;
-        run(&home, &Web, this_year());
+        let _ = run_leased(&home, &Web, this_year(), &token, st);
     });
-    true
+    Ok(true)
 }
 
-/// Holds the right to update until dropped.
 struct Busy;
 
 impl Busy {
@@ -2040,49 +1872,73 @@ impl Drop for Busy {
     }
 }
 
-fn run(home: &Path, fetch: &dyn Fetch, year_now: i32) -> Status {
-    let mut st = status(home);
-    st.running = true;
-    st.started = now();
-    let step = |st: &mut Status, s: String| {
+fn finish_update(home: &Path, token: &str, st: &Status) -> Result<(), String> {
+    store::write(home, |db| {
+        let lease: RefreshLease = store::meta(db, "refresh_lease")?;
+        if lease.token != token {
+            return Err("catalog update lease was replaced".into());
+        }
+        store::put_meta(db, "status", st)?;
+        store::put_meta(db, "refresh_lease", &RefreshLease::default())
+    })
+}
+
+fn run_leased(home: &Path, fetch: &dyn Fetch, year_now: i32, token: &str, st: Status) -> Result<Status, String> {
+    let result = run(home, fetch, year_now, token, st);
+    if let Err(e) = &result {
+        if let Ok(mut st) = status(home) {
+            st.running = false;
+            st.step = e.clone();
+            st.tried = now();
+            let _ = finish_update(home, token, &st);
+        }
+    }
+    result
+}
+
+fn run(home: &Path, fetch: &dyn Fetch, year_now: i32, token: &str, mut st: Status) -> Result<Status, String> {
+    let step = |st: &mut Status, s: String| -> Result<(), String> {
         st.step = s;
-        save_status(home, st);
+        publish(home, token, |db| store::put_meta(db, "status", st))
     };
 
-    // NVD.
     let mut nvd = st.source("nvd");
-    let full = nvd.updated == 0.0 || now() - nvd.updated > FULL_AFTER_DAYS * 86400.0 || shards(home).is_empty();
+    let full =
+        nvd.updated == 0.0 || now() - nvd.updated > FULL_AFTER_DAYS * 86400.0 || !store::read(home, store::has_nvd)?;
     let base = nvd_base();
     let res: Result<(), String> = (|| {
         if full {
             let years: Vec<i32> = (FIRST_YEAR..=year_now).collect();
             for (i, y) in years.iter().enumerate() {
-                step(&mut st, format!("NVD {y} ({} of {})", i + 1, years.len()));
-                let mut list = read_nvd(gz(fetch.get(&format!("{base}/nvdcve-2.0-{y}.json.gz"))?))?;
-                write_shard(home, *y, &mut list)?;
+                step(&mut st, format!("NVD {y} ({} of {})", i + 1, years.len()))?;
+                let list = read_nvd(gz(fetch.get(&format!("{base}/nvdcve-2.0-{y}.json.gz"))?))?;
+                publish(home, token, |db| store::nvd_year(db, *y, &list))?;
             }
         } else {
             for feed in ["modified", "recent"] {
-                step(&mut st, format!("NVD's {feed} changes"));
+                step(&mut st, format!("NVD's {feed} changes"))?;
                 let list = read_nvd(gz(fetch.get(&format!("{base}/nvdcve-2.0-{feed}.json.gz"))?))?;
-                let mut by: BTreeMap<i32, Vec<Vuln>> = BTreeMap::new();
-                for v in list {
-                    by.entry(shard_of(&v.id)).or_default().push(v);
-                }
-                for (y, new) in by {
-                    let ids: HashSet<String> = new.iter().map(|v| v.id.clone()).collect();
-                    let mut all = read_shard(home, y, &|id| !ids.contains(id));
-                    all.extend(new);
-                    write_shard(home, y, &mut all)?;
-                }
+                publish(home, token, |db| store::nvd_changes(db, &list))?;
             }
         }
         Ok(())
     })();
+    nvd.count = store::read(home, store::nvd_count)?;
+    match res {
+        Ok(()) => {
+            nvd.error.clear();
+            nvd.partial = false;
+            nvd.updated = now();
+        }
+        Err(e) => {
+            nvd.error = e;
+            nvd.partial = true;
+        }
+    }
+    st.set(nvd);
 
-    // GitHub's advisories.
     let mut g = st.source(github::NAME);
-    match github::update(home, fetch, &mut |s| step(&mut st, s)) {
+    match github::update(home, fetch, token, &mut |s| step(&mut st, s)) {
         Ok(d) => {
             g.count = d.count;
             g.partial = !d.complete;
@@ -2090,31 +1946,18 @@ fn run(home: &Path, fetch: &dyn Fetch, year_now: i32) -> Status {
             g.updated = now();
         }
         Err(e) => {
-            g.count = github::count(home);
+            g.count = store::read(home, store::github_count)?;
             g.error = e;
         }
     }
     st.set(g);
 
-    // The product index, over NVD's copy and GitHub's advisories.
-    step(&mut st, "the product index".into());
-    match (res, build_index(home)) {
-        (Ok(()), Ok(ix)) => {
-            nvd.count = ix.nvd;
-            nvd.error.clear();
-            nvd.updated = now();
-        }
-        (Err(e), _) | (_, Err(e)) => nvd.error = e,
-    }
-    st.set(nvd);
-
-    // CISA's known exploited list.
-    step(&mut st, "CISA's known exploited list".into());
+    step(&mut st, "CISA's known exploited list".into())?;
     let mut k = st.source("kev");
     match fetch
         .get(&kev_url())
         .and_then(read_kev)
-        .and_then(|list| write_cached_json(&KEV, &dir(home).join("kev.json"), &list).map(|_| list.len()))
+        .and_then(|list| publish(home, token, |db| store::replace_kev(db, &list).map(|_| list.len())))
     {
         Ok(n) => {
             k.count = n;
@@ -2125,13 +1968,12 @@ fn run(home: &Path, fetch: &dyn Fetch, year_now: i32) -> Status {
     }
     st.set(k);
 
-    // ExploitDB's index.
-    step(&mut st, "ExploitDB's index".into());
+    step(&mut st, "ExploitDB's index".into())?;
     let mut x = st.source("exploitdb");
     match fetch
         .get(&exploitdb_url())
         .and_then(read_exploitdb)
-        .and_then(|list| write_cached_json(&EDB, &dir(home).join("exploitdb.json"), &list).map(|_| list.len()))
+        .and_then(|list| publish(home, token, |db| store::replace_edb(db, &list).map(|_| list.len())))
     {
         Ok(n) => {
             x.count = n;
@@ -2141,16 +1983,15 @@ fn run(home: &Path, fetch: &dyn Fetch, year_now: i32) -> Status {
         Err(e) => x.error = e,
     }
     st.set(x);
-
     st.running = false;
     st.step.clear();
     st.started = 0.0;
     st.tried = now();
-    save_status(home, &st);
-    st
+    finish_update(home, token, &st)?;
+    Ok(st)
 }
 
-/// Writes the feeds' answers the way [`update`] would, from text already in hand. For tests and fixtures.
+/// Publishes synthetic fixture feeds in one transaction. No network access.
 pub fn fill(home: &Path, nvd: &[&str], kev_json: &str, exploitdb_csv: &str) -> Result<(), String> {
     let mut by: BTreeMap<i32, Vec<Vuln>> = BTreeMap::new();
     for f in nvd {
@@ -2158,90 +1999,40 @@ pub fn fill(home: &Path, nvd: &[&str], kev_json: &str, exploitdb_csv: &str) -> R
             by.entry(shard_of(&v.id)).or_default().push(v);
         }
     }
-    for (y, mut list) in by {
-        write_shard(home, y, &mut list)?;
-    }
-    build_index(home)?;
-    write_cached_json(&KEV, &dir(home).join("kev.json"), &read_kev(kev_json.as_bytes())?)?;
-    write_cached_json(&EDB, &dir(home).join("exploitdb.json"), &read_exploitdb(exploitdb_csv.as_bytes())?)?;
-    let mut st = status(home);
-    for name in ["nvd", "kev", "exploitdb"] {
-        let mut s = st.source(name);
-        s.updated = now();
-        if name == "nvd" {
-            s.count = index(home).nvd;
-        } else if name == "kev" {
-            s.count = kev(home).len();
-        } else {
-            s.count = edb(home).len();
+    let kev = read_kev(kev_json.as_bytes())?;
+    let edb = read_exploitdb(exploitdb_csv.as_bytes())?;
+    store::write(home, |db| {
+        for (year, list) in by {
+            store::nvd_year(db, year, &list)?;
         }
-        st.set(s);
-    }
-    st.tried = now();
-    save_status(home, &st);
-    Ok(())
+        store::replace_kev(db, &kev)?;
+        store::replace_edb(db, &edb)?;
+        let mut st = status_in(db)?;
+        for (name, count) in [("nvd", store::nvd_count(db)?), ("kev", kev.len()), ("exploitdb", edb.len())] {
+            let mut source = st.source(name);
+            source.updated = now();
+            source.count = count;
+            st.set(source);
+        }
+        st.tried = now();
+        store::put_meta(db, "status", &st)
+    })
 }
 
 #[cfg(test)]
 pub(crate) mod tests {
     use super::*;
     use std::io::Write;
+    use std::sync::Mutex;
 
-    #[test]
-    fn cache_observes_replacement_with_same_timestamp_and_length() {
-        let home = tempfile::tempdir().unwrap();
-        let h = home.path();
-        let path = dir(h).join("index.json");
-        let first = Index {
-            products: BTreeMap::from([("fake:old".into(), vec!["A".into()])]),
-            ..Default::default()
-        };
-        let next = Index {
-            products: BTreeMap::from([("fake:new".into(), vec!["B".into()])]),
-            ..Default::default()
-        };
-        write_json(&path, &first).unwrap();
-        let original = std::fs::metadata(&path).unwrap();
-        let snapshot = index(h);
-        assert_eq!(snapshot.products, first.products);
-        assert!(Arc::ptr_eq(&snapshot, &index(h)), "unchanged files retain the cached snapshot");
-
-        write_json(&path, &next).unwrap();
-        // Model coarse filesystem timestamps without relying on sleeps or runner timing.
-        std::fs::OpenOptions::new().write(true).open(&path).unwrap()
-            .set_modified(original.modified().unwrap()).unwrap();
-        let replaced = std::fs::metadata(&path).unwrap();
-        assert_eq!(replaced.modified().unwrap(), original.modified().unwrap());
-        assert_eq!(replaced.len(), original.len());
-        assert_eq!(index(h).products, next.products, "a published replacement must not reuse stale JSON");
-        assert_eq!(snapshot.products, first.products, "existing immutable snapshots stay valid");
-        std::fs::remove_file(&path).unwrap();
-        assert!(index(h).products.is_empty(), "a deleted file must not return the old cache");
+    fn search(h: &Path, q: &Query) -> Found {
+        super::search(h, q).unwrap()
     }
-
-    #[test]
-    fn publishing_cached_json_invalidates_every_source() {
-        let home = tempfile::tempdir().unwrap();
-        let h = home.path();
-        let path = dir(h).join("index.json");
-        let value = Index::default();
-        write_cached_json(&INDEX, &path, &value).unwrap();
-        let first = index(h);
-        write_cached_json(&INDEX, &path, &value).unwrap();
-        assert!(!Arc::ptr_eq(&first, &index(h)));
-
-        // The other sources use the same write/lock/invalidation primitive, with their own caches.
-        let path = dir(h).join("kev.json");
-        write_cached_json(&super::KEV, &path, &Vec::<Kev>::new()).unwrap();
-        let first = kev(h);
-        write_cached_json(&super::KEV, &path, &Vec::<Kev>::new()).unwrap();
-        assert!(!Arc::ptr_eq(&first, &kev(h)));
-
-        let path = dir(h).join("exploitdb.json");
-        write_cached_json(&EDB, &path, &Vec::<Edb>::new()).unwrap();
-        let first = edb(h);
-        write_cached_json(&EDB, &path, &Vec::<Edb>::new()).unwrap();
-        assert!(!Arc::ptr_eq(&first, &edb(h)));
+    fn status(h: &Path) -> Status {
+        super::status(h).unwrap()
+    }
+    fn products(h: &Path, n: usize) -> Vec<(String, usize)> {
+        super::products(h, n).unwrap()
     }
 
     pub const NVD: &str = r#"{"format":"NVD_CVE","version":"2.0","vulnerabilities":[

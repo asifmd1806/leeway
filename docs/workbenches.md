@@ -735,17 +735,16 @@ ExploitDB's or Metasploit's index does. It is shared by every security project a
 
 ```
 ~/.leeway/security/vulndb/
-  nvd/2024.jsonl      NVD's CVEs, a compact entry a line, by the year in the CVE id
-  github/2024.jsonl   GitHub's reviewed advisories that have a CVE, by the year in the CVE id
-  github/other.jsonl  GitHub's advisories with no CVE, under their GHSA id
-  github/ids.json     GHSA id to the entry it belongs to
-  github/state.json   how far the last read of GitHub's advisories got
-  index.json          product (vendor:product, or a package's namespace:name) to ids
-  kev.json            CISA's Known Exploited Vulnerabilities list
-  exploitdb.json      ExploitDB's index: exploit ids, titles and the CVEs they name
-  mine/<id>.json      entries added by hand, and changes to NVD's
-  status.json         when each source was last read
+  catalog.sqlite3     authoritative indexed catalog, source provenance, edits and update cursors
+  catalog.sqlite3-wal / -shm  transient SQLite coordination files
 ```
+
+Existing JSON and JSONL catalog files are imported once in a single verified transaction, and remain untouched
+as original copies. A malformed or incomplete legacy import reports an error instead of replacing data with an
+empty catalog. Close older versions of Leeway before upgrading; do not run them alongside the SQLite version.
+Each search reads a consistent snapshot while refresh batches publish transactionally. No system SQLite setup is
+required. Keep the SQLite catalog (and its live WAL, if present) together when backing up; closing Leeway first
+allows a consistent offline backup.
 
 It is filled from four public sources: NVD's JSON feeds for CVEs (every year the first time and after a week away,
 otherwise only the last eight days' changes), GitHub's reviewed advisories (all of them the first time, then only

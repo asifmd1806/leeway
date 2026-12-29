@@ -131,11 +131,13 @@ pub struct Link {
     /// Held while reconnecting, so callers that find it lost at the same time reconnect once.
     reconnecting: Mutex<()>,
     down: AtomicBool,
+    /// An explicit later call can request a fresh reconnect without claiming the server is reachable.
+    retry_requested: AtomicBool,
     catalog_error: RwLock<Option<String>>,
 }
 
 impl Link {
-    /// Wrap a started client. A thread watches a stdio server's process and reconnects as soon as it ends.
+    /// Wrap a started client. A thread reconnects a lost transport, independently of calls waiting for results.
     pub fn new(spec: ServerSpec, cwd: &Path, client: Client) -> Arc<Link> {
         let name = spec.name.clone();
         let link = Arc::new(Link {
@@ -144,6 +146,7 @@ impl Link {
             client: RwLock::new(Arc::new(client)),
             reconnecting: Mutex::new(()),
             down: AtomicBool::new(false),
+            retry_requested: AtomicBool::new(false),
             catalog_error: RwLock::new(None),
         });
         report(&name, State::Connected, 0, None);
@@ -152,10 +155,8 @@ impl Link {
             all.retain(|w| w.strong_count() > 0);
             all.push(Arc::downgrade(&link));
         }
-        if !link.client().is_http() {
-            let weak = Arc::downgrade(&link);
-            std::thread::spawn(move || watch(weak));
-        }
+        let weak = Arc::downgrade(&link);
+        std::thread::spawn(move || watch(weak));
         link
     }
 
@@ -186,7 +187,8 @@ impl Link {
         Ok(())
     }
 
-    /// Send a request; if the connection is lost, reconnect and send it once more.
+    /// Send a request once. Lost responses may follow successful external side effects, so
+    /// reconnect in the background rather than replaying a potentially executed tool call.
     pub fn request(
         &self,
         method: &str,
@@ -196,12 +198,30 @@ impl Link {
     ) -> Result<Value, CallError> {
         self.check_catalog()?;
         let first = self.client();
-        match first.request(method, params.clone(), timeout, cancel) {
-            Err(CallError::Lost(e)) => {
-                self.reconnect(&first, &e).map_err(CallError::Lost)?;
-                self.client().request(method, params, timeout, cancel)
+        if first.is_closed() {
+            let down = self.down.load(Ordering::SeqCst);
+            if down {
+                self.retry_requested.store(true, Ordering::SeqCst);
             }
-            r => r,
+            return Err(CallError::NotSent(if down {
+                format!("{} is disconnected; reconnecting", self.name())
+            } else {
+                format!("{} is reconnecting", self.name())
+            }));
+        }
+        let r = first.request(method, params, timeout, cancel);
+        if matches!(&r, Err(CallError::Lost(_))) {
+            first.mark_closed();
+        }
+        if method == "tools/call" {
+            match r {
+                Err(e @ (CallError::Lost(_) | CallError::Timeout | CallError::Cancelled)) => {
+                    Err(CallError::OutcomeUnknown(e.to_string()))
+                }
+                other => other,
+            }
+        } else {
+            r
         }
     }
 
@@ -221,6 +241,7 @@ impl Link {
                     if let Ok(mut slot) = self.client.write() {
                         *slot = Arc::new(c);
                     }
+                    self.retry_requested.store(false, Ordering::SeqCst);
                     self.down.store(false, Ordering::SeqCst);
                     report(self.name(), State::Connected, 0, None);
                     self.relist();
@@ -295,14 +316,17 @@ pub fn retry(server: &str) -> Result<(), String> {
     err.map_or(Ok(()), Err)
 }
 
-/// Reconnect a stdio server as soon as its process ends, without waiting for a call.
+/// Reconnect a lost transport without keeping the original caller waiting.
 fn watch(link: Weak<Link>) {
     loop {
         std::thread::sleep(Duration::from_millis(500));
         let Some(l) = link.upgrade() else { return };
         let c = l.client();
-        if c.is_closed() && !l.is_down() {
-            let _ = l.reconnect(&c, "the server's process ended");
+        if c.is_closed() {
+            let requested = l.retry_requested.swap(false, Ordering::SeqCst);
+            if requested || !l.is_down() {
+                let _ = l.reconnect(&c, "the MCP connection was lost");
+            }
         } else if c.take_tools_changed() {
             l.relist();
         }

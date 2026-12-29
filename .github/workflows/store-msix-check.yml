@@ -1,0 +1,76 @@
+# PR-only unsigned diagnostics: synthetic schema check plus actual Windows candidate. Never sign or publish.
+name: Store MSIX scaffold check
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/store-msix-check.yml'
+      - 'apps/desktop/store/**'
+      - 'scripts/windows-store/**'
+      - 'apps/desktop/tauri.conf.json'
+      - 'apps/desktop/Cargo.toml'
+      - 'apps/desktop/src/update.rs'
+      - 'crates/leeway-app/Cargo.toml'
+      - 'crates/leeway-app/src/login.rs'
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: windows-latest
+    timeout-minutes: 5
+    env:
+      LEEWAY_TEST_MAKEAPPX: '1'
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+          sparse-checkout: |
+            apps/desktop/store
+            scripts/windows-store
+            apps/desktop/tauri.conf.json
+          sparse-checkout-cone-mode: false
+      - name: Validate Store scaffold and synthetic MSIX package
+        run: python scripts/windows-store/test_build_msix.py -v
+
+  candidate:
+    name: Unsigned Windows diagnostic candidate
+    # Same-repository branches only; no fork artifacts, secrets, publishing or updater signing.
+    if: github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: windows-latest
+    timeout-minutes: 60
+    needs: verify
+    env:
+      EXPECTED_SHA: ${{ github.event.pull_request.head.sha }}
+      CARGO_INCREMENTAL: '0'
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: x86_64-pc-windows-msvc
+      - name: Install Tauri CLI
+        shell: pwsh
+        run: |
+          npm install --no-save --prefix "$env:RUNNER_TEMP/tauri-cli" "@tauri-apps/cli@^2"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          "$env:RUNNER_TEMP/tauri-cli/node_modules/.bin" | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
+      - name: Build actual unsigned candidate and verify exact identity
+        shell: pwsh
+        run: |
+          python scripts/windows-store/build_store_candidate.py --run-number $env:GITHUB_RUN_NUMBER --attempt $env:GITHUB_RUN_ATTEMPT --source-sha $env:EXPECTED_SHA --output "$env:RUNNER_TEMP/store-candidate"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          git diff --exit-code -- Cargo.lock apps/desktop/ui/package-lock.json
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - uses: actions/upload-artifact@v4
+        with:
+          name: unsigned-diagnostic-msix-${{ github.run_number }}-${{ github.run_attempt }}
+          path: |
+            ${{ runner.temp }}/store-candidate/*.msix
+            ${{ runner.temp }}/store-candidate/candidate-provenance.json
+          if-no-files-found: error
+          retention-days: 7

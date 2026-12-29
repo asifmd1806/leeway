@@ -452,26 +452,51 @@ pub struct VoiceStart {
     pub before: Switch,
 }
 
-/// A switch to another model. `api_base` and `api_key_env` are used only when the provider changes: they are the
-/// person's settings for the new provider, or nothing.
+/// A switch to another model. Connection overrides are used only when the provider changes: they belong to
+/// the destination provider, never the provider being left.
 #[derive(Clone, Debug)]
 pub struct Switch {
     pub provider: String,
     pub model: String,
     pub api_base: Option<String>,
     pub api_key_env: Option<String>,
+    pub headers: std::collections::BTreeMap<String, String>,
+    pub request_extra: Option<Value>,
+    pub pricing_per_token: Option<leeway_core::meter::Pricing>,
+    pub context_window: Option<u64>,
+}
+
+impl Switch {
+    /// Use settings only if they belong to the destination provider.
+    pub fn for_model(config: &Config, provider: &str, model: &str) -> Self {
+        let same_model = config.provider == provider && config.model == model;
+        let mut c = config.clone();
+        c.select_provider(provider);
+        Self {
+            provider: provider.into(),
+            model: model.into(),
+            api_base: c.api_base,
+            api_key_env: c.api_key_env,
+            headers: c.headers,
+            request_extra: c.request_extra,
+            pricing_per_token: if same_model { c.pricing_per_token } else { None },
+            context_window: if same_model { c.context_window } else { None },
+        }
+    }
 }
 
 /// `config` with `switch` applied.
 pub fn switched(config: &Config, switch: &Switch) -> Config {
     let mut c = config.clone();
     if c.provider != switch.provider {
+        c.select_provider(&switch.provider);
         c.api_base = switch.api_base.clone();
         c.api_key_env = switch.api_key_env.clone();
-        // Headers set for the old provider; the new one's own come from its config.json entry.
-        c.headers.clear();
+        c.headers = switch.headers.clone();
+        c.request_extra = switch.request_extra.clone();
+        c.pricing_per_token = switch.pricing_per_token.clone();
+        c.context_window = switch.context_window;
     }
-    c.provider = switch.provider.clone();
     c.model = switch.model.clone();
     c
 }
@@ -527,16 +552,16 @@ pub fn resume_config(session: &Session) -> anyhow::Result<(Config, PathBuf)> {
 
 /// The model a chat in `project` uses for text: the project's own, else the one in the person's settings.
 pub fn text_model(project: Option<&leeway_core::project::Project>) -> anyhow::Result<Switch> {
-    let own = project.and_then(|p| p.model.as_deref()).and_then(|v| v.split_once('/'));
-    if let Some((provider, model)) = own.map(|(p, m)| (p.trim(), m.trim())) {
-        if !provider.is_empty() && !model.is_empty() && !leeway_voice::is_speech_model(model) {
-            return Ok(Switch { provider: provider.into(), model: model.into(), api_base: None, api_key_env: None });
-        }
-    }
     let home = leeway_core::config::home();
     let settings = crate::settings::DesktopSettings::load(&home);
     let cfg = Config::layered(&[Config::read_layer(&home.join("config.json"))?, settings.layer()])?;
-    Ok(Switch { provider: cfg.provider, model: cfg.model, api_base: cfg.api_base, api_key_env: cfg.api_key_env })
+    let own = project.and_then(|p| p.model.as_deref()).and_then(|v| v.split_once('/'));
+    if let Some((provider, model)) = own.map(|(p, m)| (p.trim(), m.trim())) {
+        if !provider.is_empty() && !model.is_empty() && !leeway_voice::is_speech_model(model) {
+            return Ok(Switch::for_model(&cfg, provider, model));
+        }
+    }
+    Ok(Switch::for_model(&cfg, &cfg.provider, &cfg.model))
 }
 
 /// Start the agent of a session the window already shows (see [`Start::Open`]): the window hears of a history the
@@ -865,12 +890,7 @@ fn voice(agent: Option<&mut Agent>, shared: &Shared, cmd: VoiceCmd) {
     match cmd {
         VoiceCmd::Start { model, reply } => {
             shared.voice.store(true, Ordering::SeqCst);
-            let before = Switch {
-                provider: a.config.provider.clone(),
-                model: a.config.model.clone(),
-                api_base: a.config.api_base.clone(),
-                api_key_env: a.config.api_key_env.clone(),
-            };
+            let before = Switch::for_model(&a.config, &a.config.provider, &a.config.model);
             let cfg = switched(&a.config, &model);
             if let Err(e) = a.registry.provider(&cfg).and_then(|p| a.reconfigure(cfg, p)) {
                 shared.voice.store(false, Ordering::SeqCst);

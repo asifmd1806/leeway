@@ -17,6 +17,39 @@ const BASE: &str = "configured-base";
 const OTHER: &str = "configured-other";
 const HEADER: &str = "X-Fixture-Policy";
 
+#[test]
+fn desktop_switch_uses_only_destination_overrides_and_restores_text_connection() {
+    use leeway_app::worker::{switched, Switch};
+    let old = Config::layered(&[json!({
+        "provider": BASE, "model": "text", "api_base": "http://127.0.0.1:9/v1",
+        "api_key_env": "FIXTURE_CONFIG_KEY", "headers": {"X-Fixture-Policy": "fixture-value"},
+        "request_extra": {"fixture": true}, "context_window": 12345,
+        "pricing_per_token": {"input": 0.01, "cached_input": 0.001, "output": 0.02}
+    })])
+    .unwrap();
+    let new = Config::layered(&[json!({
+        "provider": OTHER, "model": "voice", "api_base": "https://new.invalid/v1",
+        "api_key_env": "NEW_FAKE_KEY", "headers": {"X-New": "new"}, "request_extra": {"new": true}
+    })])
+    .unwrap();
+    let same = switched(&old, &Switch::for_model(&old, BASE, "another"));
+    base_credentials(&same);
+    assert_eq!(same.context_window, old.context_window);
+    assert_eq!(same.pricing_per_token, old.pricing_per_token);
+    let explicit_new = switched(&old, &Switch::for_model(&new, OTHER, "voice"));
+    assert_eq!(explicit_new.api_key_env.as_deref(), Some("NEW_FAKE_KEY"));
+    assert_eq!(explicit_new.headers.get("X-New").map(String::as_str), Some("new"));
+    assert!(!explicit_new.headers.contains_key(HEADER));
+    assert_eq!(explicit_new.request_extra, Some(json!({"new": true})));
+    assert!(explicit_new.context_window.is_none() && explicit_new.pricing_per_token.is_none());
+    let back = switched(&explicit_new, &Switch::for_model(&old, BASE, "text"));
+    base_credentials(&back);
+    assert_eq!(back.context_window, old.context_window);
+    assert_eq!(back.pricing_per_token, old.pricing_per_token);
+    let implicit_new = switched(&old, &Switch::for_model(&old, OTHER, "another"));
+    assert!(implicit_new.headers.is_empty() && implicit_new.request_extra.is_none());
+}
+
 fn context_matches(config: &Config, p: &Project) {
     assert_eq!(config.project.as_deref(), Some(p.id.as_str()));
     assert_eq!(config.source_dirs, p.source_dirs());
@@ -31,6 +64,7 @@ fn base_credentials(config: &Config) {
     assert_eq!(config.api_base.as_deref(), Some("http://127.0.0.1:9/v1"));
     assert_eq!(config.api_key_env.as_deref(), Some("FIXTURE_CONFIG_KEY"));
     assert_eq!(config.headers.get(HEADER).map(String::as_str), Some("fixture-value"));
+    assert_eq!(config.request_extra, Some(json!({"fixture": true})));
 }
 
 // One integration test process owns its temporary LEEWAY_HOME. No paid providers or real credentials.
@@ -54,6 +88,7 @@ fn new_project_context_and_distinct_model_selection_are_preserved() {
         json!({
             "provider": BASE, "model": "base-model", "api_base": "http://127.0.0.1:9/v1",
             "api_key_env":"FIXTURE_CONFIG_KEY", "headers": {"X-Fixture-Policy": "fixture-value"},
+            "request_extra": {"fixture": true},
             "source_dirs": [&default_source], "workbenches": ["not-a-project-workbench"],
             "undo_files": false
         })
@@ -75,11 +110,16 @@ fn new_project_context_and_distinct_model_selection_are_preserved() {
         .unwrap();
     let id = project.id;
     projects
-        .update(&id, Edit {
-            model: Some(Some(format!("{OTHER}/preferred"))),
-            network: Some(Some(serde_json::from_value(json!({"mode":"allowlist","allow":["example.invalid"]})).unwrap())),
-            ..Edit::default()
-        })
+        .update(
+            &id,
+            Edit {
+                model: Some(Some(format!("{OTHER}/preferred"))),
+                network: Some(Some(
+                    serde_json::from_value(json!({"mode":"allowlist","allow":["example.invalid"]})).unwrap(),
+                )),
+                ..Edit::default()
+            },
+        )
         .unwrap();
     projects.set_mcp_server(&id, "fixture", json!({"command": "not-started-by-this-registry"})).unwrap();
     projects.set_plugin(&id, "fixture@local", true).unwrap();
@@ -116,6 +156,7 @@ fn new_project_context_and_distinct_model_selection_are_preserved() {
     context_matches(&execution, &project);
     assert_eq!((&*execution.provider, &*execution.model), (OTHER, "run"));
     assert!(execution.api_base.is_none() && execution.api_key_env.is_none() && execution.headers.is_empty());
+    assert!(execution.request_extra.is_none());
 
     let (same, _) = scheduler::project_config(&registry, Some(&project), Some(&format!("{BASE}/run"))).unwrap();
     context_matches(&same, &project);
@@ -139,7 +180,10 @@ fn new_project_context_and_distinct_model_selection_are_preserved() {
     assert_eq!(scheduler::project_config(&registry, Some(&no_workbench), None).unwrap().0.workbenches, Some(vec![]));
     let mut remote = project.clone();
     remote.workdir = Folder::Ssh { host: "box".into(), path: "/srv".into() };
-    assert!(scheduler::project_config(&registry, Some(&remote), None).unwrap_err().to_string().contains("another computer"));
+    assert!(scheduler::project_config(&registry, Some(&remote), None)
+        .unwrap_err()
+        .to_string()
+        .contains("another computer"));
     let mut missing = project.clone();
     missing.workdir = local(&tmp.path().join("missing"));
     assert!(scheduler::project_config(&registry, Some(&missing), None).unwrap_err().to_string().contains("not there"));
@@ -163,17 +207,23 @@ fn new_project_context_and_distinct_model_selection_are_preserved() {
     assert_eq!(page(&id)["model"], format!("{OTHER}/preferred"));
     {
         let calls = observed.lock().unwrap();
-        let before = calls.iter().find(|(purpose,cfg)| *purpose == Use::Probe && cfg.project.as_deref() == Some(id.as_str())
-            && cfg.provider == BASE).expect("inspection probes after project context");
+        let before = calls
+            .iter()
+            .find(|(purpose, cfg)| {
+                *purpose == Use::Probe && cfg.project.as_deref() == Some(id.as_str()) && cfg.provider == BASE
+            })
+            .expect("inspection probes after project context");
         context_matches(&before.1, &project);
         base_credentials(&before.1);
-        let after = calls.iter().find(|(purpose,cfg)| *purpose == Use::Probe && cfg.project.as_deref() == Some(id.as_str())
-            && cfg.provider == OTHER).expect("inspection uses selected model");
+        let after = calls
+            .iter()
+            .find(|(purpose, cfg)| {
+                *purpose == Use::Probe && cfg.project.as_deref() == Some(id.as_str()) && cfg.provider == OTHER
+            })
+            .expect("inspection uses selected model");
         context_matches(&after.1, &project);
         assert!(after.1.api_base.is_none() && after.1.api_key_env.is_none());
-        // Existing UI model policy clears base/key but not the headers. Deliberately not changing this
-        // behavior in a structural refactor; review provider-header policy separately.
-        assert_eq!(after.1.headers.get(HEADER).map(String::as_str), Some("fixture-value"));
+        assert!(after.1.headers.is_empty() && after.1.request_extra.is_none());
     }
 
     observed.lock().unwrap().clear();
@@ -184,8 +234,12 @@ fn new_project_context_and_distinct_model_selection_are_preserved() {
     assert_eq!(opened["source_dirs"], json!(project.source_dirs()));
     {
         let calls = observed.lock().unwrap();
-        let before = calls.iter().find(|(purpose,cfg)| *purpose == Use::Probe && cfg.project.as_deref() == Some(id.as_str())
-            && cfg.provider == BASE).expect("new chat probes after project context");
+        let before = calls
+            .iter()
+            .find(|(purpose, cfg)| {
+                *purpose == Use::Probe && cfg.project.as_deref() == Some(id.as_str()) && cfg.provider == BASE
+            })
+            .expect("new chat probes after project context");
         context_matches(&before.1, &project);
     }
 

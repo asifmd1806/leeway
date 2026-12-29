@@ -712,7 +712,7 @@ impl Tool for SaveTool {
         ToolSpec {
             name: SAVE.into(),
             description: leeway_prompts::render(
-                "tools/artifact_save.md",
+                "tools/artifact_save.md.jinja",
                 leeway_prompts::context! { scratch => self.scratch.display().to_string() },
             ),
             parameters: json!({
@@ -769,7 +769,7 @@ impl Tool for ListTool {
     fn spec(&self) -> ToolSpec {
         ToolSpec {
             name: LIST.into(),
-            description: leeway_prompts::render("tools/artifact_list.md", ()),
+            description: leeway_prompts::render("tools/artifact_list.md.jinja", ()),
             parameters: json!({
                 "type": "object",
                 "properties": {
@@ -839,7 +839,7 @@ impl Tool for ReadTool {
         ToolSpec {
             name: READ.into(),
             description: leeway_prompts::render(
-                "tools/artifact_read.md",
+                "tools/artifact_read.md.jinja",
                 leeway_prompts::context! { artifact_list => LIST, max_images => MAX_IMAGES },
             ),
             parameters: json!({

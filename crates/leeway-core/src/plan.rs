@@ -197,7 +197,7 @@ impl Tool for PlanTool {
         ToolSpec {
             name: TOOL.into(),
             description: leeway_prompts::render(
-                "tools/update_plan.md",
+                "tools/update_plan.md.jinja",
                 leeway_prompts::context! { max_steps => MAX_STEPS },
             ),
             parameters: json!({

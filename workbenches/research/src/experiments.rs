@@ -393,7 +393,7 @@ impl Tool for List {
     fn spec(&self) -> ToolSpec {
         ToolSpec {
             name: "experiment_list".into(),
-            description: leeway_prompts::render("workbenches/research/tools/experiment_list.md", ()),
+            description: leeway_prompts::render("workbenches/research/tools/experiment_list.md.jinja", ()),
             parameters: json!({
                 "type": "object",
                 "properties": {"status": {"type": "string", "enum": STATUSES, "description": "Only experiments with this status."}}
@@ -424,7 +424,7 @@ impl Tool for Create {
         ToolSpec {
             name: "experiment_create".into(),
             description: leeway_prompts::render(
-                "workbenches/research/tools/experiment_create.md",
+                "workbenches/research/tools/experiment_create.md.jinja",
                 leeway_prompts::context! { statuses => STATUS_HELP },
             ),
             parameters: json!({
@@ -492,7 +492,7 @@ impl Tool for Read {
     fn spec(&self) -> ToolSpec {
         ToolSpec {
             name: "experiment_read".into(),
-            description: leeway_prompts::render("workbenches/research/tools/experiment_read.md", ()),
+            description: leeway_prompts::render("workbenches/research/tools/experiment_read.md.jinja", ()),
             parameters: json!({
                 "type": "object",
                 "properties": {
@@ -556,7 +556,7 @@ impl Tool for Edit {
     fn spec(&self) -> ToolSpec {
         ToolSpec {
             name: "experiment_edit".into(),
-            description: leeway_prompts::render("workbenches/research/tools/experiment_edit.md", ()),
+            description: leeway_prompts::render("workbenches/research/tools/experiment_edit.md.jinja", ()),
             parameters: json!({
                 "type": "object",
                 "properties": {
@@ -633,7 +633,7 @@ impl Tool for SetStatus {
         ToolSpec {
             name: "experiment_set_status".into(),
             description: leeway_prompts::render(
-                "workbenches/research/tools/experiment_set_status.md",
+                "workbenches/research/tools/experiment_set_status.md.jinja",
                 leeway_prompts::context! { statuses => STATUS_HELP },
             ),
             parameters: json!({

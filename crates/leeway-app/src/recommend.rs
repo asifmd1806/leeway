@@ -102,7 +102,7 @@ fn labels(chats: &[Chat]) -> Vec<String> {
     ids
 }
 
-/// The message the model is sent (`prompts/helpers/recommend-schedules.md`): the instructions, the projects, the chats
+/// The message the model is sent (`prompts/helpers/recommend-schedules.md.jinja`): the instructions, the projects, the chats
 /// and the existing schedules.
 pub fn message(chats: &[Chat], projects: &Projects, existing: &[Schedule]) -> String {
     let ids = labels(chats);
@@ -129,7 +129,7 @@ pub fn message(chats: &[Chat], projects: &Projects, existing: &[Schedule]) -> St
         .filter(|s| s.bot.is_none())
         .map(|s| context! { name => &s.name, instructions => cut(&s.instructions.replace('\n', " "), 200) })
         .collect();
-    render("helpers/recommend-schedules.md", context! { projects, chats, existing })
+    render("helpers/recommend-schedules.md.jinja", context! { projects, chats, existing })
 }
 
 /// Read the model's answer: a suggestion, or None for NONE. The project label is turned back into its id; one the
@@ -175,7 +175,7 @@ pub fn recommend(
     let mut cfg = config.clone();
     cfg.stream = false;
     cfg.max_output_tokens = Some(cfg.max_output_tokens.map_or(2048, |m| m.min(2048)));
-    let system = render("helpers/recommend-schedules-system.md", ());
+    let system = render("helpers/recommend-schedules-system.md.jinja", ());
     let req = Request { system: &system, items: &ask, tools: &[], config: &cfg, session_id: "schedule-recommend" };
     let resp = provider.complete(&req)?;
     let text: String = resp

@@ -114,8 +114,8 @@ pub fn generate(
     if start.is_empty() {
         return Ok((None, Usage::default()));
     }
-    let prompt = leeway_prompts::render("helpers/title.md", leeway_prompts::context! { start });
-    let system = leeway_prompts::render("helpers/title-system.md", ());
+    let prompt = leeway_prompts::render("helpers/title.md.jinja", leeway_prompts::context! { start });
+    let system = leeway_prompts::render("helpers/title-system.md.jinja", ());
     let reply = crate::helper_call::complete(provider, config, &system, prompt, 1024, session_id)?;
     Ok((clean(&reply.text), reply.usage))
 }

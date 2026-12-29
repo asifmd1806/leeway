@@ -44,7 +44,7 @@ impl leeway_core::eval::Environment for Command {
     }
 
     fn describe(&self) -> Option<String> {
-        Some(leeway_prompts::render("session/browser.md", ()))
+        Some(leeway_prompts::render("session/browser.md.jinja", ()))
     }
 
     fn tool_env(&self) -> ToolEnv {

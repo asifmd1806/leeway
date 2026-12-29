@@ -110,7 +110,7 @@ impl Agent {
                     return None;
                 }
                 Ok(None) => {}
-                Err(e) => self.notes.push(render("session/compaction-failed.md", context! { error => e.to_string() })),
+                Err(e) => self.notes.push(render("session/compaction-failed.md.jinja", context! { error => e.to_string() })),
             }
         }
         let cap = cap?;
@@ -140,7 +140,7 @@ impl Agent {
                 self.clip = Some((cap, limit));
                 self.meta.meter.last_context_tokens = 0;
                 self.sent_chars = 0;
-                self.notes.push(render("session/message-clipped.md", context! { cap => meter::group(cap) }));
+                self.notes.push(render("session/message-clipped.md.jinja", context! { cap => meter::group(cap) }));
                 self.session.journal("context_clip", json!({"cap": cap, "message_chars": limit}));
                 return None;
             }

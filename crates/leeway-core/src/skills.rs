@@ -271,7 +271,7 @@ pub fn git_root(start: &Path) -> Option<PathBuf> {
     None
 }
 
-/// The prompt for a message that starts with `/NAME` (`prompts/skills/slash.md`), when NAME is one of `skills`: the
+/// The prompt for a message that starts with `/NAME` (`prompts/skills/slash.md.jinja`), when NAME is one of `skills`: the
 /// model is told to read the skill's file and follow it, with the rest of the message as its arguments. Plugin
 /// commands are skills too, so `/plugin:command args` works the same way. Anything else gives `None` and the message
 /// is sent as typed.
@@ -280,10 +280,10 @@ pub fn slash_prompt(text: &str, skills: &[Skill]) -> Option<String> {
     let (name, args) = rest.split_once(char::is_whitespace).unwrap_or((rest, ""));
     let skill = skills.iter().find(|s| !name.is_empty() && s.name == name)?;
     let ctx = context! { name => &skill.name, path => skill.path.display().to_string(), args => args.trim() };
-    Some(render("skills/slash.md", ctx))
+    Some(render("skills/slash.md.jinja", ctx))
 }
 
-/// The `<skills>` block listed in the first message (`prompts/skills/list.md`), or None when there are no skills to
+/// The `<skills>` block listed in the first message (`prompts/skills/list.md.jinja`), or None when there are no skills to
 /// offer.
 pub fn skills_block(skills: &[Skill]) -> Option<String> {
     let rows: Vec<Value> = skills
@@ -294,17 +294,17 @@ pub fn skills_block(skills: &[Skill]) -> Option<String> {
     if rows.is_empty() {
         return None;
     }
-    Some(render("skills/list.md", context! { skills => rows }))
+    Some(render("skills/list.md.jinja", context! { skills => rows }))
 }
 
 /// The `<skills>` block sent in place of the list when the session has `find_skills` and `load_skill`
-/// (`prompts/skills/search.md`): how many skills there are and how to reach them, or None when there are none to offer.
+/// (`prompts/skills/search.md.jinja`): how many skills there are and how to reach them, or None when there are none to offer.
 pub fn skills_note(skills: &[Skill]) -> Option<String> {
     let count = skills.iter().filter(|s| s.model_invocation).count();
     if count == 0 {
         return None;
     }
-    Some(render("skills/search.md", context! { count, find_skills => "find_skills", load_skill => "load_skill" }))
+    Some(render("skills/search.md.jinja", context! { count, find_skills => "find_skills", load_skill => "load_skill" }))
 }
 
 #[cfg(test)]

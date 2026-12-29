@@ -225,16 +225,13 @@ impl Session {
         let id = id.to_string();
         std::fs::create_dir_all(s.outputs_dir())?;
         std::fs::create_dir_all(s.state_dir())?;
-        let note = if interactive { crate::interactive_note() } else { String::new() };
-        std::fs::write(s.prompt_path(), format!("{}{note}", crate::default_prompt()))?;
+        std::fs::write(s.prompt_path(), crate::system_prompt::source(interactive))?;
         std::fs::write(s.config_path(), serde_json::to_string_pretty(config)?)?;
         let worktree_of = config.worktree.as_ref().map(|w| match cwd.strip_prefix(&w.checkout) {
             Ok(rel) => w.repo.join(rel),
             Err(_) => w.repo.clone(),
         });
-        let requires_worktree = config.project.is_some()
-            || config.bot.is_some()
-            || config.workbenches.as_ref().is_some_and(|names| names.iter().any(|n| n == "dev"));
+        let requires_worktree = crate::system_prompt::independent_worktree(config);
         let meta = Meta { session_id: id, cwd: cwd.to_path_buf(), worktree_of, requires_worktree, ..Meta::default() };
         s.save_meta(&meta)?;
         Ok(s)

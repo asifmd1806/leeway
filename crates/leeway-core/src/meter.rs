@@ -290,7 +290,7 @@ impl Meter {
             None
         };
         leeway_prompts::render(
-            "session/turn-status.md",
+            "session/turn-status.md.jinja",
             leeway_prompts::context! {
                 turn => self.turn,
                 context => group(self.last_context_tokens),

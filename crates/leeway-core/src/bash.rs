@@ -90,7 +90,7 @@ impl Tool for BashTool {
         let user = self.user.clone().unwrap_or_else(current_user);
         ToolSpec {
             name: "bash".into(),
-            description: leeway_prompts::render("tools/bash.md", leeway_prompts::context! { user }),
+            description: leeway_prompts::render("tools/bash.md.jinja", leeway_prompts::context! { user }),
             parameters: json!({
                 "type": "object",
                 "properties": {

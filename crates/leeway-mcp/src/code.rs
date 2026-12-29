@@ -215,7 +215,7 @@ impl Environment for CodeMode {
                 }
             })
             .collect();
-        Some(leeway_prompts::render("session/mcp-code-mode.md", leeway_prompts::context! { servers }))
+        Some(leeway_prompts::render("session/mcp-code-mode.md.jinja", leeway_prompts::context! { servers }))
     }
 
     fn tool_env(&self) -> ToolEnv {

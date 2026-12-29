@@ -50,6 +50,7 @@ pub mod spend;
 pub mod spoken;
 pub mod subagent;
 pub mod suggest;
+pub mod system_prompt;
 pub mod testing;
 pub mod thread;
 pub mod title;
@@ -67,19 +68,19 @@ pub use plugin::{Plugin, Registry};
 pub use provider::{Delta, Provider, ProviderError, Request, Response, StreamSink, Usage};
 pub use tool::{Budget, Tool, ToolContext, ToolSpec};
 
-/// The default system prompt (`prompts/session/system.md`). `{transcript_path}` and `{image_part}` are filled in when a
-/// session starts (`{tool_names}` too, for prompts that use it).
+/// The default editable prompt source. The top-level system template resolves `{transcript_path}`, `{image_part}`
+/// and `{tool_names}` when rendering a model request.
 pub fn default_prompt() -> String {
-    format!("{}\n", leeway_prompts::render("session/system.md", ()))
+    system_prompt::source(false)
 }
 
 /// What fills `{image_part}` in the prompt: how an image is written in Leeway's transcript format.
 pub const IMAGE_PART: &str = r#"a part {"type": "image", "path": "/absolute/path.png"} of a user item"#;
 
-/// Appended to the system prompt of interactive sessions only (`prompts/session/interactive.md`); headless runs use
+/// Appended to the system prompt of interactive sessions only (`prompts/session/interactive.md.jinja`); headless runs use
 /// the prompt unchanged.
 pub fn interactive_note() -> String {
-    format!("\n{}\n", leeway_prompts::render("session/interactive.md", ()))
+    system_prompt::SystemPrompt { base_prompt: Some(""), interactive: true, ..Default::default() }.render()
 }
 
 /// Leeway's version: the release it was built as (`LEEWAY_RELEASE` at build time, set by the release workflow), or

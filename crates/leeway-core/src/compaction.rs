@@ -61,7 +61,7 @@ pub fn compact_at(config: &crate::Config, cap: Option<u64>) -> Option<u64> {
 
 /// What the model is asked to write when a session is compacted, unless the config gives its own instructions.
 pub fn summary_prompt() -> String {
-    leeway_prompts::render("helpers/compaction.md", ())
+    leeway_prompts::render("helpers/compaction.md.jinja", ())
 }
 
 /// Header of the summary message the compacted transcript gets.
@@ -154,10 +154,10 @@ pub fn compact(
         instructions.iter().map(|i| i.trim()).filter(|i| !i.is_empty()).map(str::to_string).collect();
     let prompt = cc.prompt.clone().unwrap_or_else(summary_prompt);
     let ask = vec![Item::user_text(leeway_prompts::render(
-        "helpers/compaction-request.md",
+        "helpers/compaction-request.md.jinja",
         leeway_prompts::context! { prompt, instructions, older },
     ))];
-    let system = leeway_prompts::render("helpers/compaction-system.md", ());
+    let system = leeway_prompts::render("helpers/compaction-system.md.jinja", ());
     // The summary call needs no tools and no streaming; keep the person's model and limits.
     let mut cfg = config.clone();
     cfg.stream = false;

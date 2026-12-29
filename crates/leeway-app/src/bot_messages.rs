@@ -61,7 +61,7 @@ impl Tool for MessageBot {
     fn spec(&self) -> ToolSpec {
         ToolSpec {
             name: MESSAGE_BOT.into(),
-            description: leeway_prompts::render("tools/message_bot.md", ()),
+            description: leeway_prompts::render("tools/message_bot.md.jinja", ()),
             parameters: json!({
                 "type": "object",
                 "properties": {
@@ -169,11 +169,17 @@ fn start(
     let folder = session.dir.clone();
     let made = (|| {
         let title = format!("{}: {title}", asked.from);
-        let note = thread::asked_note(&asked.from);
+        let asked_from = asked.from.clone();
         session.save_meta(&Meta { project: Some(to.id.clone()), asked_by: Some(asked), ..session.load_meta()? })?;
         thread::adopt(chat_dir, chat, &session, &title, TitleSource::Person)?;
         let prompt = std::fs::read_to_string(session.prompt_path()).unwrap_or_default();
-        std::fs::write(session.prompt_path(), format!("{prompt}{note}"))?;
+        let prompt = leeway_core::system_prompt::SystemPrompt {
+            base_prompt: Some(&prompt),
+            asked_source: Some(&asked_from),
+            ..Default::default()
+        }
+        .render();
+        std::fs::write(session.prompt_path(), prompt)?;
         Ok(session.load_meta()?.session_id)
     })();
     if made.is_err() {

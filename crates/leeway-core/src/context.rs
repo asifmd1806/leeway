@@ -35,7 +35,7 @@ impl ContextManager for TrimOldToolOutput {
             }
         }
         (trimmed > 0).then(|| {
-            leeway_prompts::render("session/tool-results-shortened.md", leeway_prompts::context! { count => trimmed })
+            leeway_prompts::render("session/tool-results-shortened.md.jinja", leeway_prompts::context! { count => trimmed })
         })
     }
 }

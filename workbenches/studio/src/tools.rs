@@ -100,7 +100,7 @@ impl Tool for EditNew {
     fn spec(&self) -> ToolSpec {
         ToolSpec {
             name: "studio_edit_new".into(),
-            description: leeway_prompts::render("workbenches/studio/tools/studio_edit_new.md", ()),
+            description: leeway_prompts::render("workbenches/studio/tools/studio_edit_new.md.jinja", ()),
             parameters: json!({"type": "object", "properties": {"name": {"type": "string", "description": "What to call it."}}, "required": ["name"]}),
         }
     }
@@ -119,7 +119,7 @@ impl Tool for EditList {
     fn spec(&self) -> ToolSpec {
         ToolSpec {
             name: "studio_edit_list".into(),
-            description: leeway_prompts::render("workbenches/studio/tools/studio_edit_list.md", ()),
+            description: leeway_prompts::render("workbenches/studio/tools/studio_edit_list.md.jinja", ()),
             parameters: json!({"type": "object", "properties": {}}),
         }
     }
@@ -150,7 +150,7 @@ impl Tool for DraftQuery {
     fn spec(&self) -> ToolSpec {
         ToolSpec {
             name: "studio_draft_query".into(),
-            description: leeway_prompts::render("workbenches/studio/tools/studio_draft_query.md", ()),
+            description: leeway_prompts::render("workbenches/studio/tools/studio_draft_query.md.jinja", ()),
             parameters: json!({"type": "object", "properties": {"edit": edit_param(), "query": {"type": "string", "description": "What to read, as above."}}, "required": ["query"]}),
         }
     }
@@ -171,7 +171,7 @@ impl Tool for DraftApply {
     fn spec(&self) -> ToolSpec {
         ToolSpec {
             name: "studio_draft_apply".into(),
-            description: leeway_prompts::render("workbenches/studio/tools/studio_draft_apply.md", ()),
+            description: leeway_prompts::render("workbenches/studio/tools/studio_draft_apply.md.jinja", ()),
             parameters: json!({"type": "object", "properties": {
                 "edit": edit_param(),
                 "expected_revision": {"type": "integer", "description": "The revision studio_draft_query (or the last change) answered."},
@@ -208,7 +208,7 @@ impl Tool for History {
         let name = if self.redo { "studio_draft_redo" } else { "studio_draft_undo" };
         ToolSpec {
             name: name.into(),
-            description: leeway_prompts::render(&format!("workbenches/studio/tools/{name}.md"), ()),
+            description: leeway_prompts::render(&format!("workbenches/studio/tools/{name}.md.jinja"), ()),
             parameters: json!({"type": "object", "properties": {"edit": edit_param(), "revision": {"type": "integer", "description": "The revision studio_draft_query or the last change answered."}}, "required": ["revision"]}),
         }
     }
@@ -227,7 +227,7 @@ impl Tool for Look {
     fn spec(&self) -> ToolSpec {
         ToolSpec {
             name: "studio_look".into(),
-            description: leeway_prompts::render("workbenches/studio/tools/studio_look.md", ()),
+            description: leeway_prompts::render("workbenches/studio/tools/studio_look.md.jinja", ()),
             parameters: json!({"type": "object", "properties": {
                 "edit": edit_param(),
                 "time_us": {"type": "integer", "description": "The time, in microseconds; the start when left out."},
@@ -266,7 +266,7 @@ impl Tool for MediaProbe {
     fn spec(&self) -> ToolSpec {
         ToolSpec {
             name: "studio_media_probe".into(),
-            description: leeway_prompts::render("workbenches/studio/tools/studio_media_probe.md", ()),
+            description: leeway_prompts::render("workbenches/studio/tools/studio_media_probe.md.jinja", ()),
             parameters: json!({"type": "object", "properties": {"path": {"type": "string"}}, "required": ["path"]}),
         }
     }
@@ -288,7 +288,7 @@ impl Tool for CatalogSearch {
     fn spec(&self) -> ToolSpec {
         ToolSpec {
             name: "studio_catalog_search".into(),
-            description: leeway_prompts::render("workbenches/studio/tools/studio_catalog_search.md", ()),
+            description: leeway_prompts::render("workbenches/studio/tools/studio_catalog_search.md.jinja", ()),
             parameters: json!({"type": "object", "properties": {"query": {"type": "string"}}}),
         }
     }
@@ -313,7 +313,7 @@ impl Tool for AudioNormalize {
     fn spec(&self) -> ToolSpec {
         ToolSpec {
             name: "studio_audio_normalize".into(),
-            description: leeway_prompts::render("workbenches/studio/tools/studio_audio_normalize.md", ()),
+            description: leeway_prompts::render("workbenches/studio/tools/studio_audio_normalize.md.jinja", ()),
             parameters: json!({"type": "object", "properties": {
                 "edit": edit_param(),
                 "clips": {"type": "array", "items": {"type": "string"}, "description": "The clips' ids."},
@@ -370,7 +370,7 @@ impl Tool for Export {
         let (lufs, ceiling) = mastering_params();
         ToolSpec {
             name: "studio_export".into(),
-            description: leeway_prompts::render("workbenches/studio/tools/studio_export.md", ()),
+            description: leeway_prompts::render("workbenches/studio/tools/studio_export.md.jinja", ()),
             parameters: json!({"type": "object", "properties": {
                 "edit": edit_param(),
                 "path": {"type": "string"},
@@ -434,7 +434,7 @@ impl Tool for MixLoudness {
         let (lufs, ceiling) = mastering_params();
         ToolSpec {
             name: "studio_mix_loudness".into(),
-            description: leeway_prompts::render("workbenches/studio/tools/studio_mix_loudness.md", ()),
+            description: leeway_prompts::render("workbenches/studio/tools/studio_mix_loudness.md.jinja", ()),
             parameters: json!({"type": "object", "properties": {"edit": edit_param(), "lufs": lufs, "ceiling": ceiling}}),
         }
     }
@@ -455,7 +455,7 @@ impl Tool for Transcribe {
     fn spec(&self) -> ToolSpec {
         ToolSpec {
             name: "studio_transcribe".into(),
-            description: leeway_prompts::render("workbenches/studio/tools/studio_transcribe.md", ()),
+            description: leeway_prompts::render("workbenches/studio/tools/studio_transcribe.md.jinja", ()),
             parameters: json!({"type": "object", "properties": {
                 "edit": edit_param(),
                 "from_us": {"type": "integer", "description": "Where to start, in microseconds; the start when left out."},
@@ -501,7 +501,7 @@ impl Tool for Speak {
     fn spec(&self) -> ToolSpec {
         ToolSpec {
             name: "studio_speak".into(),
-            description: leeway_prompts::render("workbenches/studio/tools/studio_speak.md", ()),
+            description: leeway_prompts::render("workbenches/studio/tools/studio_speak.md.jinja", ()),
             parameters: json!({"type": "object", "properties": {
                 "text": {"type": "string", "description": "The words to say."},
                 "name": {"type": "string", "description": "The file's name, without .wav; made from the words when left out."},
@@ -617,7 +617,7 @@ impl Tool for VideoCapabilities {
     fn spec(&self) -> ToolSpec {
         ToolSpec {
             name: "media_video_capabilities".into(),
-            description: leeway_prompts::render("workbenches/studio/tools/media_video_capabilities.md", ()),
+            description: leeway_prompts::render("workbenches/studio/tools/media_video_capabilities.md.jinja", ()),
             parameters: json!({"type": "object", "properties": {
                 "protocol": {"type": "string", "description": "Media API id (such as fal, gemini, runway, replicate or openai)."},
                 "model": {"type": "string", "description": "Exact model or endpoint id. Give its protocol as well, or leave both out to list the registry."}
@@ -655,7 +655,7 @@ impl Tool for Generate {
     fn spec(&self) -> ToolSpec {
         ToolSpec {
             name: "media_generate".into(),
-            description: leeway_prompts::render("workbenches/studio/tools/media_generate.md", ()),
+            description: leeway_prompts::render("workbenches/studio/tools/media_generate.md.jinja", ()),
             parameters: json!({"type": "object", "properties": {
                 "kind": {"type": "string", "enum": ["image", "video", "sound"]},
                 "prompt": {"type": "string", "description": "What to make."},
@@ -768,7 +768,7 @@ impl Tool for Jobs {
     fn spec(&self) -> ToolSpec {
         ToolSpec {
             name: "media_jobs".into(),
-            description: leeway_prompts::render("workbenches/studio/tools/media_jobs.md", ()),
+            description: leeway_prompts::render("workbenches/studio/tools/media_jobs.md.jinja", ()),
             parameters: json!({"type": "object", "properties": {}}),
         }
     }
@@ -795,7 +795,7 @@ impl Tool for Wait {
         ToolSpec {
             name: "media_wait".into(),
             description: leeway_prompts::render(
-                "workbenches/studio/tools/media_wait.md",
+                "workbenches/studio/tools/media_wait.md.jinja",
                 leeway_prompts::context! { wait_s => WAIT_S, max_s => WAIT_MAX_S },
             ),
             parameters: json!({"type": "object", "properties": {
@@ -837,7 +837,7 @@ impl Tool for Cancel {
     fn spec(&self) -> ToolSpec {
         ToolSpec {
             name: "media_cancel".into(),
-            description: leeway_prompts::render("workbenches/studio/tools/media_cancel.md", ()),
+            description: leeway_prompts::render("workbenches/studio/tools/media_cancel.md.jinja", ()),
             parameters: json!({"type": "object", "properties": {"id": {"type": "string", "description": "The job's id."}}, "required": ["id"]}),
         }
     }
@@ -855,7 +855,7 @@ impl Tool for Describe {
     fn spec(&self) -> ToolSpec {
         ToolSpec {
             name: "studio_describe".into(),
-            description: leeway_prompts::render("workbenches/studio/tools/studio_describe.md", ()),
+            description: leeway_prompts::render("workbenches/studio/tools/studio_describe.md.jinja", ()),
             parameters: json!({"type": "object", "properties": {
                 "path": {"type": "string", "description": "The video, from the project folder (MP4, MOV or WebM)."},
                 "question": {"type": "string", "description": "What to ask about it; a description shot by shot when left out."},

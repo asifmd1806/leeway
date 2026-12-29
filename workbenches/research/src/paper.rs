@@ -639,7 +639,7 @@ impl leeway_core::tool::Tool for Build {
     fn spec(&self) -> leeway_core::tool::ToolSpec {
         leeway_core::tool::ToolSpec {
             name: "paper_build".into(),
-            description: leeway_prompts::render("workbenches/research/tools/paper_build.md", ()),
+            description: leeway_prompts::render("workbenches/research/tools/paper_build.md.jinja", ()),
             parameters: serde_json::json!({
                 "type": "object",
                 "properties": {"path": {"type": "string", "description": "A .tex file of the paper, relative to the working folder."}},

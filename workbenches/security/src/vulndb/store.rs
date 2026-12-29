@@ -5,7 +5,7 @@ use super::*;
 use rusqlite::{params, params_from_iter, Connection, OptionalExtension, TransactionBehavior};
 use serde::de::DeserializeOwned;
 use std::fs::{self, File};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 const VERSION: i32 = 1;
 const CHUNK: usize = 256;
@@ -72,6 +72,37 @@ fn decode<T: DeserializeOwned>(s: String) -> Result<T, String> {
     serde_json::from_str(&s).map_err(|e| format!("catalog metadata: {e}"))
 }
 
+/// Concurrent first-open connections can race the journal-mode transition, for
+/// which SQLite may return BUSY immediately instead of invoking its busy handler.
+/// Retry only transient lock errors, with the same bounded startup budget.
+fn enable_wal(db: &Connection) -> Result<(), String> {
+    let deadline = Instant::now() + Duration::from_secs(15);
+    loop {
+        let result = db.pragma_query_value(None, "journal_mode", |r| r.get::<_, String>(0)).and_then(|mode| {
+            if mode == "wal" {
+                Ok(mode)
+            } else {
+                db.query_row("PRAGMA journal_mode=WAL", [], |r| r.get::<_, String>(0))
+            }
+        });
+        match result {
+            Ok(mode) if mode == "wal" => return Ok(()),
+            Ok(mode) if Instant::now() >= deadline => {
+                return Err(format!("catalog could not enable WAL (journal mode {mode})"));
+            }
+            Err(e)
+                if !matches!(
+                    e.sqlite_error_code(),
+                    Some(rusqlite::ErrorCode::DatabaseBusy | rusqlite::ErrorCode::DatabaseLocked)
+                ) || Instant::now() >= deadline =>
+            {
+                return Err(sql(e))
+            }
+            _ => std::thread::sleep(Duration::from_millis(20)),
+        }
+    }
+}
+
 pub(super) fn open(home: &Path) -> Result<Connection, String> {
     let root = dir(home);
     fs::create_dir_all(&root).map_err(|e| format!("can't create catalog directory: {e}"))?;
@@ -96,10 +127,7 @@ pub(super) fn open(home: &Path) -> Result<Connection, String> {
     db.busy_timeout(Duration::from_secs(15)).map_err(sql)?;
     db.pragma_update(None, "foreign_keys", "ON").map_err(sql)?;
     // WAL allows readers to keep a consistent snapshot while an update publishes a batch.
-    let mode: String = db.pragma_query_value(None, "journal_mode", |r| r.get(0)).map_err(sql)?;
-    if mode != "wal" {
-        db.pragma_update(None, "journal_mode", "WAL").map_err(sql)?;
-    }
+    enable_wal(&db)?;
     let version: i32 = db.pragma_query_value(None, "user_version", |r| r.get(0)).map_err(sql)?;
     if version == VERSION {
         return Ok(db);

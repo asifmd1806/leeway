@@ -531,7 +531,7 @@ pub fn normalize_url(input: &str) -> String {
 /// Page text for the model: it is what a website says, not what the person asked.
 pub fn wrap(url: &str, title: &str, body: &str) -> String {
     leeway_prompts::render(
-        "session/web-page.md",
+        "session/web-page.md.jinja",
         leeway_prompts::context! {
             url => url.replace('"', "%22"),
             title => title.chars().take(200).collect::<String>().replace('"', "'"),

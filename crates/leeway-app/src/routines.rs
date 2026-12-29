@@ -98,7 +98,7 @@ impl Tool for Suggest {
     fn spec(&self) -> ToolSpec {
         ToolSpec {
             name: SUGGEST.into(),
-            description: leeway_prompts::render("tools/suggest_routine.md", ()),
+            description: leeway_prompts::render("tools/suggest_routine.md.jinja", ()),
             parameters: json!({
                 "type": "object",
                 "properties": {
@@ -200,7 +200,7 @@ impl Tool for Remove {
     fn spec(&self) -> ToolSpec {
         ToolSpec {
             name: REMOVE.into(),
-            description: leeway_prompts::render("tools/remove_routine.md", ()),
+            description: leeway_prompts::render("tools/remove_routine.md.jinja", ()),
             parameters: json!({
                 "type": "object",
                 "properties": {

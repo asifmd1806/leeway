@@ -64,8 +64,8 @@ pub fn suggest(
         return Ok((None, Usage::default()));
     }
     let recent = crate::compaction::render(&items[crate::helper_call::tail_start(items, 12_000)..], 16_000);
-    let prompt = leeway_prompts::render("helpers/suggest-next.md", leeway_prompts::context! { recent });
-    let system = leeway_prompts::render("helpers/suggest-next-system.md", ());
+    let prompt = leeway_prompts::render("helpers/suggest-next.md.jinja", leeway_prompts::context! { recent });
+    let system = leeway_prompts::render("helpers/suggest-next-system.md.jinja", ());
     let reply = crate::helper_call::complete(provider, config, &system, prompt, 1024, session_id)?;
     Ok((clean(&reply.text), reply.usage))
 }

@@ -210,10 +210,10 @@ impl Bot {
     }
 }
 
-/// The first message of a bot's chat (`prompts/bots/intro.md`), sent by the app, not the person: the window shows the
+/// The first message of a bot's chat (`prompts/bots/intro.md.jinja`), sent by the app, not the person: the window shows the
 /// bot's reply only.
 pub fn intro() -> String {
-    leeway_prompts::render("bots/intro.md", ())
+    leeway_prompts::render("bots/intro.md.jinja", ())
 }
 
 /// Another bot, as a bot's roster names it.
@@ -264,8 +264,8 @@ pub fn persona(p: &Project, store: &Projects) -> Persona {
 /// The tool a bot's chat sends another bot work with (the app's).
 pub const MESSAGE_BOT: &str = "message_bot";
 
-/// What a bot's sessions add to their system prompt (`prompts/bots/bot.md`). A thread of the bot's chat gets a short
-/// version (`prompts/bots/thread.md`): it does one piece of the bot's work and reports to the chat.
+/// What a bot's sessions add to their system prompt (`prompts/bots/bot.md.jinja`). A thread of the bot's chat gets a short
+/// version (`prompts/bots/thread.md.jinja`): it does one piece of the bot's work and reports to the chat.
 pub fn prompt_block(b: &Persona, thread: bool) -> String {
     crate::system_prompt::SystemPrompt {
         base_prompt: Some(""),

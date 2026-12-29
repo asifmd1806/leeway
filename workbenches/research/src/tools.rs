@@ -56,7 +56,7 @@ impl Tool for Search {
     fn spec(&self) -> ToolSpec {
         ToolSpec {
             name: "library_search".into(),
-            description: leeway_prompts::render("workbenches/research/tools/library_search.md", ()),
+            description: leeway_prompts::render("workbenches/research/tools/library_search.md.jinja", ()),
             parameters: json!({
                 "type": "object",
                 "properties": {
@@ -100,7 +100,7 @@ impl Tool for Add {
     fn spec(&self) -> ToolSpec {
         ToolSpec {
             name: "library_add".into(),
-            description: leeway_prompts::render("workbenches/research/tools/library_add.md", ()),
+            description: leeway_prompts::render("workbenches/research/tools/library_add.md.jinja", ()),
             parameters: json!({
                 "type": "object",
                 "properties": {
@@ -179,7 +179,7 @@ impl Tool for Read {
     fn spec(&self) -> ToolSpec {
         ToolSpec {
             name: "library_read".into(),
-            description: leeway_prompts::render("workbenches/research/tools/library_read.md", ()),
+            description: leeway_prompts::render("workbenches/research/tools/library_read.md.jinja", ()),
             parameters: json!({"type": "object", "properties": {"id": {"type": "string"}}, "required": ["id"]}),
         }
     }
@@ -236,7 +236,7 @@ impl Tool for Pin {
     fn spec(&self) -> ToolSpec {
         ToolSpec {
             name: "library_pin".into(),
-            description: leeway_prompts::render("workbenches/research/tools/library_pin.md", ()),
+            description: leeway_prompts::render("workbenches/research/tools/library_pin.md.jinja", ()),
             parameters: json!({
                 "type": "object",
                 "properties": {"id": {"type": "string"}, "pinned": {"type": "boolean", "description": "false unpins. Default true."}},
@@ -259,7 +259,7 @@ impl Tool for Cite {
     fn spec(&self) -> ToolSpec {
         ToolSpec {
             name: "library_cite".into(),
-            description: leeway_prompts::render("workbenches/research/tools/library_cite.md", ()),
+            description: leeway_prompts::render("workbenches/research/tools/library_cite.md.jinja", ()),
             parameters: json!({
                 "type": "object",
                 "properties": {"ids": {"type": "array", "items": {"type": "string"}}},

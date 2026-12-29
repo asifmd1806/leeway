@@ -424,7 +424,7 @@ fn improve_message(def: &AgentDef, root: &Path, runs: &[Run]) -> String {
         })
         .collect();
     leeway_prompts::render(
-        "session/improve-agent.md",
+        "session/improve-agent.md.jinja",
         leeway_prompts::context! { agent => &def.name, file => def.path.display().to_string(), runs },
     )
 }

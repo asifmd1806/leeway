@@ -62,7 +62,7 @@ impl Worktree {
             None => short.to_string(),
         };
         leeway_prompts::render(
-            "session/worktree.md",
+            "session/worktree.md.jinja",
             leeway_prompts::context! {
                 checkout => self.checkout.display().to_string(),
                 branch => &self.branch,
@@ -239,7 +239,7 @@ impl crate::tool::Tool for CreateWorktree {
     fn spec(&self) -> crate::tool::ToolSpec {
         crate::tool::ToolSpec {
             name: CREATE_TOOL.into(),
-            description: leeway_prompts::render("workbenches/dev/tools/git_create_worktree.md", ()),
+            description: leeway_prompts::render("workbenches/dev/tools/git_create_worktree.md.jinja", ()),
             parameters: serde_json::json!({
                 "type": "object",
                 "properties": {

@@ -4,7 +4,7 @@
 //!
 //! ```
 //! let ctx = leeway_prompts::context! { name => "Scout", purpose => "Watches prices." };
-//! let text = leeway_prompts::render("bots/thread.md", ctx);
+//! let text = leeway_prompts::render("bots/thread.md.jinja", ctx);
 //! assert!(text.contains("Scout"));
 //! ```
 //!
@@ -16,12 +16,12 @@ use std::sync::OnceLock;
 use minijinja::syntax::SyntaxConfig;
 use minijinja::{AutoEscape, Environment, UndefinedBehavior};
 
-pub use minijinja::{context, Value};
 pub use minijinja::value::Serde;
+pub use minijinja::{context, Value};
 
 include!(concat!(env!("OUT_DIR"), "/templates.rs"));
 
-/// The text of template `name` (its path under `prompts/`, such as `"tools/bash.md"`) filled in with `ctx`. Use
+/// The text of template `name` (its path under `prompts/`, such as `"tools/bash.md.jinja"`) filled in with `ctx`. Use
 /// [`context!`] for `ctx`, or `()` for a template with nothing to fill in.
 ///
 /// A value the template uses that `ctx` leaves out fails a debug build, and so every test that renders it; a release
@@ -74,24 +74,28 @@ mod tests {
         let env = build(false);
         let mut count = 0;
         for name in names() {
+            assert!(name.ends_with(".md.jinja"), "not a template source: {name}");
             let t = env.get_template(name).unwrap();
             let mut ctx = std::collections::BTreeMap::new();
             for var in t.undeclared_variables(true) {
                 ctx.insert(var.clone(), minijinja::Value::from(var));
             }
             // The top-level system prompt uses a structured context instead of independent flat values.
-            if name == "session/system-prompt.md" {
-                ctx.insert("prompt".into(), context! {
-                    base_prompt => Value::from(()),
-                    resolve_legacy => false, interactive => false, thread_source => false,
-                    asked_source => Value::from(()), agent_source => Value::from(()), bot => Value::from(()),
-                    channel_interaction => false,
-                    worktree => context! {
-                        git_repository => false, tool_available => false, independent_session => false,
-                        helper => false, has_worktree => false, owns_worktree => false,
-                        parent_owns_worktree => false, branch => Value::from(()), checkout => Value::from(()),
-                    }
-                });
+            if name == "session/system-prompt.md.jinja" {
+                ctx.insert(
+                    "prompt".into(),
+                    context! {
+                        base_prompt => Value::from(()),
+                        resolve_legacy => false, interactive => false, thread_source => false,
+                        asked_source => Value::from(()), agent_source => Value::from(()), bot => Value::from(()),
+                        channel_interaction => false,
+                        worktree => context! {
+                            git_repository => false, tool_available => false, independent_session => false,
+                            helper => false, has_worktree => false, owns_worktree => false,
+                            parent_owns_worktree => false, branch => Value::from(()), checkout => Value::from(()),
+                        }
+                    },
+                );
             }
             let text = t.render(Value::from(ctx)).unwrap_or_else(|e| panic!("prompts/{name}: {e:#}"));
             assert!(!text.trim().is_empty(), "prompts/{name} renders empty");

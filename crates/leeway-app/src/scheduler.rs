@@ -809,10 +809,10 @@ pub fn project_config(
 }
 
 /// The message a run starts with: a line on what this is, then the schedule's instructions
-/// (`prompts/session/routine-run.md` for a bot's routine, `prompts/session/scheduled-run.md` otherwise).
+/// (`prompts/session/routine-run.md.jinja` for a bot's routine, `prompts/session/scheduled-run.md.jinja` otherwise).
 pub fn prompt_for(s: &Schedule, trigger: &str, due: f64) -> String {
     let tz = s.tz();
-    let template = if s.bot.is_some() { "session/routine-run.md" } else { "session/scheduled-run.md" };
+    let template = if s.bot.is_some() { "session/routine-run.md.jinja" } else { "session/scheduled-run.md.jinja" };
     leeway_prompts::render(
         template,
         leeway_prompts::context! {

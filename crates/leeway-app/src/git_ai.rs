@@ -46,8 +46,8 @@ pub fn commit_message(
     staged: &str,
     subjects: &[String],
 ) -> Result<String, ProviderError> {
-    let text = render("helpers/commit-message.md", context! { subjects => subjects.to_vec(), staged });
-    let m = clean_message(&ask(provider, config, &render("helpers/commit-message-system.md", ()), text)?);
+    let text = render("helpers/commit-message.md.jinja", context! { subjects => subjects.to_vec(), staged });
+    let m = clean_message(&ask(provider, config, &render("helpers/commit-message-system.md.jinja", ()), text)?);
     if m.is_empty() {
         return Err(ProviderError::Other("the model wrote no message".into()));
     }
@@ -60,8 +60,8 @@ pub fn explain(
     commit: &str,
     agents: Option<&str>,
 ) -> Result<String, ProviderError> {
-    let text = render("helpers/explain-commit.md", context! { notes => agents, commit });
-    ask(provider, config, &render("helpers/explain-commit-system.md", ()), text)
+    let text = render("helpers/explain-commit.md.jinja", context! { notes => agents, commit });
+    ask(provider, config, &render("helpers/explain-commit-system.md.jinja", ()), text)
 }
 
 /// The numbers (1-based, as the model saw them) in a reply such as `[1, 4]`, kept to those in range.
@@ -90,8 +90,8 @@ pub fn pick(
         .enumerate()
         .map(|(i, c)| context! { n => i + 1, path => &c.path, new => c.hunk.is_none(), text => &c.text })
         .collect();
-    let text = render("helpers/pick-changes.md", context! { description, changes => changes_in });
-    let answer = ask(provider, config, &render("helpers/pick-changes-system.md", ()), text)?;
+    let text = render("helpers/pick-changes.md.jinja", context! { description, changes => changes_in });
+    let answer = ask(provider, config, &render("helpers/pick-changes-system.md.jinja", ()), text)?;
     let picks = parse_picks(&answer, changes.len()).map_err(ProviderError::Other)?;
     Ok(picks.into_iter().map(|n| n - 1).collect())
 }

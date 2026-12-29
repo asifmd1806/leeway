@@ -40,13 +40,13 @@ const INTERRUPTED: &str = "[interrupted by the user before this finished]";
 pub const COMPACTED_NOTE: &str = "[harness] the earlier conversation was compacted";
 /// What the model is told when a turn that stopped in the middle goes on (see [`Agent::carry_on`]).
 pub fn carry_on_note() -> String {
-    render("session/carry-on.md", ())
+    render("session/carry-on.md.jinja", ())
 }
 
 /// Goes before messages the person sent while a turn ran (see [`Agent::steer_handle`]): they are waiting, so the
 /// model answers them first, briefly, and then goes on with its work.
 pub fn steered_note() -> String {
-    render("session/steered.md", ())
+    render("session/steered.md.jinja", ())
 }
 
 /// Sends messages into a session's running turn and keeps each with the session until the agent takes it in (see
@@ -402,7 +402,7 @@ impl Agent {
         if !agent.items.is_empty() {
             let added = item::pair_calls(&mut agent.items, NO_RESULT);
             if added > 0 {
-                agent.notes.push(render("session/tool-calls-repaired.md", context! { added }));
+                agent.notes.push(render("session/tool-calls-repaired.md.jinja", context! { added }));
                 agent.session.journal("tool_result_repair", json!({"added": added}));
                 agent.save_transcript(true)?;
             }
@@ -716,7 +716,7 @@ impl Agent {
         let tail: Vec<Item> = self.items[self.saved_len.min(self.items.len())..].to_vec();
         match parse_transcript(&raw) {
             Err(e) => {
-                self.notes.push(render("session/transcript-unreadable.md", context! { error => e }));
+                self.notes.push(render("session/transcript-unreadable.md.jinja", context! { error => e }));
                 self.saved = raw;
             }
             Ok(edited) => {
@@ -731,7 +731,7 @@ impl Agent {
                 self.channel_output_private = true;
                 self.meta.transcript_edits += 1;
                 self.plan_unseen = true;
-                self.notes.push(render("session/transcript-loaded.md", context! { before, after, appended }));
+                self.notes.push(render("session/transcript-loaded.md.jinja", context! { before, after, appended }));
                 self.session
                     .journal("transcript_edit", json!({"when": when, "items_before": before, "items_after": after}));
                 self.observe(Event::TranscriptEdit { when: when.into(), before, after });
@@ -749,7 +749,7 @@ impl Agent {
         if told == now {
             return;
         }
-        let name = if now == SANDBOX_OFF { "session/sandbox-off.md" } else { "session/sandbox-on.md" };
+        let name = if now == SANDBOX_OFF { "session/sandbox-off.md.jinja" } else { "session/sandbox-on.md.jinja" };
         let text = render(name, context! { changed => SANDBOX_CHANGED, now => &now });
         self.session.journal("sandbox_changed", json!({"sandbox": now}));
         self.notes.push(text);
@@ -1051,10 +1051,10 @@ impl Agent {
                 reports.push(crate::thread::report_text(&d));
             } else if d.kind == "asked" {
                 let note = context! { title => &d.title, thread => &d.thread, text => &d.text };
-                self.notes.push(render("session/thread-asked.md", note));
+                self.notes.push(render("session/thread-asked.md.jinja", note));
             } else {
                 let note = context! { title => &d.title, thread => &d.thread, text => &d.text };
-                self.notes.push(render("session/thread-wrote.md", note));
+                self.notes.push(render("session/thread-wrote.md.jinja", note));
             }
             self.inbox_receipts.push(entry.id);
         }
@@ -1086,7 +1086,7 @@ impl Agent {
         self.plan_idle = 0;
         if let Some(p) = self.plan().filter(|p| p.open() > 0) {
             self.notes.push(render(
-                "session/plan-stale.md",
+                "session/plan-stale.md.jinja",
                 context! { calls => crate::plan::STALE_CALLS, tool => crate::plan::TOOL, plan => p.render() },
             ));
         }
@@ -1153,7 +1153,7 @@ impl Agent {
                 let lines: Vec<String> = got.iter().map(|e| e.line()).collect();
                 self.session.journal("artifacts", json!({"auto": got.iter().map(|e| &e.id).collect::<Vec<_>>()}));
                 self.notes.push(render(
-                    "session/artifacts-kept.md",
+                    "session/artifacts-kept.md.jinja",
                     context! { kept => artifact::KEPT_NOTE, save => artifact::SAVE, lines },
                 ));
             }
@@ -1305,7 +1305,7 @@ impl Agent {
         for call_id in item::open_calls(&self.items) {
             self.items.push(Item::ToolResult { call_id, output: INTERRUPTED.into() });
         }
-        self.notes.push(render("session/interrupted.md", ()));
+        self.notes.push(render("session/interrupted.md.jinja", ()));
         self.session.journal("interrupt", json!({}));
         self.cancel.store(false, Ordering::SeqCst);
         self.save_transcript(true)?;
@@ -1509,7 +1509,7 @@ impl Agent {
                 .extend(resp.items.into_iter().filter(|i| keep_reasoning || !matches!(i, Item::Reasoning { .. })));
             self.sent_chars = self.request_chars();
             if let Some(why) = &resp.incomplete {
-                self.notes.push(render("session/cut-off.md", context! { why }));
+                self.notes.push(render("session/cut-off.md.jinja", context! { why }));
             }
             if !reply.is_empty() {
                 self.session.journal("assistant", json!({"text": reply}));
@@ -1605,7 +1605,7 @@ impl Agent {
             if keep_going && self.stop_continuations < STOP_CONTINUATIONS_MAX {
                 self.stop_continuations += 1;
                 self.notes.push(render(
-                    "session/hook-continue.md",
+                    "session/hook-continue.md.jinja",
                     context! { event => stop, feedback => &said.block, contexts => &said.additional_context },
                 ));
                 self.hooks_said(stop, &said, says.first().cloned());
@@ -1668,7 +1668,7 @@ impl Agent {
             self.items = parse_transcript(&raw).map_err(|err| anyhow::anyhow!("last good transcript: {err}"))?;
             self.inbox_receipts = inbox_receipts(&raw);
             let short: String = e.body().chars().take(1500).collect();
-            self.notes.push(render("session/transcript-rejected.md", context! { status, error => &short }));
+            self.notes.push(render("session/transcript-rejected.md.jinja", context! { status, error => &short }));
             self.session.journal("transcript_revert", json!({"error": short}));
             self.edited_pending = false;
             self.save_transcript(false)?;
@@ -1692,7 +1692,7 @@ impl Agent {
             && item::strip_images(&mut self.items) > 0
         {
             let short: String = e.body().chars().take(1000).collect();
-            self.notes.push(render("session/image-rejected.md", context! { status, error => short }));
+            self.notes.push(render("session/image-rejected.md.jinja", context! { status, error => short }));
             self.save_transcript(false)?;
             return Ok(true);
         }
@@ -1700,7 +1700,7 @@ impl Agent {
             && ["reasoning", "encrypted", "thinking", "signature"].iter().any(|w| body.contains(w))
             && item::strip_reasoning(&mut self.items) > 0
         {
-            self.notes.push(render("session/reasoning-rejected.md", ()));
+            self.notes.push(render("session/reasoning-rejected.md.jinja", ()));
             self.save_transcript(false)?;
             return Ok(true);
         }
@@ -2010,7 +2010,7 @@ pub fn context_block(config: &Config, workdir: &Path, registry: &Registry) -> St
     let (y, mo, d, ..) = crate::util::civil(now() as u64);
     let memory = config.memory_folder();
     let env = render(
-        "session/environment.md",
+        "session/environment.md.jinja",
         context! {
             workdir => workdir.display().to_string(),
             platform => std::env::consts::OS,
@@ -2080,7 +2080,7 @@ pub fn context_block(config: &Config, workdir: &Path, registry: &Registry) -> St
 
 /// The note that brings what a hook gave as additional context to the model.
 fn hook_context(event: &str, context: &str) -> String {
-    render("session/hook-context.md", context! { event, context })
+    render("session/hook-context.md.jinja", context! { event, context })
 }
 
 fn inbox_receipts(raw: &[u8]) -> Vec<String> {

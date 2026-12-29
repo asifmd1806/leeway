@@ -653,7 +653,7 @@ impl Server {
             )?;
             if !dirs.is_empty() {
                 agent.add_note(leeway_prompts::render(
-                    "session/acp-directories.md",
+                    "session/acp-directories.md.jinja",
                     leeway_prompts::context! { dirs => dirs.join(", ") },
                 ));
             }

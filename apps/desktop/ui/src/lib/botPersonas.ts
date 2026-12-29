@@ -73,15 +73,12 @@ const ROLE_PURPOSES: Record<string, string> = {
   botanist: "Study plant biology, organize research and explain plant identification and ecology.",
 };
 
-const ROLE_BOUNDARY =
-  "Flag work outside this focus instead of silently taking on another role; follow the user's explicit direction.";
-
 export function portraitPersona(picture: BotPictureValue): BotIdentity | undefined {
   const avatar = picture.kind === "icon" && BOT_AVATARS.find((a) => a.id === picture.name);
   if (!avatar) return undefined;
   const role = ROLE_PURPOSES[avatar.id.slice("avatar-".length)];
   if (!role) return undefined;
-  return { name: avatar.label, purpose: `${role} ${ROLE_BOUNDARY}` };
+  return { name: avatar.label, purpose: role };
 }
 
 // An untouched field follows the portrait suggestion; an intentionally edited field stays exactly as typed,

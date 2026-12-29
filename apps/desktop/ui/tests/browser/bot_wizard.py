@@ -90,7 +90,23 @@ with sync_playwright() as p:
  page.get_by_role('heading',name='Make the bot your own').wait_for()
  assert page.get_by_placeholder('Scout',exact=True).input_value()=='Echo'
  assert 'software' in page.locator('textarea').input_value()
- assert 'Flag work outside this focus' in page.locator('textarea').input_value()
+ assert 'Flag work outside this focus' not in page.locator('textarea').input_value()
+ assert "user's explicit direction" not in page.locator('textarea').input_value()
+ # The selected illustration takes roughly one quarter of the dialog, not the compact gallery card size.
+ portrait=page.get_by_role('dialog').locator('img[src$="/echo.png"]')
+ for width in (1500,420):
+  page.set_viewport_size({'width':width,'height':1000})
+  page.wait_for_timeout(200)
+  box=portrait.bounding_box()
+  modal=page.get_by_role('dialog').bounding_box()
+  assert box and modal and 0.23 <= box['width']/modal['width'] <= 0.28,(width,box,modal)
+  assert abs(box['height']-box['width'])<2,(width,box)
+  assert page.get_by_role('dialog').evaluate('(el) => el.scrollWidth <= el.clientWidth'),width
+  print(f'Portrait at viewport {width}: {box["width"]:.1f}px / modal {modal["width"]:.1f}px',flush=True)
+  if width==420:
+   page.screenshot(path=str(out/'leeway-portrait-identity-narrow.png'),animations='disabled',timeout=90000)
+ page.set_viewport_size({'width':1500,'height':1000})
+ page.wait_for_timeout(200)
  page.screenshot(path=str(out/'leeway-portrait-identity-suggested.png'),animations='disabled',timeout=90000)
 
  # A manually edited name survives selection of another portrait, but its untouched purpose follows the new role.

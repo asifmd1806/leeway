@@ -230,9 +230,9 @@ function BotForm({ step, onStep, onDone }: { step: number; onStep: (n: number) =
             </>
           )}
           {step === 1 && (
-            <div className="grid grid-cols-[76px_minmax(0,1fr)] items-start gap-4">
+            <div className="grid grid-cols-[27%_minmax(0,1fr)] items-start gap-4">
               <div className="flex min-w-0 flex-col items-center gap-2 pt-1">
-                <BotPicture name={name} picture={picture} size="card" />
+                <BotPicture name={name} picture={picture} size="wizard" />
                 {suggestion && (
                   <span className="w-full break-words text-center text-[11px] text-text-2">{suggestion.name}</span>
                 )}

@@ -13,8 +13,8 @@ test("every approved character has distinct editable name and role suggestions, 
     const identity = portraitPersona({ kind: "icon", name: avatar.id });
     assert.ok(identity, avatar.id);
     assert.equal(identity.name, avatar.label);
-    assert.match(identity.purpose, /Flag work outside this focus/);
-    assert.match(identity.purpose, /user's explicit direction/);
+    assert.doesNotMatch(identity.purpose, /Flag work outside this focus/);
+    assert.doesNotMatch(identity.purpose, /user's explicit direction/);
     return identity;
   });
   assert.equal(new Set(identities.map((identity) => identity.purpose)).size, 64);

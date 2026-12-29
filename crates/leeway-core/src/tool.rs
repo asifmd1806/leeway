@@ -98,9 +98,20 @@ impl ToolEnv {
     }
 }
 
+/// Original MCP identity, independent of the normalized provider-callable name.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct McpIdentity {
+    pub server: String,
+    pub tool: String,
+}
+
 /// A tool the model can call.
 pub trait Tool: Send + Sync {
     fn spec(&self) -> ToolSpec;
+    /// Original identity for MCP-specific hooks (None for native and plugin command tools).
+    fn mcp_identity(&self) -> Option<McpIdentity> {
+        None
+    }
     /// Run the tool. `Ok` and `Err` text both go back to the model; `Err` marks a failure for hooks and logs.
     fn call(&self, args: &Value, ctx: &ToolContext<'_>) -> Result<String, String>;
     /// The MCP server the tool comes from, for a tool that wraps one; None for the harness's and plugins' own tools.

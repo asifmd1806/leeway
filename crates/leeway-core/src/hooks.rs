@@ -56,6 +56,8 @@ pub struct HookInfo {
     pub cache_creation_tokens: Option<u64>,
     /// Tool calls the session has made so far, the one an event is about included.
     pub tool_call_seq: u64,
+    /// Original MCP identity for tool-specific events, never inferred from a model API name.
+    pub mcp_tool: Option<crate::tool::McpIdentity>,
     /// The session's folder, where hooks keep the variables a `SessionStart` hook sets (see [`env_file`]) and
     /// output too long to pass on whole. `None` outside a session.
     pub session_dir: Option<PathBuf>,
@@ -105,6 +107,7 @@ impl HookInfo {
         context_input_tokens: None,
         cache_creation_tokens: None,
         tool_call_seq: 0,
+        mcp_tool: None,
         session_dir: None,
         agent_id: None,
         agent_type: None,
@@ -826,13 +829,22 @@ impl Hook for CommandHooks {
     }
 
     fn before_tool(&self, ev: &ToolEvent<'_>) -> HookResponse {
-        let p = json!({"event": "pre_tool", "session": ev.session, "cwd": ev.cwd, "tool": ev.tool, "args": ev.args});
+        let mut p =
+            json!({"event": "pre_tool", "session": ev.session, "cwd": ev.cwd, "tool": ev.tool, "args": ev.args});
+        if let Some(identity) = &ev.info.mcp_tool {
+            p["mcp_server"] = json!(identity.server);
+            p["mcp_tool"] = json!(identity.tool);
+        }
         run_logged(&self.pre_tool, &p, ev.cwd, true, "pre_tool", Some(ev.tool))
     }
 
     fn after_tool(&self, ev: &ToolEvent<'_>, o: &ToolOutcome<'_>) -> HookResponse {
-        let p = json!({"event": "post_tool", "session": ev.session, "cwd": ev.cwd, "tool": ev.tool, "args": ev.args,
+        let mut p = json!({"event": "post_tool", "session": ev.session, "cwd": ev.cwd, "tool": ev.tool, "args": ev.args,
                        "ok": o.ok, "duration_s": (o.duration_s * 1000.0).round() / 1000.0});
+        if let Some(identity) = &ev.info.mcp_tool {
+            p["mcp_server"] = json!(identity.server);
+            p["mcp_tool"] = json!(identity.tool);
+        }
         run_logged(&self.post_tool, &p, ev.cwd, false, "post_tool", Some(ev.tool))
     }
 

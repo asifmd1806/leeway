@@ -20,7 +20,7 @@ impl Agent {
             context = context.chars().take(MOST).collect::<String>() + "\n…[cut short]";
         }
         render(
-            "session/voice.md",
+            "session/voice.md.jinja",
             context! { prompt => &self.prompt, context => context.trim(), spoken => crate::spoken::voice_note() },
         )
     }

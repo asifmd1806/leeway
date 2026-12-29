@@ -179,7 +179,7 @@ impl Tool for FindSkillsTool {
         ToolSpec {
             name: NAME.into(),
             description: leeway_prompts::render(
-                "tools/find_skills.md",
+                "tools/find_skills.md.jinja",
                 leeway_prompts::context! { load_skill => LOAD_NAME },
             ),
             parameters: json!({
@@ -333,7 +333,7 @@ impl Tool for LoadSkillTool {
         ToolSpec {
             name: LOAD_NAME.into(),
             description: leeway_prompts::render(
-                "tools/load_skill.md",
+                "tools/load_skill.md.jinja",
                 leeway_prompts::context! { find_skills => NAME },
             ),
             parameters: json!({

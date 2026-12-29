@@ -57,7 +57,7 @@ impl Tool for ReportList {
     fn spec(&self) -> ToolSpec {
         ToolSpec {
             name: "report_list".into(),
-            description: leeway_prompts::render("workbenches/security/tools/report_list.md", ()),
+            description: leeway_prompts::render("workbenches/security/tools/report_list.md.jinja", ()),
             parameters: json!({"type": "object", "properties": {}}),
         }
     }
@@ -82,7 +82,7 @@ impl Tool for ReportGet {
     fn spec(&self) -> ToolSpec {
         ToolSpec {
             name: "report_get".into(),
-            description: leeway_prompts::render("workbenches/security/tools/report_get.md", ()),
+            description: leeway_prompts::render("workbenches/security/tools/report_get.md.jinja", ()),
             parameters: json!({
                 "type": "object",
                 "properties": {
@@ -139,7 +139,7 @@ impl Tool for ReportWrite {
     fn spec(&self) -> ToolSpec {
         ToolSpec {
             name: "report_write".into(),
-            description: leeway_prompts::render("workbenches/security/tools/report_write.md", ()),
+            description: leeway_prompts::render("workbenches/security/tools/report_write.md.jinja", ()),
             parameters: json!({
                 "type": "object",
                 "properties": {
@@ -197,7 +197,7 @@ impl Tool for ReportRefresh {
     fn spec(&self) -> ToolSpec {
         ToolSpec {
             name: "report_refresh".into(),
-            description: leeway_prompts::render("workbenches/security/tools/report_refresh.md", ()),
+            description: leeway_prompts::render("workbenches/security/tools/report_refresh.md.jinja", ()),
             parameters: json!({"type": "object", "properties": {"report": {"type": "string"}}, "required": ["report"]}),
         }
     }
@@ -238,7 +238,7 @@ impl Tool for VulnSearch {
     fn spec(&self) -> ToolSpec {
         ToolSpec {
             name: "vuln_search".into(),
-            description: leeway_prompts::render("workbenches/security/tools/vuln_search.md", ()),
+            description: leeway_prompts::render("workbenches/security/tools/vuln_search.md.jinja", ()),
             parameters: json!({
                 "type": "object",
                 "properties": {
@@ -320,7 +320,7 @@ impl Tool for VulnGet {
     fn spec(&self) -> ToolSpec {
         ToolSpec {
             name: "vuln_get".into(),
-            description: leeway_prompts::render("workbenches/security/tools/vuln_get.md", ()),
+            description: leeway_prompts::render("workbenches/security/tools/vuln_get.md.jinja", ()),
             parameters: json!({
                 "type": "object",
                 "properties": {"id": {"type": "string", "description": "A CVE, a GHSA- id, an EDB- id, or a V- id."}},
@@ -376,9 +376,9 @@ impl Tool for VulnWrite {
             name: if self.add { "vuln_add" } else { "vuln_update" }.into(),
             description: leeway_prompts::render(
                 if self.add {
-                    "workbenches/security/tools/vuln_add.md"
+                    "workbenches/security/tools/vuln_add.md.jinja"
                 } else {
-                    "workbenches/security/tools/vuln_update.md"
+                    "workbenches/security/tools/vuln_update.md.jinja"
                 },
                 (),
             ),

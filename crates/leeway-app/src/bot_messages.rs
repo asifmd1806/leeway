@@ -61,7 +61,7 @@ impl Tool for MessageBot {
     fn spec(&self) -> ToolSpec {
         ToolSpec {
             name: MESSAGE_BOT.into(),
-            description: leeway_prompts::render("tools/message_bot.md", ()),
+            description: leeway_prompts::render("tools/message_bot.md.jinja", ()),
             parameters: json!({
                 "type": "object",
                 "properties": {

@@ -117,7 +117,7 @@ impl Tool for RunTests {
     fn spec(&self) -> ToolSpec {
         ToolSpec {
             name: "run_tests".into(),
-            description: leeway_prompts::render("workbenches/dev/tools/run_tests.md", ()),
+            description: leeway_prompts::render("workbenches/dev/tools/run_tests.md.jinja", ()),
             parameters: json!({
                 "type": "object",
                 "properties": {

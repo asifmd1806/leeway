@@ -637,7 +637,7 @@ fn conversation(t: &Thread) -> String {
         .join("\n")
 }
 
-/// The message that sends `threads` to the agent, made on `diff` (`prompts/session/review-comments.md`).
+/// The message that sends `threads` to the agent, made on `diff` (`prompts/session/review-comments.md.jinja`).
 pub fn message(threads: &[(Thread, Place)], diff: &DiffRef) -> String {
     let threads: Vec<leeway_prompts::Value> = threads
         .iter()
@@ -651,7 +651,7 @@ pub fn message(threads: &[(Thread, Place)], diff: &DiffRef) -> String {
         })
         .collect();
     leeway_prompts::render(
-        "session/review-comments.md",
+        "session/review-comments.md.jinja",
         leeway_prompts::context! { diff => diff.label(), threads, review_comments => TOOL },
     )
 }
@@ -671,7 +671,7 @@ impl Tool for ReviewTool {
     fn spec(&self) -> ToolSpec {
         ToolSpec {
             name: TOOL.into(),
-            description: leeway_prompts::render("tools/review_comments.md", ()),
+            description: leeway_prompts::render("tools/review_comments.md.jinja", ()),
             parameters: json!({
                 "type": "object",
                 "properties": {

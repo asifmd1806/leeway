@@ -1,4 +1,4 @@
-//! Embeds every file under the workspace's `prompts/` folder (except its README) so `render` can find it by its path.
+//! Embeds every .md.jinja source under the workspace's `prompts/` folder so `render` can find it by its path.
 
 use std::path::{Path, PathBuf};
 
@@ -29,7 +29,7 @@ fn walk(dir: &Path, files: &mut Vec<PathBuf>) {
         if path.is_dir() {
             println!("cargo:rerun-if-changed={}", path.display());
             walk(&path, files);
-        } else if path.extension().is_some_and(|e| e == "md") && path.file_name().is_some_and(|n| n != "README.md") {
+        } else if path.file_name().and_then(|n| n.to_str()).is_some_and(|n| n.ends_with(".md.jinja")) {
             files.push(path);
         }
     }

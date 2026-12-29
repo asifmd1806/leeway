@@ -583,7 +583,7 @@ impl Tool for SearchTool {
     fn spec(&self) -> ToolSpec {
         ToolSpec {
             name: NAME.into(),
-            description: leeway_prompts::render("tools/search_tools.md", ()),
+            description: leeway_prompts::render("tools/search_tools.md.jinja", ()),
             parameters: json!({
                 "type": "object",
                 "properties": {

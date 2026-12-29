@@ -141,7 +141,7 @@ pub fn render(name: &str, description: &str, model: Option<&str>, effort: Option
     out
 }
 
-/// The text added to the system prompt of a subagent run as `agent` (`prompts/session/agent-role.md`).
+/// The text added to the system prompt of a subagent run as `agent` (`prompts/session/agent-role.md.jinja`).
 pub fn prompt_addition(agent: &AgentDef) -> String {
     crate::system_prompt::SystemPrompt {
         base_prompt: Some(""),

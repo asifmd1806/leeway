@@ -67,7 +67,7 @@ impl Tool for SubagentTool {
         ToolSpec {
             name: NAME.into(),
             description: leeway_prompts::render(
-                "tools/subagent.md",
+                "tools/subagent.md.jinja",
                 leeway_prompts::context! { agents, helpers => self.helpers.description() },
             ),
             parameters,

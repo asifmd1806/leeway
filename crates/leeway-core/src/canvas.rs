@@ -702,7 +702,7 @@ impl Tool for WriteTool {
         ToolSpec {
             name: WRITE.into(),
             description: leeway_prompts::render(
-                "tools/canvas_write.md",
+                "tools/canvas_write.md.jinja",
                 leeway_prompts::context! { canvas_edit => EDIT },
             ),
             parameters: json!({
@@ -787,7 +787,7 @@ impl Tool for EditTool {
         ToolSpec {
             name: EDIT.into(),
             description: leeway_prompts::render(
-                "tools/canvas_edit.md",
+                "tools/canvas_edit.md.jinja",
                 leeway_prompts::context! { canvas_read => READ },
             ),
             parameters: json!({
@@ -867,7 +867,7 @@ impl Tool for ReadTool {
         ToolSpec {
             name: READ.into(),
             description: leeway_prompts::render(
-                "tools/canvas_read.md",
+                "tools/canvas_read.md.jinja",
                 leeway_prompts::context! { artifact_list => crate::artifact::LIST },
             ),
             parameters: json!({

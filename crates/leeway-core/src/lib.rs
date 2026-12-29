@@ -77,7 +77,7 @@ pub fn default_prompt() -> String {
 /// What fills `{image_part}` in the prompt: how an image is written in Leeway's transcript format.
 pub const IMAGE_PART: &str = r#"a part {"type": "image", "path": "/absolute/path.png"} of a user item"#;
 
-/// Appended to the system prompt of interactive sessions only (`prompts/session/interactive.md`); headless runs use
+/// Appended to the system prompt of interactive sessions only (`prompts/session/interactive.md.jinja`); headless runs use
 /// the prompt unchanged.
 pub fn interactive_note() -> String {
     system_prompt::SystemPrompt { base_prompt: Some(""), interactive: true, ..Default::default() }.render()

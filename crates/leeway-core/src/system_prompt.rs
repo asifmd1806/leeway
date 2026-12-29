@@ -1,5 +1,5 @@
 //! One typed context for the system prompt. Layout, selection and text live in
-//! `prompts/session/system-prompt.md`; editable prompt.md files remain literal data.
+//! `prompts/session/system-prompt.md.jinja`; editable prompt.md files remain literal data.
 use crate::{bot::Persona, worktree::Worktree};
 use serde::Serialize;
 use std::path::Path;
@@ -103,7 +103,7 @@ impl<'a> WorktreeContext<'a> {
 
 impl SystemPrompt<'_> {
     pub fn render(&self) -> String {
-        leeway_prompts::render("session/system-prompt.md", leeway_prompts::context! {
+        leeway_prompts::render("session/system-prompt.md.jinja", leeway_prompts::context! {
             prompt => leeway_prompts::Serde(self),
             image_part => crate::IMAGE_PART,
             from_parent => crate::thread::FROM_PARENT,
@@ -156,8 +156,8 @@ mod tests {
 
     #[test]
     fn editable_source_layout_matches_the_existing_prompt_files_byte_for_byte() {
-        let default = format!("{}\n", render("session/system.md", ()));
-        let interactive = format!("{default}\n{}\n", render("session/interactive.md", ()));
+        let default = format!("{}\n", render("session/system.md.jinja", ()));
+        let interactive = format!("{default}\n{}\n", render("session/interactive.md.jinja", ()));
         assert_eq!(source(false), default);
         assert_eq!(source(true), interactive);
         let thread = SystemPrompt {
@@ -166,7 +166,7 @@ mod tests {
             ..Default::default()
         }
         .render();
-        assert_eq!(thread, format!("{interactive}\n{}\n", render("threads/thread.md", context! {
+        assert_eq!(thread, format!("{interactive}\n{}\n", render("threads/thread.md.jinja", context! {
             from_parent => crate::thread::FROM_PARENT
         })));
         let asked = SystemPrompt {
@@ -175,7 +175,7 @@ mod tests {
             ..Default::default()
         }
         .render();
-        assert_eq!(asked, format!("{thread}\n{}\n", render("threads/asked.md", context! {
+        assert_eq!(asked, format!("{thread}\n{}\n", render("threads/asked.md.jinja", context! {
             bot => "Scout", from_bot => crate::thread::FROM_BOT
         })));
         let role = SystemPrompt {
@@ -184,7 +184,7 @@ mod tests {
             ..Default::default()
         }
         .render();
-        assert_eq!(role, format!("{default}\n\n{}\n", render("session/agent-role.md", context! {
+        assert_eq!(role, format!("{default}\n\n{}\n", render("session/agent-role.md.jinja", context! {
             name => "Researcher", instructions => "Treat {{ result }} as data."
         })));
     }
@@ -203,13 +203,13 @@ mod tests {
         let plain = request(base, transcript, &tools, None, false, WorktreeContext::default());
         assert_eq!(plain, format!("Keep {{{{ variable }}}} and {{% if secret %}} literal. transcript.json {} bash, git_create_worktree\n", crate::IMAGE_PART));
         let bot_prompt = request(base, transcript, &tools, Some(BotContext::new(&persona, false)), false, WorktreeContext::default());
-        let previous_bot = render("bots/bot.md", context! {
+        let previous_bot = render("bots/bot.md.jinja", context! {
             name => "Scout", purpose => "Investigate. Keep {{ data }} literal.",
             others => vec![context! { name => "Ledger", purpose => "Keep receipts.", away => false }],
             primary => false, message_bot => crate::bot::MESSAGE_BOT, start_thread => crate::thread::START,
         });
         assert_eq!(bot_prompt, format!("{plain}\n{previous_bot}\n"));
-        let policy = render("session/worktree-policy.md", context! {
+        let policy = render("session/worktree-policy.md.jinja", context! {
             git_repository => true, tool_available => true, independent_session => true,
             helper => false, has_worktree => false, owns_worktree => false, parent_owns_worktree => false,
             branch => Option::<String>::None, checkout => Option::<String>::None, tool => crate::worktree::CREATE_TOOL,

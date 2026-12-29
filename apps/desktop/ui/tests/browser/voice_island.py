@@ -45,6 +45,27 @@ try:
             page.wait_for_timeout(120)
         if os.environ.get("LEEWAY_SCREENSHOTS"):
             panel.locator("..").screenshot(path=str(out/"voice-notch-speaking.png"), animations="disabled")
+        # Long partial and settled text must retain the same newest visible words.
+        long_text = "OLD PREFIX " + "early material " * 200 + "実験 FINAL TAIL 🧪"
+        page.evaluate("(text) => window.fixtureVoice({saying:text})", long_text)
+        tail = panel.locator("[data-transcript-tail]").last
+        expect(tail).to_contain_text("実験 FINAL TAIL 🧪")
+        assert "OLD PREFIX" not in tail.inner_text()
+        def final_words_are_visible():
+            return tail.evaluate("""el => {
+                const text = el.firstElementChild.firstChild;
+                const range = document.createRange();
+                range.setStart(text, text.length - 'FINAL TAIL 🧪'.length);
+                range.setEnd(text, text.length);
+                const box = el.getBoundingClientRect();
+                return Array.from(range.getClientRects()).every(r => r.top >= box.top - 1 && r.bottom <= box.bottom + 1);
+            }""")
+        assert final_words_are_visible()
+        page.evaluate("(text) => window.fixtureVoice({saying:'',transcript:[{speaker:'bot',text}]})", long_text)
+        expect(panel.locator("[data-transcript-tail]")).to_have_count(1)
+        expect(tail).to_contain_text("実験 FINAL TAIL 🧪")
+        assert final_words_are_visible()
+        assert panel.bounding_box()["height"]<110
         panel.get_by_role("button",name="Stop speaking").click()
         assert page.evaluate("window.fixtureCalls().hushes")==1
         page.evaluate("window.fixtureVoice({connecting:true,hearing:'',saying:'',speaking:false})")

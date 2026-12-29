@@ -53,6 +53,23 @@ pub struct TranscriptLine {
 const RECENT_LINES: usize = 16;
 const RECENT_CHARS: usize = 2048;
 
+/// A bounded UTF-8 suffix; prefer a word boundary when it is near the cutoff.
+fn recent_speech_tail(text: &str) -> String {
+    let start = text.char_indices().rev().nth(RECENT_CHARS - 1).map(|(i, _)| i).unwrap_or(0);
+    if start == 0 {
+        return text.into();
+    }
+    let mut tail = &text[start..];
+    if !text[..start].ends_with(char::is_whitespace) && !tail.starts_with(char::is_whitespace) {
+        if let Some(space) = tail.find(char::is_whitespace) {
+            if tail[..space].chars().count() <= 64 {
+                tail = tail[space..].trim_start();
+            }
+        }
+    }
+    format!("… {}", tail.trim_start())
+}
+
 /// How the conversation is going.
 #[derive(Clone, Debug, Default, Serialize)]
 pub struct Status {
@@ -559,10 +576,7 @@ impl Talk {
             let heard = matches!(&e, Event::Heard(_));
             self.said_so_far.push((heard, t.clone()));
             // Polling runs frequently. Keep a bounded display history, not another full chat copy.
-            let mut text: String = t.chars().take(RECENT_CHARS).collect();
-            if text.len() < t.len() {
-                text.push('…');
-            }
+            let text = recent_speech_tail(t);
             self.set(|s| {
                 if heard {
                     s.hearing.clear();
@@ -570,10 +584,7 @@ impl Talk {
                 if s.transcript.len() == RECENT_LINES {
                     s.transcript.remove(0);
                 }
-                s.transcript.push(TranscriptLine {
-                    speaker: if heard { "user" } else { "bot" },
-                    text,
-                });
+                s.transcript.push(TranscriptLine { speaker: if heard { "user" } else { "bot" }, text });
             });
         }
         let _ = self.events.send(e);
@@ -841,12 +852,21 @@ mod tests {
         for i in 0..RECENT_LINES {
             t.emit_now(Event::Heard(i.to_string()));
         }
-        let long = "é".repeat(RECENT_CHARS + 1);
+        let long = format!("OLD PREFIX {} END marker 🧪", "é".repeat(RECENT_CHARS + 1));
         t.emit_now(Event::Said(long.clone()));
         let status = t.status.lock().unwrap();
         assert_eq!(status.transcript.len(), RECENT_LINES);
-        assert_eq!(status.transcript.last().unwrap().text.chars().count(), RECENT_CHARS + 1);
-        assert_eq!(rx.try_iter().last().unwrap(), Event::Said(long));
+        let preview = &status.transcript.last().unwrap().text;
+        assert!(preview.chars().count() <= RECENT_CHARS + 2);
+        assert!(preview.starts_with("… ") && preview.ends_with("END marker 🧪"));
+        assert!(!preview.contains("OLD PREFIX"));
+        assert_eq!(rx.try_iter().last().unwrap(), Event::Said(long.clone()));
+        assert_eq!(t.said_so_far.last().unwrap(), &(false, long));
+        let short = "hello world";
+        assert_eq!(recent_speech_tail(short), short);
+        let words = format!("{}tail with final words", "abc ".repeat(RECENT_CHARS));
+        let preview = recent_speech_tail(&words);
+        assert!(preview.starts_with("… abc ") && preview.ends_with("tail with final words"));
     }
 
     #[test]

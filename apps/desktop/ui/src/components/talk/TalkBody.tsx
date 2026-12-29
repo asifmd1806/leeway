@@ -114,8 +114,15 @@ export function TalkBody({ tone }: { tone: Tone }) {
                 >
                   {line.speaker === "user" ? "You" : t.bot?.name || "Bot"}
                 </span>
-                <span className={cn("line-clamp-2 min-w-0 break-words", line.partial && sub)} title={line.text}>
-                  {line.partial ? recentWords(line.text) : line.text}
+                <span
+                  className={cn(
+                    "flex max-h-[2.7em] min-w-0 flex-1 flex-col justify-end overflow-hidden",
+                    line.partial && sub,
+                  )}
+                  title={line.text}
+                  data-transcript-tail
+                >
+                  <span className="shrink-0 [overflow-wrap:anywhere]">{recentWords(line.text)}</span>
                 </span>
               </div>
             ))}
@@ -127,6 +134,12 @@ export function TalkBody({ tone }: { tone: Tone }) {
 }
 
 function recentWords(text: string): string {
-  const words = text.split(/\s+/).filter(Boolean);
-  return words.length > 24 ? `… ${words.slice(-24).join(" ")}` : text;
+  // Limit very long single words too, without splitting UTF-16 surrogate pairs.
+  const chars = Array.from(text);
+  const bounded = chars.length > 256 ? chars.slice(-256).join("") : text;
+  let words = bounded.trim().split(/\s+/).filter(Boolean);
+  if (chars.length > 256 && !/\s/u.test(chars[chars.length - 257]) && !/^\s/u.test(bounded) && words.length > 1) {
+    words = words.slice(1);
+  }
+  return chars.length > 256 || words.length > 24 ? `… ${words.slice(-24).join(" ")}` : text;
 }

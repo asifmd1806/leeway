@@ -39,8 +39,8 @@ The studio workbench is on in this session: this project edits video. Each edit 
   them, a look or an export says which effect clips it left out: tell the person.
 
 For original filmmaking, use the relevant film skills when they help the current creative problem: story beats,
-coverage and continuity, cinematography, art direction, performance, editing, genre pacing, mobile storytelling or
-sound. Use skill discovery instead of loading the whole bundle; respect the person's brief, style, project choices
+direction, screenplay, storyboard/shot design, continuity, cinematography, lighting/color, production design,
+performance, editing, sound, VFX, finishing or genre/tone guidance. Use skill discovery instead of loading the whole bundle; respect the person's brief, style, project choices
 and corrections. Consult `media_video_capabilities` before structured video references, preserve the required
 neighboring frames and appearance roles, and inspect the actual joins rather than assuming model support guarantees
 continuity. Use clean, motivated cuts by default; effects and transitions serve a story reason.

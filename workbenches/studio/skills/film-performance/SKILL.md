@@ -1,16 +1,18 @@
 ---
 name: film-performance
-description: Plan actor direction, blocking, staging, facial expression, body language, dialogue, reactions and character relationships; preserve actor identity and motion across coverage.
+description: Direct playable behavior, character objectives, subtext, blocking, dialogue, expression, reactions and motion; preserve performance continuity and arc.
 ---
 
-# Blocking and performance
+# Performance and blocking
 
-Plan the relationship between characters, their intention in the beat, and what should be visible. A performance is specific behavior, not a long list of emotional adjectives.
+Direct intentions and actions, not just emotional adjectives. Start with goal, obstacle, tactic and change by the end of the beat.
 
-1. Identify the actor's objective, subtext, starting attitude, turning point and response. Translate emotion into a readable posture, glance, pause, gesture or line action.
-2. Block the space simply: where each character starts and ends, the direction they look and move, what they touch, and what interrupts them. Keep meaningful props and handedness compatible across coverage.
-3. Choose shots for the performance: let the action play in a wider shot when body movement matters; show a close-up only when a reaction or internal decision needs attention. A reaction can tell the story without another line.
-4. Keep movement physically coherent across the edit: cut at compatible poses or meaningful shifts. For generation, use the relevant character/environment references with clear role and label, and the actual neighboring frame(s) when the beat is continuous and the selected model supports them. Consult `media_video_capabilities` before using structured inputs.
-5. Do not assume a video model provides lip sync, precise facial-expression controls, or exact gesture timing. Use performance direction in the prompt, check the actual clip, and adapt coverage or edit timing if needed.
+## Stage performance
+- Give playable actions: avoid, persuade, conceal, challenge, decide. A glance, gesture or posture change may be more legible than an exaggerated expression. Define initial attitude, cue and response.
+- Block start/end positions, distance, eye lines, orientation, movement path, hands, objects, who initiates and responds. Keep meaningful gestures visible. Use a wider shot for physical action, closer coverage for decisions, reaction shots for consequences.
+- Let listening, silence and interruption play at credible pace. A held reaction can create comedy or tension; restrained movement can reveal drama. Avoid forcing all inner thoughts into dialogue.
+- Preserve pose, gaze, character identity, costume, handedness and prop state. For generation use labelled relevant appearances and actual anchors supported by exact model capabilities. Consult film-continuity; prompts do not guarantee expression, gesture timing, lip sync or identity lock.
+- If synchronization or performance fails, rethink coverage, staging or use an appropriate verified tool. Do not insist on constant movement or generate unrequested variants.
 
-Review: readable intention, consistent identity and wardrobe, matched eyelines and handedness, believable timing, and the intended emotional change. Let the person's stylistic choices trump generic acting rules.
+## Review
+Watch normal-speed behavior and decisive gestures/joins. Verify intention, timing, actor identity, credible interaction, gaze and contact, and whether the beat changes. Correct the actual failure rather than regenerate successful footage. Coordinate film-screenplay and film-editing.

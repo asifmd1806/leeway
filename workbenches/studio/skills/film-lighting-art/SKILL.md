@@ -1,16 +1,18 @@
 ---
 name: film-lighting-art
-description: Design consistent lighting, color palette, production design, wardrobe, props, atmosphere and visual storytelling for scenes, then match adjacent shots without overwriting story clues.
+description: Design motivated light, exposure, contrast, color, atmosphere and shot matching; verify actual grades and light continuity.
 ---
 
-# Lighting, color and art direction
+# Lighting and color
 
-Decide how the world should feel and what the viewer must notice. Establish a visual palette and the plausible sources of light; treat these as a style guide, not a rule that overrides user reference images.
+Light and color establish hierarchy, time/place, mood and continuity. Preserve accepted references rather than applying one preset.
 
-- Record the location's time of day, main light direction/quality, practical sources, contrast, palette, weather, and the required props, costume and set details. Use a limited palette with intentional accents. Colors can signal a relationship or change but need not have universal meanings.
-- Design a motivated key, fill and separation as appropriate. Shape light to reveal faces and important action; let shadows retain important story information. Choose warmer/cooler or harder/softer light for the scene, and keep related shots visually coherent.
-- When generating a shot, name character, environment and object details separately and describe the lighting in words. Preserve intentional clues (an object on a table, a mark, a distinctive clothing detail). Use the relevant role-labelled images and temporal anchors only when the exact model's `media_video_capabilities` supports their combination; use the media skill for generation.
-- Use the same palette and key-light direction in coverage unless the character moves or the scene intentionally changes. If a new lighting style is requested, keep the physical details already accepted.
-- In an edit, correct obvious exposure or color mismatch before adding a creative grade. Query `studio_catalog_search` for available filters/effects, inspect their operation shapes, and preview changes at actual scene frames. Do not assert an unavailable color-control feature or bake a grade into an accepted source unless needed.
+## Design light and color
+- Record practical sources (window, lamp, sky, signage), direction, softness, color temperature, falloff and shadows. Motivate key, fill, edge or bounce; use negative fill for contrast. High-key/low-key are visibility and contrast choices, not genre labels.
+- Keep important faces, shapes, action, text and clues readable. A dark scene can retain shape through selective highlights and separation. A bright scene can feel uneasy through composition and contrast.
+- Manage exposure, highlight roll-off, shadow detail, white balance, saturation and palette. Use accents deliberately. Separate technical correction and shot matching from creative grading; preserve plausible skin and material colors within the stated aesthetic.
+- Match light direction, practical positions, time/weather and palette across coverage. A change should have a cause (door opens, subject moves, time passes).
+- In generation, state light and palette in words, attach relevant appearances/anchors only for documented combinations via media_video_capabilities. No guaranteed Kelvin, brightness curve or grading control without verified API.
 
-Compare a face, stable object and background across the join. Review readability, believable light, skin or material consistency, and whether color supports the story instead of competing with it.
+## Edit and verify
+Discover actual effects with studio_catalog_search; inspect operation schemas using studio_draft_query. Correct obvious mismatch before grading, then preview several frames. Avoid crushed shadows hiding clues, blown highlights, flicker, heavy filters on accepted shots and changing practical lamps. Compare faces, stable objects and shadow direction across cuts. Coordinate film-production-design and film-continuity.

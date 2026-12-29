@@ -1,17 +1,19 @@
 ---
 name: film-screenplay
-description: Turn a story premise, screenplay, episode or scene outline into dramatic beats, a feasible scene list and shot intentions. Use for narrative structure, pacing, emotional arc, story clues and production planning.
+description: Develop narrative structure, character objectives, scene beats, dialogue and subtext, exposition, reveals, causal arcs and shootable plans.
 ---
 
-# Screenplay and beat breakdown
+# Screenplay and story structure
 
-Start with what the viewer should understand or feel, not the number of clips. Respect the person's script, genre, audience, duration, preferred visual language and revisions.
+Preserve the person's script, required facts, chronology and revisions. Determine what changes in the viewer's understanding or feeling.
 
-1. Identify the scene's viewpoint, goal, obstacle, turning point and resulting change. A beat is a meaningful change in action, information or emotion, not necessarily a new shot.
-2. For an episode, arrange scenes so causes precede their consequences; vary tension and release. Keep intentional ambiguity and reveals intact. Record which story clues must be visible without overexplaining them.
-3. Turn each beat into a small shot card: scene/shot ID, story purpose, subject and action, setting/time, approximate duration, framing and sound intention, opening and closing state, factual references, and dependencies.
-4. Distinguish a necessary shot from optional coverage. Combine beats in one shot when a performance or spatial relationship benefits; split when the viewer needs a new point of attention. Do not generate a clip for every sentence.
-5. Check feasibility before generation: read the media and film-continuity skills when needed; inspect `media_video_capabilities` for the exact candidate model if anchored video is required. A dramatic plan is not evidence that a model supports a control.
-6. Return a concise beat/shot list if planning is the request. If producing an edit, use the plan to choose the next useful work, not as a rigid sequence that overrides a later user correction.
+## From premise to scene
+1. Identify protagonist or subject, desire, obstacle, stakes, viewpoint, causality and the question the story raises. For a documentary or biography, distinguish verified fact, interpretation and fiction.
+2. Shape an opening promise, escalation, turning points, consequences and payoff. Choose nonlinear or episodic structure deliberately; record the underlying timeline even when presentation is nonlinear.
+3. Break a scene into objective, obstacle, changing tactics, turn and outcome. A beat is a meaningful shift, not a sentence or necessarily a shot. Track setup/payoff, withheld information, clues and character arc.
+4. Write playable dialogue: intention, subtext, interruptions, economy, distinct voices. Use behavior or an object rather than redundant exposition. Read for rhythm; leave space for listening and meaningful silence.
+5. Decide whether to dramatize, summarize, elide or intercut an event. A sports story may require setup for the decisive move; suspense can benefit from withholding the source of a sound. Estimate scene time from action and speech.
+6. Translate essential beats into scene/shot cards with purpose, event, viewpoint, environment, emotional turn and dependencies. Use film-storyboard for coverage and film-continuity for shared states.
 
-Review: can a viewer follow who wants what, what changes, and why the last image matters?
+## Verify
+Test causal chain, character motivation, location/time, setup/payoff, pacing and whether the final beat resolves or deliberately changes the opening promise. Avoid disconnected beautiful shots, unexplained reversals and overstuffed prompts. Consult media_video_capabilities for exact anchored model support; a dramatic plan does not establish API capabilities.

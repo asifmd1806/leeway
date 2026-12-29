@@ -1,16 +1,18 @@
 ---
 name: film-cinematography
-description: Choose shot size, lens character, perspective, composition, motivated camera moves and cinematic coverage; translate camera intent into supported generation or editing tools.
+description: Choose camera viewpoint, shot size, distance, lens character, framing, focus, motion and motivated coverage using supported tools.
 ---
 
-# Cinematography and camera movement
+# Cinematography
 
-Tie the view to the story: what information must be visible, whose perspective is it, and what should change during this shot?
+Choose what the viewer sees, from where, and when. Camera position changes perspective; focal length changes field of view at that position. Do not conflate them or imply precise optical controls from a text prompt.
 
-- Wide/establishing shots reveal geography; medium shots show relationships and action; close-ups emphasize a choice or reaction; detail inserts reveal relevant clues. Vary scale because the beat changes, not to add visual noise.
-- Control subject position, looking room, depth, foreground/background separation, and visual hierarchy. Keep focal point and screen direction compatible across adjacent shots. Choose lens *character* (wide proximity, compressed distance, intimate normal perspective) rather than insisting on numeric focal length a generation model may ignore.
-- Choose stillness when attention belongs to performance. Use a motivated pan or tilt to reveal, a push-in to intensify, a pull-back to expose context, tracking to accompany movement, or a handheld feel only if useful. Give each shot a clear starting composition, movement and landing composition. Do not pile on conflicting moves.
-- For generated video, describe the actual intended motion and stable subject/setting. Consult `media_video_capabilities` before using anchors or appearance references, and use model-specific controls only when documented. Prompt language for framing or movement is creative direction, not a guaranteed camera API.
-- For existing footage, consider a restrained crop or reframe; avoid fake depth or tracking that distorts the frame. Follow the motion-graphics skill when purposefully moving flat layers. Inspect operations with `studio_draft_query` before editing.
+## Visual decisions
+- Extreme wide/establishing reveals geography; wide/full shows action and body language; medium shows relationships; close-up emphasizes decisions; extreme detail reveals a clue. Eye level can be observational, high/low angles alter relationships, overhead clarifies geometry. Avoid formulaic emotional meanings.
+- Close wide-angle perspective exaggerates distance; farther longer-lens views compress it; normal perspective can feel transparent. Specify depth of field, focus subject and motivated focus shifts; numeric lens metadata is not guaranteed by generation.
+- Use lead/looking room, headroom, negative space, symmetry, foreground framing, lines and contrast to guide the eye. Keep silhouettes, hands, props and faces legible; allow captions and alternate aspect ratios.
+- Static for stillness or concentrated attention; pan/tilt to reveal; dolly/push/pull to change relationship; track to follow; arc to change spatial view; zoom changes framing without translating viewpoint. Handheld/stabilized motion is intentional texture. Define start, motivation, speed and landing; don't pile on conflicting moves.
+- Maintain axis, eye line and screen direction unless intentional disorientation is useful. Neutral/wide coverage or an on-screen axis crossing re-establishes geography.
 
-Check horizons, focal-point readability, motion direction, framing at start/middle/end, and how the next image reads. If the model does not deliver the shot, simplify the instruction or change the coverage, rather than asserting a move happened.
+## Execution and review
+Describe actual intended camera motion and stable subjects; consult media_video_capabilities before structured references and controls. Existing footage may be cropped only when resolution/action permit. Use studio_draft_query and studio_look before/after changes. Review horizon, readability, eye trace, framing, focus, motion and neighboring joins. Avoid fake tracking or drift. Refer to film-lighting-art, film-storyboard and film-editing.

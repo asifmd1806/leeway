@@ -1,16 +1,19 @@
 ---
 name: film-sound
-description: Plan cinematic sound design, dialogue clarity, ambience, room tone, Foley, sound bridges, silence and original music direction; mix and check the sound against scene edits.
+description: Plan dialogue, production sound, ambience, Foley, sound effects, acoustic perspective, original music cues, bridges, mix and delivery verification.
 ---
 
 # Sound design and original music planning
 
-Start with the sound's narrative role: perspective, clarity, atmosphere, tension or emotion. Plan layers rather than filling every gap.
+Sound directs attention, perspective, atmosphere and emotion. Plan layers and silence, not constant coverage.
 
-- Prioritize intelligible dialogue and meaningful recorded sounds. Use continuous room tone/ambience to preserve acoustic geography between cuts, and silence when it has dramatic value.
-- Place Foley and effects only where visible actions or story cues need them. Match onset, decay, distance, perspective and environment; one well-chosen sound can be stronger than a pile of generic effects. A J/L audio bridge can connect scenes without a visual transition.
-- For original music, describe the intended mood, instrumentation, rhythmic energy, approximate cue length, entry/exit and dynamic shape in generic terms. Create an original cue or work with user-supplied/authorized media; do not recreate recognizable melodies, hooks, instrumental passages or protected recordings, or fetch them from external sources.
-- Check the exact available media capability before generation. In current Studio, `media_generate` offers sound effects; do not claim it can produce a full score, stems, dialogue synchronization, or a music model unless that capability is actually available. If music generation is unavailable, provide a cue sheet or use authorized assets rather than substituting an unsupported provider.
-- Where editing is requested, probe the media, import/place sound on appropriate tracks, align it to the intended timeline event, and use documented operation schemas for fades/levels. Use `studio_audio_normalize` judiciously for inconsistent speech and `studio_mix_loudness` to measure the mix against the requested delivery target. Measurement is not proof of intelligibility.
+## Design the sound
+- Dialogue: prioritize intelligibility, natural timing, room perspective and consistent level. Distinguish production sound, replacement dialogue and narration; avoid assuming verified lip sync or voice controls. Preserve meaningful breaths and pauses.
+- Ambience and room tone: match space, time and distance; preserve acoustic continuity across cuts. Use silence or filtered perspective deliberately. Do not flatten a location into a generic loop.
+- Foley and effects: select important action/contact and story cues; time onset, transient and decay; match material, scale and distance. Offscreen sound may establish space or anticipation. Avoid excessive effects that compete with dialogue.
+- Music: create a cue plan specifying original mood, instrumentation, rhythmic energy, approximate length, entry/exit, dynamics, rests and story function. Work with original or authorized user-supplied music; do not recreate recognizable melodies, hooks, instrumental passages or protected recordings, or fetch protected music. Do not assume Studio can produce a full score, stems or synchronized performance; use cue sheets or authorized assets if unavailable. Current media_generate supports sound effects; verify any additional model capability.
+- Arrange meaningful transitions: J/L cuts, sound matches, room-tone bridges, intentional silence or contrast. Coordinate film-editing on picture/sound timing.
+- Probe and import/place correct audio lanes. Query studio_draft_query for real fade/level operations; use studio_audio_normalize judiciously for speech and studio_mix_loudness to measure the requested delivery target. Avoid applying a single aggressive loudness setting to every scene.
 
-Review the join by ear, check dialogue, clipping/levels, ambience continuity and distracting score; if playback was not actually inspected, report that limit. Avoid extra paid generations; the media skill covers the execution workflow.
+## Verify
+Listen normal speed at joins and throughout the mix: dialogue, clipping, headroom, distracting score, unwanted gaps, timing, acoustic perspective, intelligibility and delivery limits. Measurements don't prove audibility or clarity; report if playback wasn't inspected. Avoid extra paid generations. Consult media, film-direction and film-finishing.

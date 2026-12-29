@@ -1,3 +1,4 @@
+import { openGuide } from "@/store/onboarding";
 import { openBotDialog } from "@/components/pages/BotsPage";
 import { ALL_SECTIONS } from "@/components/settings/sections";
 import { Command } from "cmdk";
@@ -221,6 +222,14 @@ function Palette({ close }: { close: () => void }) {
               </Item>
             </>
           )}
+          <Item
+            value="Getting started"
+            keywords={["onboarding", "setup", "guide", "welcome", "team templates"]}
+            icon={<SlidersHorizontal />}
+            onSelect={run(openGuide)}
+          >
+            Getting started / resume setup
+          </Item>
           <Item value="Projects" icon={<FolderKanban />} onSelect={run(() => showPage({ kind: "all" }))}>
             Projects
           </Item>

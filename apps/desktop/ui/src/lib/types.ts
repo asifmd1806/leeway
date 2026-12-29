@@ -374,6 +374,8 @@ export interface AppInfo {
   version: string;
   home: string;
   settings: Settings;
+  // Backend evidence, independent of the window’s own preferences. Absent on an older backend.
+  settings_configured?: boolean;
   effective: { provider: string; model?: string };
   providers: ProviderInfo[];
   plugins: { name: string; description: string }[];

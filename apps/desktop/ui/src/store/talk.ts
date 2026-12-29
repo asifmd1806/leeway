@@ -11,7 +11,7 @@
 import { useEffect, useState } from "react";
 import { create } from "zustand";
 import { emitTo, invoke, listenTo, WEB, windowLabel } from "@/lib/transport";
-import type { Bot, VoiceLive, VoiceStatus } from "@/lib/types";
+import type { Bot, VoiceLive, VoiceStatus, VoiceTranscriptLine } from "@/lib/types";
 
 export type TalkPhase = "off" | "starting" | "live" | "error";
 
@@ -20,6 +20,7 @@ interface TalkState {
   bot: Bot | null;
   hearing: string; // what is being said now, as heard so far
   saying: string; // the reply so far
+  transcript: VoiceTranscriptLine[];
   levels: number[]; // the microphone's loudness, oldest first, for the meter
   since: number; // when the conversation started
   speaking: boolean;
@@ -34,6 +35,7 @@ export const useTalk = create<TalkState>(() => ({
   bot: null,
   hearing: "",
   saying: "",
+  transcript: [],
   levels: quiet(),
   since: 0,
   speaking: false,
@@ -102,7 +104,17 @@ export function useVoiceReady(): boolean {
 // Start voice mode with bot `id` (else the primary bot).
 export async function talkTo(id?: string | null) {
   await stopTalking(false);
-  set({ phase: "starting", error: "", hearing: "", saying: "", levels: quiet(), speaking: false, since: Date.now() });
+  set({
+    phase: "starting",
+    bot: null,
+    error: "",
+    hearing: "",
+    saying: "",
+    transcript: [],
+    levels: quiet(),
+    speaking: false,
+    since: 0,
+  });
   try {
     const bots = await invoke<Bot[]>("list_bots");
     const bot = pickBot(bots, id);
@@ -110,7 +122,6 @@ export async function talkTo(id?: string | null) {
     set({ bot });
     const started = await invoke<{ session?: string }>("voice_start", { bot: bot.id });
     run = { session: started.session || "", live: true };
-    set({ since: Date.now() });
     void poll(run);
   } catch (e) {
     set({ phase: "error", error: String(e) });
@@ -123,7 +134,7 @@ export async function stopTalking(show = true) {
   run = null;
   if (r) r.live = false;
   if (r || get().phase === "live" || get().phase === "starting") await invoke("voice_stop").catch(() => undefined);
-  if (show) set({ phase: "off", hearing: "", saying: "", levels: quiet(), speaking: false });
+  if (show) set({ phase: "off", hearing: "", saying: "", transcript: [], since: 0, levels: quiet(), speaking: false });
 }
 
 // Stop the reply being said; it goes on listening.
@@ -137,6 +148,7 @@ async function poll(r: NonNullable<typeof run>) {
     try {
       v = await invoke<VoiceLive>("voice_poll");
     } catch (e) {
+      if (!r.live) return;
       set({ phase: "error", error: String(e) });
       r.live = false;
       return;
@@ -149,13 +161,15 @@ async function poll(r: NonNullable<typeof run>) {
       set(
         v.session === r.session && v.error
           ? { phase: "error", error: v.error, speaking: false }
-          : { phase: "off", hearing: "", saying: "", speaking: false },
+          : { phase: "off", hearing: "", saying: "", transcript: [], since: 0, speaking: false },
       );
       return;
     }
     const s = get();
     set({
       phase: v.connecting ? "starting" : "live",
+      since: s.since || (v.connecting ? 0 : Date.now()),
+      transcript: v.transcript ?? [],
       hearing: v.hearing || "",
       saying: v.saying || "",
       speaking: !!v.speaking,

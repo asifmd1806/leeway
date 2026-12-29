@@ -4,12 +4,12 @@
 // - notch: black and joined to the screen's edge, its corners curving into it (on a Mac at the top it sits over the
 //   menu bar, like the notch grown down; at the bottom it sits on the taskbar or dock);
 // - rounded: a floating panel in the app's light or dark look;
-// - dot: a small black pill with the bot's picture and the level while you talk, grown into a panel for the reply.
+// - dot: a floating black capsule with the same compact call status and latest speech.
 // The desktop app puts the window in its place on the screen; the window fits itself to the shape. When the talk ends
 // the shape shrinks to a bar, then hides. The main window follows the talk ("leeway://talk-state") and can end it
 // ("leeway://talk-stop").
 
-import { AudioLines, Square } from "lucide-react";
+import { AudioLines } from "lucide-react";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { applyAppearance } from "@/lib/appearance";
 import { cn } from "@/lib/cn";
@@ -17,7 +17,7 @@ import { emitTo, invoke, IS_MAC, listenTo } from "@/lib/transport";
 import type { PanelPlace, PanelStyle } from "@/lib/types";
 import { stopTalking, TALK_STATE, TALK_STOP, talkTo, useTalk } from "@/store/talk";
 import { keptLook } from "@/store/ui";
-import { Bars, TalkBody, TalkPicture } from "./TalkBody";
+import { TalkBody } from "./TalkBody";
 
 export const TO_ISLAND = "leeway://talk-island";
 // The width the window adds on each side of the shape: the notch's curved corners, room for the rounded panel's
@@ -32,8 +32,6 @@ interface Start {
 
 export function Island() {
   const phase = useTalk((s) => s.phase);
-  // The bot is answering: the panel grows for its reply.
-  const turn = useTalk((s) => s.phase === "live" && !!s.saying && !s.hearing);
   const [ending, setEnding] = useState(false);
   const [style, setStyle] = useState<PanelStyle>(IS_MAC ? "notch" : "rounded");
   const [place, setPlace] = useState<PanelPlace>("top-centre");
@@ -89,12 +87,12 @@ export function Island() {
   }, []);
 
   const bar = phase === "off" && ending;
-  // The dot stays small while you talk and while it gets ready.
-  const small = style === "dot" && (bar || phase === "starting" || (phase === "live" && !turn));
+  // Dot remains a floating capsule; like the other styles it grows only enough for recent speech.
+  const small = style === "dot" && bar;
   const top = place !== "bottom-centre";
   const notch = style === "notch";
   const rounded = style === "rounded";
-  const width = small ? undefined : bar ? 200 : turn ? 400 : 320;
+  const width = small ? undefined : bar ? 200 : 344;
   const tone = rounded ? "window" : "island";
 
   return (
@@ -126,10 +124,10 @@ export function Island() {
         )}
       >
         {small ? (
-          <Dot ending={bar} />
+          <AudioLines className="size-3 text-[#8e8e93]" />
         ) : bar ? (
           <>
-            <TalkPicture tone={tone} size={16} />
+            <span className="text-[11px]">Call ended</span>
             <AudioLines className={cn("size-3", rounded ? "text-text-3" : "text-[#8e8e93]")} />
           </>
         ) : (
@@ -137,31 +135,5 @@ export function Island() {
         )}
       </div>
     </div>
-  );
-}
-
-// The dot while you talk: the bot's picture, the level and a stop button.
-function Dot({ ending }: { ending: boolean }) {
-  const levels = useTalk((s) => s.levels);
-  const listening = useTalk((s) => s.phase === "live");
-  return (
-    <>
-      <TalkPicture tone="island" size={18} />
-      {ending ? (
-        <AudioLines className="size-3 text-[#8e8e93]" />
-      ) : (
-        <Bars levels={levels.slice(-6)} tone="island" dim={!listening} height={12} />
-      )}
-      {!ending && (
-        <button
-          type="button"
-          aria-label="Stop talking"
-          className="grid size-5 shrink-0 place-items-center rounded-full bg-[#2c2c2e] text-white hover:bg-[#3a3a3c]"
-          onClick={() => void stopTalking()}
-        >
-          <Square className="size-[7px] fill-current" />
-        </button>
-      )}
-    </>
   );
 }

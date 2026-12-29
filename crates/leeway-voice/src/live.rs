@@ -43,6 +43,16 @@ pub enum Event {
     Ended(Option<String>),
 }
 
+/// A settled line in the recent live transcript. The persisted chat remains the full record.
+#[derive(Clone, Debug, PartialEq, Serialize)]
+pub struct TranscriptLine {
+    pub speaker: &'static str,
+    pub text: String,
+}
+
+const RECENT_LINES: usize = 16;
+const RECENT_CHARS: usize = 2048;
+
 /// How the conversation is going.
 #[derive(Clone, Debug, Default, Serialize)]
 pub struct Status {
@@ -52,6 +62,8 @@ pub struct Status {
     pub hearing: String,
     /// The reply's words so far.
     pub saying: String,
+    /// Recent settled speech from the same ordered events sent to the chat.
+    pub transcript: Vec<TranscriptLine>,
     /// How loud the microphone is, from 0 to 1.
     pub level: f32,
     /// The model's voice is playing.
@@ -543,13 +555,26 @@ impl Talk {
                 return;
             }
         }
-        match &e {
-            Event::Heard(t) => {
-                self.said_so_far.push((true, t.clone()));
-                self.set(|s| s.hearing.clear());
+        if let Event::Heard(t) | Event::Said(t) = &e {
+            let heard = matches!(&e, Event::Heard(_));
+            self.said_so_far.push((heard, t.clone()));
+            // Polling runs frequently. Keep a bounded display history, not another full chat copy.
+            let mut text: String = t.chars().take(RECENT_CHARS).collect();
+            if text.len() < t.len() {
+                text.push('…');
             }
-            Event::Said(t) => self.said_so_far.push((false, t.clone())),
-            _ => {}
+            self.set(|s| {
+                if heard {
+                    s.hearing.clear();
+                }
+                if s.transcript.len() == RECENT_LINES {
+                    s.transcript.remove(0);
+                }
+                s.transcript.push(TranscriptLine {
+                    speaker: if heard { "user" } else { "bot" },
+                    text,
+                });
+            });
         }
         let _ = self.events.send(e);
     }
@@ -797,6 +822,31 @@ mod tests {
         t.emit_now(Event::Heard("  ".into()));
         t.flush();
         assert!(rx.try_recv().is_err());
+    }
+
+    #[test]
+    fn live_transcript_keeps_ordered_settled_speech_and_bounds_only_the_preview() {
+        let (mut t, rx) = talk(Kind::OpenAi);
+        t.waiting_words = Some(Instant::now());
+        t.emit(Event::Said("Reply".into()));
+        t.emit_now(Event::Heard("Question".into()));
+        t.release();
+        assert_eq!(
+            t.status.lock().unwrap().transcript,
+            vec![
+                TranscriptLine { speaker: "user", text: "Question".into() },
+                TranscriptLine { speaker: "bot", text: "Reply".into() },
+            ]
+        );
+        for i in 0..RECENT_LINES {
+            t.emit_now(Event::Heard(i.to_string()));
+        }
+        let long = "é".repeat(RECENT_CHARS + 1);
+        t.emit_now(Event::Said(long.clone()));
+        let status = t.status.lock().unwrap();
+        assert_eq!(status.transcript.len(), RECENT_LINES);
+        assert_eq!(status.transcript.last().unwrap().text.chars().count(), RECENT_CHARS + 1);
+        assert_eq!(rx.try_iter().last().unwrap(), Event::Said(long));
     }
 
     #[test]

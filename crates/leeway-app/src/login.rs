@@ -5,20 +5,25 @@
 //! Session › Start at login turns it on (the default) or off; the daemon of the running build keeps it so.
 
 use std::io;
-use std::path::{Path, PathBuf};
+use std::path::Path;
+#[cfg(not(all(windows, feature = "store-msix")))]
+use std::path::PathBuf;
 
+#[cfg(unix)]
 const NAME: &str = "dev.leeway.daemon";
-#[cfg(windows)]
+#[cfg(all(windows, not(feature = "store-msix")))]
 const RUN_KEY: &str = r"HKCU\Software\Microsoft\Windows\CurrentVersion\Run";
-#[cfg(windows)]
+#[cfg(all(windows, not(feature = "store-msix")))]
 const RUN_VALUE: &str = "Leeway";
 
 /// What starts at login now, as last kept by [`keep`]: the program, or nothing.
+#[cfg(not(all(windows, feature = "store-msix")))]
 fn kept_file() -> PathBuf {
     leeway_core::config::home().join("run").join("login-item")
 }
 
 /// Start `program` with `args` at login (`Some`), or nothing (`None`). Does nothing when that is already so.
+#[cfg(not(all(windows, feature = "store-msix")))]
 pub fn keep(start: Option<(&Path, &[&str])>) -> io::Result<()> {
     let want = start.map(|(p, args)| line(p, args)).unwrap_or_default();
     let kept = kept_file();
@@ -35,7 +40,16 @@ pub fn keep(start: Option<(&Path, &[&str])>) -> io::Result<()> {
     std::fs::write(kept, want)
 }
 
+/// Store packages must use a user-consented packaged StartupTask, not a versioned WindowsApps path
+/// in the raw HKCU Run registry key. Until that lifecycle is implemented, do not add or remove any
+/// legacy registration (an existing unpackaged Leeway installation may own it).
+#[cfg(all(windows, feature = "store-msix"))]
+pub fn keep(_start: Option<(&Path, &[&str])>) -> io::Result<()> {
+    Ok(())
+}
+
 /// The command line, each part quoted.
+#[cfg(not(all(windows, feature = "store-msix")))]
 fn line(program: &Path, args: &[&str]) -> String {
     std::iter::once(program.display().to_string())
         .chain(args.iter().map(|a| a.to_string()))
@@ -125,14 +139,14 @@ fn entry(program: &Path, args: &[&str], _log: &Path) -> String {
     )
 }
 
-#[cfg(windows)]
+#[cfg(all(windows, not(feature = "store-msix")))]
 fn reg(args: &[&str]) -> io::Result<std::process::Output> {
     use std::os::windows::process::CommandExt;
     const CREATE_NO_WINDOW: u32 = 0x0800_0000;
     std::process::Command::new("reg").args(args).creation_flags(CREATE_NO_WINDOW).output()
 }
 
-#[cfg(windows)]
+#[cfg(all(windows, not(feature = "store-msix")))]
 fn add(program: &Path, args: &[&str]) -> io::Result<()> {
     let value = std::iter::once(format!("\"{}\"", program.display()))
         .chain(args.iter().map(|a| a.to_string()))
@@ -146,7 +160,7 @@ fn add(program: &Path, args: &[&str]) -> io::Result<()> {
     }
 }
 
-#[cfg(windows)]
+#[cfg(all(windows, not(feature = "store-msix")))]
 fn remove() -> io::Result<()> {
     // Fails when there is no such value, which is what is wanted.
     let _ = reg(&["delete", RUN_KEY, "/v", RUN_VALUE, "/f"])?;

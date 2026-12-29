@@ -497,7 +497,7 @@ fn apply(home: &Path, ids: &mut BTreeMap<String, String>, batch: BTreeMap<String
         }
         write_file(&p, &bytes)?;
     }
-    write_json(&gdir(home).join("ids.json"), ids)
+    write_cached_json(&IDS, &gdir(home).join("ids.json"), ids)
 }
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -694,6 +694,20 @@ mod tests {
     use super::super::tests::{EXPLOITDB, KEV, NVD};
     use super::*;
     use std::sync::Mutex;
+
+    #[test]
+    fn publishing_aliases_refreshes_their_cached_snapshot() {
+        let home = tempfile::tempdir().unwrap();
+        let h = home.path();
+        let path = gdir(h).join("ids.json");
+        let original = BTreeMap::from([("GHSA-aaaa-bbbb-cccc".to_string(), "synthetic-old".to_string())]);
+        let updated = BTreeMap::from([("GHSA-aaaa-bbbb-cccc".to_string(), "synthetic-new".to_string())]);
+        write_cached_json(&IDS, &path, &original).unwrap();
+        let first = ids(h);
+        write_cached_json(&IDS, &path, &updated).unwrap();
+        assert_eq!(*ids(h), updated);
+        assert_eq!(*first, original);
+    }
 
     /// jQuery's advisory (CVE NVD has), Log4Shell (a CVE NVD's copy lacks), one with no CVE, and a withdrawn one.
     pub const PAGE: &str = r#"[

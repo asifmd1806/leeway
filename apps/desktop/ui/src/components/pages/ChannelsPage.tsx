@@ -19,6 +19,8 @@ import {
   type MentionDraft,
 } from "@/lib/channelMentions";
 import { resume, useApp } from "@/store/app";
+import { takeChannelDraft, useOnboarding } from "@/store/onboarding";
+import { validMembers } from "@/lib/onboarding";
 
 interface ChannelMessage {
   id: string;
@@ -154,7 +156,8 @@ function Message({
         </p>
         {feedback.map((row) => (
           <p key={row.key} className={cn("my-1 text-xs", row.emphasis ? "text-text-2" : "text-text-3")} role="status">
-            {row.bot && <>@{name(row.bot)} · </>}{row.text}
+            {row.bot && <>@{name(row.bot)} · </>}
+            {row.text}
           </p>
         ))}
         {!!reactions.length && (
@@ -379,6 +382,8 @@ export function ChannelsPage() {
   const [channels, setChannels] = useState<Channel[]>([]);
   const [selected, setSelected] = useState("");
   const [thread, setThread] = useState("");
+  const incomingDraft = useOnboarding((s) => s.channelDraft);
+  const proposedMembers = useRef<string[] | null>(null);
   const [editor, setEditor] = useState<"create" | "participants" | null>(null);
   const [name, setName] = useState("");
   const [description, setDescription] = useState("");
@@ -459,7 +464,18 @@ export function ChannelsPage() {
     setEditor(null);
     setError("");
   };
+  useEffect(() => {
+    if (!incomingDraft) return;
+    const draft = takeChannelDraft();
+    if (!draft) return;
+    proposedMembers.current = draft.members;
+    setName(draft.name);
+    setDescription(draft.description);
+    setMembers([]);
+    setEditor("create");
+  }, [incomingDraft]);
   const edit = (mode: "create" | "participants") => {
+    proposedMembers.current = null;
     setEditor(mode);
     setName("");
     setDescription("");
@@ -474,6 +490,18 @@ export function ChannelsPage() {
       } else if (editor === "create") {
         store(await invoke<Channel>("create_bot_channel", { name, description }));
         setThread("");
+        const proposed = proposedMembers.current;
+        proposedMembers.current = null;
+        if (proposed?.length) {
+          setMembers(
+            validMembers(
+              proposed,
+              locals.map((b) => b.id),
+            ),
+          );
+          setEditor("participants");
+          return;
+        }
       }
       setEditor(null);
     });

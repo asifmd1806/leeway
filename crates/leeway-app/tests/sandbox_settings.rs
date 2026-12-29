@@ -32,6 +32,14 @@ fn sandbox_settings_live_in_config_json() {
     assert!(config(&home).get("sandbox").is_none());
     assert_eq!(info["sandbox"]["set"], false);
     assert!(info["settings"].get("sandbox").is_none());
+    assert_eq!(info["settings_configured"], false);
+    // A permissions-only preference (even the default mode) identifies an existing installation.
+    std::fs::write(home.join("desktop.json"), r#"{"permissions":"auto"}"#).unwrap();
+    assert_eq!(b.call("get_app_info", json!({})).unwrap()["settings_configured"], true);
+    std::fs::remove_file(home.join("desktop.json")).unwrap();
+    // A sandbox-only setting also counts, even when explicitly off.
+    std::fs::write(home.join("config.json"), r#"{"sandbox":{"enabled":false}}"#).unwrap();
+    assert_eq!(b.call("get_app_info", json!({})).unwrap()["settings_configured"], true);
 
     // An existing install keeps running commands as before, and the window shows the policy as not set.
     std::fs::write(home.join("config.json"), r#"{"bash_timeout_s": 60}"#).unwrap();
@@ -39,6 +47,7 @@ fn sandbox_settings_live_in_config_json() {
     let info = b.call("get_app_info", json!({})).unwrap();
     assert_eq!(info["sandbox"]["set"], false);
     assert!(info["settings"].get("sandbox").is_none());
+    assert_eq!(info["settings_configured"], true, "config-only installation");
     // Saving other settings leaves it unset.
     b.call("save_settings", json!({"settings": {"session": {"titles": false}}, "keys": {}})).unwrap();
     assert!(config(&home).get("sandbox").is_none());
@@ -51,6 +60,7 @@ fn sandbox_settings_live_in_config_json() {
     assert_eq!(c["sandbox"]["preset"], "read-only");
     assert_eq!(c["sandbox"]["enabled"], true);
     assert_eq!(info["sandbox"]["set"], true);
+    assert_eq!(info["settings_configured"], true);
     assert_eq!(info["settings"]["sandbox"]["preset"], "read-only");
     let desktop = std::fs::read_to_string(home.join("desktop.json")).unwrap();
     assert!(!desktop.contains("sandbox"), "{desktop}");

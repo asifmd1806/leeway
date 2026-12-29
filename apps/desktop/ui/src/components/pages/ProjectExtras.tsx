@@ -7,6 +7,7 @@ import { Button } from "@/components/ui/button";
 import { Caption, Tag } from "@/components/ui/misc";
 import { Select } from "@/components/ui/select";
 import { Switch } from "@/components/ui/switch";
+import { VideoCapabilitySummary, type VideoCapabilities } from "@/components/settings/VideoCapabilitySummary";
 import { FileDialog, type OpenFile } from "@/components/side/FileDialog";
 import { openProjectSettings } from "@/components/dialogs/ProjectSettingsDialog";
 import { plural, tokens } from "@/lib/format";
@@ -365,6 +366,7 @@ interface MediaSlot {
   // What Studio would use: "fal · fal-ai/flux/dev".
   default: string;
   options: { value: string; label: string }[];
+  capabilities?: VideoCapabilities | null;
 }
 
 interface MediaPage {
@@ -417,6 +419,7 @@ export function MediaCard({ p }: { p: Project }) {
               ]}
               className="w-full"
             />
+            {s.id === "video" && <VideoCapabilitySummary value={s.capabilities} />}
           </div>
         ))
       )}

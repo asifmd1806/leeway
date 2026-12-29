@@ -530,9 +530,15 @@ impl Session {
         out
     }
 
-    /// The most recently used session for `cwd`.
+    /// User-facing session lists omit internal channel interactions. Internal delivery and reconciliation still
+    /// use `list`/exact lookup; these sessions must not be continued as ordinary chats.
+    pub fn list_visible(root: &Path) -> Vec<(Session, Meta)> {
+        Self::list(root).into_iter().filter(|(_, m)| !m.channel_interaction).collect()
+    }
+
+    /// The most recently used visible session for `cwd`.
     pub fn latest_for(root: &Path, cwd: &Path) -> Option<Session> {
-        Session::list(root).into_iter().find(|(_, m)| m.cwd == cwd).map(|(s, _)| s)
+        Self::list_visible(root).into_iter().find(|(_, m)| m.cwd == cwd).map(|(s, _)| s)
     }
 
     /// A copy of this session under a new id, to branch the conversation: the settings, prompt, first message,
@@ -794,5 +800,21 @@ mod tests {
         assert_eq!(Session::latest_for(root.path(), cwd).unwrap().dir, s.dir);
         assert!(Session::latest_for(root.path(), Path::new("/elsewhere")).is_none());
         assert_eq!(Session::find(root.path(), &m.session_id[..10]).unwrap().dir, s.dir);
+    }
+
+    #[test]
+    fn automatic_session_selection_never_chooses_internal_channel_interactions() {
+        let root = tempfile::tempdir().unwrap();
+        let cwd = Path::new("/work/a");
+        let visible = Session::create(root.path(), cwd, &crate::Config::default()).unwrap();
+        let hidden = Session::create(root.path(), cwd, &crate::Config::default()).unwrap();
+        let mut meta = hidden.load_meta().unwrap();
+        meta.channel_interaction = true;
+        meta.updated = visible.load_meta().unwrap().updated + 100.0;
+        hidden.write_meta(&meta).unwrap();
+        assert_eq!(Session::list(root.path())[0].0.dir, hidden.dir);
+        assert_eq!(Session::list_visible(root.path()).len(), 1);
+        assert_eq!(Session::latest_for(root.path(), cwd).unwrap().dir, visible.dir);
+        assert!(Session::find_exact(root.path(), &meta.session_id).is_some(), "internal lookup remains available");
     }
 }

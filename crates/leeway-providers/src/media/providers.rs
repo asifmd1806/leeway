@@ -28,6 +28,13 @@ pub fn endpoint(config: &Config, provider: &str) -> Result<Endpoint, String> {
     Ok(Endpoint { protocol, name: label, base: base.trim_end_matches('/').to_string(), key, extra })
 }
 
+/// Configured media protocol, without resolving a credential or asking the provider.
+pub fn protocol_of(config: &Config, provider: &str) -> Option<Protocol> {
+    let (_, f) = crate::all(config).into_iter().find(|(n, _)| n == provider)?;
+    let entry = catalog::provider_entry(config, provider);
+    Protocol::of(provider, &f.meta.kind, entry.as_ref().and_then(|e| e.media_api.as_deref()))
+}
+
 /// The providers that can make media, by name and label, in the order they are registered: those Leeway knows media
 /// models of, and any whose config.json entry lists one or names its media API.
 pub fn providers(config: &Config) -> Vec<(String, String)> {

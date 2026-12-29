@@ -30,6 +30,7 @@ const SIZES = {
   md: { box: "size-11 text-[17px]", icon: 21 },
   card: { box: "size-[76px] text-[30px]", icon: 34 },
   lg: { box: "size-[88px] text-[34px]", icon: 40 },
+  wizard: { box: "aspect-square w-full text-[clamp(24px,5vw,48px)]", icon: 48 },
 };
 
 export function BotPicture({
@@ -56,7 +57,7 @@ export function BotPicture({
         src={avatar}
         className={cn(
           box,
-          size === "card"
+          size === "card" || size === "wizard"
             ? "rounded-none border-0 bg-transparent object-contain"
             : "border-border bg-surface-2 object-contain",
         )}

@@ -222,12 +222,14 @@ the desktop app's approval prompt see the bash command, not each MCP call.
 
 ### When a server goes away
 
-If a server's process exits, or a remote server stops answering or forgets its session, Leeway starts or reaches it
-again, up to 3 times with a growing wait (1, 2 and 4 seconds), and sends the call that found it gone once more. A
-local server is watched, so one that exits between calls is restarted before the next call. When all 3 tries fail
-the server is reported disconnected: its tools answer with the error, the desktop and web app show it as
-Disconnected under MCP servers in the project's settings with a Retry button and send a notification, and the next call to one of its tools
-tries again. A server that says its tool list changed (`notifications/tools/list_changed`) is listed again.
+If a server's process exits, or a remote server loses its connection or forgets its session, Leeway starts or reaches
+it again in the background, up to 3 times with a growing wait (1, 2 and 4 seconds). It never automatically replays a
+tool call whose result was lost: the external action might already have succeeded. Interrupted or timed-out calls
+likewise report an unknown outcome; the cancellation notification is best effort and is not proof that the server
+stopped. Check the tool's effects before repeating a call. A request made while reconnecting is reported as not sent.
+When all 3 tries fail the server is reported disconnected: the project's MCP settings show a Retry button, and a later
+explicit call can trigger another background reconnect without sending that call. A server that says its tool list
+changed (`notifications/tools/list_changed`) is listed again.
 
 ### Finding a tool
 

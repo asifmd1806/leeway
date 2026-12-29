@@ -1,0 +1,36 @@
+# Reviewed video API mapping registry. Edit evidence and limits here, not the request encoders.
+schema_version: 2
+profiles:
+  - protocol: fal
+    model: fal-ai/kling-video/o3/standard/reference-to-video
+    adapter: fal_o3
+    source: https://fal.ai/models/fal-ai/kling-video/o3/standard/reference-to-video/api
+    checked_on: "2026-12-28"
+    # Four images applies to requests with reference video; image-only maximum is unverified.
+    max_references: null
+    max_total_images: null
+    max_seconds: 15
+  - protocol: fal
+    model: fal-ai/kling-video/o3/4k/reference-to-video
+    adapter: fal_o3
+    source: https://fal.ai/models/fal-ai/kling-video/o3/4k/reference-to-video/api
+    checked_on: "2026-12-28"
+    max_references: 7
+    max_total_images: null
+    max_seconds: 15
+  - protocol: fal
+    model: kling/v4/reference-to-video
+    adapter: fal_v4
+    source: https://fal.ai/models/kling/v4/reference-to-video/api
+    checked_on: "2026-12-28"
+    max_references: 10
+    max_total_images: 10
+    max_seconds: 30
+  - protocol: gemini
+    model: gemini-omni-1.2-flash
+    adapter: gemini_omni
+    source: https://ai.google.dev/gemini-api/docs/omni
+    checked_on: "2026-12-28"
+    max_references: 6
+    max_total_images: null
+    max_seconds: 15

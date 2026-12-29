@@ -144,9 +144,9 @@ try:
 
         # Actual bot wizard shows loading, then the same installed choices and sends the selected value.
         page.evaluate("fixtureCatalogMode('defer'); fixtureBotDialog()")
+        dialog.get_by_role("button", name="Skip portrait").click()
         dialog.get_by_placeholder("Scout", exact=True).fill("Installed bot")
         dialog.locator("textarea").fill("Test purpose")
-        dialog.get_by_role("button", name="Next", exact=True).click()
         dialog.get_by_role("button", name="Next", exact=True).click()
         dialog.get_by_role("button", name="Next", exact=True).click()
         expect(dialog.get_by_text("Loading…", exact=True)).to_be_visible()
@@ -164,9 +164,9 @@ try:
 
         # A failed catalog lookup still offers None, without changing the form's initial value.
         page.evaluate("fixtureCatalogMode('error'); fixtureBotDialog()")
+        dialog.get_by_role("button", name="Skip portrait").click()
         dialog.get_by_placeholder("Scout", exact=True).fill("Test bot")
         dialog.locator("textarea").fill("Test purpose")
-        dialog.get_by_role("button", name="Next", exact=True).click()
         dialog.get_by_role("button", name="Next", exact=True).click()
         dialog.get_by_role("button", name="Next", exact=True).click()
         choice = dialog.get_by_role("combobox", name="Workbench")

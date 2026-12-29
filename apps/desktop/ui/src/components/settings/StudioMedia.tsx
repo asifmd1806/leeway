@@ -1,6 +1,7 @@
 import type { ReactNode } from "react";
 import { Select } from "@/components/ui/select";
 import { PaneHead } from "./parts";
+import { VideoCapabilitySummary, type VideoCapabilities } from "./VideoCapabilitySummary";
 
 // Settings > Studio's slots (what Studio makes), each with the provider and model it is made with, as the backend's
 // `studio.media` block gives them (see `leeway_workbench_studio::media::view`). Providers and their keys are in
@@ -21,6 +22,7 @@ export interface MediaKind {
   voice?: string;
   voices?: Named[];
   voices_error?: string | null;
+  capabilities?: VideoCapabilities | null;
 }
 
 export interface MediaBlock {
@@ -114,7 +116,10 @@ export function StudioMedia({ data, busy, run }: { data: MediaBlock; busy: boole
     <section className="flex flex-col">
       <PaneHead>Generation</PaneHead>
       {made.map((k) => (
-        <KindRow key={k.id} k={k} busy={busy} run={run} />
+        <div key={k.id}>
+          <KindRow k={k} busy={busy} run={run} />
+          {k.id === "video" && <VideoCapabilitySummary value={k.capabilities} />}
+        </div>
       ))}
     </section>
   );

@@ -3,11 +3,13 @@ import { Folder, Laptop, Server } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { useForm, type UseFormReturn } from "react-hook-form";
 import { z } from "zod";
+import { BotPicture } from "@/components/bots/BotPicture";
 import { PicturePicker } from "@/components/bots/PicturePicker";
 import { Button } from "@/components/ui/button";
 import { Dialog } from "@/components/ui/dialog";
 import { FormSelect } from "@/components/ui/select";
 import { Tip } from "@/components/ui/tip";
+import { identityForPortrait, portraitPersona, type IdentityEdits } from "@/lib/botPersonas";
 import { cn } from "@/lib/cn";
 import { useKept } from "@/lib/kept";
 import { useInstalledWorkbenchChoices } from "@/lib/workbenchChoices";
@@ -18,7 +20,7 @@ import { refreshHosts, useHosts } from "@/store/hosts";
 import { toast } from "@/store/toast";
 import { hostState, pickFolder, Steps } from "./ProjectDialog";
 
-// New bot, in four steps: name and purpose, icon, where it runs (this computer or an SSH host
+// New bot, in four steps: portrait, name and purpose, where it runs (this computer or an SSH host
 // from Settings > SSH hosts, and its home folder there, ~/leeway-bots/NAME unless another is chosen), then the one
 // workbench its chats get and the model they start on. The computer and workbench stay as picked.
 
@@ -33,10 +35,10 @@ const schema = z.object({
 });
 type Form = z.infer<typeof schema>;
 
-export const BOT_STEPS = ["Bot", "Icon", "Location", "Details"] as const;
+export const BOT_STEPS = ["Portrait", "Bot", "Location", "Details"] as const;
 const STEP_FIELDS: (keyof Form)[][] = [
-  ["name", "purpose"],
   ["picture"],
+  ["name", "purpose"],
   ["computer", "workdir"],
   ["workbench", "model"],
 ];
@@ -69,11 +71,11 @@ export function BotDialog() {
       open={live}
       onClose={close}
       title="New bot"
-      describe="Set up a bot in four steps. Your choices are retained as you navigate."
+      describe="Choose a portrait, make the bot your own, then pick its computer and details. Your choices are retained as you navigate."
       preventOutsideDismiss
       className={cn(
         "max-h-[calc(100dvh-20px)] transition-[width,height] duration-150 motion-reduce:transition-none",
-        step === 1 ? "h-[min(82dvh,660px)] w-[min(880px,calc(100vw-20px))]" : "w-[min(620px,calc(100vw-20px))]",
+        step === 0 ? "h-[min(82dvh,660px)] w-[min(880px,calc(100vw-20px))]" : "w-[min(620px,calc(100vw-20px))]",
       )}
       footer={
         <>
@@ -105,12 +107,32 @@ function BotForm({ step, onStep, onDone }: { step: number; onStep: (n: number) =
   });
   const { register, handleSubmit, formState, watch, setValue, getValues } = form;
   const [error, setError] = useState<string | null>(null);
-  const firstError = formState.errors.name?.message || formState.errors.purpose?.message;
+  const firstError = step === 1 && (formState.errors.name?.message || formState.errors.purpose?.message);
   const name = watch("name") || "";
+  const purpose = watch("purpose") || "";
+  const picture = watch("picture");
+  const suggestion = portraitPersona(picture);
+  // Only actual input events mark a field as edited. Navigation and programmatic suggestions do not.
+  const edited = useRef<IdentityEdits>({ name: false, purpose: false });
   const [own, setOwn] = useState<BotPictureValue | null>(null);
+  const choosePicture = (next: BotPictureValue) => {
+    if (next.kind === "image") setOwn(next);
+    const identity = identityForPortrait(
+      { name: getValues("name"), purpose: getValues("purpose") },
+      edited.current,
+      next,
+    );
+    setValue("picture", next);
+    if (!edited.current.name) setValue("name", identity.name);
+    if (!edited.current.purpose) setValue("purpose", identity.purpose);
+  };
+
   const heading = useRef<HTMLHeadingElement>(null);
+  const previousStep = useRef(step);
   useEffect(() => {
-    if (step > 0) heading.current?.focus();
+    // Leave initial modal autofocus to Dialog; announce every subsequent step, including Portrait.
+    if (step !== previousStep.current) heading.current?.focus();
+    previousStep.current = step;
   }, [step]);
 
   const save = handleSubmit(async (f) => {
@@ -160,7 +182,7 @@ function BotForm({ step, onStep, onDone }: { step: number; onStep: (n: number) =
           e.key === "Enter" &&
           (e.target as HTMLElement).tagName === "INPUT" &&
           (e.target as HTMLInputElement).type === "text" &&
-          step !== 1
+          step !== 0
         ) {
           e.preventDefault();
           void submit();
@@ -173,7 +195,7 @@ function BotForm({ step, onStep, onDone }: { step: number; onStep: (n: number) =
         <div>
           <h2 ref={heading} tabIndex={-1} className="m-0 text-[22px] font-semibold tracking-tight outline-none">
             {
-              ["Tell us about your bot", "Choose your bot’s icon", "Where will it work?", "Configure its workspace"][
+              ["Choose your bot’s portrait", "Make the bot your own", "Where will it work?", "Configure its workspace"][
                 step
               ]
             }
@@ -181,8 +203,8 @@ function BotForm({ step, onStep, onDone }: { step: number; onStep: (n: number) =
           <p className="m-0 mt-1 text-[13px] text-text-2">
             {
               [
-                "Give it a name and describe the work it should own.",
-                "Choose a character, use a simple icon or upload your own image.",
+                "Choose a character to suggest a role, use a simple icon or upload your own image.",
+                "You can change the suggested name and purpose, or write your own.",
                 "Choose a computer and home folder for its work.",
                 "Choose the workbench and model it will use.",
               ][step]
@@ -192,40 +214,89 @@ function BotForm({ step, onStep, onDone }: { step: number; onStep: (n: number) =
         <div className="flex min-w-0 flex-col gap-4">
           {step === 0 && (
             <>
-              <label className="flex flex-col gap-1.5">
-                <span className="font-semibold">Name</span>
-                <input
-                  className="field"
-                  maxLength={100}
-                  placeholder="Scout"
-                  spellCheck={false}
-                  autoComplete="off"
-                  autoFocus
-                  {...register("name")}
-                />
-              </label>
-              <label className="flex flex-col gap-1.5">
-                <span className="font-semibold">Purpose</span>
-                <textarea
-                  className="field min-h-[88px] resize-y"
-                  maxLength={1000}
-                  rows={4}
-                  placeholder="Keeps an eye on our competitors' pricing pages and writes me a summary every Monday."
-                  {...register("purpose")}
-                />
-              </label>
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <span className="text-[12px] text-text-2">Portraits are optional.</span>
+                <Button
+                  type="button"
+                  onClick={() => {
+                    choosePicture({ kind: "letter", tone: 0 });
+                    onStep(1);
+                  }}
+                >
+                  Skip portrait
+                </Button>
+              </div>
+              <PicturePicker name={name} value={picture} own={own} onChange={choosePicture} />
             </>
           )}
           {step === 1 && (
-            <PicturePicker
-              name={name}
-              value={form.watch("picture")}
-              own={own}
-              onChange={(picture) => {
-                if (picture.kind === "image") setOwn(picture);
-                form.setValue("picture", picture);
-              }}
-            />
+            <div className="grid grid-cols-[27%_minmax(0,1fr)] items-start gap-4">
+              <div className="flex min-w-0 flex-col items-center gap-2 pt-1">
+                <BotPicture name={name} picture={picture} size="wizard" />
+                {suggestion && (
+                  <span className="w-full break-words text-center text-[11px] text-text-2">{suggestion.name}</span>
+                )}
+                <button
+                  type="button"
+                  onClick={() => onStep(0)}
+                  className="rounded-sm text-[12px] text-text-2 underline underline-offset-2 hover:text-text"
+                >
+                  Change portrait
+                </button>
+              </div>
+              <div className="flex min-w-0 flex-col gap-4">
+                <label className="flex flex-col gap-1.5">
+                  <span className="font-semibold">Name</span>
+                  <input
+                    className="field"
+                    maxLength={100}
+                    placeholder="Scout"
+                    spellCheck={false}
+                    autoComplete="off"
+                    {...register("name", {
+                      onChange: () => {
+                        edited.current.name = true;
+                      },
+                    })}
+                  />
+                </label>
+                {suggestion && edited.current.name && name !== suggestion.name && (
+                  <button
+                    type="button"
+                    className="self-start rounded-sm text-[12px] text-text-2 underline hover:text-text"
+                    onClick={() => setValue("name", suggestion.name, { shouldValidate: true })}
+                  >
+                    Use suggested name
+                  </button>
+                )}
+                <label className="flex flex-col gap-1.5">
+                  <span className="font-semibold">Purpose</span>
+                  <textarea
+                    className="field min-h-[104px] resize-y"
+                    maxLength={1000}
+                    rows={5}
+                    placeholder="Keeps an eye on our competitors' pricing pages and writes me a summary every Monday."
+                    {...register("purpose", {
+                      onChange: () => {
+                        edited.current.purpose = true;
+                      },
+                    })}
+                  />
+                </label>
+                {suggestion && edited.current.purpose && purpose !== suggestion.purpose && (
+                  <button
+                    type="button"
+                    className="self-start rounded-sm text-[12px] text-text-2 underline hover:text-text"
+                    onClick={() => setValue("purpose", suggestion.purpose, { shouldValidate: true })}
+                  >
+                    Use suggested purpose
+                  </button>
+                )}
+                <p className="m-0 text-[12px] text-text-2">
+                  A portrait suggests a focus, not tools or permissions. Your edits stay when you change portraits.
+                </p>
+              </div>
+            </div>
           )}
           {step === 2 && (
             <>
@@ -335,12 +406,7 @@ function WorkbenchChoice({ form }: { form: UseFormReturn<Form> }) {
       {rows === null ? (
         <span className="text-[12.5px] text-text-2">Loading…</span>
       ) : (
-        <FormSelect<Form>
-          name="workbench"
-          control={form.control}
-          label="Workbench"
-          options={options}
-        />
+        <FormSelect<Form> name="workbench" control={form.control} label="Workbench" options={options} />
       )}
     </label>
   );

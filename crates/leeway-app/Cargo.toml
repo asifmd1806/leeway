@@ -41,6 +41,8 @@ keyring = { version = "3.6", optional = true, default-features = false, features
 libc.workspace = true
 
 [features]
+# Packaged Windows Store builds must not register a raw Run-key startup item.
+store-msix = []
 keyring = ["dep:keyring"]
 studio = ["dep:leeway-workbench-studio"]
 # The microphone and the speech models (needs the system sound library, so the desktop app only).

@@ -78,6 +78,20 @@ mod tests {
             for var in t.undeclared_variables(true) {
                 ctx.insert(var.clone(), minijinja::Value::from(var));
             }
+            // The top-level system prompt uses a structured context instead of independent flat values.
+            if name == "session/system-prompt.md" {
+                ctx.insert("prompt".into(), context! {
+                    base_prompt => Value::from_serialize(()),
+                    resolve_legacy => false, interactive => false, thread_source => false,
+                    asked_source => Value::from_serialize(()), agent_source => Value::from_serialize(()), bot => Value::from_serialize(()),
+                    channel_interaction => false,
+                    worktree => context! {
+                        git_repository => false, tool_available => false, independent_session => false,
+                        helper => false, has_worktree => false, owns_worktree => false,
+                        parent_owns_worktree => false, branch => Value::from_serialize(()), checkout => Value::from_serialize(()),
+                    }
+                });
+            }
             let text = t.render(Value::from(ctx)).unwrap_or_else(|e| panic!("prompts/{name}: {e:#}"));
             assert!(!text.trim().is_empty(), "prompts/{name} renders empty");
             count += 1;

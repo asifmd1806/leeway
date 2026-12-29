@@ -116,6 +116,9 @@ fn a_reopened_chat_shows_its_worktree_and_the_project_folder() {
     assert!(owned.contains("Continue in that checkout for follow-ups"), "{owned}");
     assert!(!owned.contains("Before independent code-changing work"));
     assert_eq!(owned.matches("<worktree_policy>").count(), 1);
+    let initial_prefix = initial.split_once("<worktree_policy>").unwrap().0;
+    let owned_prefix = owned.split_once("<worktree_policy>").unwrap().0;
+    assert_eq!(initial_prefix, owned_prefix, "moving changes only the worktree section");
     assert!(history.contains(&wt.canonicalize().unwrap().display().to_string()), "{history}");
     assert_eq!(std::fs::read_to_string(work.join("a.txt")).unwrap().trim(), "a");
     assert_eq!(std::fs::read_to_string(wt.join("a.txt")).unwrap().trim(), "good");
@@ -139,4 +142,5 @@ fn a_reopened_chat_shows_its_worktree_and_the_project_folder() {
     assert!(resumed.contains("Continue in that checkout for follow-ups"), "{resumed}");
     assert!(!resumed.contains("Before independent code-changing work"));
     assert_eq!(resumed.matches("<worktree_policy>").count(), 1);
+    assert_eq!(resumed, owned, "model prompt stays byte-stable when reopening with unchanged context");
 }

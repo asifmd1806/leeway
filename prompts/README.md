@@ -1,7 +1,6 @@
 # Prompts
 
-Everything Leeway says to a model lives here: the system prompt, the blocks added to it (bots, threads, skills,
-worktrees), the notes Leeway puts into a running conversation, the prompts of its small model calls (titles, commit
+Everything Leeway says to a model lives here: the system prompt, its included sections (bots, threads, worktrees), the notes Leeway puts into a running conversation, the prompts of its small model calls (titles, commit
 messages, summaries, the permission check) and every built-in tool's description. Code reads nothing from these files
 at run time: the `leeway-prompts` crate builds them in and fills them in by path.
 
@@ -19,6 +18,20 @@ at run time: the `leeway-prompts` crate builds them in and fills them in by path
 
 A workbench's own `INSTRUCTIONS.md` and skills, and the browser skill, are files Leeway installs where the person can
 read and change them, so they stay with their workbench (`workbenches/NAME/`) and in `crates/leeway-browser/skill/`.
+
+## System prompt composition
+
+[`session/system-prompt.md`](session/system-prompt.md) is the single top-level layout. The core
+`system_prompt::SystemPrompt` struct supplies typed context, and the template decides inclusion, order and spacing.
+The included Markdown files are partials, not separately rendered strings appended in Rust. The same layout creates
+editable session sources, renders complete model requests, and previews new sessions in the activity panel.
+
+A session's existing `prompt.md` remains editable source data. Its legacy single-brace variables
+`{transcript_path}`, `{image_part}`, and `{tool_names}` are resolved only when rendering a model request; any
+other braces, including MiniJinja syntax in a user's instructions, remain literal. Existing thread and agent
+instructions stored in that source are not duplicated on resume. The runtime bot, channel and worktree sections
+are selected from current context, so a tracked worktree move replaces the relevant section instead of appending
+again. Environment, AGENTS.md, memory and skills remain first-user-message context, not the system prompt.
 
 ## Writing a template
 

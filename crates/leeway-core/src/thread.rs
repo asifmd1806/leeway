@@ -66,7 +66,7 @@ pub fn from_a_session(text: &str) -> bool {
 
 /// Added to the prompt of a thread another bot asked for, after [`thread_note`] (`prompts/threads/asked.md`).
 pub fn asked_note(from: &str) -> String {
-    format!("\n{}\n", render("threads/asked.md", context! { bot => from, from_bot => FROM_BOT }))
+    crate::system_prompt::SystemPrompt { base_prompt: Some(""), asked_source: Some(from), ..Default::default() }.render()
 }
 
 /// For a thread another bot asked for: who asked (see [`asked_note`]).
@@ -91,7 +91,7 @@ pub const STATUS_NOTE: &str = "[harness] your threads:";
 
 /// Added to a thread's system prompt (`prompts/threads/thread.md`).
 pub fn thread_note() -> String {
-    format!("\n{}\n", render("threads/thread.md", context! { from_parent => FROM_PARENT }))
+    crate::system_prompt::SystemPrompt { base_prompt: Some(""), thread_source: true, ..Default::default() }.render()
 }
 
 /// What runs threads: the program hosting the session (the app runs them on background threads).
@@ -1070,7 +1070,13 @@ pub fn adopt(
     let prompt = std::fs::read_to_string(s.prompt_path()).unwrap_or_default();
     let note = thread_note();
     if !prompt.ends_with(&note) {
-        std::fs::write(s.prompt_path(), format!("{prompt}{note}"))?;
+        let prompt = crate::system_prompt::SystemPrompt {
+            base_prompt: Some(&prompt),
+            thread_source: true,
+            ..Default::default()
+        }
+        .render();
+        std::fs::write(s.prompt_path(), prompt)?;
     }
     let meta = s.load_meta()?;
     let source = match title_by {

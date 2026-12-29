@@ -109,3 +109,24 @@ fn talking_keeps_the_bots_memory() {
     assert!(spoken.contains("You are Scout, a bot") && spoken.contains("sister is called Mira"));
     assert!(spoken.ends_with(&leeway_core::spoken::voice_note()));
 }
+
+#[test]
+fn an_edited_session_prompt_is_literal_and_stable_across_model_requests() {
+    let tmp = tempfile::tempdir().unwrap();
+    let work = tmp.path().join("work");
+    std::fs::create_dir_all(&work).unwrap();
+    let cfg = Config::layered(&[json!({"provider": "main", "model": "m", "status_line": false})]).unwrap();
+    let s = Session::create(&tmp.path().join("sessions"), &work, &cfg).unwrap();
+    let custom = "Custom: {{ raw }} {% if anything %} {x}. Transcript: {transcript_path}\n";
+    std::fs::write(s.prompt_path(), custom).unwrap();
+    let expected = custom.replace("{transcript_path}", &s.transcript_path().display().to_string());
+    let model = ScriptedProvider::new(vec![reply("First."), reply("Second.")]);
+    let reg = Registry::core(&cfg, &work);
+    let mut agent = Agent::with_provider(cfg, s.clone(), reg, Box::new(model.clone())).unwrap();
+    assert_eq!(agent.prompt(), expected);
+    assert!(agent.submit("First message", vec![]).unwrap().0.ok());
+    assert_eq!(*model.last_system.lock().unwrap(), expected);
+    assert!(agent.submit("Second message", vec![]).unwrap().0.ok());
+    assert_eq!(*model.last_system.lock().unwrap(), expected);
+    assert_eq!(std::fs::read_to_string(s.prompt_path()).unwrap(), custom);
+}

@@ -105,16 +105,28 @@ impl Backend {
     /// so their tools are not counted yet; the report says so.
     pub(super) fn preview_activity(&self, config: &Config, dir: &Path) -> Option<Value> {
         use leeway_core::activity::{self, Inputs};
-        let registry = (self.registry)(config, dir, Use::Probe).ok()?;
+        use leeway_core::system_prompt::{self, BotContext, WorktreeContext};
+        let mut registry = (self.registry)(config, dir, Use::Probe).ok()?;
+        let independent = system_prompt::independent_worktree(config);
+        let git_repository = leeway_core::review::in_git_repo(dir);
+        if independent && git_repository && !registry.tools().iter().any(|t|
+            t.spec().name == leeway_core::worktree::CREATE_TOOL && t.offered()
+        ) {
+            registry.add_tool(std::sync::Arc::new(leeway_core::worktree::CreateWorktree));
+        }
+        let tool_available = registry.tools().iter().any(|t|
+            t.spec().name == leeway_core::worktree::CREATE_TOOL && t.offered()
+        );
         let tools = activity::tools_of(&registry);
-        let names: Vec<String> = tools.iter().map(|t| t.spec.name.clone()).collect();
-        let prompt = format!("{}{}", leeway_core::default_prompt(), leeway_core::interactive_note())
-            .replace(
-                "{transcript_path}",
-                &Session::root().join("<new session>").join("transcript.json").display().to_string(),
-            )
-            .replace("{image_part}", leeway_core::IMAGE_PART)
-            .replace("{tool_names}", &names.join(", "));
+        let names: Vec<String> = registry.tools().iter().filter(|t| t.offered()).map(|t| t.spec().name).collect();
+        let prompt = system_prompt::request(
+            &system_prompt::source(true),
+            &Session::root().join("<new session>").join("transcript.json"),
+            &names,
+            config.bot.as_ref().map(|b| BotContext::new(b, false)),
+            false,
+            WorktreeContext::new(git_repository, tool_available, independent, config.worktree.as_ref(), "", None),
+        );
         let meter = leeway_core::meter::Meter::default();
         let mut a = activity::build(Inputs {
             session_id: None,

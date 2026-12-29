@@ -69,7 +69,7 @@ impl Agent {
             parent_session,
             parent_transcript: parent_dir.join("transcript.json"),
         });
-        self.refresh_worktree_policy();
+        self.refresh_system_prompt();
     }
 
     /// The session id hooks are told: the session's, or for a subagent the session that started it.

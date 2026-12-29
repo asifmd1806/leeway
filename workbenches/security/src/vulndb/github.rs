@@ -1,14 +1,7 @@
 //! GitHub's advisory database: the advisories GitHub has reviewed, read from its REST API
 //! (<https://docs.github.com/en/rest/security-advisories/global-advisories>), with the packages and version ranges each
-//! one affects. They are kept beside NVD's copy:
-//!
-//! ```text
-//! security/vulndb/github/
-//!   2024.jsonl          advisories with a CVE, by the year in the CVE id (several advisories can share one)
-//!   other.jsonl         advisories with no CVE, under their GHSA id
-//!   ids.json            GHSA id -> the entry it is kept under (its CVE, or itself)
-//!   state.json          how far the reading has got
-//! ```
+//! one affects. Each advisory is stored under its GHSA identity in the shared SQLite catalog, which also
+//! maintains its canonical CVE relationship and the incremental update cursor.
 //!
 //! An advisory with a CVE adds its packages, its GitHub link and anything NVD lacks to that CVE's entry; one with no
 //! CVE is an entry of its own, under its GHSA id. The first update reads every reviewed advisory, the next ones only

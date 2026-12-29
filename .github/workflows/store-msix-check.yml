@@ -5,6 +5,7 @@ on:
     paths:
       - '.github/workflows/store-msix-check.yml'
       - 'apps/desktop/store/**'
+      - 'scripts/windows-store/**'
       - 'apps/desktop/tauri.conf.json'
       - 'apps/desktop/Cargo.toml'
       - 'apps/desktop/src/update.rs'
@@ -21,13 +22,15 @@ jobs:
     steps:
       - uses: actions/checkout@v5
         with:
+          ref: ${{ github.event.pull_request.head.sha }}
           persist-credentials: false
           sparse-checkout: |
             apps/desktop/store
+            scripts/windows-store
             apps/desktop/tauri.conf.json
           sparse-checkout-cone-mode: false
       - name: Validate Store scaffold and synthetic MSIX package
-        run: python apps/desktop/store/test_build_msix.py -v
+        run: python scripts/windows-store/test_build_msix.py -v
 
   candidate:
     name: Unsigned Windows diagnostic candidate
@@ -59,7 +62,7 @@ jobs:
       - name: Build actual unsigned candidate and verify exact identity
         shell: pwsh
         run: |
-          python apps/desktop/store/build_store_candidate.py --run-number $env:GITHUB_RUN_NUMBER --attempt $env:GITHUB_RUN_ATTEMPT --source-sha $env:EXPECTED_SHA --output "$env:RUNNER_TEMP/store-candidate"
+          python scripts/windows-store/build_store_candidate.py --run-number $env:GITHUB_RUN_NUMBER --attempt $env:GITHUB_RUN_ATTEMPT --source-sha $env:EXPECTED_SHA --output "$env:RUNNER_TEMP/store-candidate"
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           git diff --exit-code -- Cargo.lock apps/desktop/ui/package-lock.json
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }

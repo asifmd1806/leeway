@@ -22,7 +22,7 @@ The expected PFN is `NidhaAI.TryLeeway_2w8mj2e8f783g`; Windows'
 must compute it from the Name and Publisher before a candidate is built. Package SID and Store ID are
 recorded for later identity verification; neither is a signing credential or a manifest capability.
 
-The separate PR-only Windows candidate job uses the actual source app version in Tauri configuration and
+Build/test scripts live in the repository-level `scripts/windows-store/` directory; package-specific assets, identity and Tauri profile remain under `apps/desktop/store/`. The separate PR-only Windows candidate job uses the actual source app version in Tauri configuration and
 a **diagnostic-only** four-component package version `1.<CI run number>.<attempt>.0`. This does not
 assert a monotonic Store submission history. The bundle is explicitly not for submission, distribution or
 installation. Before choosing a real Store package version, inspect previous Partner Center submissions
@@ -37,7 +37,7 @@ On a Windows 11 x64 build machine, install the normal Leeway prerequisites (MSVC
 candidate targets Windows 11 x64, rather than assuming older Windows has a compatible runtime. Use the supplied identity values from the JSON file and a **new, empty name** for the output directory. The manual command below still requires a separately confirmed app and Store version.
 
 ```powershell
-python apps/desktop/store/build_msix.py `
+python scripts/windows-store/build_msix.py `
   --package-name "NidhaAI.TryLeeway" `
   --publisher "CN=9CCB7C07-3382-4B98-8D5C-3D754C50BD72" `
   --publisher-display-name "NidhaAI" `
@@ -120,7 +120,7 @@ path; it does not sign standalone downloads. There is no Store upload workflow i
 
 ## Checks
 
-From any machine, run `python apps/desktop/store/test_build_msix.py -v`. The tests verify exact escaped
+From any machine, run `python scripts/windows-store/test_build_msix.py -v`. The tests verify exact escaped
 identity, full-trust manifest, valid logo dimensions, versions and missing/unsafe inputs, Store updater
 config isolation, and invalid binary rejection. The focused Windows CI check also compiles a disposable
 tiny test executable and uses MakeAppx to validate an actual unsigned synthetic MSIX. The separate same-repository PR candidate job compiles the exact checked-out Leeway Store profile on Windows and stores only the unsigned MSIX and provenance/checksum as short-lived CI artifacts. It does not install, execute, sign, submit or publish Leeway, and therefore does not establish runtime or certification readiness.

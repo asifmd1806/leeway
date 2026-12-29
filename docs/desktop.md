@@ -903,6 +903,6 @@ plugin folder needs no rebuild. See [Extending](extending.md).
 
 ### Windows Microsoft Store
 
-The [Store MSIX scaffold](windows-store-msix.md) is a separate manual candidate packaging path. It requires
-real Partner Center identity values and Windows runtime validation before any submission. The ordinary GitHub
+The [Store MSIX scaffold](windows-store-msix.md) is a separate manual candidate packaging path. It records
+the owner-provided Partner Center identity and requires Windows runtime validation before any submission. The ordinary GitHub
 MSI/EXE installer and updater are unchanged.

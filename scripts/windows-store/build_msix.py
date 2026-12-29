@@ -15,8 +15,9 @@ import sys
 import xml.etree.ElementTree as ET
 import zipfile
 
-STORE = Path(__file__).resolve().parent
-DESKTOP = STORE.parent
+ROOT = Path(__file__).resolve().parents[2]
+DESKTOP = ROOT / "apps" / "desktop"
+STORE = DESKTOP / "store"
 TARGET = "x86_64-pc-windows-msvc"
 EXE = "leeway-desktop.exe"
 F = "http://schemas.microsoft.com/appx/manifest/foundation/windows10"

@@ -1149,29 +1149,56 @@ fn build_index(home: &Path) -> Result<Index, String> {
         ids.sort();
         ids.dedup();
     }
-    write_json(&dir(home).join("index.json"), &ix)?;
+    write_cached_json(&INDEX, &dir(home).join("index.json"), &ix)?;
     Ok(ix)
 }
 
-type Cached<T> = Mutex<HashMap<PathBuf, (SystemTime, Arc<T>)>>;
+struct CachedFile<T> {
+    // Keep the handle open: on Windows especially, identity is only meaningful while the handle lives.
+    handle: same_file::Handle,
+    modified: SystemTime,
+    len: u64,
+    value: Arc<T>,
+}
 
-/// Reads a file once and keeps it until it changes on disk.
+type Cached<T> = Mutex<HashMap<PathBuf, CachedFile<T>>>;
+
+/// Publish and invalidate under the cache lock. Failed writes keep the previous snapshot.
+fn write_cached_json<T: Serialize>(cache: &Cached<T>, p: &Path, value: &T) -> Result<(), String> {
+    let mut entries = cache.lock().unwrap_or_else(|e| e.into_inner());
+    write_json(p, value)?;
+    entries.remove(p);
+    Ok(())
+}
+
+/// Reads a file once per identity and stamp. Atomic replacement can preserve both modification time and size.
 fn cached<T: for<'de> Deserialize<'de> + Default + Send + Sync + 'static>(
     cache: &'static Cached<T>,
     p: PathBuf,
 ) -> Arc<T> {
-    let modified = std::fs::metadata(&p).and_then(|m| m.modified()).ok();
-    let mut c = cache.lock().unwrap_or_else(|e| e.into_inner());
-    if let (Some(m), Some((t, v))) = (modified, c.get(&p)) {
-        if *t == m {
-            return v.clone();
+    let mut entries = cache.lock().unwrap_or_else(|e| e.into_inner());
+    let Ok(file) = std::fs::File::open(&p) else {
+        entries.remove(&p);
+        return Arc::new(T::default());
+    };
+    // Stat and parse the same open file, not the path that another writer may have replaced.
+    let stamp = file.metadata().and_then(|m| Ok((m.modified()?, m.len()))).ok();
+    let Ok(handle) = same_file::Handle::from_file(file) else {
+        entries.remove(&p);
+        return Arc::new(read_json(&p));
+    };
+    if let (Some((modified, len)), Some(old)) = (stamp, entries.get(&p)) {
+        if old.handle == handle && old.modified == modified && old.len == len {
+            return old.value.clone();
         }
     }
-    let v: Arc<T> = Arc::new(read_json(&p));
-    if let Some(m) = modified {
-        c.insert(p, (m, v.clone()));
+    let value: Arc<T> = Arc::new(serde_json::from_reader(BufReader::new(handle.as_file())).unwrap_or_default());
+    if let Some((modified, len)) = stamp {
+        entries.insert(p, CachedFile { handle, modified, len, value: value.clone() });
+    } else {
+        entries.remove(&p);
     }
-    v
+    value
 }
 
 static INDEX: std::sync::LazyLock<Cached<Index>> = std::sync::LazyLock::new(Default::default);
@@ -2087,7 +2114,7 @@ fn run(home: &Path, fetch: &dyn Fetch, year_now: i32) -> Status {
     match fetch
         .get(&kev_url())
         .and_then(read_kev)
-        .and_then(|list| write_json(&dir(home).join("kev.json"), &list).map(|_| list.len()))
+        .and_then(|list| write_cached_json(&KEV, &dir(home).join("kev.json"), &list).map(|_| list.len()))
     {
         Ok(n) => {
             k.count = n;
@@ -2104,7 +2131,7 @@ fn run(home: &Path, fetch: &dyn Fetch, year_now: i32) -> Status {
     match fetch
         .get(&exploitdb_url())
         .and_then(read_exploitdb)
-        .and_then(|list| write_json(&dir(home).join("exploitdb.json"), &list).map(|_| list.len()))
+        .and_then(|list| write_cached_json(&EDB, &dir(home).join("exploitdb.json"), &list).map(|_| list.len()))
     {
         Ok(n) => {
             x.count = n;
@@ -2135,8 +2162,8 @@ pub fn fill(home: &Path, nvd: &[&str], kev_json: &str, exploitdb_csv: &str) -> R
         write_shard(home, y, &mut list)?;
     }
     build_index(home)?;
-    write_json(&dir(home).join("kev.json"), &read_kev(kev_json.as_bytes())?)?;
-    write_json(&dir(home).join("exploitdb.json"), &read_exploitdb(exploitdb_csv.as_bytes())?)?;
+    write_cached_json(&KEV, &dir(home).join("kev.json"), &read_kev(kev_json.as_bytes())?)?;
+    write_cached_json(&EDB, &dir(home).join("exploitdb.json"), &read_exploitdb(exploitdb_csv.as_bytes())?)?;
     let mut st = status(home);
     for name in ["nvd", "kev", "exploitdb"] {
         let mut s = st.source(name);
@@ -2159,6 +2186,63 @@ pub fn fill(home: &Path, nvd: &[&str], kev_json: &str, exploitdb_csv: &str) -> R
 pub(crate) mod tests {
     use super::*;
     use std::io::Write;
+
+    #[test]
+    fn cache_observes_replacement_with_same_timestamp_and_length() {
+        let home = tempfile::tempdir().unwrap();
+        let h = home.path();
+        let path = dir(h).join("index.json");
+        let first = Index {
+            products: BTreeMap::from([("fake:old".into(), vec!["A".into()])]),
+            ..Default::default()
+        };
+        let next = Index {
+            products: BTreeMap::from([("fake:new".into(), vec!["B".into()])]),
+            ..Default::default()
+        };
+        write_json(&path, &first).unwrap();
+        let original = std::fs::metadata(&path).unwrap();
+        let snapshot = index(h);
+        assert_eq!(snapshot.products, first.products);
+        assert!(Arc::ptr_eq(&snapshot, &index(h)), "unchanged files retain the cached snapshot");
+
+        write_json(&path, &next).unwrap();
+        // Model coarse filesystem timestamps without relying on sleeps or runner timing.
+        std::fs::OpenOptions::new().write(true).open(&path).unwrap()
+            .set_modified(original.modified().unwrap()).unwrap();
+        let replaced = std::fs::metadata(&path).unwrap();
+        assert_eq!(replaced.modified().unwrap(), original.modified().unwrap());
+        assert_eq!(replaced.len(), original.len());
+        assert_eq!(index(h).products, next.products, "a published replacement must not reuse stale JSON");
+        assert_eq!(snapshot.products, first.products, "existing immutable snapshots stay valid");
+        std::fs::remove_file(&path).unwrap();
+        assert!(index(h).products.is_empty(), "a deleted file must not return the old cache");
+    }
+
+    #[test]
+    fn publishing_cached_json_invalidates_every_source() {
+        let home = tempfile::tempdir().unwrap();
+        let h = home.path();
+        let path = dir(h).join("index.json");
+        let value = Index::default();
+        write_cached_json(&INDEX, &path, &value).unwrap();
+        let first = index(h);
+        write_cached_json(&INDEX, &path, &value).unwrap();
+        assert!(!Arc::ptr_eq(&first, &index(h)));
+
+        // The other sources use the same write/lock/invalidation primitive, with their own caches.
+        let path = dir(h).join("kev.json");
+        write_cached_json(&super::KEV, &path, &Vec::<Kev>::new()).unwrap();
+        let first = kev(h);
+        write_cached_json(&super::KEV, &path, &Vec::<Kev>::new()).unwrap();
+        assert!(!Arc::ptr_eq(&first, &kev(h)));
+
+        let path = dir(h).join("exploitdb.json");
+        write_cached_json(&EDB, &path, &Vec::<Edb>::new()).unwrap();
+        let first = edb(h);
+        write_cached_json(&EDB, &path, &Vec::<Edb>::new()).unwrap();
+        assert!(!Arc::ptr_eq(&first, &edb(h)));
+    }
 
     pub const NVD: &str = r#"{"format":"NVD_CVE","version":"2.0","vulnerabilities":[
       {"cve":{"id":"CVE-2020-11022","published":"2020-04-29T22:15:11.903","lastModified":"2023-11-07T03:14:15.837","vulnStatus":"Modified",

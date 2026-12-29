@@ -9,6 +9,7 @@ license.workspace = true
 leeway-prompts.workspace = true
 serde.workspace = true
 serde_json.workspace = true
+same-file = "1.0.6"
 anyhow.workspace = true
 ureq.workspace = true
 flate2.workspace = true

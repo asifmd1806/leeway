@@ -563,13 +563,16 @@ fn import(db: &Connection, home: &Path) -> Result<(), String> {
     let mut gh = 0usize;
     let mut mine = 0usize;
     for p in legacy_files(&root.join("nvd"), "jsonl")? {
-        let year = p
+        let _year = p
             .file_stem()
             .and_then(|s| s.to_str())
             .and_then(|s| s.parse::<i32>().ok())
             .ok_or_else(|| format!("invalid NVD shard {}", p.display()))?;
         legacy_lines(&p, |v| {
-            if !is_cve(&v.id) || shard_of(&v.id) != year {
+            // Legacy writers trusted the source file's year. Recover valid records
+            // even if misplaced, using the ID's canonical year. Duplicate identities
+            // remain an import error instead of silently choosing one payload.
+            if !is_cve(&v.id) {
                 return Err(format!("invalid NVD entry {} in {}", v.id, p.display()));
             }
             insert_record(db, "nvd", &v.id, &v)?;
@@ -689,7 +692,7 @@ mod tests {
             ..Default::default()
         };
         let original = line(&nvd);
-        legacy_file(&root, "nvd/2099.jsonl", &original);
+        legacy_file(&root, "nvd/2098.jsonl", &original);
         legacy_file(&root, "github/2099.jsonl", line(&gh));
         legacy_file(&root, "github/ids.json", encode(&BTreeMap::from([(ghsa, id)])).unwrap());
         legacy_file(&root, "github/state.json", r#"{"since":"2099-01-01","complete":true}"#);
@@ -725,7 +728,7 @@ mod tests {
         );
         assert_eq!(super::super::status(h).unwrap().source("nvd").updated, 1.0);
         assert_eq!(read(h, |db| meta::<serde_json::Value>(db, "github_state")).unwrap()["since"], "2099-01-01");
-        assert_eq!(fs::read_to_string(root.join("nvd/2099.jsonl")).unwrap(), original);
+        assert_eq!(fs::read_to_string(root.join("nvd/2098.jsonl")).unwrap(), original);
         assert!(root.join("catalog.sqlite3").is_file());
         let changed = super::super::write(
             h,

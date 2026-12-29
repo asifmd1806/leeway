@@ -2223,13 +2223,17 @@ pub(crate) mod tests {
             fn get(&self, url: &str) -> Result<Box<dyn Read + Send>, String> {
                 self.0.lock().unwrap().push(url.to_string());
                 let body: Vec<u8> = if url.ends_with(".json.gz") {
-                    let text = if url.contains("2020") || url.contains("modified") {
-                        NVD
-                    } else {
-                        r#"{"vulnerabilities":[]}"#
-                    };
+                    // Each annual feed contains CVE IDs from that year; the mixed
+                    // fixture models an incremental feed, not the 2020 shard alone.
+                    let mut feed: serde_json::Value = serde_json::from_str(NVD).unwrap();
+                    if !url.contains("modified") {
+                        let year = url.rsplit('-').next().unwrap().trim_end_matches(".json.gz");
+                        feed["vulnerabilities"].as_array_mut().unwrap().retain(|v| {
+                            v["cve"]["id"].as_str().is_some_and(|id| id.starts_with(&format!("CVE-{year}-")))
+                        });
+                    }
                     let mut e = flate2::write::GzEncoder::new(vec![], flate2::Compression::fast());
-                    e.write_all(text.as_bytes()).unwrap();
+                    e.write_all(serde_json::to_string(&feed).unwrap().as_bytes()).unwrap();
                     e.finish().unwrap()
                 } else if url.contains("known_exploited") {
                     KEV.as_bytes().to_vec()

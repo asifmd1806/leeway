@@ -52,7 +52,7 @@ pub fn run(action: &BotCmd) -> anyhow::Result<i32> {
         BotCmd::Show { bot } => {
             let p = bot::find(&store, bot)?;
             let b = Bot::load(p)?;
-            let chats = Session::list(&Session::root())
+            let chats = Session::list_visible(&Session::root())
                 .iter()
                 .filter(|(_, m)| {
                     m.project.as_ref() == Some(&p.id) && m.thread_of.is_none() && !store.is_archived(&m.session_id)

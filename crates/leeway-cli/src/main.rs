@@ -492,10 +492,10 @@ fn add_mcp(
             tracing::warn!(target: "mcp", server = %f.server, "MCP server {}: {}", f.server, f.error);
         }
     }
-    if let Err(e) = c.register(reg, &config.mcp_mode) {
-        tracing::warn!(target: "mcp", "{e}");
+    match c.register(reg, &config.mcp_mode) {
+        Ok(()) => leeway_mcp::search::add_search_tool(reg, Some(&c), config),
+        Err(e) => tracing::warn!(target: "mcp", "{e}"),
     }
-    leeway_mcp::search::add_search_tool(reg, Some(&c), config);
     c.clients
 }
 

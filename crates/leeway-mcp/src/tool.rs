@@ -9,21 +9,107 @@ use std::sync::atomic::AtomicBool;
 use std::sync::Arc;
 use std::time::Duration;
 
+/// A rejected MCP tool catalog, distinct from a transport failure or malformed individual schema.
+#[derive(Clone, Debug)]
+pub struct CatalogError(pub String);
+
+impl std::fmt::Display for CatalogError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(&self.0)
+    }
+}
+impl std::error::Error for CatalogError {}
+
 /// Tool names reach model APIs that accept `[A-Za-z0-9_-]{1,64}`.
-pub fn tool_name(server: &str, tool: &str) -> String {
+/// Use the established readable SERVER__TOOL normalization, never truncate or hash an identity.
+/// Callers validate uniqueness across the complete catalog before registering any tools.
+pub fn tool_name(server: &str, tool: &str) -> Result<String, CatalogError> {
+    let invalid = |s: &str| s.trim().is_empty() || s.chars().any(char::is_control);
+    if invalid(server) || invalid(tool) {
+        return Err(CatalogError(format!("invalid MCP tool identity: server {server:?}, tool {tool:?}")));
+    }
     let clean = |s: &str| -> String {
         s.chars().map(|c| if c.is_ascii_alphanumeric() || c == '_' || c == '-' { c } else { '_' }).collect()
     };
-    let full = format!("{}__{}", clean(server), clean(tool));
-    if full.len() <= 64 {
-        return full;
+    let name = format!("{}__{}", clean(server), clean(tool));
+    if name.len() > 64 {
+        return Err(CatalogError(format!(
+            "MCP server {server:?} tool {tool:?} has a normalized name longer than 64 characters"
+        )));
     }
-    // Keep it unique when cut: the head plus a short hash of the whole name.
-    let mut h: u64 = 0xcbf29ce484222325;
-    for b in full.bytes() {
-        h = (h ^ b as u64).wrapping_mul(0x100000001b3);
+    Ok(name)
+}
+
+/// Check original identities together, before any route is installed or exposed in a catalog.
+pub fn validate_identities<'a>(
+    identities: impl IntoIterator<Item = (&'a str, &'a str)>,
+) -> Result<(), CatalogError> {
+    let mut seen = std::collections::BTreeMap::new();
+    for (server, tool) in identities {
+        let name = tool_name(server, tool)?;
+        if let Some((old_server, old_tool)) = seen.insert(name.clone(), (server, tool)) {
+            return Err(CatalogError(format!(
+                "duplicate MCP tool name {name:?}: server {old_server:?} tool {old_tool:?} conflicts with server {server:?} tool {tool:?}"
+            )));
+        }
     }
-    format!("{}_{:08x}", &full[..55], h as u32)
+    Ok(())
+}
+
+/// Check the object-shaped input schema before modifying or presenting it.
+/// Missing inputSchema/type/properties are accepted for older servers; malformed supplied values are not.
+fn input_schema(def: &Value) -> Result<Value, String> {
+    let mut schema = match def.get("inputSchema") {
+        None => json!({}),
+        Some(Value::Object(o)) => Value::Object(o.clone()),
+        Some(_) => return Err("inputSchema must be an object".into()),
+    };
+    match schema.get("type") {
+        None => schema["type"] = json!("object"),
+        Some(Value::String(t)) if t == "object" => {}
+        _ => return Err("inputSchema.type must be object".into()),
+    }
+    match schema.get("properties") {
+        None => schema["properties"] = json!({}),
+        Some(Value::Object(_)) => {}
+        _ => return Err("inputSchema.properties must be an object".into()),
+    }
+    if let Some(required) = schema.get("required") {
+        if !required.as_array().is_some_and(|a| a.iter().all(Value::is_string)) {
+            return Err("inputSchema.required must be an array of strings".into());
+        }
+    }
+    Ok(schema)
+}
+
+/// Validate the selected tool identities as a batch, then isolate malformed individual input schemas.
+/// A duplicate name is a catalog error, not a tool whose route can be chosen arbitrarily.
+pub(crate) fn valid_definitions(
+    server: &str,
+    defs: Vec<Value>,
+    only: Option<&[String]>,
+) -> Result<Vec<Value>, CatalogError> {
+    let selected: Vec<Value> = defs.into_iter().filter(|d| only.is_none_or(|o| {
+        d.get("name").and_then(Value::as_str).is_some_and(|name| o.iter().any(|n| n == name))
+    })).collect();
+    let names: Result<Vec<_>, _> = selected.iter().map(|d| {
+        d.get("name").and_then(Value::as_str).ok_or_else(|| {
+            CatalogError(format!("MCP server {server:?} listed a tool without a string name"))
+        })
+    }).collect();
+    validate_identities(names?.into_iter().map(|name| (server, name)))?;
+    Ok(selected.into_iter().filter_map(|mut d| {
+        match input_schema(&d) {
+            Ok(schema) => {
+                d["inputSchema"] = schema;
+                Some(d)
+            }
+            Err(error) => {
+                tracing::warn!(target: "mcp", server, tool = d["name"].as_str().unwrap_or(""), %error, "Invalid MCP tool schema; skipped");
+                None
+            }
+        }
+    }).collect())
 }
 
 pub struct McpTool {
@@ -47,16 +133,9 @@ impl McpTool {
             description = title.unwrap_or(&remote).to_string();
         }
         description.push_str(&format!("\n\n(Tool `{remote}` from the MCP server `{server}`.)"));
-        let mut parameters =
-            def.get("inputSchema").cloned().unwrap_or_else(|| json!({"type": "object", "properties": {}}));
-        if parameters.get("type").is_none() {
-            parameters["type"] = json!("object");
-        }
-        if parameters.get("properties").is_none() {
-            parameters["properties"] = json!({});
-        }
+        let parameters = input_schema(def).ok()?;
         Some(McpTool {
-            spec: ToolSpec { name: tool_name(server, &remote), description, parameters },
+            spec: ToolSpec { name: tool_name(server, &remote).ok()?, description, parameters },
             link,
             remote,
             timeout,
@@ -169,6 +248,10 @@ impl Tool for McpTool {
         self.spec.clone()
     }
 
+    fn mcp_identity(&self) -> Option<leeway_core::tool::McpIdentity> {
+        Some(leeway_core::tool::McpIdentity { server: self.server().to_string(), tool: self.remote_name().to_string() })
+    }
+
     fn mcp_server(&self) -> Option<String> {
         Some(self.server().to_string())
     }
@@ -192,18 +275,12 @@ pub fn tools_of(link: &Arc<Link>, spec: &ServerSpec) -> anyhow::Result<Vec<Arc<M
         .map_err(|e| anyhow::anyhow!("tools/list failed: {e}"))?;
     let timeout = Duration::from_secs(spec.tool_timeout_s.max(1));
     let mut out = vec![];
-    let mut kept = vec![];
-    for d in &defs {
+    let kept = valid_definitions(&spec.name, defs, spec.tools.as_deref())?;
+    for d in &kept {
         let Some(mut t) = McpTool::new(link.clone(), &spec.name, d, timeout) else {
             continue;
         };
         t.mode = spec.mode;
-        if let Some(only) = &spec.tools {
-            if !only.iter().any(|n| n == t.remote_name()) {
-                continue;
-            }
-        }
-        kept.push(d.clone());
         out.push(Arc::new(t));
     }
     crate::search::index::listed(&spec.name, &kept);
@@ -215,11 +292,46 @@ mod tests {
     use super::*;
 
     #[test]
-    fn names_are_safe_and_short() {
-        assert_eq!(tool_name("files", "read_file"), "files__read_file");
-        assert_eq!(tool_name("my server", "a.b/c"), "my_server__a_b_c");
-        let long = tool_name(&"s".repeat(40), &"t".repeat(40));
-        assert_eq!(long.len(), 64);
-        assert_ne!(long, tool_name(&"s".repeat(40), &format!("{}u", "t".repeat(39))));
+    fn names_are_readable_normalized_and_bounded() {
+        assert_eq!(tool_name("files", "read_file").unwrap(), "files__read_file");
+        assert_eq!(tool_name("my server", "a.b/c").unwrap(), "my_server__a_b_c");
+        assert!(tool_name(&"s".repeat(40), &"t".repeat(40)).unwrap_err().to_string().contains("64"));
+        assert!(tool_name("files", "").is_err());
+        assert!(tool_name("files", "bad\nname").is_err());
+    }
+
+    #[test]
+    fn duplicate_normalized_identities_are_errors_with_both_originals() {
+        for pairs in [
+            [("files", "read.foo"), ("files", "read/foo")],
+            [("a.b", "write"), ("a_b", "write")],
+            [("a__b", "c"), ("a", "b__c")],
+            [("a_", "b"), ("a", "_b")],
+            [("a", "b"), ("a", "b")],
+        ] {
+            let error = validate_identities(pairs).unwrap_err().to_string();
+            for (server, tool) in pairs {
+                assert!(error.contains(&format!("server {server:?} tool {tool:?}")), "{error}");
+            }
+        }
+        validate_identities([("files", "read"), ("files", "write")]).unwrap();
+    }
+
+    #[test]
+    fn malformed_schemas_are_isolated_but_duplicate_names_reject_the_catalog() {
+        let defs = vec![
+            json!({"name": "malformed", "inputSchema": "bad"}),
+            json!({"name": "array", "inputSchema": []}),
+            json!({"name": "nonobject", "inputSchema": {"type": "string"}}),
+            json!({"name": "properties", "inputSchema": {"properties": []}}),
+            json!({"name": "required", "inputSchema": {"required": [null]}}),
+            json!({"name": "good", "inputSchema": {"description": "kept"}}),
+            json!({"name": "older"}),
+        ];
+        let kept = valid_definitions("fake", defs, None).unwrap();
+        assert_eq!(kept.len(), 2);
+        assert_eq!(kept[0], json!({"name": "good", "inputSchema": {"description": "kept", "type": "object", "properties": {}}}));
+        assert_eq!(kept[1]["name"], "older");
+        assert!(valid_definitions("fake", vec![json!({"name": "same"}), json!({"name": "same"})], None).is_err());
     }
 }

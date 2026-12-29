@@ -40,14 +40,16 @@ fn gather(
     servers: &Map<String, Value>,
     cwd: &Path,
     config: &Config,
-) -> (Vec<Entry>, Vec<Unreachable>, Vec<std::sync::Arc<leeway_mcp::Link>>) {
+) -> anyhow::Result<(Vec<Entry>, Vec<Unreachable>, Vec<std::sync::Arc<leeway_mcp::Link>>)> {
     let mut entries: Vec<Entry> =
         r.tools().iter().map(|t| Entry::of_tool(t.as_ref(), r.tool_origin(&t.spec().name))).collect();
     let mut unreachable = vec![];
     if servers.is_empty() {
-        return (entries, unreachable, vec![]);
+        return Ok((entries, unreachable, vec![]));
     }
     let c = leeway_mcp::connect(servers, cwd);
+    c.validate_names(r)?;
+    let mut identities: Vec<(String, String)> = c.tools.iter().map(|t| (t.server().into(), t.remote_name().into())).collect();
     search::index::keep_only(&servers.keys().cloned().collect::<Vec<_>>());
     let default = leeway_mcp::Mode::parse(&config.mcp_mode).unwrap_or(leeway_mcp::Mode::Tools);
     for t in &c.tools {
@@ -57,10 +59,21 @@ fn gather(
     let saved = search::index::load();
     for f in &c.failures {
         let old = saved.servers.get(&f.server).map(|s| s.tools.clone()).unwrap_or_default();
-        entries.extend(old.iter().filter_map(|d| Entry::of_definition(&f.server, d, "saved")));
+        for def in &old {
+            let name = def.get("name").and_then(Value::as_str).ok_or_else(|| anyhow::anyhow!("MCP server {:?} cached a tool without a name", f.server))?;
+            identities.push((f.server.clone(), name.to_string()));
+            entries.extend(Entry::of_definition(&f.server, def, "saved"));
+        }
         unreachable.push(Unreachable { server: f.server.clone(), error: f.error.clone(), saved: !old.is_empty() });
     }
-    (entries, unreachable, c.clients)
+    leeway_mcp::tool::validate_identities(identities.iter().map(|(s, t)| (s.as_str(), t.as_str())))?;
+    for (server, tool) in identities {
+        let name = leeway_mcp::tool::tool_name(&server, &tool)?;
+        if r.tools().iter().any(|t| t.spec().name == name) {
+            anyhow::bail!("duplicate tool name {name:?}: registered tool conflicts with MCP server {server:?} tool {tool:?}");
+        }
+    }
+    Ok((entries, unreachable, c.clients))
 }
 
 /// The MCP servers a session here would start: `mcp_servers`, plugin folders', workbenches' and marketplace
@@ -125,7 +138,7 @@ pub fn run(
         },
         Some(ToolsCmd::Search { words, threshold, limit, all, json }) => {
             let servers = all_servers(config, cwd, plugin_servers);
-            let (entries, unreachable, _links) = gather(r, &servers, cwd, config);
+            let (entries, unreachable, _links) = gather(r, &servers, cwd, config)?;
             let mut s = Settings::from_config(config);
             if let Some(t) = threshold {
                 s.threshold = t.clamp(0.0, 1.0);
@@ -170,7 +183,7 @@ pub fn run(
         }
         None => {
             let servers = all_servers(config, cwd, plugin_servers);
-            let (entries, unreachable, _links) = gather(r, &servers, cwd, config);
+            let (entries, unreachable, _links) = gather(r, &servers, cwd, config)?;
             let mut by_source: Vec<(String, Vec<&Entry>)> = vec![];
             for e in &entries {
                 match by_source.iter_mut().find(|(s, _)| *s == e.source) {

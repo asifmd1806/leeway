@@ -51,9 +51,16 @@ impl Agent {
         self.observe(Event::ToolStart { name: name.into(), args: args.clone(), output_path: output_path.clone() });
         let sid = self.hook_session();
         let wd = self.workdir.clone();
-        let info = self.hook_info();
-        let ev =
-            ToolEvent { session: &sid, cwd: &wd, tool: name, args: &args, tool_use_id: Some(call_id), info: &info };
+        let mut info = self.hook_info();
+        info.mcp_tool = tool.mcp_identity();
+        let ev = ToolEvent {
+            session: &sid,
+            cwd: &wd,
+            tool: name,
+            args: &args,
+            tool_use_id: Some(call_id),
+            info: &info,
+        };
         let said = self.run_hooks("pre_tool", |h| h.before_tool(&ev));
         self.hooks_said("PreToolUse", &said, None);
         let mut context: Vec<String> =
@@ -210,9 +217,16 @@ impl Agent {
             let _ = std::fs::write(&output_path, &output);
         }
         let wd = self.workdir.clone();
-        let info = self.hook_info();
-        let ev =
-            ToolEvent { session: &sid, cwd: &wd, tool: name, args: &args, tool_use_id: Some(call_id), info: &info };
+        let mut info = self.hook_info();
+        info.mcp_tool = tool.mcp_identity();
+        let ev = ToolEvent {
+            session: &sid,
+            cwd: &wd,
+            tool: name,
+            args: &args,
+            tool_use_id: Some(call_id),
+            info: &info,
+        };
         let outcome = ToolOutcome { ok, output: &output, duration_s: dur };
         let after = self.run_hooks("post_tool", |h| h.after_tool(&ev, &outcome));
         self.hooks_said(if ok { "PostToolUse" } else { "PostToolUseFailure" }, &after, None);

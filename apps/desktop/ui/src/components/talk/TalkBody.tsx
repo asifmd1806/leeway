@@ -1,12 +1,5 @@
-// What the voice panel shows while you talk to a bot, in the window (light or dark, as the window is) and in the
-// island (always black), kept small:
-// - listening: one line with the bot's picture, your words as they are heard (the last few, not yet settled,
-//   lighter), the microphone's level, how long it has gone on and a stop button;
-// - while the bot answers: its name, and under it the reply as it is said; a speaker button stops it being said.
-// The stop button ends the conversation.
-
-import { Bot as BotIcon, LoaderCircle, Square, Volume2, X } from "lucide-react";
-import { useEffect, useState } from "react";
+import { Bot as BotIcon, LoaderCircle, PhoneOff, VolumeX, X } from "lucide-react";
+import { useEffect, useRef, useState } from "react";
 import { avatarSource } from "@/lib/botAvatars";
 import { BOT_ICONS } from "@/components/bots/BotPicture";
 import { cn } from "@/lib/cn";
@@ -34,7 +27,15 @@ export function TalkPicture({ tone, size = 24 }: { tone: Tone; size?: number }) 
   const pic = bot.picture;
   const avatar = avatarSource(pic);
   if (avatar)
-    return <img aria-hidden alt="" src={avatar} style={style} className="shrink-0 rounded-full bg-surface-2 object-contain" />;
+    return (
+      <img
+        aria-hidden
+        alt=""
+        src={avatar}
+        style={style}
+        className="shrink-0 rounded-full bg-surface-2 object-contain"
+      />
+    );
   if (pic?.kind === "image")
     return <img aria-hidden alt="" src={pic.data} style={style} className="shrink-0 rounded-full object-cover" />;
   const Icon = pic?.kind === "icon" ? (BOT_ICONS.find(([n]) => n === pic.name)?.[1] ?? BotIcon) : null;
@@ -83,90 +84,120 @@ export function Bars({
   );
 }
 
-// Words with their last few lighter: what was heard but may still change.
-function Heard({ text, tone }: { text: string; tone: Tone }) {
-  const words = text.split(/\s+/).filter(Boolean);
-  const cut = Math.max(0, words.length - 3);
-  return (
-    <>
-      {words.slice(0, cut).join(" ")}
-      {cut > 0 && " "}
-      <span className={tone === "island" ? "text-[#6e6e73]" : "text-text-3"}>{words.slice(cut).join(" ")}</span>
-    </>
-  );
-}
-
+// This panel shows settled speech plus current partials, not model reasoning or hidden tool traffic.
 export function TalkBody({ tone }: { tone: Tone }) {
   const t = useTalk();
-  const now = useNow(t.phase === "live");
+  const now = useNow(!!t.since && t.phase !== "error", 1000);
   const island = tone === "island";
-  const sub = island ? "text-[#8e8e93]" : "text-text-3";
-  const round = island
-    ? "grid size-5 shrink-0 place-items-center rounded-full bg-[#2c2c2e] text-white hover:bg-[#3a3a3c]"
-    : "grid size-5 shrink-0 place-items-center rounded-full bg-invert text-invert-text hover:opacity-85";
-  const quietButton = island
-    ? "grid size-5 shrink-0 place-items-center rounded-full text-white hover:bg-[#2c2c2e]"
-    : "grid size-5 shrink-0 place-items-center rounded-full text-text-2 hover:bg-surface-2 hover:text-text";
+  const subtle = island ? "text-[#a1a1aa]" : "text-text-2";
+  const transcriptSurface = island ? "border-white/12 bg-white/5" : "border-border bg-surface";
+  const secondary = island ? "border-white/20 hover:bg-white/10" : "border-border-strong hover:bg-surface-2";
+  const live = t.phase === "live";
   const elapsed = minutes(Math.max(0, (now - t.since) / 1000));
+  const status =
+    t.phase === "error"
+      ? "Call ended"
+      : live
+        ? t.speaking
+          ? "Speaking"
+          : "Listening"
+        : t.since
+          ? "Reconnecting"
+          : "Connecting";
+  const scroll = useRef<HTMLDivElement>(null);
+  const stop = useRef<HTMLButtonElement>(null);
+  const follow = useRef(true);
+  useEffect(() => {
+    stop.current?.focus({ preventScroll: true });
+  }, []);
+  useEffect(() => {
+    const el = scroll.current;
+    if (el && follow.current) el.scrollTop = el.scrollHeight;
+  }, [t.transcript, t.hearing, t.saying]);
 
-  const stop =
-    t.phase === "error" ? (
-      <button type="button" aria-label="Close" className={quietButton} onClick={() => void stopTalking()}>
-        <X className="size-3" />
-      </button>
-    ) : (
-      <button type="button" aria-label="Stop talking" className={round} onClick={() => void stopTalking()}>
-        <Square className="size-[7px] fill-current" />
-      </button>
-    );
-
-  // Listening, getting ready or stopped by an error: one line.
-  if (t.phase !== "live" || !t.saying || t.hearing) {
-    const line =
-      t.phase === "error" ? (
-        <span className={sub}>{t.error}</span>
-      ) : t.phase !== "live" ? (
-        <span className={sub}>Getting ready</span>
-      ) : t.hearing ? (
-        <Heard text={lastWords(t.hearing, 6)} tone={tone} />
-      ) : (
-        <span className={sub}>Listening</span>
-      );
-    return (
-      <div className="flex h-6 items-center gap-2">
-        <TalkPicture tone={tone} size={18} />
-        <span className="min-w-0 flex-1 truncate text-[12px]">{line}</span>
-        {t.phase === "starting" && <LoaderCircle className={cn("size-3 animate-spin", sub)} />}
-        {t.phase === "live" && <Bars levels={t.levels.slice(-10)} tone={tone} height={12} />}
-        {t.phase === "live" && <span className={cn("text-[11px] tabular-nums", sub)}>{elapsed}</span>}
-        {stop}
-      </div>
-    );
-  }
-
-  // The bot answering: its name, then the reply as it is said.
+  const rows = [
+    ...t.transcript.map((line) => ({ ...line, partial: false })),
+    ...(t.hearing ? [{ speaker: "user", text: t.hearing, partial: true }] : []),
+    ...(t.saying ? [{ speaker: "bot", text: t.saying, partial: true }] : []),
+  ];
   return (
-    <>
-      <div className="flex h-6 items-center gap-2">
-        <TalkPicture tone={tone} size={18} />
-        <span className="truncate text-[12px] font-medium">{t.bot?.name}</span>
-        <span className="flex-1" />
-        {t.speaking && (
-          <button type="button" aria-label="Stop speaking" className={quietButton} onClick={hush}>
-            <Volume2 className="size-3" />
+    <section aria-label="Voice call profile" className="flex min-w-0 flex-col gap-4 px-2 py-2">
+      <header className="flex flex-col items-center gap-1.5 text-center">
+        <TalkPicture tone={tone} size={76} />
+        <h2 className="m-0 max-w-full truncate text-[21px] font-semibold tracking-tight">
+          {t.bot?.name || "Voice call"}
+        </h2>
+        <div className={cn("flex items-center justify-center gap-2 text-[12px]", subtle)} role="status">
+          {t.phase === "starting" && (
+            <LoaderCircle aria-hidden className="size-3 animate-spin motion-reduce:animate-none" />
+          )}
+          {live && <span aria-hidden className="size-2 rounded-full bg-emerald-500" />}
+          {status}
+        </div>
+        <span aria-label="Call duration" className="text-[26px] font-medium tabular-nums">
+          {t.since ? elapsed : "0:00"}
+        </span>
+        <Bars levels={t.levels} tone={tone} dim={!live} height={20} />
+      </header>
+      <div className={cn("rounded-xl border p-3", transcriptSurface)}>
+        <div className="mb-2 flex items-center justify-between gap-2">
+          <h3 className="m-0 text-[12px] font-semibold">Live transcript</h3>
+          <span className={cn("text-[10px]", subtle)}>Recent speech · saved in chat</span>
+        </div>
+        <div
+          ref={scroll}
+          tabIndex={0}
+          aria-label="Recent call transcript"
+          className="max-h-[164px] min-h-[100px] overflow-y-auto rounded-sm outline-offset-2"
+          onScroll={() => {
+            const el = scroll.current;
+            if (el) follow.current = el.scrollHeight - el.scrollTop - el.clientHeight < 20;
+          }}
+        >
+          {rows.length === 0 ? (
+            <p className={cn("m-0 text-[12px]", subtle)}>Words will appear here as they are transcribed.</p>
+          ) : (
+            rows.map((line, i) => (
+              <div key={i} className="mb-2.5 min-w-0 text-[12px] leading-relaxed last:mb-0">
+                <div className={cn("font-semibold", line.speaker === "user" ? subtle : "font-medium")}>
+                  {line.speaker === "user" ? "You" : t.bot?.name || "Bot"}
+                  {line.partial && <span className={cn("ml-1.5 text-[10px] font-normal", subtle)}>· transcribing</span>}
+                </div>
+                <p className="m-0 whitespace-pre-wrap break-words">{line.text}</p>
+              </div>
+            ))
+          )}
+        </div>
+      </div>
+      {t.error && (
+        <p role="alert" className={cn("m-0 break-words text-[12px]", subtle)}>
+          {t.error}
+        </p>
+      )}
+      <div className="flex items-center gap-2">
+        {live && t.speaking && (
+          <button
+            type="button"
+            aria-label="Stop speaking"
+            onClick={hush}
+            className={cn(
+              "flex h-10 items-center justify-center gap-1.5 rounded-xl border px-3 text-[12px]",
+              secondary,
+            )}
+          >
+            <VolumeX aria-hidden className="size-4" /> Stop speaking
           </button>
         )}
-        {stop}
+        <button
+          ref={stop}
+          type="button"
+          onClick={() => void stopTalking()}
+          className="flex h-10 flex-1 items-center justify-center gap-2 rounded-xl bg-red-600 text-[13px] font-semibold text-white hover:bg-red-700 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2"
+        >
+          {t.phase === "error" ? <X aria-hidden className="size-4" /> : <PhoneOff aria-hidden className="size-4" />}
+          {t.phase === "error" ? "Close" : t.phase === "starting" && !t.since ? "Cancel call" : "End call"}
+        </button>
       </div>
-      <div className="scroll-hidden mt-1.5 max-h-[84px] overflow-y-auto px-0.5 text-[12px] leading-[1.45]">
-        {t.saying}
-      </div>
-    </>
+    </section>
   );
-}
-
-// The last `n` words of `text`, so the line shows what is being said now.
-function lastWords(text: string, n: number): string {
-  const words = text.split(/\s+/).filter(Boolean);
-  return (words.length > n ? "… " : "") + words.slice(-n).join(" ");
 }

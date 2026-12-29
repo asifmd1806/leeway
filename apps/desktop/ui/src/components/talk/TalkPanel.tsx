@@ -8,7 +8,7 @@ import { BotPicture } from "@/components/bots/BotPicture";
 import { Tip } from "@/components/ui/tip";
 import { WEB } from "@/lib/transport";
 import { useApp } from "@/store/app";
-import { pickBot, startTalking, stopTalking, useTalk, useTalkPhase, useVoiceReady } from "@/store/talk";
+import { pickBot, startTalking, stopTalking, useTalkPhase, useVoiceReady } from "@/store/talk";
 import { TalkBody } from "./TalkBody";
 
 export function TalkPanel() {
@@ -29,7 +29,6 @@ export function TalkPanel() {
   // Idle it stays under dialogs; talking, over them.
   const box =
     "fixed left-1/2 top-[52px] -translate-x-1/2 border border-border bg-bg text-text shadow-[0_4px_16px_rgba(0,0,0,0.10)]";
-  const turn = useTalk((s) => s.phase === "live" && !!s.saying && !s.hearing);
   if (phase === "off") {
     if (!ready || !primary) return null;
     return (
@@ -50,8 +49,8 @@ export function TalkPanel() {
   return (
     <div
       role="dialog"
-      aria-label="Talking"
-      className={`${box} pointer-events-auto z-[45] ${turn ? "w-[380px] rounded-[14px] p-2" : "w-[300px] rounded-full py-1 pl-1 pr-1.5"} max-w-[calc(100vw-24px)]`}
+      aria-label="Voice call"
+      className={`${box} pointer-events-auto z-[45] w-[392px] rounded-[20px] p-3 max-w-[calc(100vw-24px)]`}
     >
       <TalkBody tone="window" />
     </div>

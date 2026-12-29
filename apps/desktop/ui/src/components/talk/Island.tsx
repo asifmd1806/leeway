@@ -9,7 +9,7 @@
 // the shape shrinks to a bar, then hides. The main window follows the talk ("leeway://talk-state") and can end it
 // ("leeway://talk-stop").
 
-import { AudioLines, Square } from "lucide-react";
+import { AudioLines, PhoneOff, Maximize2 } from "lucide-react";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { applyAppearance } from "@/lib/appearance";
 import { cn } from "@/lib/cn";
@@ -35,6 +35,7 @@ export function Island() {
   // The bot is answering: the panel grows for its reply.
   const turn = useTalk((s) => s.phase === "live" && !!s.saying && !s.hearing);
   const [ending, setEnding] = useState(false);
+  const [expanded, setExpanded] = useState(false);
   const [style, setStyle] = useState<PanelStyle>(IS_MAC ? "notch" : "rounded");
   const [place, setPlace] = useState<PanelPlace>("top-centre");
   const shape = useRef<HTMLDivElement>(null);
@@ -48,6 +49,7 @@ export function Island() {
       // The rounded panel follows the app's look, which may have changed since this window opened.
       applyAppearance(keptLook());
       setEnding(false);
+      setExpanded(false);
       void talkTo(start.bot ?? null);
     });
     const stop = listenTo(TALK_STOP, () => void stopTalking());
@@ -90,11 +92,11 @@ export function Island() {
 
   const bar = phase === "off" && ending;
   // The dot stays small while you talk and while it gets ready.
-  const small = style === "dot" && (bar || phase === "starting" || (phase === "live" && !turn));
+  const small = style === "dot" && (bar || (!expanded && (phase === "starting" || (phase === "live" && !turn))));
   const top = place !== "bottom-centre";
   const notch = style === "notch";
   const rounded = style === "rounded";
-  const width = small ? undefined : bar ? 200 : turn ? 400 : 320;
+  const width = small ? undefined : bar ? 200 : 392;
   const tone = rounded ? "window" : "island";
 
   return (
@@ -126,7 +128,7 @@ export function Island() {
         )}
       >
         {small ? (
-          <Dot ending={bar} />
+          <Dot ending={bar} onExpand={() => setExpanded(true)} />
         ) : bar ? (
           <>
             <TalkPicture tone={tone} size={16} />
@@ -141,7 +143,7 @@ export function Island() {
 }
 
 // The dot while you talk: the bot's picture, the level and a stop button.
-function Dot({ ending }: { ending: boolean }) {
+function Dot({ ending, onExpand }: { ending: boolean; onExpand: () => void }) {
   const levels = useTalk((s) => s.levels);
   const listening = useTalk((s) => s.phase === "live");
   return (
@@ -155,11 +157,21 @@ function Dot({ ending }: { ending: boolean }) {
       {!ending && (
         <button
           type="button"
-          aria-label="Stop talking"
+          aria-label="Open call profile"
+          onClick={onExpand}
+          className="grid size-5 place-items-center rounded-full hover:bg-white/10"
+        >
+          <Maximize2 aria-hidden className="size-3" />
+        </button>
+      )}
+      {!ending && (
+        <button
+          type="button"
+          aria-label="End call"
           className="grid size-5 shrink-0 place-items-center rounded-full bg-[#2c2c2e] text-white hover:bg-[#3a3a3c]"
           onClick={() => void stopTalking()}
         >
-          <Square className="size-[7px] fill-current" />
+          <PhoneOff className="size-3" />
         </button>
       )}
     </>

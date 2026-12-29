@@ -191,6 +191,11 @@ export interface VoiceStatus {
 }
 
 // How voice mode is going (voice_poll).
+export interface VoiceTranscriptLine {
+  speaker: "user" | "bot";
+  text: string;
+}
+
 export interface VoiceLive {
   active: boolean;
   bot?: string;
@@ -199,6 +204,7 @@ export interface VoiceLive {
   connecting?: boolean;
   hearing?: string; // the person's words in the turn so far
   saying?: string; // the reply's words so far
+  transcript?: VoiceTranscriptLine[]; // bounded recent settled speech; the chat keeps the full record
   level?: number; // how loud the microphone is, 0 to 1
   speaking?: boolean;
   ended?: boolean;

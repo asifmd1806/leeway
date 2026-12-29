@@ -34,7 +34,7 @@ pub struct Worktree {
     /// The branch or commit it was made from, usually the remote default branch.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub from: Option<String>,
-    /// The session that made it (its threads work in it too, but don't own it).
+    /// The session that made it (an independent child must make its own before editing).
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub owner: String,
     /// A scoped worktree's one folder below the repository's top: only it (and the files at the top) is checked out.
@@ -104,28 +104,6 @@ fn default_remote(dir: &Path) -> anyhow::Result<Option<String>> {
     }
 }
 
-/// Whether a Git checkout can be isolated, or must fail closed until a configured remote is available.
-/// A genuinely empty remote must be bootstrapped in place (including the first push); unlike an offline
-/// remote, it has no current base to fetch. Only probe the remote when there are no cached tracking refs.
-pub fn can_isolate(dir: &Path) -> bool {
-    if !crate::review::in_git_repo(dir) {
-        return false;
-    }
-    match default_remote(dir) {
-        Ok(None) => git(dir, &["rev-parse", "--verify", "--quiet", "HEAD^{commit}"]).is_ok(),
-        Ok(Some(remote)) => {
-            let tracking = format!("refs/remotes/{remote}");
-            if git(dir, &["for-each-ref", "--format=%(refname)", &tracking]).is_ok_and(|r| !r.is_empty()) {
-                return true;
-            }
-            // A successful empty query means there is nothing to base a worktree on yet. An error or any
-            // existing refs (even if HEAD is broken) is not permission to fall back to local work.
-            !git(dir, &["ls-remote", "--refs", "--", &remote]).is_ok_and(|r| r.is_empty())
-        }
-        Err(_) => true,
-    }
-}
-
 /// Resolve the independent task's default base against the remote's actual HEAD, not a cached origin/HEAD
 /// or the user's checked-out branch. Fetch only that branch into its tracking ref, never a local branch.
 /// With no remote a local repository can still be used. A configured but unreachable or ambiguous remote
@@ -141,6 +119,9 @@ fn default_base(dir: &Path) -> anyhow::Result<(String, Option<String>)> {
         )
     };
     let head = git(dir, &["ls-remote", "--symref", "--", &remote, "HEAD"]).map_err(&fail)?;
+    if head.is_empty() && git(dir, &["ls-remote", "--refs", "--", &remote]).map_err(&fail)?.is_empty() {
+        anyhow::bail!("remote {remote} is empty; initialize and push its first branch before making independent remote-based worktrees, or choose an explicit existing local base");
+    }
     let branch = head
         .lines()
         .find_map(|line| {
@@ -249,6 +230,35 @@ pub fn make_scoped(
     Ok(Some((w, workdir)))
 }
 
+/// The tracked worktree policy for the current model request. All wording and branching live in the
+/// template; Rust provides the facts, without inferring the person's intent from shell commands.
+pub fn policy_note(
+    git_repository: bool,
+    tool_available: bool,
+    independent_session: bool,
+    current: Option<&Worktree>,
+    session_id: &str,
+    parent_id: Option<&str>,
+) -> String {
+    let owns_worktree = current.is_some_and(|w| w.made_by(session_id));
+    let parent_owns_worktree = parent_id.is_some_and(|id| current.is_some_and(|w| w.made_by(id)));
+    leeway_prompts::render(
+        "session/worktree-policy.md",
+        leeway_prompts::context! {
+            git_repository,
+            tool_available,
+            independent_session,
+            helper => parent_id.is_some(),
+            has_worktree => current.is_some(),
+            owns_worktree,
+            parent_owns_worktree,
+            branch => current.map(|w| w.branch.as_str()),
+            checkout => current.map(|w| w.checkout.display().to_string()),
+            tool => CREATE_TOOL,
+        },
+    )
+}
+
 /// Shared tool used by Dev and new project/bot sessions, even without Dev installed.
 pub const CREATE_TOOL: &str = "git_create_worktree";
 
@@ -305,7 +315,7 @@ impl crate::tool::Tool for CreateWorktree {
             "local checkout (no remote configured)"
         };
         Ok(format!(
-            "Made a worktree on branch {} in {} from {source} at {} ({origin}). The session moves there before the next model call; the project's own checkout, {}, is unchanged. Inspect the new checkout before editing.",
+            "Made a worktree on branch {} in {} from {source} at {} ({origin}). This session now moves into the recorded checkout; the project's own checkout, {}, is unchanged. Inspect the new checkout before editing.",
             w.branch, workdir.display(), &w.base[..w.base.len().min(7)], w.repo.display(),
         ))
     }
@@ -357,17 +367,6 @@ impl Worktree {
     /// The session `id` made this worktree (rather than sharing its session's, as a thread does).
     pub fn made_by(&self, id: &str) -> bool {
         self.owner == id || (self.owner.is_empty() && self.branch == format!("{BRANCH_PREFIX}{id}"))
-    }
-
-    /// An independent session may write only in its own checkout. A synchronous helper may also use
-    /// its parent's checkout, while a helper that explicitly creates a separate worktree owns that one.
-    pub fn permits_write(&self, dir: &Path, id: &str, parent: Option<&str>) -> bool {
-        (self.made_by(id) || parent.is_some_and(|p| self.made_by(p)))
-            && dir
-                .canonicalize()
-                .ok()
-                .zip(self.checkout.canonicalize().ok())
-                .is_some_and(|(dir, checkout)| dir.starts_with(checkout))
     }
 
     /// What would be lost if it were taken away now. A worktree that is gone has no changes; a branch that is gone
@@ -469,11 +468,6 @@ mod tests {
         assert!(w.checkout.starts_with(root.path()) && w.checkout.ends_with("leeway-s1"));
         assert_eq!(w.owner, "s1");
         assert_eq!(dir, w.checkout.join("app"));
-        assert!(w.permits_write(&dir, "s1", None));
-        assert!(w.permits_write(&dir, "helper", Some("s1")));
-        assert!(w.permits_write(&dir, "s1", Some("parent")));
-        assert!(!w.permits_write(&dir, "independent-task", None));
-        assert!(!w.permits_write(r.path(), "s1", None));
         assert_eq!(std::fs::read_to_string(dir.join("a.txt")).unwrap(), "a");
         assert_eq!(w.map(&r.path().join("app")), w.checkout.join("app"));
         assert_eq!(w.map(Path::new("/elsewhere")), PathBuf::from("/elsewhere"));
@@ -592,18 +586,43 @@ mod tests {
         git(root.path(), &["init", "--bare", "-q", "-b", "main", bare.to_str().unwrap()]).unwrap();
         let local = root.path().join("local");
         git(root.path(), &["clone", "--quiet", bare.to_str().unwrap(), local.to_str().unwrap()]).unwrap();
-        assert!(!can_isolate(&local));
+        let worktrees = root.path().join("worktrees");
+        let err = make(&local, &worktrees, "first-task", None).unwrap_err().to_string();
+        assert!(err.contains("remote origin is empty"), "{err}");
         std::fs::write(local.join("a.txt"), "first").unwrap();
         git(&local, &["add", "."]).unwrap();
         git(&local, &["-c", "user.email=a@b.c", "-c", "user.name=A", "commit", "-qm", "first"]).unwrap();
-        // The initial push must also be possible; the remote is still empty.
-        assert!(!can_isolate(&local));
+        // An unpushed local commit does not silently become a remote default. Initialize the remote first.
+        let err = make(&local, &worktrees, "unpublished", None).unwrap_err().to_string();
+        assert!(err.contains("remote origin is empty"), "{err}");
         git(&local, &["push", "--quiet", "-u", "origin", "HEAD:refs/heads/main"]).unwrap();
-        assert!(can_isolate(&local));
-        let worktrees = root.path().join("worktrees");
         let (w, dir) = make(&local, &worktrees, "next-task", None).unwrap().unwrap();
         assert_eq!(w.from.as_deref(), Some("refs/remotes/origin/main"));
         assert!(dir.join("a.txt").is_file());
+    }
+
+    #[test]
+    fn worktree_policy_is_rendered_from_current_session_context() {
+        let r = repo();
+        let root = tempfile::tempdir().unwrap();
+        let (w, _) = make(r.path(), root.path(), "owner", None).unwrap().unwrap();
+        let initial = policy_note(true, true, true, None, "task", None);
+        assert!(initial.contains("Before independent code-changing work"), "{initial}");
+        assert!(initial.contains("git_create_worktree") && initial.contains("never create or switch to a worktree with bash"));
+        assert!(initial.contains("Read-only inspection and test-only tasks may stay"));
+        let owned = policy_note(true, true, true, Some(&w), "owner", None);
+        assert!(owned.contains("Continue in that checkout for follow-ups"), "{owned}");
+        assert!(!owned.contains("Before independent code-changing work"));
+        assert!(owned.contains(&w.branch));
+        let inherited = policy_note(true, true, true, Some(&w), "task", None);
+        assert!(inherited.contains("belongs to another session"), "{inherited}");
+        assert!(inherited.contains("Before independent code-changing work"));
+        let helper = policy_note(true, true, true, Some(&w), "helper", Some("owner"));
+        assert!(helper.contains("parent's tracked worktree"), "{helper}");
+        assert!(!helper.contains("Before independent code-changing work"));
+        assert!(policy_note(false, true, true, None, "task", None).trim().is_empty());
+        assert!(policy_note(true, false, true, None, "task", None).trim().is_empty());
+        assert!(policy_note(true, true, false, None, "old-chat", None).trim().is_empty());
     }
 
     #[test]
@@ -689,10 +708,8 @@ mod tests {
     fn a_folder_outside_git_or_without_commits_is_used_in_place() {
         let plain = tempfile::tempdir().unwrap();
         let root = tempfile::tempdir().unwrap();
-        assert!(!can_isolate(plain.path()));
         assert!(make(plain.path(), root.path(), "s1", None).unwrap().is_none());
         assert!(Command::new("git").arg("-C").arg(plain.path()).args(["init", "-q"]).status().unwrap().success());
-        assert!(!can_isolate(plain.path()));
         assert!(make(plain.path(), root.path(), "s1", None).unwrap().is_none());
     }
 

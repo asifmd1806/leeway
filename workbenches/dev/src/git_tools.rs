@@ -5,7 +5,6 @@
 use leeway_core::git::commit_hooks::CommitCall;
 use leeway_core::git::{Local, Repo};
 use leeway_core::hooks::{Hook, ToolEvent};
-pub use leeway_core::shell_check::changes_git;
 use leeway_core::tool::{Tool, ToolContext, ToolSpec};
 use leeway_core::worktree::CreateWorktree;
 use serde_json::{json, Value};
@@ -158,6 +157,83 @@ impl Hook for ShellGit {
         }
         let command = ev.args.get("command").and_then(Value::as_str)?;
         changes_git(command).then(|| REFUSED.to_string())
+    }
+}
+
+/// Whether a bash command line runs a git command that changes a repository (a commit, a branch, a checkout...).
+/// Commands handed to `sh -c` and the like are looked at too.
+pub fn changes_git(command: &str) -> bool {
+    let Some(commands) = leeway_core::shell_check::commands(command) else { return false };
+    commands.iter().any(|w| {
+        let program = w.first().map(|p| p.rsplit('/').next().unwrap_or(p)).unwrap_or("");
+        match program {
+            "git" => git_writes(w),
+            "sh" | "bash" | "zsh" | "dash" => w
+                .iter()
+                .position(|a| a == "-c" || a == "-lc")
+                .and_then(|i| w.get(i + 1))
+                .is_some_and(|c| changes_git(c)),
+            _ => false,
+        }
+    })
+}
+
+fn git_writes(w: &[String]) -> bool {
+    // Skip git's own options before the subcommand (`git -C dir commit`).
+    let mut i = 1;
+    while let Some(x) = w.get(i) {
+        if matches!(x.as_str(), "-C" | "-c" | "--git-dir" | "--work-tree" | "--namespace") {
+            i += 2;
+        } else if x.starts_with('-') {
+            i += 1;
+        } else {
+            break;
+        }
+    }
+    let Some(sub) = w.get(i) else { return false };
+    let rest = &w[i + 1..];
+    let any = |flags: &[&str]| rest.iter().any(|a| flags.contains(&a.as_str()));
+    let named = rest.iter().any(|a| !a.starts_with('-'));
+    match sub.as_str() {
+        "commit" | "add" | "rm" | "mv" | "restore" | "reset" | "checkout" | "switch" | "merge" | "rebase"
+        | "cherry-pick" | "revert" | "pull" | "push" | "am" | "clean" | "update-ref" | "filter-branch"
+        | "filter-repo" | "replace" => true,
+        "branch" => {
+            let lists = any(&["--list", "-l", "--contains", "--no-contains", "--merged", "--no-merged", "--points-at"]);
+            any(&[
+                "-d",
+                "-D",
+                "--delete",
+                "-m",
+                "-M",
+                "--move",
+                "-c",
+                "-C",
+                "--copy",
+                "-f",
+                "--force",
+                "-u",
+                "--unset-upstream",
+            ]) || rest.iter().any(|a| a.starts_with("--set-upstream-to") || a.starts_with("--edit-description"))
+                || (named && !lists)
+        }
+        "tag" => {
+            let lists = any(&[
+                "-l",
+                "--list",
+                "--contains",
+                "--no-contains",
+                "--merged",
+                "--no-merged",
+                "--points-at",
+                "-v",
+                "--verify",
+            ]);
+            any(&["-d", "--delete"]) || (named && !lists)
+        }
+        "stash" => !matches!(rest.first().map(String::as_str), Some("list" | "show")),
+        "worktree" => !matches!(rest.first().map(String::as_str), Some("list") | None),
+        _ => false,
     }
 }
 

@@ -68,155 +68,6 @@ pub fn commands(command: &str) -> Option<Vec<Vec<String>>> {
     Some(split(command).into_iter().map(|p| p.words).collect())
 }
 
-/// Whether a bash command line runs a git command that changes a repository (a commit, a branch, a checkout...).
-/// Commands handed to `sh -c` and the like are looked at too.
-pub fn changes_git(command: &str) -> bool {
-    let Some(commands) = commands(command) else { return false };
-    commands.iter().any(|w| {
-        let w = program(w);
-        let name = w.first().map(|p| base(p)).unwrap_or("");
-        match name {
-            "git" => git_writes(w),
-            "sh" | "bash" | "zsh" | "dash" => w
-                .iter()
-                .position(|a| a == "-c" || a == "-lc")
-                .and_then(|i| w.get(i + 1))
-                .is_some_and(|c| changes_git(c)),
-            _ => false,
-        }
-    })
-}
-
-/// Parse the same Git global options for inspection, mutation and destructive-operation checks.
-fn git_subcommand_index(w: &[String]) -> usize {
-    let mut i = 1;
-    while let Some(x) = w.get(i) {
-        if matches!(x.as_str(), "-C" | "-c" | "--git-dir" | "--work-tree" | "--namespace" | "--config-env") {
-            i += 2;
-        } else if x.starts_with('-') {
-            i += 1;
-        } else {
-            break;
-        }
-    }
-    i
-}
-
-fn git_writes(w: &[String]) -> bool {
-    let i = git_subcommand_index(w);
-    let Some(sub) = w.get(i) else { return false };
-    let rest = &w[i + 1..];
-    let any = |flags: &[&str]| rest.iter().any(|a| flags.contains(&a.as_str()));
-    let named = rest.iter().any(|a| !a.starts_with('-'));
-    match sub.as_str() {
-        "commit" | "add" | "rm" | "mv" | "restore" | "reset" | "checkout" | "switch" | "merge" | "rebase"
-        | "cherry-pick" | "revert" | "pull" | "push" | "am" | "clean" | "update-ref" | "filter-branch"
-        | "filter-repo" | "replace" => true,
-        "branch" => {
-            let lists = any(&["--list", "-l", "--contains", "--no-contains", "--merged", "--no-merged", "--points-at"]);
-            any(&[
-                "-d",
-                "-D",
-                "--delete",
-                "-m",
-                "-M",
-                "--move",
-                "-c",
-                "-C",
-                "--copy",
-                "-f",
-                "--force",
-                "-u",
-                "--unset-upstream",
-            ]) || rest.iter().any(|a| a.starts_with("--set-upstream-to") || a.starts_with("--edit-description"))
-                || (named && !lists)
-        }
-        "tag" => {
-            let lists = any(&[
-                "-l",
-                "--list",
-                "--contains",
-                "--no-contains",
-                "--merged",
-                "--no-merged",
-                "--points-at",
-                "-v",
-                "--verify",
-            ]);
-            any(&["-d", "--delete"]) || (named && !lists)
-        }
-        "stash" => !matches!(rest.first().map(String::as_str), Some("list" | "show")),
-        "worktree" => !matches!(rest.first().map(String::as_str), Some("list") | None),
-        _ => false,
-    }
-}
-
-/// A normal shell mutation in an independent coding session must go through its own worktree. Inspections
-/// and conventional build/test/check commands can start in the original checkout, including a review of
-/// uncommitted files. This is a conservative workflow gate, not a shell security boundary: programs and
-/// custom build scripts can have effects beyond what their command line reveals.
-pub fn needs_worktree(command: &str) -> bool {
-    if changes_git(command) {
-        return true;
-    }
-    match classify(command) {
-        Kind::Reads => false,
-        Kind::Destructive(_) | Kind::Unclear => true,
-        Kind::Routine => {
-            // Routine in the permission classifier includes commands that intentionally modify source/lockfiles.
-            // Allow ordinary build or test invocations, not formatting, install, or arbitrary scripts.
-            let Some(parts) = commands(command) else { return true };
-            parts.iter().any(|words| {
-                if quiet(words) == Kind::Reads {
-                    return false;
-                }
-                let w = program(words);
-                let name = w.first().map(|s| base(s)).unwrap_or("");
-                let sub = w.get(1).map(String::as_str).unwrap_or("");
-                if w.iter()
-                    .any(|s| matches!(s.as_str(), "--fix" | "--write" | "--in-place" | "--update-snapshots" | "-u"))
-                {
-                    return true;
-                }
-                !match name {
-                    "cargo" => matches!(
-                        sub,
-                        "test" | "t" | "check" | "c" | "build" | "b" | "clippy" | "nextest" | "tree" | "metadata"
-                    ),
-                    "npm" | "pnpm" | "yarn" | "bun" => {
-                        matches!(sub, "test" | "t" | "build" | "lint" | "typecheck" | "ls" | "list")
-                            || (matches!(sub, "run" | "run-script")
-                                && w.get(2).is_some_and(|s| {
-                                    matches!(
-                                        s.as_str(),
-                                        "test"
-                                            | "build"
-                                            | "lint"
-                                            | "typecheck"
-                                            | "check"
-                                            | "format:check"
-                                            | "fmt:check"
-                                            | "tsc"
-                                    ) || s.starts_with("test:")
-                                }))
-                    }
-                    "go" => matches!(sub, "build" | "test" | "vet" | "list" | "doc" | "env"),
-                    "python" | "python3" => {
-                        sub == "-m" && w.get(2).is_some_and(|s| matches!(s.as_str(), "pytest" | "unittest" | "mypy"))
-                    }
-                    "pytest" | "jest" | "vitest" | "mocha" | "mypy" | "pyright" | "shellcheck" | "tsc" | "eslint" => {
-                        true
-                    }
-                    "make" => operands(w).iter().all(|s| matches!(*s, "all" | "build" | "test" | "check" | "lint")),
-                    "rustfmt" | "black" | "prettier" | "ruff" => has(w, &["--check"]),
-                    "git" => w.get(git_subcommand_index(w)).is_some_and(|s| s == "fetch"),
-                    _ => false,
-                }
-            })
-        }
-    }
-}
-
 /// SQL and key-value commands that wipe data, found anywhere in the command (they're usually quoted).
 const SQL: [(&str, &str); 6] = [
     ("drop table", "It drops a database table."),
@@ -540,7 +391,17 @@ fn destroys(words: &[String]) -> Option<String> {
 
 /// What a git command destroys: uncommitted work, history, branches or what others pulled.
 fn git(w: &[String]) -> Option<String> {
-    let i = git_subcommand_index(w);
+    // Skip git's own options before the subcommand (`git -C dir push`).
+    let mut i = 1;
+    while let Some(x) = w.get(i) {
+        if matches!(x.as_str(), "-C" | "-c" | "--git-dir" | "--work-tree") {
+            i += 2;
+        } else if x.starts_with('-') {
+            i += 1;
+        } else {
+            break;
+        }
+    }
     let sub = w.get(i)?.as_str();
     let args = &w[i..];
     let say = |s: &str| Some(s.to_string());
@@ -712,12 +573,16 @@ fn quiet(words: &[String]) -> Kind {
         n if READERS.contains(&n) => Kind::Reads,
         _ if version => Kind::Reads,
         "git" => {
-            let sub = w.get(git_subcommand_index(w)).map(String::as_str).unwrap_or("");
+            let sub = w.iter().skip(1).find(|x| !x.starts_with('-')).map(String::as_str).unwrap_or("");
             match sub {
                 "status" | "log" | "diff" | "show" | "rev-parse" | "ls-files" | "ls-tree" | "blame" | "grep"
                 | "describe" | "shortlog" | "reflog" | "cat-file" | "merge-base" | "rev-list" | "name-rev"
                 | "config" | "remote" | "for-each-ref" | "show-ref" | "whatchanged" => Kind::Reads,
-                "branch" | "tag" | "stash" | "worktree" if !git_writes(w) => Kind::Reads,
+                "branch" | "tag" | "stash"
+                    if w.len() <= 3 || has(w, &["--list", "-l", "-a", "-r", "-v", "-vv", "list", "show"]) =>
+                {
+                    Kind::Reads
+                }
                 "fetch" | "add" | "commit" | "pull" | "switch" | "checkout" | "worktree" | "merge" | "cherry-pick"
                 | "push" | "stash" | "branch" | "tag" | "init" | "clone" => Kind::Routine,
                 _ => Kind::Unclear,
@@ -785,40 +650,6 @@ fn quiet(words: &[String]) -> Kind {
 
 #[cfg(test)]
 mod tests {
-    #[test]
-    fn worktree_gate_distinguishes_inspection_and_tests_from_source_mutation() {
-        for command in [
-            "git status",
-            "git diff",
-            "git -C . status",
-            "git -c color.ui=false diff",
-            "git -C . branch --list",
-            "git --git-dir=.git --work-tree=. log",
-            "cat src/lib.rs",
-            "cargo test --locked",
-            "npm run test",
-            "cargo fmt --check",
-            "rustfmt --check src/lib.rs",
-        ] {
-            assert!(!super::needs_worktree(command), "{command}");
-        }
-        for command in [
-            "echo edited > src/lib.rs",
-            "sed -i 's/a/b/' src/lib.rs",
-            "python -c 'open(\"file\",\"w\")'",
-            "git branch topic",
-            "git -C . branch topic",
-            "git -c color.ui=false commit -m fix",
-            "git commit -m fix",
-            "cargo fmt",
-            "rustfmt src/lib.rs",
-            "npm install",
-            "eslint --fix src",
-        ] {
-            assert!(super::needs_worktree(command), "{command}");
-        }
-    }
-
     use super::*;
 
     fn d(cmd: &str) -> bool {

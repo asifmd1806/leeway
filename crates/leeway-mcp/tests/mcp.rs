@@ -643,7 +643,11 @@ fn lost_servers_reconnect_and_report_when_they_stay_down() {
     assert_eq!(h.state, State::Disconnected);
     assert!(h.error.is_some());
     let err = echo.call(&json!({"text": "x"}), &ctx.get()).unwrap_err();
-    assert!(err.contains("disconnected"), "{err}");
+    assert!(err.contains("disconnected") && err.contains("request not sent"), "{err}");
+    // Requesting another background attempt must not mark the still-closed transport as available.
+    // The server cannot start while the fixture's flag exists.
+    assert!(link.is_down());
+    assert!(link.client().is_closed());
 
     // The search tool names it as unreachable.
     let mut r = leeway_core::plugin::Registry::default();

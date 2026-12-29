@@ -131,6 +131,8 @@ pub struct Link {
     /// Held while reconnecting, so callers that find it lost at the same time reconnect once.
     reconnecting: Mutex<()>,
     down: AtomicBool,
+    /// An explicit later call can request a fresh reconnect without claiming the server is reachable.
+    retry_requested: AtomicBool,
     catalog_error: RwLock<Option<String>>,
 }
 
@@ -144,6 +146,7 @@ impl Link {
             client: RwLock::new(Arc::new(client)),
             reconnecting: Mutex::new(()),
             down: AtomicBool::new(false),
+            retry_requested: AtomicBool::new(false),
             catalog_error: RwLock::new(None),
         });
         report(&name, State::Connected, 0, None);
@@ -196,7 +199,10 @@ impl Link {
         self.check_catalog()?;
         let first = self.client();
         if first.is_closed() {
-            let down = self.down.swap(false, Ordering::SeqCst);
+            let down = self.down.load(Ordering::SeqCst);
+            if down {
+                self.retry_requested.store(true, Ordering::SeqCst);
+            }
             return Err(CallError::NotSent(if down {
                 format!("{} is disconnected; reconnecting", self.name())
             } else {
@@ -235,6 +241,7 @@ impl Link {
                     if let Ok(mut slot) = self.client.write() {
                         *slot = Arc::new(c);
                     }
+                    self.retry_requested.store(false, Ordering::SeqCst);
                     self.down.store(false, Ordering::SeqCst);
                     report(self.name(), State::Connected, 0, None);
                     self.relist();
@@ -315,8 +322,11 @@ fn watch(link: Weak<Link>) {
         std::thread::sleep(Duration::from_millis(500));
         let Some(l) = link.upgrade() else { return };
         let c = l.client();
-        if c.is_closed() && !l.is_down() {
-            let _ = l.reconnect(&c, "the MCP connection was lost");
+        if c.is_closed() {
+            let requested = l.retry_requested.swap(false, Ordering::SeqCst);
+            if requested || !l.is_down() {
+                let _ = l.reconnect(&c, "the MCP connection was lost");
+            }
         } else if c.take_tools_changed() {
             l.relist();
         }

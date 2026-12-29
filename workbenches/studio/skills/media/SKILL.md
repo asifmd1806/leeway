@@ -20,6 +20,9 @@ description: Make pictures, video clips and sound effects with the media tools: 
 
 ## How many
 
+- For a structured video that requires another provider, get the person's agreement before its paid request.
+  Supply both its configured provider id and its exact model on that call; no settings are changed.
+  A null reference limit is unknown, not unlimited.
 - Make what was asked for and nothing more: one picture when one was asked for, the clips the plan needs, no spares
   or variations to choose from unless the person asks for them.
 - Before a run of paid calls (several video clips, say), say in one line what you are about to make.

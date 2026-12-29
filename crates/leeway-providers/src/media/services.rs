@@ -107,7 +107,13 @@ pub const KNOWN: &[Known] = &[
             ),
             (
                 Kind::ImageToVideo,
-                &["fal-ai/kling-video/v2.5-turbo/pro/image-to-video", "fal-ai/kling-video/v3/standard/image-to-video"],
+                &[
+                    "fal-ai/kling-video/v2.5-turbo/pro/image-to-video",
+                    "fal-ai/kling-video/v3/standard/image-to-video",
+                    "fal-ai/kling-video/o3/standard/reference-to-video",
+                    "fal-ai/kling-video/o3/4k/reference-to-video",
+                    "kling/v4/reference-to-video",
+                ],
             ),
             (Kind::TextToSound, &["fal-ai/stable-audio-25/text-to-audio"]),
         ],

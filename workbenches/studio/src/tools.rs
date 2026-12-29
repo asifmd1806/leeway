@@ -576,7 +576,10 @@ fn video_refs(args: &Value, ctx: &ToolContext<'_>) -> Result<Option<leeway_studi
         match args.get(key) {
             None | Some(Value::Null) => Ok(None),
             Some(v) => {
-                let path = v.as_str().map(str::trim).filter(|p| !p.is_empty())
+                let path = v
+                    .as_str()
+                    .map(str::trim)
+                    .filter(|p| !p.is_empty())
                     .ok_or_else(|| format!("media_generate: {key} must be a picture path"))?;
                 Ok(Some(full(path, ctx)))
             }
@@ -589,8 +592,7 @@ fn video_refs(args: &Value, ctx: &ToolContext<'_>) -> Result<Option<leeway_studi
     }
     let mut reference_images: Vec<ReferenceImage> = match args.get("reference_images") {
         None | Some(Value::Null) => vec![],
-        Some(v) => serde_json::from_value(v.clone())
-            .map_err(|e| format!("media_generate: reference_images: {e}"))?,
+        Some(v) => serde_json::from_value(v.clone()).map_err(|e| format!("media_generate: reference_images: {e}"))?,
     };
     for r in &mut reference_images {
         r.path = if r.path.is_absolute() { r.path.clone() } else { ctx.workdir.join(&r.path) };
@@ -599,7 +601,9 @@ fn video_refs(args: &Value, ctx: &ToolContext<'_>) -> Result<Option<leeway_studi
     if refs.is_empty() {
         return Err("media_generate: give at least one video reference picture".into());
     }
-    for path in refs.start_frame.iter().chain(refs.end_frame.iter()).chain(refs.reference_images.iter().map(|r| &r.path)) {
+    for path in
+        refs.start_frame.iter().chain(refs.end_frame.iter()).chain(refs.reference_images.iter().map(|r| &r.path))
+    {
         if !path.is_file() {
             return Err(format!("media_generate: there is no file {}", path.display()));
         }
@@ -625,17 +629,23 @@ impl Tool for VideoCapabilities {
         true
     }
 
-    fn call(&self, args: &Value, _ctx: &ToolContext<'_>) -> Result<String, String> {
+    fn call(&self, args: &Value, ctx: &ToolContext<'_>) -> Result<String, String> {
         use leeway_studio::media::{self as m, Protocol};
-        let protocol = str_arg(args, "protocol").map(|p| Protocol::from_id(p).ok_or_else(|| format!("unknown media protocol {p}"))).transpose()?;
+        let protocol = str_arg(args, "protocol")
+            .map(|p| Protocol::from_id(p).ok_or_else(|| format!("unknown media protocol {p}")))
+            .transpose()?;
         let result = if let Some(model) = str_arg(args, "model") {
             let protocol = protocol.ok_or("media_video_capabilities: give the model's protocol")?;
-            m::video_model_capabilities(protocol, model)
+            m::video_model_capabilities(protocol, model)?
         } else {
-            let profiles: Vec<Value> = m::video_capabilities().into_iter()
+            let profiles: Vec<Value> = m::video_capabilities()?
+                .into_iter()
                 .filter(|p| protocol.is_none_or(|proto| p["protocol"].as_str() == Some(proto.id())))
                 .collect();
-            json!({"profiles": profiles, "note": "Models not listed are unknown, not necessarily unsupported. No live output quality test is implied."})
+            let mut result = crate::media::configured_video_capabilities(ctx.config);
+            result["profiles"] = json!(profiles);
+            result["note"] = json!("Models not listed are unknown, not necessarily unsupported. No live output quality test or account availability is implied.");
+            result
         };
         serde_json::to_string_pretty(&result).map_err(|e| e.to_string())
     }
@@ -659,7 +669,8 @@ impl Tool for Generate {
                 "seconds": {"type": "number", "description": "How long, for video and sound; the model's own length when left out."},
                 "aspect_ratio": {"type": "string", "description": "Its shape, such as 16:9, 9:16 or 1:1."},
                 "name": {"type": "string", "description": "The file's name, without its extension; made from the prompt when left out."},
-                "model": {"type": "string", "description": "Another model of the same provider, for this call."},
+                "model": {"type": "string", "description": "Another exact model, for this call."},
+                "provider": {"type": "string", "description": "Optional configured provider id for a structured video call; requires model. Does not change project or Studio settings."},
                 "image_field": {"type": "string", "description": "For fal and Replicate models that name their picture input differently, such as image_url or start_image."},
                 "options": {"type": "object", "description": "More of the model's own inputs, sent as they are."}
             }, "required": ["kind", "prompt"]}),
@@ -669,17 +680,38 @@ impl Tool for Generate {
     fn call(&self, args: &Value, ctx: &ToolContext<'_>) -> Result<String, String> {
         use leeway_studio::media::Ask;
         let video_refs = video_refs(args, ctx)?;
-        let kind = made_kind(str_arg(args, "kind").unwrap_or(""), str_arg(args, "image").is_some() || video_refs.is_some())
-            .ok_or("media_generate: kind is one of image, video or sound")?;
-        if video_refs.is_some() && !matches!(kind, leeway_studio::media::Kind::TextToVideo | leeway_studio::media::Kind::ImageToVideo) {
+        let kind =
+            made_kind(str_arg(args, "kind").unwrap_or(""), str_arg(args, "image").is_some() || video_refs.is_some())
+                .ok_or("media_generate: kind is one of image, video or sound")?;
+        if video_refs.is_some()
+            && !matches!(kind, leeway_studio::media::Kind::TextToVideo | leeway_studio::media::Kind::ImageToVideo)
+        {
             return Err("media_generate: start_frame, end_frame and reference_images are video-only inputs".into());
         }
         let prompt = str_arg(args, "prompt").unwrap_or("").to_string();
-        let (provider, mut u) =
-            crate::media::use_named(ctx.config, kind).map_err(|e| format!("media_generate: {e}"))?;
-        if let Some(m) = str_arg(args, "model") {
-            u.model = m.to_string();
+        let override_provider = str_arg(args, "provider");
+        let model = str_arg(args, "model");
+        if video_refs.is_some() {
+            for (key, parsed) in [("provider", override_provider), ("model", model)] {
+                if args.get(key).is_some_and(|v| !v.is_null()) && parsed.is_none() {
+                    return Err(format!("media_generate: {key} must be a nonempty string"));
+                }
+            }
         }
+        let (provider, u) = if video_refs.is_some() {
+            crate::media::use_video_named(ctx.config, kind, override_provider, model)
+        } else {
+            if override_provider.is_some() {
+                return Err("media_generate: provider overrides require structured video references".into());
+            }
+            crate::media::use_named(ctx.config, kind).map(|(provider, mut u)| {
+                if let Some(m) = model {
+                    u.model = m.to_string();
+                }
+                (provider, u)
+            })
+        }
+        .map_err(|e| format!("media_generate: {e}"))?;
         let image = if video_refs.is_some() { None } else { str_arg(args, "image").map(|p| full(p, ctx)) };
         if let Some(p) = &image {
             if !p.is_file() {

@@ -1192,7 +1192,7 @@ fn cached<T: for<'de> Deserialize<'de> + Default + Send + Sync + 'static>(
             return old.value.clone();
         }
     }
-    let value = Arc::new(serde_json::from_reader(BufReader::new(handle.as_file())).unwrap_or_default());
+    let value: Arc<T> = Arc::new(serde_json::from_reader(BufReader::new(handle.as_file())).unwrap_or_default());
     if let Some((modified, len)) = stamp {
         entries.insert(p, CachedFile { handle, modified, len, value: value.clone() });
     } else {
@@ -2232,15 +2232,15 @@ pub(crate) mod tests {
 
         // The other sources use the same write/lock/invalidation primitive, with their own caches.
         let path = dir(h).join("kev.json");
-        write_cached_json(&KEV, &path, &Vec::new()).unwrap();
+        write_cached_json(&KEV, &path, &Vec::<Kev>::new()).unwrap();
         let first = kev(h);
-        write_cached_json(&KEV, &path, &Vec::new()).unwrap();
+        write_cached_json(&KEV, &path, &Vec::<Kev>::new()).unwrap();
         assert!(!Arc::ptr_eq(&first, &kev(h)));
 
         let path = dir(h).join("exploitdb.json");
-        write_cached_json(&EDB, &path, &Vec::new()).unwrap();
+        write_cached_json(&EDB, &path, &Vec::<Edb>::new()).unwrap();
         let first = edb(h);
-        write_cached_json(&EDB, &path, &Vec::new()).unwrap();
+        write_cached_json(&EDB, &path, &Vec::<Edb>::new()).unwrap();
         assert!(!Arc::ptr_eq(&first, &edb(h)));
     }
 

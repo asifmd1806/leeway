@@ -141,10 +141,14 @@ pub fn render(name: &str, description: &str, model: Option<&str>, effort: Option
     out
 }
 
-/// The text added to the system prompt of a subagent run as `agent` (`prompts/session/agent-role.md`).
+/// The text added to the system prompt of a subagent run as `agent` (`prompts/session/agent-role.md.jinja`).
 pub fn prompt_addition(agent: &AgentDef) -> String {
-    let ctx = leeway_prompts::context! { name => &agent.name, instructions => agent.instructions.trim() };
-    format!("\n\n{}\n", leeway_prompts::render("session/agent-role.md", ctx))
+    crate::system_prompt::SystemPrompt {
+        base_prompt: Some(""),
+        agent_source: Some(crate::system_prompt::AgentRole { name: &agent.name, instructions: agent.instructions.trim() }),
+        ..Default::default()
+    }
+    .render()
 }
 
 #[cfg(test)]

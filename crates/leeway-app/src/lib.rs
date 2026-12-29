@@ -23,8 +23,6 @@
 
 /// The browser the agent drives with the `browser` command (see `leeway_browser::cli`).
 pub use leeway_browser as browser;
-/// The shared Security catalog CLI, also available through the desktop's bundled Bash helper.
-pub use leeway_workbench_security::cli as security_cli;
 pub mod app_hooks;
 pub mod backend;
 pub mod bookmarks;

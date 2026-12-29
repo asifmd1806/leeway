@@ -172,7 +172,7 @@ pub fn judge(
     let recent = crate::compaction::render(&items[crate::helper_call::tail_start(items, 8_000)..], 10_000);
     let call: String = serde_json::to_string(args).unwrap_or_default().chars().take(4000).collect();
     let text = leeway_prompts::render(
-        "helpers/permission-check.md",
+        "helpers/permission-check.md.jinja",
         leeway_prompts::context! {
             cwd => cwd.display().to_string(),
             first_request => first_request(items),
@@ -181,7 +181,7 @@ pub fn judge(
             call,
         },
     );
-    let system = leeway_prompts::render("helpers/permission-check-system.md", ());
+    let system = leeway_prompts::render("helpers/permission-check-system.md.jinja", ());
     let reply = crate::helper_call::complete(provider, config, &system, text, CHECK_OUTPUT_TOKENS, session_id)?;
     let answer = reply.text;
     let verdict = match &reply.incomplete {

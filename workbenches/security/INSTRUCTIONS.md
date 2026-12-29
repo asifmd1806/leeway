@@ -27,8 +27,7 @@ Reports, and Vulnerabilities (a database of known vulnerabilities and public exp
   are pages of canvas blocks in `reports/`. Severity counts, findings and assessments tables, one finding's details,
   the engagement, and the list of everything done (every command and tool call, from the chats) can go in as live
   parts; `report_refresh` brings those up to date and leaves hand-written blocks alone.
-- Read the vulnerabilities skill before using the shared catalog. Use `leeway-security search` and
-  `leeway-security get` from your Bash tool for local reference metadata, and `leeway-security status` to check freshness.
-  Never parse source feeds separately. Only request a refresh or make local catalog edits when the person has authorized
-  that work. The catalog keeps public reference pointers only; it stores no exploit code or payloads and touches no
+- Read the vulnerabilities skill before using the shared catalog. Use `security-catalog search` and
+  `security-catalog get` from your Bash tool for local reference metadata, and `security-catalog status` to check freshness.
+  Never parse source feeds separately. Only request a refresh when the person has authorized that work. Local catalog edits are made by the person in the Vulnerabilities panel. The catalog keeps public reference pointers only; it stores no exploit code or payloads and touches no
   targets. Note what you looked up in the assessment. Standard sandbox and approval rules still apply.

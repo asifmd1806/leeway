@@ -486,7 +486,7 @@ impl Tool for Notify {
     fn spec(&self) -> ToolSpec {
         ToolSpec {
             name: NOTIFY.into(),
-            description: leeway_prompts::render("tools/notify.md", ()),
+            description: leeway_prompts::render("tools/notify.md.jinja", ()),
             parameters: json!({
                 "type": "object",
                 "properties": {

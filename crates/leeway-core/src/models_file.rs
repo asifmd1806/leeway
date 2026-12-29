@@ -19,7 +19,7 @@ use std::path::PathBuf;
 
 /// The rule at the top of the file.
 pub fn rule() -> String {
-    leeway_prompts::render("session/models-rule.md", ())
+    leeway_prompts::render("session/models-rule.md.jinja", ())
 }
 
 /// At most this many models are listed (the cheapest, plus the default), so the tool descriptions stay short.
@@ -174,7 +174,7 @@ pub fn render(entries: &[Entry], default: Option<(&str, Option<&str>)>) -> Strin
         })
         .collect();
     leeway_prompts::render(
-        "session/models-list.md",
+        "session/models-list.md.jinja",
         leeway_prompts::context! {
             rule => rule(),
             default => default.map(|(id, _)| id),
@@ -284,7 +284,7 @@ impl Helpers {
         format!(
             " {}",
             leeway_prompts::render(
-                "session/models.md",
+                "session/models.md.jinja",
                 leeway_prompts::context! { file, list => self.text.trim_end() }
             )
         )

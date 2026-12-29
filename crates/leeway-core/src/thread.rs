@@ -64,9 +64,9 @@ pub fn from_a_session(text: &str) -> bool {
     text.starts_with(FROM_PARENT) || from_bot(text).is_some()
 }
 
-/// Added to the prompt of a thread another bot asked for, after [`thread_note`] (`prompts/threads/asked.md`).
+/// Added to the prompt of a thread another bot asked for, after [`thread_note`] (`prompts/threads/asked.md.jinja`).
 pub fn asked_note(from: &str) -> String {
-    format!("\n{}\n", render("threads/asked.md", context! { bot => from, from_bot => FROM_BOT }))
+    crate::system_prompt::SystemPrompt { base_prompt: Some(""), asked_source: Some(from), ..Default::default() }.render()
 }
 
 /// For a thread another bot asked for: who asked (see [`asked_note`]).
@@ -89,9 +89,9 @@ pub const REPORT_HEAD: &str = "[thread report]";
 /// The start of the note that tells the parent where its threads stand.
 pub const STATUS_NOTE: &str = "[harness] your threads:";
 
-/// Added to a thread's system prompt (`prompts/threads/thread.md`).
+/// Added to a thread's system prompt (`prompts/threads/thread.md.jinja`).
 pub fn thread_note() -> String {
-    format!("\n{}\n", render("threads/thread.md", context! { from_parent => FROM_PARENT }))
+    crate::system_prompt::SystemPrompt { base_prompt: Some(""), thread_source: true, ..Default::default() }.render()
 }
 
 /// What runs threads: the program hosting the session (the app runs them on background threads).
@@ -1070,7 +1070,13 @@ pub fn adopt(
     let prompt = std::fs::read_to_string(s.prompt_path()).unwrap_or_default();
     let note = thread_note();
     if !prompt.ends_with(&note) {
-        std::fs::write(s.prompt_path(), format!("{prompt}{note}"))?;
+        let prompt = crate::system_prompt::SystemPrompt {
+            base_prompt: Some(&prompt),
+            thread_source: true,
+            ..Default::default()
+        }
+        .render();
+        std::fs::write(s.prompt_path(), prompt)?;
     }
     let meta = s.load_meta()?;
     let source = match title_by {
@@ -1118,7 +1124,7 @@ impl Tool for StartTool {
         ToolSpec {
             name: START.into(),
             description: render(
-                "tools/start_thread.md",
+                "tools/start_thread.md.jinja",
                 context! { subagent => crate::subagent::NAME, helpers => self.0.helpers.description() },
             ),
             parameters: self.parameters(),
@@ -1188,7 +1194,7 @@ impl Tool for MessageTool {
     fn spec(&self) -> ToolSpec {
         ToolSpec {
             name: MESSAGE.into(),
-            description: render("tools/message_thread.md", context! { start_thread => START }),
+            description: render("tools/message_thread.md.jinja", context! { start_thread => START }),
             parameters: json!({
                 "type": "object",
                 "properties": {
@@ -1223,7 +1229,7 @@ impl Tool for ListTool {
     fn spec(&self) -> ToolSpec {
         ToolSpec {
             name: LIST.into(),
-            description: render("tools/list_threads.md", ()),
+            description: render("tools/list_threads.md.jinja", ()),
             parameters: json!({"type": "object", "properties": {}}),
         }
     }
@@ -1264,7 +1270,7 @@ impl Tool for ReadTool {
     fn spec(&self) -> ToolSpec {
         ToolSpec {
             name: READ.into(),
-            description: render("tools/read_thread.md", ()),
+            description: render("tools/read_thread.md.jinja", ()),
             parameters: json!({
                 "type": "object",
                 "properties": {

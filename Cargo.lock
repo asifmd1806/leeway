@@ -3839,7 +3839,6 @@ dependencies = [
  "leeway-prompts",
  "leeway-providers",
  "leeway-secrets",
- "leeway-workbench-security",
  "notify-rust",
  "ratatui",
  "serde_json",

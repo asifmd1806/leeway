@@ -126,8 +126,10 @@ fn update_now_fills_the_database_and_the_agent_looks_up_and_adds_to_it() {
 
     call("install_workbench", json!({"name": "security"})).unwrap();
     let skill = std::fs::read_to_string(home.join("workbenches/security/skills/vulnerabilities/SKILL.md")).unwrap();
-    assert!(skill.contains("leeway-security search"));
-    assert!(skill.contains("leeway-security edit"));
+    assert!(skill.contains("security-catalog search"));
+    assert!(skill.contains("security-catalog update"));
+    assert!(!skill.contains("security-catalog edit"));
+    assert!(!skill.contains("security-catalog add"));
 
     // Empty at first; Update now reads the feeds in the background.
     let s = sec("vulns_status", json!({})).unwrap();
@@ -182,7 +184,7 @@ fn update_now_fills_the_database_and_the_agent_looks_up_and_adds_to_it() {
     call("send_message", json!({"text": "What's known about jQuery 3.4.1?"})).unwrap();
     until(&rx, "turn_end");
     let instructions = std::fs::read_to_string(home.join("workbenches/security/INSTRUCTIONS.md")).unwrap();
-    assert!(instructions.contains("leeway-security search"));
+    assert!(instructions.contains("security-catalog search"));
     assert!(wbs[0]["skills"].as_array().unwrap().iter().any(|s| s == "vulnerabilities"));
     let offered = wbs[0]["tools"].as_array().unwrap();
     assert!(offered.iter().all(|t| !t.as_str().unwrap_or("").starts_with("vuln_")), "{offered:?}");
@@ -197,13 +199,15 @@ fn update_now_fills_the_database_and_the_agent_looks_up_and_adds_to_it() {
         "id": "CVE-2020-11023",
         "exploits": [{"source": "metasploit", "id": "auxiliary/scanner/http/jquery_placeholder"}],
         "notes": "On the marketing pages."
-    })).unwrap();
+    }))
+    .unwrap();
     let entry = db::write(&home, change, "fixture-chat", false).unwrap();
     assert_eq!(entry.notes, "On the marketing pages.");
     let invalid: db::Change = serde_json::from_value(json!({
         "title": "Synthetic entry", "notes": "```not metadata```",
         "affected": [{"product": "widget"}]
-    })).unwrap();
+    }))
+    .unwrap();
     assert!(db::write(&home, invalid, "fixture-chat", true).unwrap_err().contains("never exploit code"));
 
     // The panel shows the entry with the agent's change, and the person can add their own.

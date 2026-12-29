@@ -67,7 +67,7 @@ impl Tool for SubagentTool {
         ToolSpec {
             name: NAME.into(),
             description: leeway_prompts::render(
-                "tools/subagent.md",
+                "tools/subagent.md.jinja",
                 leeway_prompts::context! { agents, helpers => self.helpers.description() },
             ),
             parameters,
@@ -114,7 +114,13 @@ impl Tool for SubagentTool {
             .map_err(|e| format!("subagent: could not make its session: {e:#}"))?;
         if let Some(d) = def {
             let prompt = std::fs::read_to_string(session.prompt_path()).unwrap_or_else(|_| crate::default_prompt());
-            std::fs::write(session.prompt_path(), format!("{prompt}{}", crate::agents::prompt_addition(d)))
+            let prompt = crate::system_prompt::SystemPrompt {
+                base_prompt: Some(&prompt),
+                agent_source: Some(crate::system_prompt::AgentRole { name: &d.name, instructions: d.instructions.trim() }),
+                ..Default::default()
+            }
+            .render();
+            std::fs::write(session.prompt_path(), prompt)
                 .map_err(|e| format!("subagent: could not write its prompt: {e}"))?;
             let mut meta = session.load_meta().map_err(|e| format!("subagent: {e:#}"))?;
             meta.agent = Some(d.name.clone());

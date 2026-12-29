@@ -1,5 +1,5 @@
 //! The tools the agent gets in a security project for its reports ([`crate::reports`]). The vulnerability catalog
-//! uses the `leeway security` CLI and bundled skill; engagement, assessments and findings use ordinary file tools.
+//! uses the bundled `security-catalog` helper and skill; engagement, assessments and findings use ordinary file tools.
 
 use crate::engagement;
 use crate::reports::{self, Change, Sources};
@@ -9,12 +9,7 @@ use std::path::Path;
 use std::sync::Arc;
 
 pub fn all() -> Vec<Arc<dyn Tool>> {
-    vec![
-        Arc::new(ReportList),
-        Arc::new(ReportGet),
-        Arc::new(ReportWrite),
-        Arc::new(ReportRefresh),
-    ]
+    vec![Arc::new(ReportList), Arc::new(ReportGet), Arc::new(ReportWrite), Arc::new(ReportRefresh)]
 }
 
 /// The session's project, or why a chat without one has none.
@@ -51,7 +46,7 @@ impl Tool for ReportList {
     fn spec(&self) -> ToolSpec {
         ToolSpec {
             name: "report_list".into(),
-            description: leeway_prompts::render("workbenches/security/tools/report_list.md", ()),
+            description: leeway_prompts::render("workbenches/security/tools/report_list.md.jinja", ()),
             parameters: json!({"type": "object", "properties": {}}),
         }
     }
@@ -76,7 +71,7 @@ impl Tool for ReportGet {
     fn spec(&self) -> ToolSpec {
         ToolSpec {
             name: "report_get".into(),
-            description: leeway_prompts::render("workbenches/security/tools/report_get.md", ()),
+            description: leeway_prompts::render("workbenches/security/tools/report_get.md.jinja", ()),
             parameters: json!({
                 "type": "object",
                 "properties": {
@@ -133,7 +128,7 @@ impl Tool for ReportWrite {
     fn spec(&self) -> ToolSpec {
         ToolSpec {
             name: "report_write".into(),
-            description: leeway_prompts::render("workbenches/security/tools/report_write.md", ()),
+            description: leeway_prompts::render("workbenches/security/tools/report_write.md.jinja", ()),
             parameters: json!({
                 "type": "object",
                 "properties": {
@@ -191,7 +186,7 @@ impl Tool for ReportRefresh {
     fn spec(&self) -> ToolSpec {
         ToolSpec {
             name: "report_refresh".into(),
-            description: leeway_prompts::render("workbenches/security/tools/report_refresh.md", ()),
+            description: leeway_prompts::render("workbenches/security/tools/report_refresh.md.jinja", ()),
             parameters: json!({"type": "object", "properties": {"report": {"type": "string"}}, "required": ["report"]}),
         }
     }

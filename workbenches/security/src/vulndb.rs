@@ -5,9 +5,7 @@
 //! ```text
 //! security/vulndb/
 //!   catalog.sqlite3  indexed, authoritative SQLite catalog (including local edits)
-//!   catalog.sqlite3-wal / -shm  transient SQLite coordination files
-//!
-//! Older JSON/JSONL source files are imported transactionally once, and retained as originals.
+//!   catalog.sqlite3-wal / -shm  SQLite coordination files retained for read-only clients
 //! ```
 //!
 //! It keeps catalogue entries and pointers (CVE, ExploitDB id, Metasploit module name, advisory links), never
@@ -468,8 +466,8 @@ fn year_of(id: &str) -> i32 {
     id.split('-').nth(1).and_then(|y| y.parse().ok()).unwrap_or(0)
 }
 
-/// The NVD file a CVE is kept in.
-fn shard_of(id: &str) -> i32 {
+/// The NVD feed year for a CVE; the first feed also covers earlier CVE IDs.
+fn feed_year(id: &str) -> i32 {
     year_of(id).max(FIRST_YEAR)
 }
 
@@ -1022,6 +1020,12 @@ impl Status {
     pub fn filled(&self) -> bool {
         self.sources.iter().any(|s| s.updated > 0.0)
     }
+}
+
+/// Explicitly prepares the catalog for a trusted desktop panel. Schema initialization and
+/// WAL repair are write operations; read-only consumers never call this implicitly.
+pub fn prepare(home: &Path) -> Result<(), String> {
+    store::prepare(home)
 }
 
 /// The database state is read from the same authoritative store as the records.
@@ -1996,7 +2000,7 @@ pub fn fill(home: &Path, nvd: &[&str], kev_json: &str, exploitdb_csv: &str) -> R
     let mut by: BTreeMap<i32, Vec<Vuln>> = BTreeMap::new();
     for f in nvd {
         for v in read_nvd(f.as_bytes())? {
-            by.entry(shard_of(&v.id)).or_default().push(v);
+            by.entry(feed_year(&v.id)).or_default().push(v);
         }
     }
     let kev = read_kev(kev_json.as_bytes())?;
@@ -2224,7 +2228,7 @@ pub(crate) mod tests {
                 self.0.lock().unwrap().push(url.to_string());
                 let body: Vec<u8> = if url.ends_with(".json.gz") {
                     // Each annual feed contains CVE IDs from that year; the mixed
-                    // fixture models an incremental feed, not the 2020 shard alone.
+                    // fixture models an incremental feed, not the 2020 annual feed alone.
                     let mut feed: serde_json::Value = serde_json::from_str(NVD).unwrap();
                     if !url.contains("modified") {
                         let year = url.rsplit('-').next().unwrap().trim_end_matches(".json.gz");

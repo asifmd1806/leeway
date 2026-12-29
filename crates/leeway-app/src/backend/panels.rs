@@ -316,6 +316,9 @@ impl Backend {
         };
         match action {
             "vulns_status" => {
+                // Desktop owns the explicit catalog preparation step. The CLI
+                // and agent's ordinary reads never create or repair catalog files.
+                vdb::prepare(&home)?;
                 if vdb::due(&home)? {
                     vdb::start(home.clone())?;
                 }

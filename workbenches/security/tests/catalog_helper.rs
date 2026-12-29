@@ -1,6 +1,7 @@
-//! Actual CLI entry-point tests with isolated catalog and local synthetic metadata feeds only.
+//! Actual helper entry-point tests with isolated catalog and local synthetic metadata feeds only.
 #![allow(clippy::unwrap_used)]
 
+use leeway_workbench_security::vulndb as db;
 use serde_json::{json, Value};
 use std::io::{BufRead, BufReader, Write};
 use std::net::TcpListener;
@@ -20,100 +21,116 @@ fn configure(mut c: Command, home: &Path) -> Command {
 }
 
 fn cli(home: &Path) -> Command {
-    configure(Command::new(env!("CARGO_BIN_EXE_leeway")), home)
+    configure(Command::new(env!("CARGO_BIN_EXE_security-catalog")), home)
 }
 
 fn helper(home: &Path) -> Command {
-    let exe = Path::new(env!("CARGO_BIN_EXE_leeway"));
+    // Real installed companion beside a synthetic desktop executable; no main CLI, symlink or re-exec.
+    let dir = home.join("Leeway's app");
+    std::fs::create_dir_all(&dir).unwrap();
+    let desktop = dir.join("leeway-desktop");
+    let binary = dir.join(if cfg!(windows) { "security-catalog.exe" } else { "security-catalog" });
+    if !binary.exists() {
+        assert!(leeway_workbench_security::command::find_dir(Some(&desktop)).is_none());
+        std::fs::copy(env!("CARGO_BIN_EXE_security-catalog"), &binary).unwrap();
+    }
+    let found = leeway_workbench_security::command::find_dir(Some(&desktop)).unwrap();
+    assert_eq!(found, dir);
+    // Agent Bash receives this directory on PATH; verify shell resolution of the real binary on Unix.
     #[cfg(unix)]
-    let exe = {
-        let app = home.join("Leeway's app");
-        std::fs::create_dir_all(&app).unwrap();
-        let linked = app.join("leeway");
-        if !linked.exists() {
-            std::os::unix::fs::symlink(exe, &linked).unwrap();
-        }
-        linked
-    };
-    #[cfg(unix)]
-    let exe = exe.as_path();
-    let dir = leeway_workbench_security::cli::Shim::write_for(home, exe).unwrap();
-    #[cfg(unix)]
-    let command = Command::new(dir.join("leeway-security"));
-    #[cfg(windows)]
     let command = {
-        let mut c = Command::new("cmd.exe");
-        c.arg("/C").arg(dir.join("leeway-security.cmd"));
+        let mut c = Command::new("bash");
+        c.arg("-c").arg("exec security-catalog \"$@\"").arg("security-catalog");
+        let paths = std::iter::once(found)
+            .chain(std::env::var_os("PATH").iter().flat_map(std::env::split_paths))
+            .collect::<Vec<_>>();
+        c.env("PATH", std::env::join_paths(paths).unwrap());
         c
     };
+    #[cfg(not(unix))]
+    let command = Command::new(binary);
     configure(command, home)
 }
 
 fn data(out: Output, code: i32) -> Value {
-    assert_eq!(out.status.code(), Some(code), "stdout: {}\nstderr: {}", String::from_utf8_lossy(&out.stdout), String::from_utf8_lossy(&out.stderr));
+    assert_eq!(
+        out.status.code(),
+        Some(code),
+        "stdout: {}\nstderr: {}",
+        String::from_utf8_lossy(&out.stdout),
+        String::from_utf8_lossy(&out.stderr)
+    );
     serde_json::from_slice(&out.stdout).unwrap_or_else(|e| panic!("{e}: {}", String::from_utf8_lossy(&out.stdout)))
 }
 
-fn input(c: &mut Command, v: &Value) -> Output {
-    let mut child = c.stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped()).spawn().unwrap();
-    child.stdin.take().unwrap().write_all(v.to_string().as_bytes()).unwrap();
-    child.wait_with_output().unwrap()
-}
-
 #[test]
-fn cli_search_lookup_and_local_edits_share_one_catalog() {
+fn helper_reads_ui_catalog_without_mutating_it() {
     let tmp = tempfile::tempdir().unwrap();
     let home = tmp.path();
-    let help = cli(home).args(["security", "--help"]).output().unwrap();
+    let help = cli(home).args(["--help"]).output().unwrap();
     assert!(help.status.success());
     let help = String::from_utf8_lossy(&help.stdout);
-    for action in ["status", "update", "search", "get", "add", "edit"] {
+    for action in ["status", "update", "search", "get"] {
         assert!(help.contains(action), "{help}");
     }
-    let state = data(cli(home).args(["security", "status", "--json"]).output().unwrap(), 0);
+    let state = data(cli(home).args(["status", "--json"]).output().unwrap(), 0);
     assert_eq!(state["sources"].as_array().unwrap().len(), 4);
-    // The bundled desktop-style shim reaches the same parser and catalog, through an executable path containing spaces.
+    // The real independently installed executable reaches the same catalog from a path containing spaces.
     assert_eq!(data(helper(home).args(["status", "--json"]).output().unwrap(), 0), state);
     assert!(helper(home).arg("--help").output().unwrap().status.success());
-    let empty = data(cli(home).args(["security", "search", "fixture-widget", "--json"]).output().unwrap(), 0);
+    let empty = data(cli(home).args(["search", "fixture-widget", "--json"]).output().unwrap(), 0);
     assert_eq!(empty["catalog_empty"], true);
+    assert!(!home.join("security/vulndb").exists(), "read-only commands initialized files");
 
-    let entry = data(input(cli(home).args(["security", "add", "--input", "-", "--json"]), &json!({
-        "title": "Synthetic reference entry", "summary": "Fixture metadata only",
-        "severity": "low", "affected": [{"product": "fixture-widget", "version": "1.2"}],
-        "notes": "Original local note"
-    })), 0);
-    let id = entry["id"].as_str().unwrap();
-    assert!(id.starts_with("V-"), "{entry}");
-    assert_eq!(entry["by"], "you");
-    let found = data(cli(home).args(["security", "search", "fixture-widget", "--version", "1.2", "--severity", "low", "--limit", "1", "--json"]).output().unwrap(), 0);
+    // Seed via the panel's authoritative library, never a catalog write in the helper.
+    let entry = db::write(
+        home,
+        serde_json::from_value(json!({
+            "title": "Synthetic reference entry", "summary": "Fixture metadata only",
+            "severity": "low", "affected": [{"product": "fixture-widget", "version": "1.2"}],
+            "notes": "Original local note"
+        }))
+        .unwrap(),
+        db::YOU,
+        true,
+    )
+    .unwrap();
+    let id = entry.id.as_str();
+    assert!(id.starts_with("V-"));
+    assert_eq!(entry.by, "you");
+    let found = data(
+        cli(home)
+            .args(["search", "fixture-widget", "--version", "1.2", "--severity", "low", "--limit", "1", "--json"])
+            .output()
+            .unwrap(),
+        0,
+    );
     assert_eq!(found["total"], 1);
     assert_eq!(found["entries"][0]["id"], id);
     assert!(found["status"]["sources"].is_array());
 
-    let got = data(cli(home).args(["security", "get", id, "--json"]).output().unwrap(), 0);
+    let got = data(cli(home).args(["get", id, "--json"]).output().unwrap(), 0);
     assert_eq!(got["notes"], "Original local note");
     assert_eq!(data(helper(home).args(["get", id, "--json"]).output().unwrap(), 0), got);
-    let change = home.join("change.json");
-    std::fs::write(&change, json!({"id": id, "severity": "medium"}).to_string()).unwrap();
-    let edited = data(helper(home).env("LEEWAY_SESSION", home.join("sessions/fixture-session")).args([
-        "edit", "--input", change.to_str().unwrap(), "--json"
-    ]).output().unwrap(), 0);
-    assert_eq!(edited["severity"], "medium");
-    assert_eq!(edited["by"], "fixture-session");
-    assert_eq!(edited["notes"], "Original local note");
-    assert!(edited["chats"].as_array().unwrap().iter().any(|c| c == "fixture-session"));
-
-    let missing = data(cli(home).args(["security", "get", "V-NOTFOUND", "--json"]).output().unwrap(), 1);
+    let edited =
+        db::write(home, serde_json::from_value(json!({"id": id, "severity": "medium"})).unwrap(), db::YOU, false)
+            .unwrap();
+    assert_eq!(edited.severity, "medium");
+    assert_eq!(data(helper(home).args(["get", id, "--json"]).output().unwrap(), 0)["notes"], "Original local note");
+    let missing = data(cli(home).args(["get", "V-NOTFOUND", "--json"]).output().unwrap(), 1);
     assert!(missing["error"].is_string());
     assert_eq!(data(helper(home).args(["get", "V-NOTFOUND", "--json"]).output().unwrap(), 1), missing);
-    let invalid = data(input(cli(home).args(["security", "edit", "--input", "-", "--json"]), &json!({"notes":"missing id"})), 1);
-    assert!(invalid["error"].is_string());
-    assert_eq!(cli(home).args(["security", "search", "--limit", "101"]).output().unwrap().status.code(), Some(2));
+    for action in ["add", "edit"] {
+        assert_eq!(cli(home).arg(action).output().unwrap().status.code(), Some(2));
+    }
+    assert_eq!(cli(home).args(["search", "--limit", "101"]).output().unwrap().status.code(), Some(2));
 }
 
 // gzip of {"vulnerabilities":[]} (zero synthetic NVD records).
-const EMPTY_NVD: &[u8] = &[31, 139, 8, 0, 0, 0, 0, 0, 0, 255, 1, 22, 0, 233, 255, 123, 34, 118, 117, 108, 110, 101, 114, 97, 98, 105, 108, 105, 116, 105, 101, 115, 34, 58, 91, 93, 125, 213, 232, 26, 119, 22, 0, 0, 0];
+const EMPTY_NVD: &[u8] = &[
+    31, 139, 8, 0, 0, 0, 0, 0, 0, 255, 1, 22, 0, 233, 255, 123, 34, 118, 117, 108, 110, 101, 114, 97, 98, 105, 108,
+    105, 116, 105, 101, 115, 34, 58, 91, 93, 125, 213, 232, 26, 119, 22, 0, 0, 0,
+];
 
 struct Feeds {
     url: String,
@@ -151,7 +168,9 @@ impl Feeds {
                 let path = line.split_whitespace().nth(1).unwrap_or("").to_string();
                 loop {
                     line.clear();
-                    if reader.read_line(&mut line).unwrap() == 0 || line == "\r\n" { break; }
+                    if reader.read_line(&mut line).unwrap() == 0 || line == "\r\n" {
+                        break;
+                    }
                 }
                 p.lock().unwrap().push(path.clone());
                 while b.load(Ordering::SeqCst) && !s.load(Ordering::SeqCst) {
@@ -161,15 +180,27 @@ impl Feeds {
                 let (code, kind, body): (&str, &str, &[u8]) = if path.starts_with("/nvd/") {
                     ("200 OK", "application/gzip", EMPTY_NVD)
                 } else if path.starts_with("/advisories") {
-                    if incomplete { ("429 Too Many Requests", "application/json", b"{}") } else { ("200 OK", "application/json", b"[]") }
+                    if incomplete {
+                        ("429 Too Many Requests", "application/json", b"{}")
+                    } else {
+                        ("200 OK", "application/json", b"[]")
+                    }
                 } else if path == "/kev" {
-                    if incomplete { ("503 Service Unavailable", "application/json", b"{}") } else { ("200 OK", "application/json", br#"{"vulnerabilities":[]}"#) }
+                    if incomplete {
+                        ("503 Service Unavailable", "application/json", b"{}")
+                    } else {
+                        ("200 OK", "application/json", br#"{"vulnerabilities":[]}"#)
+                    }
                 } else if path == "/edb" {
                     ("200 OK", "text/csv", b"id,description\n")
                 } else {
                     ("404 Not Found", "text/plain", b"unexpected fixture path")
                 };
-                let _ = write!(stream, "HTTP/1.1 {code}\r\nContent-Type: {kind}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n", body.len());
+                let _ = write!(
+                    stream,
+                    "HTTP/1.1 {code}\r\nContent-Type: {kind}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+                    body.len()
+                );
                 let _ = stream.write_all(body);
             }
         });
@@ -184,8 +215,12 @@ impl Feeds {
         c
     }
 
-    fn cli(&self, home: &Path) -> Command { self.configure(cli(home)) }
-    fn helper(&self, home: &Path) -> Command { self.configure(helper(home)) }
+    fn cli(&self, home: &Path) -> Command {
+        self.configure(cli(home))
+    }
+    fn helper(&self, home: &Path) -> Command {
+        self.configure(helper(home))
+    }
 }
 
 impl Drop for Feeds {
@@ -203,8 +238,8 @@ fn cli_refresh_waits_and_rejects_overlap_then_reports_partial_sources() {
     let tmp = tempfile::tempdir().unwrap();
     let home = tmp.path();
     let feeds = Feeds::new();
-    let mut first = feeds.helper(home).args(["update", "--json"])
-        .stdout(Stdio::piped()).stderr(Stdio::piped()).spawn().unwrap();
+    let mut first =
+        feeds.helper(home).args(["update", "--json"]).stdout(Stdio::piped()).stderr(Stdio::piped()).spawn().unwrap();
     // The first process holds its durable lease while the synthetic NVD response is blocked.
     let deadline = Instant::now() + Duration::from_secs(10);
     while feeds.paths.lock().unwrap().is_empty() {
@@ -216,9 +251,9 @@ fn cli_refresh_waits_and_rejects_overlap_then_reports_partial_sources() {
         }
         std::thread::sleep(Duration::from_millis(10));
     }
-    let running = data(feeds.cli(home).args(["security", "status", "--json"]).output().unwrap(), 0);
+    let running = data(feeds.cli(home).args(["status", "--json"]).output().unwrap(), 0);
     assert_eq!(running["running"], true);
-    let busy = data(feeds.cli(home).args(["security", "refresh", "--json"]).output().unwrap(), 1);
+    let busy = data(feeds.cli(home).args(["refresh", "--json"]).output().unwrap(), 1);
     assert!(busy["error"].as_str().unwrap().contains("already being updated"), "{busy}");
     feeds.block.store(false, Ordering::SeqCst);
     let complete = data(first.wait_with_output().unwrap(), 0);
@@ -231,7 +266,7 @@ fn cli_refresh_waits_and_rejects_overlap_then_reports_partial_sources() {
     assert!(paths.iter().any(|p| p == "/edb"));
 
     feeds.incomplete.store(true, Ordering::SeqCst);
-    let partial = data(feeds.cli(home).args(["security", "update", "--json"]).output().unwrap(), 1);
+    let partial = data(feeds.cli(home).args(["update", "--json"]).output().unwrap(), 1);
     let sources = partial["sources"].as_array().unwrap();
     let github = sources.iter().find(|s| s["name"] == "github").unwrap();
     let kev = sources.iter().find(|s| s["name"] == "kev").unwrap();

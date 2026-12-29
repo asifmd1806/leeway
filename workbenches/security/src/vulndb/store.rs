@@ -1,10 +1,10 @@
 //! Authoritative local vulnerability catalog. SQLite owns record identity, publication,
 //! lookup indexes and import state. JSON payload columns preserve the structured metadata
-//! (ranges, references and provenance) exactly; they are never a filesystem cache.
+//! (ranges, references and provenance) exactly.
 use super::*;
-use rusqlite::{params, params_from_iter, Connection, OptionalExtension, TransactionBehavior};
+use rusqlite::{params, params_from_iter, Connection, FileControl, OpenFlags, OptionalExtension, TransactionBehavior};
 use serde::de::DeserializeOwned;
-use std::fs::{self, File};
+use std::fs;
 use std::time::{Duration, Instant};
 
 const VERSION: i32 = 1;
@@ -107,6 +107,9 @@ pub(super) fn open(home: &Path) -> Result<Connection, String> {
     let root = dir(home);
     fs::create_dir_all(&root).map_err(|e| format!("can't create catalog directory: {e}"))?;
     let path = root.join("catalog.sqlite3");
+    if !file_exists(&path)? && any_sidecar(&root)? && !file_exists(&path)? {
+        return Err(ORPHANED_SIDECARS.into());
+    }
     // Local edits can contain private notes. Do not broaden restrictive permissions.
     let mut options = fs::OpenOptions::new();
     options.write(true).create_new(true);
@@ -128,6 +131,11 @@ pub(super) fn open(home: &Path) -> Result<Connection, String> {
     db.pragma_update(None, "foreign_keys", "ON").map_err(sql)?;
     // WAL allows readers to keep a consistent snapshot while an update publishes a batch.
     enable_wal(&db)?;
+    // Readers under the agent filesystem policy cannot create WAL/SHM files.
+    // SQLite's supported persistent-WAL control keeps both after the writer closes,
+    // while allowing the usual checkpoint and subsequent concurrent snapshots.
+    let mut persist = 1;
+    db.file_control(Some("main"), FileControl::PersistWal(&mut persist)).map_err(sql)?;
     let version: i32 = db.pragma_query_value(None, "user_version", |r| r.get(0)).map_err(sql)?;
     if version == VERSION {
         return Ok(db);
@@ -135,12 +143,11 @@ pub(super) fn open(home: &Path) -> Result<Connection, String> {
     if version != 0 {
         return Err(format!("unsupported vulnerability catalog schema {version}"));
     }
-    // Recheck after obtaining the write lock: a second process may have completed import.
+    // Recheck after obtaining the write lock: a second process may have initialized the schema.
     let tx = db.transaction_with_behavior(TransactionBehavior::Immediate).map_err(sql)?;
     let version: i32 = tx.pragma_query_value(None, "user_version", |r| r.get(0)).map_err(sql)?;
     if version == 0 {
         tx.execute_batch(SCHEMA).map_err(sql)?;
-        import(&tx, home)?;
         tx.pragma_update(None, "user_version", VERSION).map_err(sql)?;
     } else if version != VERSION {
         return Err(format!("unsupported vulnerability catalog schema {version}"));
@@ -149,8 +156,79 @@ pub(super) fn open(home: &Path) -> Result<Connection, String> {
     Ok(db)
 }
 
+const PREPARE_REQUIRED: &str =
+    "vulnerability catalog needs initialization or repair; open the Security panel or explicitly run the authorized catalog update";
+const ORPHANED_SIDECARS: &str =
+    "vulnerability catalog database is missing while SQLite sidecars exist; restore the complete catalog before continuing";
+
+fn file_exists(path: &Path) -> Result<bool, String> {
+    match fs::symlink_metadata(path) {
+        Ok(meta) if meta.is_file() => Ok(true),
+        Ok(_) => Err(format!("catalog path is not a regular file: {}", path.display())),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(false),
+        Err(e) => Err(format!("cannot read catalog path {}: {e}", path.display())),
+    }
+}
+
+fn any_sidecar(root: &Path) -> Result<bool, String> {
+    Ok(file_exists(&root.join("catalog.sqlite3-wal"))? || file_exists(&root.join("catalog.sqlite3-shm"))?)
+}
+
+fn open_read_only(home: &Path) -> Result<Connection, String> {
+    let root = dir(home);
+    let path = root.join("catalog.sqlite3");
+    let db = if !file_exists(&path)? {
+        if any_sidecar(&root)? {
+            return Err(ORPHANED_SIDECARS.into());
+        }
+        // A virgin home is logically empty. Never create a database, directory,
+        // or sidecar just to answer a read-only query.
+        let db = Connection::open_in_memory().map_err(sql)?;
+        db.execute_batch(SCHEMA).map_err(sql)?;
+        db
+    } else {
+        // Existing WAL/SHM files are required for a read-only WAL database.
+        // Do not let SQLite create them implicitly, even when the caller
+        // happens to have writable filesystem permissions.
+        if !file_exists(&root.join("catalog.sqlite3-wal"))? || !file_exists(&root.join("catalog.sqlite3-shm"))? {
+            return Err(PREPARE_REQUIRED.into());
+        }
+        let db = Connection::open_with_flags(path, OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_NO_MUTEX)
+            .map_err(|e| format!("cannot open catalog read-only: {e}; {PREPARE_REQUIRED}"))?;
+        db.busy_timeout(Duration::from_secs(15)).map_err(sql)?;
+        let version: i32 = db
+            .pragma_query_value(None, "user_version", |r| r.get(0))
+            .map_err(|e| format!("cannot read catalog schema: {e}; {PREPARE_REQUIRED}"))?;
+        if version == 0 {
+            return Err(PREPARE_REQUIRED.into());
+        }
+        if version != VERSION {
+            return Err(format!("unsupported vulnerability catalog schema {version}"));
+        }
+        db
+    };
+    // Keep transient sorting/intersection tables in memory, so an ordinary
+    // read doesn't require a writable SQLite temporary directory either.
+    db.pragma_update(None, "temp_store", "MEMORY").map_err(sql)?;
+    db.pragma_update(None, "query_only", "ON").map_err(sql)?;
+    Ok(db)
+}
+
+/// Explicit preparation for a trusted desktop entry point, or an authorized write.
+/// Normal catalog reads do not perform this operation.
+pub(super) fn prepare(home: &Path) -> Result<(), String> {
+    // The panel polls status. Do not reopen a healthy catalog read/write on
+    // every poll. This trusted entry point may repair an incomplete
+    // catalog (ordinary read-only consumers never fall back to a writer).
+    if open_read_only(home).is_ok() {
+        Ok(())
+    } else {
+        open(home).map(drop)
+    }
+}
+
 pub(super) fn read<T>(home: &Path, f: impl FnOnce(&Connection) -> Result<T, String>) -> Result<T, String> {
-    let mut db = open(home)?;
+    let mut db = open_read_only(home)?;
     let tx = db.transaction().map_err(sql)?;
     let result = f(&tx)?;
     tx.commit().map_err(sql)?;
@@ -205,7 +283,7 @@ fn insert_product(db: &Connection, source: &str, record_id: &str, canonical_id: 
 fn insert_record(db: &Connection, source: &str, record_id: &str, v: &Vuln) -> Result<(), String> {
     db.execute(
         "INSERT INTO records(source,record_id,canonical_id,year,has_affected,payload) VALUES (?1,?2,?3,?4,?5,?6)",
-        params![source, record_id, v.id, shard_of(&v.id), !v.affected.is_empty(), encode(v)?],
+        params![source, record_id, v.id, feed_year(&v.id), !v.affected.is_empty(), encode(v)?],
     )
     .map_err(sql)?;
     if source != "mine" {
@@ -245,7 +323,7 @@ pub(super) fn github_count(db: &Connection) -> Result<usize, String> {
 pub(super) fn nvd_year(db: &Connection, year: i32, values: &[Vuln]) -> Result<(), String> {
     db.execute("DELETE FROM records WHERE source='nvd' AND year=?1", [year]).map_err(sql)?;
     for v in values {
-        if shard_of(&v.id) != year {
+        if feed_year(&v.id) != year {
             return Err(format!("NVD entry {} outside feed year {year}", v.id));
         }
         insert_record(db, "nvd", &v.id, v)?;
@@ -529,146 +607,6 @@ pub(super) fn next_own_id(db: &Connection) -> Result<String, String> {
     Ok(format!("V-{n:04}"))
 }
 
-// Legacy import is strict and all-or-nothing. Original files are never removed.
-fn legacy_json<T: DeserializeOwned>(p: &Path) -> Result<Option<T>, String> {
-    match fs::symlink_metadata(p) {
-        Ok(meta) if !meta.is_file() => return Err(format!("cannot import non-file {}", p.display())),
-        Ok(_) => (),
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(None),
-        Err(e) => return Err(format!("cannot import {}: {e}", p.display())),
-    }
-    match fs::read(p) {
-        Ok(bytes) => {
-            serde_json::from_slice(&bytes).map(Some).map_err(|e| format!("cannot import {}: {e}", p.display()))
-        }
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
-        Err(e) => Err(format!("cannot import {}: {e}", p.display())),
-    }
-}
-fn legacy_files(dir: &Path, extension: &str) -> Result<Vec<PathBuf>, String> {
-    match fs::symlink_metadata(dir) {
-        Ok(meta) if !meta.is_dir() => return Err(format!("cannot import non-directory {}", dir.display())),
-        Ok(_) => (),
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(vec![]),
-        Err(e) => return Err(format!("cannot import {}: {e}", dir.display())),
-    }
-    let entries = match fs::read_dir(dir) {
-        Ok(e) => e,
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(vec![]),
-        Err(e) => return Err(format!("cannot import {}: {e}", dir.display())),
-    };
-    let mut paths = vec![];
-    for entry in entries {
-        let entry = entry.map_err(|e| format!("cannot import {}: {e}", dir.display()))?;
-        let p = entry.path();
-        if p.extension().is_some_and(|x| x == extension) {
-            if !entry.file_type().map_err(|e| e.to_string())?.is_file() {
-                return Err(format!("cannot import non-file {}", p.display()));
-            }
-            paths.push(p);
-        }
-    }
-    paths.sort();
-    Ok(paths)
-}
-fn legacy_lines(p: &Path, mut f: impl FnMut(Vuln) -> Result<(), String>) -> Result<(), String> {
-    let file = File::open(p).map_err(|e| format!("cannot import {}: {e}", p.display()))?;
-    for (i, line) in BufReader::new(file).lines().enumerate() {
-        let line = line.map_err(|e| format!("cannot import {}:{}: {e}", p.display(), i + 1))?;
-        let value: Vuln =
-            serde_json::from_str(&line).map_err(|e| format!("cannot import {}:{}: {e}", p.display(), i + 1))?;
-        f(value)?;
-    }
-    Ok(())
-}
-fn import(db: &Connection, home: &Path) -> Result<(), String> {
-    let root = dir(home);
-    let legacy_status = legacy_json::<Status>(&root.join("status.json"))?;
-    if legacy_status.as_ref().is_some_and(|s| s.running && now() - s.started < 7200.0) {
-        return Err("legacy vulnerability database update is still running; finish it before importing".into());
-    }
-    let mut nvd = 0usize;
-    let mut gh = 0usize;
-    let mut mine = 0usize;
-    for p in legacy_files(&root.join("nvd"), "jsonl")? {
-        let _year = p
-            .file_stem()
-            .and_then(|s| s.to_str())
-            .and_then(|s| s.parse::<i32>().ok())
-            .ok_or_else(|| format!("invalid NVD shard {}", p.display()))?;
-        legacy_lines(&p, |v| {
-            // Legacy writers trusted the source file's year. Recover valid records
-            // even if misplaced, using the ID's canonical year. Duplicate identities
-            // remain an import error instead of silently choosing one payload.
-            if !is_cve(&v.id) {
-                return Err(format!("invalid NVD entry {} in {}", v.id, p.display()));
-            }
-            insert_record(db, "nvd", &v.id, &v)?;
-            nvd += 1;
-            Ok(())
-        })?;
-    }
-    for p in legacy_files(&root.join("github"), "jsonl")? {
-        legacy_lines(&p, |v| {
-            if v.ghsa.len() != 1 || !github::is_ghsa(&v.ghsa[0]) {
-                return Err(format!("invalid advisory identity in {}", p.display()));
-            }
-            let id = github::norm_id(&v.ghsa[0]);
-            insert_record(db, "github", &id, &v)?;
-            gh += 1;
-            Ok(())
-        })?;
-    }
-    if let Some(aliases) = legacy_json::<BTreeMap<String, String>>(&root.join("github/ids.json"))? {
-        for (id, to) in aliases {
-            if alias(db, &github::norm_id(&id))?.as_deref() != Some(&to) {
-                return Err(format!(
-                    "legacy advisory alias {id} does not match its record; import left original files intact"
-                ));
-            }
-        }
-    }
-    for p in legacy_files(&root.join("mine"), "json")? {
-        let v = legacy_json::<Vuln>(&p)?
-            .ok_or_else(|| format!("legacy edit disappeared during import: {}", p.display()))?;
-        valid_id(&v.id)?;
-        insert_record(db, "mine", &v.id, &v)?;
-        mine += 1;
-    }
-    let kev = legacy_json::<Vec<Kev>>(&root.join("kev.json"))?.unwrap_or_default();
-    let edb = legacy_json::<Vec<Edb>>(&root.join("exploitdb.json"))?.unwrap_or_default();
-    replace_kev(db, &kev)?;
-    replace_edb(db, &edb)?;
-    if let Some(status) = legacy_status {
-        put_meta(db, "status", &status)?;
-    }
-    if let Some(state) = legacy_json::<serde_json::Value>(&root.join("github/state.json"))? {
-        put_meta(db, "github_state", &state)?;
-    }
-    // Verify each authoritative source count before marking the import committed.
-    for (source, expected) in [("nvd", nvd), ("github", gh), ("mine", mine)] {
-        let actual = db
-            .query_row("SELECT COUNT(*) FROM records WHERE source=?1", [source], |r| r.get::<_, i64>(0))
-            .map_err(sql)? as usize;
-        if actual != expected {
-            return Err(format!("catalog import count mismatch for {source}"));
-        }
-    }
-    let k = db.query_row("SELECT COUNT(*) FROM kev", [], |r| r.get::<_, i64>(0)).map_err(sql)? as usize;
-    let e = db.query_row("SELECT COUNT(*) FROM edb", [], |r| r.get::<_, i64>(0)).map_err(sql)? as usize;
-    if k != kev.len() || e != edb.len() {
-        return Err("catalog import feed count mismatch".into());
-    }
-    if db.prepare("PRAGMA foreign_key_check").map_err(sql)?.exists([]).map_err(sql)? {
-        return Err("catalog import foreign key check failed".into());
-    }
-    let check: String = db.query_row("PRAGMA quick_check", [], |r| r.get(0)).map_err(sql)?;
-    if check != "ok" {
-        return Err(format!("catalog import integrity check: {check}"));
-    }
-    Ok(())
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -690,18 +628,77 @@ mod tests {
         }
     }
 
-    fn legacy_file(root: &Path, relative: &str, bytes: impl AsRef<[u8]>) {
-        let p = root.join(relative);
-        fs::create_dir_all(p.parent().unwrap()).unwrap();
-        fs::write(p, bytes).unwrap();
+    #[test]
+    fn virgin_reads_create_no_files_and_existing_catalog_uses_read_only_connection() {
+        let tmp = tempfile::tempdir().unwrap();
+        let h = tmp.path();
+        let root = dir(h);
+        assert_eq!(super::super::status(h).unwrap().sources.len(), SOURCES.len());
+        assert!(super::super::is_empty(h).unwrap());
+        assert_eq!(super::super::search(h, &Query::default()).unwrap().total, 0);
+        assert!(!root.exists());
+        // Other files in the home are not part of the catalog and must be ignored.
+        fs::create_dir_all(&root).unwrap();
+        let unrelated = root.join("unrelated.fixture");
+        fs::write(&unrelated, b"leave unchanged").unwrap();
+        assert!(super::super::is_empty(h).unwrap());
+        assert!(!root.join("catalog.sqlite3").exists());
+        let v = pretend("CVE-2099-0008", "specific");
+        write(h, |db| nvd_year(db, 2099, std::slice::from_ref(&v))).unwrap();
+        assert_eq!(fs::read(&unrelated).unwrap(), b"leave unchanged");
+        let db_path = root.join("catalog.sqlite3");
+        let wal = root.join("catalog.sqlite3-wal");
+        let shm = root.join("catalog.sqlite3-shm");
+        assert!(wal.is_file() && shm.is_file(), "writer must retain both sidecars");
+        let bytes = fs::read(&db_path).unwrap();
+        read(h, |db| {
+            assert!(db.is_readonly("main").map_err(sql)?);
+            assert!(db.execute("DELETE FROM records", []).is_err());
+            assert_eq!(record(db, "nvd", &v.id)?.unwrap(), v);
+            Ok(())
+        })
+        .unwrap();
+        assert_eq!(fs::read(&db_path).unwrap(), bytes);
+
+        // If sidecars were manually removed, fail explicitly rather than let a
+        // read-only operation recreate them or treat the catalog as empty.
+        fs::remove_file(&wal).unwrap();
+        fs::remove_file(&shm).unwrap();
+        assert!(super::super::status(h).unwrap_err().contains("initialization or repair"));
+        assert!(!wal.exists() && !shm.exists());
+        prepare(h).unwrap();
+        assert_eq!(super::super::get(h, &v.id).unwrap(), v);
     }
 
-    fn line(v: &Vuln) -> String {
-        format!("{}\n", serde_json::to_string(v).unwrap())
+    #[cfg(unix)]
+    #[test]
+    fn initialized_catalog_reads_work_without_filesystem_write_permission() {
+        use std::os::unix::fs::PermissionsExt;
+        let tmp = tempfile::tempdir().unwrap();
+        let h = tmp.path();
+        let root = dir(h);
+        let v = pretend("CVE-2099-0009", "readonly");
+        write(h, |db| nvd_year(db, 2099, std::slice::from_ref(&v))).unwrap();
+        let paths = ["catalog.sqlite3", "catalog.sqlite3-wal", "catalog.sqlite3-shm"].map(|f| root.join(f));
+        for path in &paths {
+            fs::set_permissions(path, fs::Permissions::from_mode(0o400)).unwrap();
+        }
+        fs::set_permissions(&root, fs::Permissions::from_mode(0o500)).unwrap();
+        let result = super::super::search(h, &Query { query: "readonly".into(), ..Default::default() });
+        let got = super::super::get(h, &v.id);
+        let status = super::super::status(h);
+        // Restore test fixture permissions even if the read failed.
+        fs::set_permissions(&root, fs::Permissions::from_mode(0o700)).unwrap();
+        for path in &paths {
+            fs::set_permissions(path, fs::Permissions::from_mode(0o600)).unwrap();
+        }
+        assert_eq!(result.unwrap().entries, [v.clone()]);
+        assert_eq!(got.unwrap(), v);
+        assert_eq!(status.unwrap().sources.len(), SOURCES.len());
     }
 
     #[test]
-    fn transactional_import_preserves_sources_aliases_ranges_and_local_edits() {
+    fn catalog_preserves_sources_aliases_ranges_and_local_edits() {
         let tmp = tempfile::tempdir().unwrap();
         let h = tmp.path();
         let root = dir(h);
@@ -719,25 +716,28 @@ mod tests {
             cves: vec![id.into()],
             ..Default::default()
         };
-        let original = line(&nvd);
-        legacy_file(&root, "nvd/2098.jsonl", &original);
-        legacy_file(&root, "github/2099.jsonl", line(&gh));
-        legacy_file(&root, "github/ids.json", encode(&BTreeMap::from([(ghsa, id)])).unwrap());
-        legacy_file(&root, "github/state.json", r#"{"since":"2099-01-01","complete":true}"#);
-        legacy_file(&root, "mine/CVE-2099-0001.json", encode(&overlay).unwrap());
-        legacy_file(&root, "mine/V-0007.json", encode(&own).unwrap());
-        legacy_file(&root, "kev.json", encode(&vec![kev]).unwrap());
-        legacy_file(&root, "exploitdb.json", encode(&vec![edb]).unwrap());
-        legacy_file(
-            &root,
-            "status.json",
-            encode(&Status {
-                sources: vec![SourceStatus { name: "nvd".into(), updated: 1.0, count: 1, ..Default::default() }],
-                ..Default::default()
-            })
-            .unwrap(),
-        );
-
+        write(h, |db| {
+            nvd_year(db, 2099, std::slice::from_ref(&nvd))?;
+            github_batch(db, &BTreeMap::from([(ghsa.to_string(), Some(gh))]))?;
+            mine_write(db, &overlay)?;
+            mine_write(db, &own)?;
+            replace_kev(db, &[kev])?;
+            replace_edb(db, &[edb])?;
+            put_meta(db, "github_state", &serde_json::json!({"since":"2099-01-01","complete":true}))?;
+            put_meta(
+                db,
+                "status",
+                &Status {
+                    sources: vec![SourceStatus { name: "nvd".into(), updated: 1.0, count: 1, ..Default::default() }],
+                    ..Default::default()
+                },
+            )?;
+            assert!(!db.prepare("PRAGMA foreign_key_check").map_err(sql)?.exists([]).map_err(sql)?);
+            let check: String = db.query_row("PRAGMA quick_check", [], |r| r.get(0)).map_err(sql)?;
+            assert_eq!(check, "ok");
+            Ok(())
+        })
+        .unwrap();
         let v = super::super::get(h, ghsa).unwrap();
         assert_eq!(v.id, id);
         assert_eq!(v.source, "nvd");
@@ -756,7 +756,6 @@ mod tests {
         );
         assert_eq!(super::super::status(h).unwrap().source("nvd").updated, 1.0);
         assert_eq!(read(h, |db| meta::<serde_json::Value>(db, "github_state")).unwrap()["since"], "2099-01-01");
-        assert_eq!(fs::read_to_string(root.join("nvd/2098.jsonl")).unwrap(), original);
         assert!(root.join("catalog.sqlite3").is_file());
         let changed = super::super::write(
             h,
@@ -766,27 +765,35 @@ mod tests {
         )
         .unwrap();
         assert_eq!(changed.notes, "updated only in SQLite");
-        assert_eq!(fs::read_to_string(root.join("mine/CVE-2099-0001.json")).unwrap(), encode(&overlay).unwrap());
-        // Reopening never reimports stale legacy rows over a committed SQLite edit.
+        // Reopening reads the committed edit and its source records.
         assert_eq!(super::super::get(h, id).unwrap().notes, "updated only in SQLite");
     }
 
     #[test]
-    fn corrupt_legacy_input_rolls_back_and_retries_without_deleting_anything() {
+    fn orphaned_sidecars_and_unsupported_schema_are_not_replaced() {
         let tmp = tempfile::tempdir().unwrap();
         let h = tmp.path();
         let root = dir(h);
-        let v = pretend("CVE-2099-0002", "widget");
-        let bytes = format!("{}invalid-json\n", line(&v));
-        legacy_file(&root, "nvd/2099.jsonl", &bytes);
-        assert!(super::super::status(h).unwrap_err().contains("cannot import"));
-        let db = Connection::open(root.join("catalog.sqlite3")).unwrap();
+        fs::create_dir_all(&root).unwrap();
+        let wal = root.join("catalog.sqlite3-wal");
+        let path = root.join("catalog.sqlite3");
+        let marker = b"synthetic orphaned sidecar";
+        fs::write(&wal, marker).unwrap();
+        assert!(super::super::status(h).unwrap_err().contains("database is missing"));
+        assert!(prepare(h).unwrap_err().contains("database is missing"));
+        assert!(write(h, |_| Ok(())).unwrap_err().contains("database is missing"));
+        assert!(!path.exists());
+        assert_eq!(fs::read(&wal).unwrap(), marker);
+        fs::remove_file(&wal).unwrap();
+
+        // A newer schema is never silently reinitialized or queried as empty.
+        write(h, |db| db.pragma_update(None, "user_version", VERSION + 1).map_err(sql)).unwrap();
+        assert!(super::super::status(h).unwrap_err().contains("unsupported vulnerability catalog schema"));
+        assert!(prepare(h).unwrap_err().contains("unsupported vulnerability catalog schema"));
+        assert!(write(h, |_| Ok(())).unwrap_err().contains("unsupported vulnerability catalog schema"));
+        let db = Connection::open_with_flags(path, OpenFlags::SQLITE_OPEN_READ_ONLY).unwrap();
         let version: i32 = db.pragma_query_value(None, "user_version", |r| r.get(0)).unwrap();
-        assert_eq!(version, 0);
-        drop(db);
-        assert_eq!(fs::read_to_string(root.join("nvd/2099.jsonl")).unwrap(), bytes);
-        legacy_file(&root, "nvd/2099.jsonl", line(&v));
-        assert_eq!(super::super::get(h, &v.id).unwrap(), v);
+        assert_eq!(version, VERSION + 1);
     }
 
     #[test]

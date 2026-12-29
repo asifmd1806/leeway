@@ -736,15 +736,14 @@ ExploitDB's or Metasploit's index does. It is shared by every security project a
 ```
 ~/.leeway/security/vulndb/
   catalog.sqlite3     authoritative indexed catalog, source provenance, edits and update cursors
-  catalog.sqlite3-wal / -shm  transient SQLite coordination files
+  catalog.sqlite3-wal / -shm  SQLite coordination files retained for read-only clients
 ```
 
-Existing JSON and JSONL catalog files are imported once in a single verified transaction, and remain untouched
-as original copies. A malformed or incomplete legacy import reports an error instead of replacing data with an
-empty catalog. Close older versions of Leeway before upgrading; do not run them alongside the SQLite version.
-Each search reads a consistent snapshot while refresh batches publish transactionally. No system SQLite setup is
-required. Keep the SQLite catalog (and its live WAL, if present) together when backing up; closing Leeway first
-allows a consistent offline backup.
+SQLite is the authoritative catalog. Each search reads a consistent read-only snapshot while refresh batches
+publish transactionally. A new home returns an empty catalog without creating files. An authorized update or
+edit initializes the catalog; the Security panel can prepare it when required. Missing SQLite sidecars,
+unsupported schemas, and database errors are reported explicitly. No system SQLite setup is required. Keep
+the catalog and its WAL/SHM together when backing up; closing Leeway first allows a consistent offline backup.
 
 It is filled from four public sources: NVD's JSON feeds for CVEs (every year the first time and after a week away,
 otherwise only the last eight days' changes), GitHub's reviewed advisories (all of them the first time, then only
@@ -760,7 +759,7 @@ the GitHub CLI's own sign-in (`gh auth token`), and sends the token to `api.gith
 is dropped and the read goes on without it. An advisory with a CVE joins that CVE's entry: its GHSA id, its package
 ranges (named with the registry, such as `lodash (npm)`), its link, and its summary or severity where NVD has none.
 One without a CVE is an entry of its own under its GHSA id. A withdrawn advisory is taken out. A GHSA id finds its
-entry in a search or `leeway security get`.
+entry in a search or `security-catalog get`.
 
 An entry holds the products and affected version ranges with the fixed version, the CVE (or an `EDB-` id for an
 exploit with no CVE, or a `V-` id for an entry added by hand with neither), severity and CVSS, a summary, whether it's
@@ -771,27 +770,25 @@ update doesn't undo it. Versions compare the way people read them (1.10 after 1.
 8.2). The workbench's `vulnerabilities` skill says what an entry needs to include and how to use the database during
 an assessment.
 
-The bundled `vulnerabilities` skill describes the Security CLI. Its commands use the same database and update
-engine as the panel, and they are invoked from the agent's Bash tool instead of separate model-facing catalog tools.
-Agent sessions get a bundled `leeway-security` Bash command pointing to the current Leeway desktop/CLI executable,
-using the same parser and operations as standalone `leeway security`. No extra CLI installation, binary download,
-or service is required; if the helper cannot be created its unavailability is reported.
+The bundled `vulnerabilities` skill uses the private `security-catalog` binary from normal agent Bash,
+through the same SQLite catalog and update engine as the panel. It is not a Leeway CLI subcommand or a separate
+public CLI installation. Standard Linux, macOS and Windows desktop installers place it beside Leeway; the workbench
+adds that directory to the agent's normal Bash PATH. MSIX and SSH executable-only distribution are not covered here.
+If the binary is missing, the skill reports the blocker and the person can use the Vulnerabilities panel.
 
 | Command | Does |
 |---|---|
-| `leeway security status [--json]` | Each source's count, freshness, partial state, error and running update. |
-| `leeway security update [--json]` | Explicit metadata refresh; waits for completion. Alias: `refresh`. |
-| `leeway security search [QUERY] [--version VERSION] [--severity LEVEL] [--limit N] [--json]` | Bounded local search by product/version or id, with source freshness. |
-| `leeway security get ID [--json]` | One record in full. |
-| `leeway security add --input FILE [--json]` | Adds local metadata from a JSON change object. |
-| `leeway security edit --input FILE [--json]` | Changes an existing id, leaving unspecified fields and notes intact. |
+| `security-catalog status [--json]` | Each source's count, freshness, partial state, error and running update. |
+| `security-catalog update [--json]` | Explicit metadata refresh; waits for completion. Alias: `refresh`. |
+| `security-catalog search [QUERY] [--version VERSION] [--severity LEVEL] [--limit N] [--json]` | Bounded local search by product/version or id, with source freshness. |
+| `security-catalog get ID [--json]` | One record in full. |
 
-`--input -` reads JSON from stdin. Search is limited to 100 entries (default 20), and `--known-exploited` and
+Search is limited to 100 entries (default 20), and `--known-exploited` and
 `--exploit` filter metadata. Refresh exits 0 only when every source completed; partial/error/refused refresh exits
 1 with source status or a structured error. Other catalog operations return 0 on success, 1 on failure; invalid
-syntax exits 2. The usual Bash sandbox and approval rules apply. Agents should explicitly ask before refreshing or
-changing the shared catalog unless the person already authorized that work. No target access or exploit contents
-are part of these commands.
+syntax exits 2. The usual Bash sandbox and approval rules apply. Agents should explicitly ask before refreshing the
+shared catalog unless the person already authorized that work. Adding or editing local metadata remains in the
+Vulnerabilities panel. No target access or exploit contents are part of these commands.
 
 **The scope check.** Before a shell command (the `browser` command too), an MCP tool or a web fetch runs, Leeway
 reads the host names, URLs, IPv4 addresses and ranges in its arguments and checks them against `## Out of scope` in

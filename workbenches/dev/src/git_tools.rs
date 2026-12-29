@@ -47,7 +47,7 @@ impl Tool for Commit {
     fn spec(&self) -> ToolSpec {
         ToolSpec {
             name: "git_commit".into(),
-            description: leeway_prompts::render("workbenches/dev/tools/git_commit.md", ()),
+            description: leeway_prompts::render("workbenches/dev/tools/git_commit.md.jinja", ()),
             parameters: json!({
                 "type": "object",
                 "properties": {
@@ -96,7 +96,7 @@ impl Tool for CreateBranch {
     fn spec(&self) -> ToolSpec {
         ToolSpec {
             name: "git_create_branch".into(),
-            description: leeway_prompts::render("workbenches/dev/tools/git_create_branch.md", ()),
+            description: leeway_prompts::render("workbenches/dev/tools/git_create_branch.md.jinja", ()),
             parameters: json!({
                 "type": "object",
                 "properties": {
@@ -124,7 +124,7 @@ impl Tool for Push {
     fn spec(&self) -> ToolSpec {
         ToolSpec {
             name: "git_push".into(),
-            description: leeway_prompts::render("workbenches/dev/tools/git_push.md", ()),
+            description: leeway_prompts::render("workbenches/dev/tools/git_push.md.jinja", ()),
             parameters: json!({"type": "object", "properties": {}, "additionalProperties": false}),
         }
     }

@@ -6,12 +6,12 @@
 
 /// The note that goes with a spoken message.
 pub fn note() -> String {
-    leeway_prompts::render("session/spoken-last.md", ())
+    leeway_prompts::render("session/spoken-last.md.jinja", ())
 }
 
 /// How a speech-to-speech model in voice mode is told to talk: it hears the person and answers out loud itself.
 pub fn voice_note() -> String {
-    leeway_prompts::render("session/spoken-call.md", ())
+    leeway_prompts::render("session/spoken-call.md.jinja", ())
 }
 
 #[cfg(test)]

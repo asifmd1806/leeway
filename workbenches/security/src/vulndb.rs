@@ -2160,6 +2160,35 @@ pub(crate) mod tests {
     use super::*;
     use std::io::Write;
 
+    #[test]
+    fn cache_observes_replacement_with_same_timestamp_and_length() {
+        let home = tempfile::tempdir().unwrap();
+        let h = home.path();
+        let path = dir(h).join("index.json");
+        let first = Index {
+            products: BTreeMap::from([("fake:old".into(), vec!["A".into()])]),
+            ..Default::default()
+        };
+        let next = Index {
+            products: BTreeMap::from([("fake:new".into(), vec!["B".into()])]),
+            ..Default::default()
+        };
+        write_json(&path, &first).unwrap();
+        let original = std::fs::metadata(&path).unwrap();
+        let snapshot = index(h);
+        assert_eq!(snapshot.products, first.products);
+
+        write_json(&path, &next).unwrap();
+        // Model coarse filesystem timestamps without relying on sleeps or runner timing.
+        std::fs::OpenOptions::new().write(true).open(&path).unwrap()
+            .set_modified(original.modified().unwrap()).unwrap();
+        let replaced = std::fs::metadata(&path).unwrap();
+        assert_eq!(replaced.modified().unwrap(), original.modified().unwrap());
+        assert_eq!(replaced.len(), original.len());
+        assert_eq!(index(h).products, next.products, "a published replacement must not reuse stale JSON");
+        assert_eq!(snapshot.products, first.products, "existing immutable snapshots stay valid");
+    }
+
     pub const NVD: &str = r#"{"format":"NVD_CVE","version":"2.0","vulnerabilities":[
       {"cve":{"id":"CVE-2020-11022","published":"2020-04-29T22:15:11.903","lastModified":"2023-11-07T03:14:15.837","vulnStatus":"Modified",
         "descriptions":[{"lang":"en","value":"In jQuery versions greater than or equal to 1.2 and before 3.5.0, passing HTML from untrusted sources to one of jQuery's DOM manipulation methods may execute untrusted code."}],

@@ -636,9 +636,9 @@ impl Tool for VideoCapabilities {
             .transpose()?;
         let result = if let Some(model) = str_arg(args, "model") {
             let protocol = protocol.ok_or("media_video_capabilities: give the model's protocol")?;
-            m::video_model_capabilities(protocol, model)
+            m::video_model_capabilities(protocol, model)?
         } else {
-            let profiles: Vec<Value> = m::video_capabilities()
+            let profiles: Vec<Value> = m::video_capabilities()?
                 .into_iter()
                 .filter(|p| protocol.is_none_or(|proto| p["protocol"].as_str() == Some(proto.id())))
                 .collect();

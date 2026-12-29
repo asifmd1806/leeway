@@ -71,13 +71,27 @@ pub fn start(u: &Use, kind: Kind, ask: &Ask) -> Result<Started, String> {
         ));
     }
     // Resolve structured references before any provider request; reject unsupported input instead of dropping it.
-    let prepared = ask.video_refs.as_ref().map(|refs| video::prepare(u, kind, ask, refs)).transpose()?;
+    let registry = if ask.video_refs.is_some()
+        || (u.endpoint.protocol == Protocol::Fal && matches!(kind, Kind::TextToVideo | Kind::ImageToVideo))
+    {
+        Some(video::Registry::load()?)
+    } else {
+        None
+    };
+    let prepared = if let Some(refs) = &ask.video_refs {
+        Some(video::prepare(registry.as_ref().ok_or("missing video registry snapshot")?, u, kind, ask, refs)?)
+    } else {
+        None
+    };
     let ask = prepared.as_ref().unwrap_or(ask);
     let started = match u.endpoint.protocol {
         Protocol::OpenAi => openai_make(u, kind, ask)?,
         Protocol::ElevenLabs => Started::Done(elevenlabs_sound(u, ask)?),
         Protocol::Gemini => gemini_make(u, kind, ask)?,
-        Protocol::Fal => fal_make(u, ask, kind)?,
+        Protocol::Fal => {
+            let shape = registry.as_ref().map(|r| video::fal_input_shape(r, &u.model)).unwrap_or(("image_url", true));
+            fal_make(u, ask, kind, shape)?
+        }
         Protocol::Replicate => replicate_make(u, kind, ask)?,
         Protocol::Runway => runway_make(u, kind, ask)?,
         Protocol::Deepgram | Protocol::Cohere => return Err(cant(u, kind)),
@@ -608,12 +622,12 @@ fn common_inputs(ask: &Ask, image_field: &str, seconds_as_text: bool) -> Result<
     Ok(input)
 }
 
-fn fal_make(u: &Use, ask: &Ask, kind: Kind) -> Result<Started, String> {
+fn fal_make(u: &Use, ask: &Ask, kind: Kind, shape: (&str, bool)) -> Result<Started, String> {
     let e = &u.endpoint;
     let model = u.model.trim().trim_matches('/');
     // fal's video models mostly take their length as text, such as "5", but the exact Kling 4.0
     // reference endpoint takes an integer. Known reference endpoints use native first-frame fields.
-    let (image_field, duration_text) = video::fal_input_shape(model);
+    let (image_field, duration_text) = shape;
     let input = with_options(
         common_inputs(ask, image_field, duration_text && matches!(kind, Kind::TextToVideo | Kind::ImageToVideo))?,
         ask,

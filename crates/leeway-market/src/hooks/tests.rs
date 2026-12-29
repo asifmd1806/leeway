@@ -240,13 +240,13 @@ fn explicit_mcp_identity_keeps_hooks_and_original_names() {
         server: "hook-test.server__with_punctuation".into(),
         tool: "write/file".into(),
     });
-    // Even an old long-name truncation without a separator is recognized as MCP.
+    // The original server includes a separator and punctuation, so splitting the normalized name is not enough.
     plugin_server("hook-test.server__with_punctuation", "hook-test-plugin");
-    let legacy = "hook_test_server";
-    let canonical = their_tool_name_in(legacy, &info);
-    assert_eq!(canonical, format!("mcp__plugin_hook-test-plugin_{legacy}"));
+    let name = "hook-test_server__with_punctuation__write_file";
+    let canonical = their_tool_name_in(name, &info);
+    assert_eq!(canonical, format!("mcp__plugin_hook-test-plugin_{name}"));
     assert!(matches(Some("mcp__.*"), &canonical));
-    let ev = ToolEvent { session: "s1", cwd, tool: legacy, args: &args, tool_use_id: None, info: &info };
+    let ev = ToolEvent { session: "s1", cwd, tool: name, args: &args, tool_use_id: None, info: &info };
     let payload = h.payload("PreToolUse", "s1", cwd, &info, Some(ToolPart { event: &ev, outcome: None }));
     assert_eq!(payload["tool_name"], canonical);
     assert_eq!(payload["mcp_server"], "hook-test.server__with_punctuation");

@@ -1,4 +1,4 @@
-//! Verify the model's callable name stays separate from the original MCP identity and legacy hook spelling.
+//! Verify the model's callable name stays separate from the original MCP identity used in hooks.
 #![allow(clippy::unwrap_used)]
 
 use leeway_core::hooks::{Hook, HookResponse, Permission, SessionEvent, ToolEvent, ToolOutcome};
@@ -11,17 +11,12 @@ use leeway_core::{Agent, Config};
 use serde_json::{json, Value};
 use std::sync::{Arc, Mutex};
 
-const API: &str = "mcp-digest";
-const HOOK: &str = "files__write_file";
+const API: &str = "files__write_file";
 
 struct Mapped;
 impl Tool for Mapped {
     fn spec(&self) -> ToolSpec {
         ToolSpec { name: API.into(), description: "test MCP tool".into(), parameters: json!({"type": "object"}) }
-    }
-
-    fn hook_name(&self) -> String {
-        HOOK.into()
     }
 
     fn mcp_identity(&self) -> Option<McpIdentity> {
@@ -36,7 +31,7 @@ impl Tool for Mapped {
 struct RecordingHook(Mutex<Vec<(String, String)>>);
 impl RecordingHook {
     fn record(&self, event: &str, subject: &str, info: &leeway_core::hooks::HookInfo) {
-        assert_eq!(subject, HOOK);
+        assert_eq!(subject, API);
         assert_eq!(info.mcp_tool.as_ref().unwrap().tool, "write/file");
         assert_eq!(info.mcp_tool.as_ref().unwrap().server, "files");
         self.0.lock().unwrap().push((event.into(), subject.into()));
@@ -47,7 +42,7 @@ impl Hook for RecordingHook {
     fn before_tool(&self, ev: &ToolEvent<'_>) -> HookResponse {
         self.record("pre", ev.tool, ev.info);
         if ev.args["block"] == true {
-            HookResponse::blocked("denied by the legacy hook")
+            HookResponse::blocked("denied by the MCP hook")
         } else {
             HookResponse::default()
         }
@@ -59,7 +54,7 @@ impl Hook for RecordingHook {
     fn moment(&self, ev: &SessionEvent<'_>, event: &str, subject: &str, fields: &Value) -> HookResponse {
         if event == "PermissionRequest" {
             self.record("permission", subject, ev.info);
-            assert_eq!(fields["tool_name"], HOOK);
+            assert_eq!(fields["tool_name"], API);
             HookResponse { permission: Some(Permission::Allow), ..Default::default() }
         } else {
             HookResponse::default()
@@ -78,7 +73,7 @@ impl Gate for AskingGate {
 }
 
 #[test]
-fn actual_agent_uses_legacy_hook_identity_for_direct_mcp_calls() {
+fn actual_agent_uses_original_identity_for_direct_mcp_hooks() {
     let tmp = tempfile::tempdir().unwrap();
     std::env::set_var("LEEWAY_HOME", tmp.path().join("home"));
     let work = tmp.path().join("work");

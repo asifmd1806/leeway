@@ -132,7 +132,7 @@ impl Entry {
             .trim()
             .to_string();
         let parameters = def.get("inputSchema").cloned().unwrap_or_else(|| json!({"type": "object", "properties": {}}));
-        let name = if call == "tool" { crate::tool::tool_name(server, &name) } else { name };
+        let name = if call == "tool" { crate::tool::tool_name(server, &name).ok()? } else { name };
         Some(Entry {
             name,
             description,
@@ -640,11 +640,12 @@ pub fn add_search_tool(r: &mut Registry, mcp: Option<&crate::Connected>, config:
         .map(|t| Entry::of_tool(t.as_ref(), r.tool_origin(&t.spec().name)))
         .collect();
     let default = crate::Mode::parse(&config.mcp_mode).unwrap_or(crate::Mode::Tools);
+    let code_registered = r.environments().iter().any(|e| e.name() == "mcp-code");
     for t in &c.tools {
         let name = leeway_core::tool::Tool::spec(t.as_ref()).name;
         let direct = entries.iter().any(|e| e.name == name && e.server.as_deref() == Some(t.server()));
         // A direct-only collision must not become a fictitious code-mode tool in search.
-        if !direct && t.mode.unwrap_or(default) != crate::Mode::Tools {
+        if !direct && code_registered && t.mode.unwrap_or(default) != crate::Mode::Tools {
             if let Some(e) = Entry::of_definition(t.server(), t.definition(), "mcp") {
                 entries.push(e);
             }

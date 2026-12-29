@@ -60,9 +60,8 @@ pub fn their_tool_name(tool: &str) -> String {
     tool.to_string()
 }
 
-/// With an original identity from the registry, always recognize the MCP tool even
-/// if a compatibility hook name was shortened or contains an ambiguous separator.
-/// Match existing hook names, using the original server for plugin provenance.
+/// Recognize MCP tools through their original registry identity, not by guessing a server
+/// from the normalized model-callable name. Use the original server for plugin provenance.
 pub fn their_tool_name_in(tool: &str, info: &HookInfo) -> String {
     let Some(identity) = &info.mcp_tool else { return their_tool_name(tool) };
     let plugins = PLUGIN_SERVERS.lock().unwrap_or_else(|e| e.into_inner());

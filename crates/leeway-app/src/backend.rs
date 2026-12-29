@@ -137,10 +137,10 @@ pub fn standard_registry(catalog: fn() -> Vec<Box<dyn Plugin>>) -> BaseRegistry 
         }
         if purpose == Use::Session && !servers.is_empty() {
             let c = leeway_mcp::connect(&servers, cwd);
-            if let Err(e) = c.register(&mut r, &config.mcp_mode) {
-                tracing::warn!(target: "mcp", "{e}");
+            match c.register(&mut r, &config.mcp_mode) {
+                Ok(()) => leeway_mcp::search::add_search_tool(&mut r, Some(&c), config),
+                Err(e) => tracing::warn!(target: "mcp", "{e}"),
             }
-            leeway_mcp::search::add_search_tool(&mut r, Some(&c), config);
             if !c.failures.is_empty() {
                 for f in &c.failures {
                     tracing::warn!(target: "mcp", server = %f.server, "MCP server {} did not start: {}", f.server, f.error);

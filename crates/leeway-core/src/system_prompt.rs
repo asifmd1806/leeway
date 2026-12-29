@@ -104,7 +104,7 @@ impl<'a> WorktreeContext<'a> {
 impl SystemPrompt<'_> {
     pub fn render(&self) -> String {
         leeway_prompts::render("session/system-prompt.md", leeway_prompts::context! {
-            prompt => leeway_prompts::Value::from_serialize(self),
+            prompt => leeway_prompts::Serde(self),
             image_part => crate::IMAGE_PART,
             from_parent => crate::thread::FROM_PARENT,
             from_bot => crate::thread::FROM_BOT,

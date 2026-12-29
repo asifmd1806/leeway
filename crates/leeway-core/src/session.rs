@@ -85,7 +85,7 @@ pub struct Meta {
     /// is listed under.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub worktree_of: Option<PathBuf>,
-    /// New project/bot/Dev sessions must own an isolated worktree before editing a Git checkout.
+    /// New project/bot/Dev sessions receive independent-worktree guidance in their prompt.
     /// Absent in older sessions, which keep their existing working context.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub requires_worktree: bool,

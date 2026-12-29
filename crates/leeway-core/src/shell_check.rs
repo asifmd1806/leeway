@@ -151,72 +151,6 @@ fn git_writes(w: &[String]) -> bool {
     }
 }
 
-/// A normal shell mutation in an independent coding session must go through its own worktree. Inspections
-/// and conventional build/test/check commands can start in the original checkout, including a review of
-/// uncommitted files. This is a conservative workflow gate, not a shell security boundary: programs and
-/// custom build scripts can have effects beyond what their command line reveals.
-pub fn needs_worktree(command: &str) -> bool {
-    if changes_git(command) {
-        return true;
-    }
-    match classify(command) {
-        Kind::Reads => false,
-        Kind::Destructive(_) | Kind::Unclear => true,
-        Kind::Routine => {
-            // Routine in the permission classifier includes commands that intentionally modify source/lockfiles.
-            // Allow ordinary build or test invocations, not formatting, install, or arbitrary scripts.
-            let Some(parts) = commands(command) else { return true };
-            parts.iter().any(|words| {
-                if quiet(words) == Kind::Reads {
-                    return false;
-                }
-                let w = program(words);
-                let name = w.first().map(|s| base(s)).unwrap_or("");
-                let sub = w.get(1).map(String::as_str).unwrap_or("");
-                if w.iter()
-                    .any(|s| matches!(s.as_str(), "--fix" | "--write" | "--in-place" | "--update-snapshots" | "-u"))
-                {
-                    return true;
-                }
-                !match name {
-                    "cargo" => matches!(
-                        sub,
-                        "test" | "t" | "check" | "c" | "build" | "b" | "clippy" | "nextest" | "tree" | "metadata"
-                    ),
-                    "npm" | "pnpm" | "yarn" | "bun" => {
-                        matches!(sub, "test" | "t" | "build" | "lint" | "typecheck" | "ls" | "list")
-                            || (matches!(sub, "run" | "run-script")
-                                && w.get(2).is_some_and(|s| {
-                                    matches!(
-                                        s.as_str(),
-                                        "test"
-                                            | "build"
-                                            | "lint"
-                                            | "typecheck"
-                                            | "check"
-                                            | "format:check"
-                                            | "fmt:check"
-                                            | "tsc"
-                                    ) || s.starts_with("test:")
-                                }))
-                    }
-                    "go" => matches!(sub, "build" | "test" | "vet" | "list" | "doc" | "env"),
-                    "python" | "python3" => {
-                        sub == "-m" && w.get(2).is_some_and(|s| matches!(s.as_str(), "pytest" | "unittest" | "mypy"))
-                    }
-                    "pytest" | "jest" | "vitest" | "mocha" | "mypy" | "pyright" | "shellcheck" | "tsc" | "eslint" => {
-                        true
-                    }
-                    "make" => operands(w).iter().all(|s| matches!(*s, "all" | "build" | "test" | "check" | "lint")),
-                    "rustfmt" | "black" | "prettier" | "ruff" => has(w, &["--check"]),
-                    "git" => w.get(git_subcommand_index(w)).is_some_and(|s| s == "fetch"),
-                    _ => false,
-                }
-            })
-        }
-    }
-}
-
 /// SQL and key-value commands that wipe data, found anywhere in the command (they're usually quoted).
 const SQL: [(&str, &str); 6] = [
     ("drop table", "It drops a database table."),
@@ -785,41 +719,24 @@ fn quiet(words: &[String]) -> Kind {
 
 #[cfg(test)]
 mod tests {
+    use super::*;
+
+    // The worktree prompt no longer gates commands. Preserve the established Git permissions and
+    // Dev hook's recognition of mutations through command wrappers and value-taking global options.
     #[test]
-    fn worktree_gate_distinguishes_inspection_and_tests_from_source_mutation() {
-        for command in [
-            "git status",
-            "git diff",
-            "git -C . status",
-            "git -c color.ui=false diff",
-            "git -C . branch --list",
-            "git --git-dir=.git --work-tree=. log",
-            "cat src/lib.rs",
-            "cargo test --locked",
-            "npm run test",
-            "cargo fmt --check",
-            "rustfmt --check src/lib.rs",
-        ] {
-            assert!(!super::needs_worktree(command), "{command}");
+    fn git_safety_classification_is_retained_without_worktree_gating() {
+        assert!(changes_git("env GIT_AUTHOR_NAME=Bot git commit -m fix"));
+        assert!(changes_git("command git worktree add /tmp/other"));
+        for command in ["git --namespace ns reset --hard", "git --config-env color.ui=COLOR reset --hard"] {
+            assert!(matches!(classify(command), Kind::Destructive(_)), "{command}");
         }
-        for command in [
-            "echo edited > src/lib.rs",
-            "sed -i 's/a/b/' src/lib.rs",
-            "python -c 'open(\"file\",\"w\")'",
-            "git branch topic",
-            "git -C . branch topic",
-            "git -c color.ui=false commit -m fix",
-            "git commit -m fix",
-            "cargo fmt",
-            "rustfmt src/lib.rs",
-            "npm install",
-            "eslint --fix src",
-        ] {
-            assert!(super::needs_worktree(command), "{command}");
+        for command in ["git branch topic", "git tag v1", "git stash push"] {
+            assert_eq!(classify(command), Kind::Routine, "{command}");
+        }
+        for command in ["git -C . status", "git -c color.ui=false diff", "git branch --list"] {
+            assert_eq!(classify(command), Kind::Reads, "{command}");
         }
     }
-
-    use super::*;
 
     fn d(cmd: &str) -> bool {
         matches!(classify(cmd), Kind::Destructive(_))

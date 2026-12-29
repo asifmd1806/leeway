@@ -92,6 +92,7 @@ with sync_playwright() as p:
  assert 'software' in page.locator('textarea').input_value()
  assert 'Flag work outside this focus' not in page.locator('textarea').input_value()
  assert "user's explicit direction" not in page.locator('textarea').input_value()
+ page.screenshot(path=str(out/'leeway-portrait-identity-suggested.png'),animations='disabled',timeout=90000)
  # The selected illustration takes roughly one quarter of the dialog, not the compact gallery card size.
  portrait=page.get_by_role('dialog').locator('img[src$="/echo.png"]')
  for width in (1500,420):
@@ -103,11 +104,8 @@ with sync_playwright() as p:
   assert abs(box['height']-box['width'])<2,(width,box)
   assert page.get_by_role('dialog').evaluate('(el) => el.scrollWidth <= el.clientWidth'),width
   print(f'Portrait at viewport {width}: {box["width"]:.1f}px / modal {modal["width"]:.1f}px',flush=True)
-  if width==420:
-   page.screenshot(path=str(out/'leeway-portrait-identity-narrow.png'),animations='disabled',timeout=90000)
  page.set_viewport_size({'width':1500,'height':1000})
  page.wait_for_timeout(200)
- page.screenshot(path=str(out/'leeway-portrait-identity-suggested.png'),animations='disabled',timeout=90000)
 
  # A manually edited name survives selection of another portrait, but its untouched purpose follows the new role.
  page.get_by_placeholder('Scout',exact=True).fill('Nimbus')

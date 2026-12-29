@@ -2232,9 +2232,9 @@ pub(crate) mod tests {
 
         // The other sources use the same write/lock/invalidation primitive, with their own caches.
         let path = dir(h).join("kev.json");
-        write_cached_json(&KEV, &path, &Vec::<Kev>::new()).unwrap();
+        write_cached_json(&super::KEV, &path, &Vec::<Kev>::new()).unwrap();
         let first = kev(h);
-        write_cached_json(&KEV, &path, &Vec::<Kev>::new()).unwrap();
+        write_cached_json(&super::KEV, &path, &Vec::<Kev>::new()).unwrap();
         assert!(!Arc::ptr_eq(&first, &kev(h)));
 
         let path = dir(h).join("exploitdb.json");

@@ -403,24 +403,24 @@ pub(super) fn product_pages(
             }
         }
     }
-    let mut after = String::new();
-    loop {
-        let q=format!("SELECT DISTINCT canonical_id FROM product_map WHERE key IN ({}) AND canonical_id>? ORDER BY canonical_id LIMIT {CHUNK}", placeholders(raw.len()));
-        let mut stmt = db.prepare(&q).map_err(sql)?;
-        let args = raw.iter().map(String::as_str).chain(std::iter::once(after.as_str()));
-        let page = stmt
-            .query_map(params_from_iter(args), |r| r.get::<_, String>(0))
-            .map_err(sql)?
-            .collect::<rusqlite::Result<Vec<_>>>()
-            .map_err(sql)?;
-        if page.is_empty() {
-            break;
+    // Stream one SQL result cursor, reusing the indexed candidate set instead of
+    // reconstructing and sorting the DISTINCT matches for each output chunk.
+    let q = format!(
+        "SELECT DISTINCT canonical_id FROM product_map WHERE key IN ({}) ORDER BY canonical_id",
+        placeholders(raw.len())
+    );
+    let mut stmt = db.prepare(&q).map_err(sql)?;
+    let mut rows = stmt.query(params_from_iter(raw.iter())).map_err(sql)?;
+    let mut page = Vec::with_capacity(CHUNK);
+    while let Some(row) = rows.next().map_err(sql)? {
+        page.push(row.get::<_, String>(0).map_err(sql)?);
+        if page.len() == CHUNK {
+            visit(&page)?;
+            page.clear();
         }
-        after = page.last().unwrap().clone();
+    }
+    if !page.is_empty() {
         visit(&page)?;
-        if page.len() < CHUNK {
-            break;
-        }
     }
     Ok(())
 }
@@ -437,7 +437,7 @@ pub(super) fn products(db: &Connection, n: usize) -> Result<Vec<(String, usize)>
         .map_err(sql);
     result
 }
-fn matching_pages<T: DeserializeOwned>(
+fn matching_rows<T: DeserializeOwned>(
     db: &Connection,
     qw: &[String],
     kind: &str,
@@ -446,28 +446,14 @@ fn matching_pages<T: DeserializeOwned>(
     mut visit: impl FnMut(T) -> Result<(), String>,
 ) -> Result<(), String> {
     let (q, args) = word_query(kind, qw)?;
-    let query = format!("SELECT seq,payload FROM {table} WHERE {key} IN ({q}) AND seq>? ORDER BY seq LIMIT {CHUNK}");
-    let mut after = -1i64;
-    loop {
-        let mut stmt = db.prepare(&query).map_err(sql)?;
-        let mut values: Vec<rusqlite::types::Value> = args.iter().cloned().map(rusqlite::types::Value::Text).collect();
-        values.push(rusqlite::types::Value::Integer(after));
-        let page = {
-            let mut rows = stmt.query(params_from_iter(values)).map_err(sql)?;
-            let mut page = vec![];
-            while let Some(r) = rows.next().map_err(sql)? {
-                page.push((r.get::<_, i64>(0).map_err(sql)?, decode::<T>(r.get(1).map_err(sql)?)?));
-            }
-            page
-        };
-        let len = page.len();
-        for (seq, value) in page {
-            after = seq;
-            visit(value)?;
-        }
-        if len < CHUNK {
-            break;
-        }
+    // Execute the indexed prefix intersection and sort once. Streaming a single
+    // cursor keeps decoded memory bounded even when many titles match, while
+    // visitors may issue nested reads against the same snapshot.
+    let query = format!("SELECT payload FROM {table} WHERE {key} IN ({q}) ORDER BY seq");
+    let mut stmt = db.prepare(&query).map_err(sql)?;
+    let mut rows = stmt.query(params_from_iter(args)).map_err(sql)?;
+    while let Some(row) = rows.next().map_err(sql)? {
+        visit(decode::<T>(row.get(0).map_err(sql)?)?)?;
     }
     Ok(())
 }
@@ -476,14 +462,14 @@ pub(super) fn matching_kev(
     qw: &[String],
     visit: impl FnMut(Kev) -> Result<(), String>,
 ) -> Result<(), String> {
-    matching_pages(db, qw, "kev", "kev", "cve", visit)
+    matching_rows(db, qw, "kev", "kev", "cve", visit)
 }
 pub(super) fn matching_edb(
     db: &Connection,
     qw: &[String],
     visit: impl FnMut(Edb) -> Result<(), String>,
 ) -> Result<(), String> {
-    matching_pages(db, qw, "edb", "edb", "id", visit)
+    matching_rows(db, qw, "edb", "edb", "id", visit)
 }
 
 pub(super) fn mine_pages(db: &Connection, mut visit: impl FnMut(Vuln) -> Result<(), String>) -> Result<(), String> {
@@ -793,6 +779,50 @@ mod tests {
         assert_eq!(super::super::products(h, 12).unwrap(), [("example:new".into(), 1)]);
         assert!(super::super::get(h, &old.id).is_err());
         assert_eq!(super::super::get(h, &new.id).unwrap(), new);
+    }
+
+    #[test]
+    fn broad_matches_stream_every_record_once_with_bounded_product_batches() {
+        let tmp = tempfile::tempdir().unwrap();
+        let h = tmp.path();
+        let count = CHUNK * 2 + 17;
+        let values: Vec<_> = (0..count).map(|i| pretend(&format!("CVE-2099-{:04}", i + 1), "widget")).collect();
+        let pointers: Vec<_> = (0..count)
+            .map(|i| Edb {
+                id: format!("synthetic-{i:04}"),
+                title: "Example widget synthetic pointer".into(),
+                cves: vec![values[i].id.clone()],
+                ..Default::default()
+            })
+            .collect();
+        write(h, |db| {
+            nvd_year(db, 2099, &values)?;
+            replace_edb(db, &pointers)
+        })
+        .unwrap();
+        read(h, |db| {
+            let matched = matching_products(db, &words("widget"))?;
+            let mut ids = vec![];
+            product_pages(db, &matched, |page| {
+                assert!(page.len() <= CHUNK);
+                ids.extend_from_slice(page);
+                Ok(())
+            })?;
+            assert_eq!(ids, values.iter().map(|v| v.id.clone()).collect::<Vec<_>>());
+            let mut seen = vec![];
+            matching_edb(db, &words("widget"), |e| {
+                // Nested read on the same transaction while the streaming cursor is open.
+                assert!(record(db, "nvd", &e.cves[0])?.is_some());
+                seen.push(e.id);
+                Ok(())
+            })?;
+            assert_eq!(seen, pointers.iter().map(|e| e.id.clone()).collect::<Vec<_>>());
+            Ok(())
+        })
+        .unwrap();
+        let found = super::super::search(h, &Query { query: "widget".into(), limit: 3, ..Default::default() }).unwrap();
+        assert_eq!(found.total, count);
+        assert_eq!(found.entries.len(), 3);
     }
 
     #[test]

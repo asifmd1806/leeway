@@ -116,6 +116,9 @@ impl Bundle {
         } else {
             anyhow::bail!("{} is not a plugin: it has no plugin.json", dir.display())
         };
+        // Do not accept a bundle whose manifest will fail registry registration.
+        // Check manifest-owned paths before the summary or registry reads their files.
+        manifest.validate()?;
         let entry_name = entry.and_then(|e| e.get("name")).and_then(Value::as_str);
         let version = manifest
             .manifest
@@ -278,12 +281,9 @@ impl Bundle {
         }));
         let tools = n.tools().map(|t| t.iter().map(|t| leeway_core::Tool::spec(t).name).collect()).unwrap_or_default();
         let instructions = n.instructions_file().map(|f| vec![f.display().to_string()]).unwrap_or_default();
-        let skills = match n.skills_dir() {
-            Some(d) => {
-                leeway_core::skills::SkillSource::skills(&leeway_core::skills::DirSkillSource { dirs: vec![d] }, &n.dir)
-                    .into_iter()
-                    .map(|s| s.name)
-                    .collect()
+        let skills = match n.skill_source() {
+            Some(source) => {
+                leeway_core::skills::SkillSource::skills(&source, &n.dir).into_iter().map(|s| s.name).collect()
             }
             None => vec![],
         };

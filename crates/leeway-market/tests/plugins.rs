@@ -229,3 +229,108 @@ fn a_folder_with_another_marketplace_file_is_not_a_marketplace() {
     let row = store.add_marketplace(file.to_str().unwrap(), tmp.path()).unwrap();
     assert_eq!(row.name, "fixture-market");
 }
+
+#[test]
+fn malformed_install_and_update_do_not_replace_a_working_plugin() {
+    let tmp = tempfile::tempdir().unwrap();
+    let src = tmp.path().join("demo");
+    std::fs::create_dir_all(&src).unwrap();
+    let manifest = src.join("plugin.json");
+    let store = Store::at(tmp.path().join("home"));
+    let spec = src.to_str().unwrap();
+    std::fs::write(&manifest, r#"{"name":"demo","tools":[{"name":"broken"}]}"#).unwrap();
+
+    assert!(store.install(spec, tmp.path()).unwrap_err().to_string().contains("tools[0]"));
+    assert!(store.installed().unwrap().is_empty());
+
+    let original = r#"{"name":"demo","version":"1","tools":[{"name":"safe_probe","command":"echo hello"}]}"#;
+    std::fs::write(&manifest, original).unwrap();
+    let installed = store.install(spec, tmp.path()).unwrap();
+    assert_eq!(installed.summary.tools, ["safe_probe"]);
+    let row = store.installed().unwrap().pop().unwrap();
+    let copy = Path::new(&row.dir).join("plugin.json");
+
+    // The update fails before changing either the old files or installed record.
+    std::fs::write(&manifest, r#"{"name":"demo","version":"2","tools":[{"name":"broken"}]}"#).unwrap();
+    assert!(store.update(&installed.id, tmp.path()).unwrap_err().to_string().contains("tools[0]"));
+    assert_eq!(std::fs::read_to_string(&copy).unwrap(), original);
+    let row = store.installed().unwrap().pop().unwrap();
+    assert_eq!(row.version.as_deref(), Some("1"));
+    assert!(row.enabled);
+    let mut registry = Registry::new();
+    let plugin = store.for_session(&[]).pop().unwrap().unwrap();
+    registry.install(&plugin, &leeway_core::Config::default()).unwrap();
+    assert!(registry.tools().iter().any(|tool| tool.spec().name == "safe_probe"));
+
+    // An already-installed broken manifest from an earlier version is reported, not loaded.
+    std::fs::write(&copy, r#"{"name":"demo","tools":[{"name":"broken"}]}"#).unwrap();
+    assert!(store.installed().unwrap().pop().unwrap().error.is_some());
+    assert!(store.for_session(&[]).pop().unwrap().is_err());
+}
+
+#[test]
+fn a_manifest_owned_path_outside_the_bundle_is_rejected_before_install() {
+    let tmp = tempfile::tempdir().unwrap();
+    let src = tmp.path().join("demo");
+    std::fs::create_dir_all(&src).unwrap();
+    std::fs::create_dir_all(tmp.path().join("outside")).unwrap();
+    let store = Store::at(tmp.path().join("home"));
+    std::fs::write(src.join("plugin.json"), r#"{"name":"demo","skills":"../outside"}"#).unwrap();
+    assert!(store
+        .install(src.to_str().unwrap(), tmp.path())
+        .unwrap_err()
+        .to_string()
+        .contains("inside the plugin folder"));
+    assert!(store.installed().unwrap().is_empty());
+}
+
+#[test]
+fn null_optional_resources_install_and_load_conventional_skills() {
+    let tmp = tempfile::tempdir().unwrap();
+    let src = tmp.path().join("demo");
+    std::fs::create_dir_all(src.join("skills/hello")).unwrap();
+    std::fs::write(src.join("skills/hello/SKILL.md"), "---\nname: hello\n---\nHi.").unwrap();
+    std::fs::write(src.join("plugin.json"), r#"{"name":"demo","skills":null,"instructions":null}"#).unwrap();
+    let store = Store::at(tmp.path().join("home"));
+    let installed = store.install(src.to_str().unwrap(), tmp.path()).unwrap();
+    assert_eq!(installed.summary.skills, ["hello"]);
+    assert!(installed.summary.instructions.is_empty());
+    let plugin = store.for_session(&[]).pop().unwrap().unwrap();
+    let mut registry = Registry::new();
+    registry.install(&plugin, &leeway_core::Config::default()).unwrap();
+    assert_eq!(registry.skills(tmp.path()).iter().map(|s| s.name.as_str()).collect::<Vec<_>>(), ["hello"]);
+}
+
+#[cfg(unix)]
+#[test]
+fn installed_plugin_skill_links_cannot_escape_during_summary_or_loading() {
+    use std::os::unix::fs::symlink;
+    let tmp = tempfile::tempdir().unwrap();
+    let src = tmp.path().join("demo");
+    let outside = tmp.path().join("outside");
+    std::fs::create_dir_all(src.join("skills/hello")).unwrap();
+    std::fs::create_dir_all(&outside).unwrap();
+    std::fs::write(outside.join("SKILL.md"), "---\nname: external\n---\nMust not be read.").unwrap();
+    std::fs::write(src.join("skills/hello/SKILL.md"), "---\nname: hello\n---\nHi.").unwrap();
+    std::fs::write(src.join("plugin.json"), r#"{"name":"demo"}"#).unwrap();
+    let store = Store::at(tmp.path().join("home"));
+    store.install(src.to_str().unwrap(), tmp.path()).unwrap();
+    let row = store.installed().unwrap().pop().unwrap();
+    let dir = Path::new(&row.dir);
+    let bundle = Bundle::read(dir, None).unwrap();
+    assert_eq!(bundle.summary().skills, ["hello"]);
+
+    let linked_dir = dir.join("skills/linked");
+    symlink(&outside, &linked_dir).unwrap();
+    assert!(Bundle::read(dir, None).unwrap_err().to_string().contains("inside the plugin folder"));
+    assert!(bundle.summary().skills.is_empty());
+    assert!(store.for_session(&[]).pop().unwrap().is_err());
+    std::fs::remove_file(linked_dir).unwrap();
+
+    let file = dir.join("skills/hello/SKILL.md");
+    std::fs::remove_file(&file).unwrap();
+    symlink(outside.join("SKILL.md"), &file).unwrap();
+    assert!(Bundle::read(dir, None).unwrap_err().to_string().contains("inside the plugin folder"));
+    assert!(bundle.summary().skills.is_empty());
+    assert!(store.for_session(&[]).pop().unwrap().is_err());
+}

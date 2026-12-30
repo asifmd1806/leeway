@@ -1,0 +1,1 @@
+Change a vulnerability database entry: its versions, severity, references, exploit pointers or notes. It's marked as checked now. A change to an NVD entry is kept beside it, so the next NVD update doesn't undo it. Pointers only, never exploit code or payloads.

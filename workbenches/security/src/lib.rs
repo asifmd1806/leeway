@@ -10,8 +10,6 @@
 
 pub mod activity;
 pub mod assessments;
-pub mod catalog_command;
-pub mod command;
 pub mod engagement;
 pub mod guard;
 pub mod reports;
@@ -72,7 +70,6 @@ impl Workbench for Security {
             registry.add_tool(t);
         }
         registry.add_hook(Arc::new(guard::Guard { home: None }));
-        registry.add_environment(Arc::new(command::Command));
         add_files(registry, NAME, dir);
         Ok(())
     }
@@ -88,14 +85,10 @@ mod tests {
         assert_eq!(s.about().name, NAME);
         assert_eq!(s.panels().len(), 4);
         assert!(s.panels().iter().all(|p| p.view.app_drawn()));
-        assert_eq!(s.tools().len(), 4);
+        assert_eq!(s.tools().len(), 8);
         assert!(s.files().iter().any(|(p, _)| *p == "skills/engagement/SKILL.md"));
         assert!(s.files().iter().any(|(p, _)| *p == "skills/assessment/SKILL.md"));
         assert!(s.files().iter().any(|(p, _)| *p == "skills/report/SKILL.md"));
-        let skill = s.files().into_iter().find(|(p, _)| *p == "skills/vulnerabilities/SKILL.md").unwrap().1;
-        for action in ["status", "update", "search", "get"] {
-            assert!(skill.contains(&format!("security-catalog {action}")), "{action} missing from skill");
-        }
-        assert!(s.tools().iter().all(|t| !t.spec().name.starts_with("vuln_")));
+        assert!(s.files().iter().any(|(p, _)| *p == "skills/vulnerabilities/SKILL.md"));
     }
 }

@@ -4131,7 +4131,6 @@ name = "leeway-workbench-security"
 version = "0.1.0"
 dependencies = [
  "anyhow",
- "clap",
  "flate2",
  "jiff 1.1.0",
  "leeway-core",

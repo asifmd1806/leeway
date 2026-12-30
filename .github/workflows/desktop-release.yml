@@ -206,16 +206,6 @@ jobs:
           echo "$RUNNER_TEMP/tauri-cli/node_modules/.bin" >> "$GITHUB_PATH"
           "$RUNNER_TEMP/tauri-cli/node_modules/.bin/tauri" --version
 
-      - name: Build bundled Security catalog helper
-        run: |
-          cargo build --release --locked -p leeway-workbench-security --bin security-catalog
-          target=$(rustc --print host-tuple)
-          ext=''
-          if [ "$RUNNER_OS" = Windows ]; then ext=.exe; fi
-          "target/release/security-catalog$ext" --help >/dev/null
-          mkdir -p apps/desktop/binaries
-          cp "target/release/security-catalog$ext" "apps/desktop/binaries/security-catalog-$target$ext"
-
       - name: Build installers
         working-directory: apps/desktop
         env:
@@ -224,7 +214,7 @@ jobs:
           UPDATER_PUBKEY: ${{ vars.LEEWAY_UPDATER_PUBKEY }}
           UPDATER_ENABLED: ${{ needs.version.outputs.updater_enabled }}
         run: |
-          config=$(jq -cn --arg v "$VERSION" '{version: $v, bundle: {externalBin: ["binaries/security-catalog"]}}')
+          config=$(jq -cn --arg v "$VERSION" '{version: $v}')
           config=$(bash ../../.github/scripts/updater-config.sh "$config" bundle)
           if [ "$UPDATER_ENABLED" = true ]; then
             [ -n "$TAURI_SIGNING_PRIVATE_KEY" ] || { echo "::error::Updater signing key unavailable."; exit 1; }
@@ -232,19 +222,6 @@ jobs:
             unset TAURI_SIGNING_PRIVATE_KEY TAURI_SIGNING_PRIVATE_KEY_PASSWORD
           fi
           tauri build ${{ matrix.args }} --config "$config"
-
-      - name: Check Linux installer contains the bundled helper
-        if: runner.os == 'Linux'
-        run: |
-          deb=$(find target/release/bundle/deb -name '*.deb' -print -quit)
-          [ -n "$deb" ] || { echo "::error::Missing deb"; exit 1; }
-          dpkg-deb --contents "$deb" | grep -F './usr/bin/security-catalog'
-          image=$(find target/release/bundle/appimage -name '*.AppImage' -print -quit)
-          [ -n "$image" ] || { echo "::error::Missing AppImage"; exit 1; }
-          image="$PWD/$image"
-          tmp=$(mktemp -d)
-          (cd "$tmp" && "$image" --appimage-extract usr/bin/security-catalog >/dev/null && test -x squashfs-root/usr/bin/security-catalog)
-          rm -rf "$tmp"
 
       - name: Collect the installers
         run: |
@@ -339,10 +316,6 @@ jobs:
           PY_CHECK
           fi
 
-      - name: Build bundled Security catalog helper
-        if: matrix.part == 'app'
-        run: cargo build --release --locked -p leeway-workbench-security --bin security-catalog --target ${{ matrix.target }}
-
       - name: Build the command-line program
         if: matrix.part == 'cli'
         run: cargo build --release --locked -p leeway-cli --target ${{ matrix.target }}
@@ -352,11 +325,11 @@ jobs:
       - name: Pack the binary
         run: |
           case "${{ matrix.part }}" in
-            app) bins=(leeway-desktop security-catalog) ;;
-            cli) bins=(leeway) ;;
+            app) bin=leeway-desktop ;;
+            cli) bin=leeway ;;
           esac
-          for bin in "${bins[@]}"; do file "target/${{ matrix.target }}/release/$bin"; done
-          tar -cf part.tar -C "target/${{ matrix.target }}/release" "${bins[@]}"
+          file "target/${{ matrix.target }}/release/$bin"
+          tar -cf part.tar -C "target/${{ matrix.target }}/release" "$bin"
 
       - uses: actions/upload-artifact@v4
         with:
@@ -413,10 +386,6 @@ jobs:
             parts/macos-app-aarch64-apple-darwin/bin/leeway-desktop parts/macos-app-x86_64-apple-darwin/bin/leeway-desktop
           lipo -create -output cli/leeway \
             parts/macos-cli-aarch64-apple-darwin/bin/leeway parts/macos-cli-x86_64-apple-darwin/bin/leeway
-          mkdir -p apps/desktop/binaries
-          lipo -create -output apps/desktop/binaries/security-catalog-universal-apple-darwin \
-            parts/macos-app-aarch64-apple-darwin/bin/security-catalog parts/macos-app-x86_64-apple-darwin/bin/security-catalog
-          lipo apps/desktop/binaries/security-catalog-universal-apple-darwin -verify_arch arm64 x86_64
           lipo "$out/leeway-desktop" -verify_arch arm64 x86_64
           lipo cli/leeway -verify_arch arm64 x86_64
 
@@ -468,7 +437,7 @@ jobs:
             unset APPLE_ID APPLE_PASSWORD
           fi
           config=$(jq -cn --arg v "$VERSION" --arg id "${SIGNING_IDENTITY:--}" \
-            '{version: $v, bundle: {macOS: {signingIdentity: $id}, externalBin: ["binaries/security-catalog"]}}')
+            '{version: $v, bundle: {macOS: {signingIdentity: $id}}}')
           # The same key decision as at compile time also signs the macOS update archive.
           config=$(bash ../../.github/scripts/updater-config.sh "$config" bundle)
           if [ "$UPDATER_ENABLED" = true ]; then
@@ -499,9 +468,6 @@ jobs:
           app="target/universal-apple-darwin/release/bundle/macos/Leeway.app"
           lipo -info "$app/Contents/MacOS/leeway-desktop"
           lipo "$app/Contents/MacOS/leeway-desktop" -verify_arch arm64 x86_64
-          lipo "$app/Contents/MacOS/security-catalog" -verify_arch arm64 x86_64
-          codesign --verify --strict --verbose "$app/Contents/MacOS/security-catalog"
-          "$app/Contents/MacOS/security-catalog" --help >/dev/null
           codesign --verify --strict --verbose "$app"
           # Without these the hardened runtime refuses libraries signed by others and the microphone.
           ents=$(codesign -d --entitlements - --xml "$app" 2>/dev/null)

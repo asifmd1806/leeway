@@ -1,38 +1,40 @@
 ---
 name: vulnerabilities
-description: Use Leeway's shared vulnerability reference catalog through its bundled helper, including lookup, freshness and explicitly authorized refresh.
+description: Use the shared vulnerability catalog for evidence-aware assessment, bounded lookups, source freshness and validated local metadata changes.
 ---
 
-The Security catalog is shared by every security project on this computer. It contains public reference metadata
-from NVD, reviewed GitHub advisories, CISA KEV, ExploitDB's index, and local entries. It stores reference pointers,
-never exploit code, payloads or attack instructions; updating it touches no target. Use the catalog through the
-bundled `security-catalog` helper in Bash, not by opening its database or parsing feeds yourself.
+The catalog is shared by every Security project. It combines NVD CVEs, reviewed GitHub advisories, CISA KEV,
+ExploitDB index metadata and locally added records. It contains reference information only, never exploit code,
+payloads or instructions. Catalog operations never contact the assessment target.
 
-Read-only lookup and freshness:
+### Look up and assess
 
-- `security-catalog status --json` reports each source's count, last successful read (Unix seconds; zero means never),
-  partial state and error, and whether a refresh is running.
-- `security-catalog search "example-package" --version 1.2 --limit 20 --json` returns matching entries, total,
-  matched products, catalog-empty indicator and source status. Use `--severity low` (repeat for more values),
-  `--known-exploited` or `--exploit` only as metadata filters. Limit is 1–100, default 20. No full catalog dump.
-- `security-catalog get ID --json` returns one record by CVE, GHSA, EDB or local V- id. Read only the records
-  relevant to the assessment. With large results, redirect the JSON to a file in the session's permitted folder
-  and inspect only the required fields; without `--json`, the helper prints human-readable text.
-- An entry reports what its sources say, not proof that a target is vulnerable. No match is not proof of safety.
-  Check product identity, affected range, source date and advisory references; note what you looked up.
+- Confirm the product/package identity and version from the assessment evidence. Use `vuln_search` with the
+  product or identifier, version and only the filters needed. Start with the default limit (20); refine the
+  query instead of dumping the shared catalog (maximum 100 per search).
+- For dependency manifests and lockfiles, deduplicate identical package/version pairs and search each distinct
+  dependency. Check vendor, ecosystem and affected range; similar names are not proof of a match.
+- Read only relevant records with `vuln_get`. Record the identifier, affected range, fixed version, advisory
+  reference, source date and assessment evidence. Distinguish source-reported risk from a verified finding.
+- No match is not proof of safety. Every search reports each source's last read and any partial coverage,
+  errors or in-progress refresh. Check whether that coverage is sufficient for this assessment. A stale or partial
+  source can still contain useful entries, but do not claim complete coverage.
+- For an empty, stale or incomplete catalog, ask the person to use **Update now** in the Vulnerabilities
+  panel if fresher metadata is needed. If a refresh is already running, wait until it finishes before relying
+  on coverage. Do not fetch feeds independently, schedule retries or treat `vuln_update` as a feed refresh.
 
-Refresh only when the person has authorized the action:
+### Maintain local reference metadata
 
-- `security-catalog update --json` (alias `refresh`) explicitly reads the four public metadata sources and waits.
-  Check status first; if a refresh is already running, do not start another. Exit 0 means every source completed;
-  exit 1 means an error, refused concurrent refresh or incomplete source (including throttled/partial GitHub).
-  Inspect the returned per-source state, retain previous successful data, and report incomplete freshness honestly.
-  Do not silently retry or schedule refreshes.
-- Adding or editing local records is done in the Vulnerabilities panel, not by this helper.
-- In JSON mode, read/search errors produce an `error` object and exit 1; successful read exits 0.
-  Invalid command syntax exits 2. Refresh returns status even on partial reads. `security-catalog --help` lists actions;
-  `security-catalog search --help` lists filters.
+- Search first to avoid creating duplicate records. Use `vuln_add` for a new entry and `vuln_update` for an
+  existing identifier, using the typed tool schema rather than editing files or the database directly.
+- Include the affected product and range, fixed version if known, identifier, severity with evidence and public
+  advisory references. Only store public index pointers; never paste exploit code, payloads or attack instructions.
+- Only make changes within the person's authorized scope. Read the existing record before updating it; retain
+  unrelated notes and source metadata. A supplied affected-range list replaces the existing ranges, so verify
+  that it is complete. Unspecified facts should remain unknown rather than guessed.
+- For multiple records, make each validated change separately and inspect the returned result. If a change is
+  rejected, report its reason and correct that record if appropriate; do not blindly retry or claim all records
+  succeeded. Do not bypass the normal permissions or SQLite transaction/validation rules.
 
-The Bash sandbox and approval policy still apply. If the bundled executable is missing, report the blocker and
-suggest the Vulnerabilities panel instead. If sandbox/network policy denies the operation, report the specific
-blocker and use the usual approval mechanism when authorized. Do not bypass controls, change feed addresses, use raw SQL, or fetch directly.
+Record what was looked up, what sources actually support, any coverage limitations, and what still needs
+assessment. Use engagement scope and approval rules for any target-related work.

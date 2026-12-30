@@ -1,15 +1,26 @@
-//! The tools the agent gets in a security project for its reports ([`crate::reports`]). The vulnerability catalog
-//! uses the bundled `security-catalog` helper and skill; engagement, assessments and findings use ordinary file tools.
+//! The tools the agent gets in a security project: its reports ([`crate::reports`]) and the vulnerability database
+//! every security project shares ([`crate::vulndb`]). The engagement, assessments and findings are Markdown files the
+//! agent writes with its own file tools, as the workbench's skills say.
 
 use crate::engagement;
 use crate::reports::{self, Change, Sources};
+use crate::vulndb::{self, Query};
 use leeway_core::tool::{Tool, ToolContext, ToolSpec};
 use serde_json::{json, Value};
 use std::path::Path;
 use std::sync::Arc;
 
 pub fn all() -> Vec<Arc<dyn Tool>> {
-    vec![Arc::new(ReportList), Arc::new(ReportGet), Arc::new(ReportWrite), Arc::new(ReportRefresh)]
+    vec![
+        Arc::new(ReportList),
+        Arc::new(ReportGet),
+        Arc::new(ReportWrite),
+        Arc::new(ReportRefresh),
+        Arc::new(VulnSearch),
+        Arc::new(VulnGet),
+        Arc::new(VulnWrite { add: true }),
+        Arc::new(VulnWrite { add: false }),
+    ]
 }
 
 /// The session's project, or why a chat without one has none.
@@ -208,9 +219,249 @@ impl Tool for ReportRefresh {
     }
 }
 
+// ---------------------------------------------------------------------------------------------------------------
+// The vulnerability database (shared by every security project)
+
+fn vulndb_home() -> std::path::PathBuf {
+    leeway_core::config::home()
+}
+
+pub struct VulnSearch;
+
+impl Tool for VulnSearch {
+    fn spec(&self) -> ToolSpec {
+        ToolSpec {
+            name: "vuln_search".into(),
+            description: leeway_prompts::render("workbenches/security/tools/vuln_search.md.jinja", ()),
+            parameters: json!({
+                "type": "object",
+                "properties": {
+                    "query": {"type": "string", "description": "A product, service, server or package, optionally with its version; or a CVE, GHSA- or EDB- id."},
+                    "version": {"type": "string", "description": "Only entries that affect this version."},
+                    "severity": {"type": "array", "items": {"type": "string", "enum": vulndb::SEVERITIES}, "description": "Only these severities."},
+                    "known_exploited": {"type": "boolean", "description": "Only entries on CISA's known exploited list."},
+                    "exploit": {"type": "boolean", "description": "Only entries with a public exploit."},
+                    "limit": {"type": "integer", "description": "At most this many (default 20, at most 100)."}
+                }
+            }),
+        }
+    }
+
+    fn call(&self, args: &Value, _ctx: &ToolContext<'_>) -> Result<String, String> {
+        search_catalog(&vulndb_home(), args)
+    }
+
+    fn reads_only(&self, _args: &Value) -> bool {
+        true
+    }
+}
+
+/// Read the local catalog only, reporting source coverage even when no entry matches.
+fn search_catalog(home: &Path, args: &Value) -> Result<String, String> {
+    let mut q: Query = serde_json::from_value(args.clone()).map_err(|e| format!("vuln_search: {e}"))?;
+    q.limit = if q.limit == 0 { 20 } else { q.limit.min(100) };
+    let f = vulndb::search(home, &q)?;
+    let mut out = if f.entries.is_empty() {
+        if vulndb::is_empty(home)? {
+            "The vulnerability database is empty: the person can fill it from NVD, GitHub's advisories, CISA's known exploited list and ExploitDB's index with Update now on the Vulnerabilities panel.".into()
+        } else {
+            let what = if q.query.trim().is_empty() {
+                "the filters".to_string()
+            } else {
+                format!(
+                    "{:?}{}",
+                    q.query.trim(),
+                    if q.version.trim().is_empty() { String::new() } else { format!(" version {}", q.version.trim()) }
+                )
+            };
+            format!("Nothing in the database matches {what}. That means no known entry, not that it's safe: the database only holds what its sources list.")
+        }
+    } else {
+        let mut text = format!(
+            "{} entr{}{}:\n",
+            f.total,
+            if f.total == 1 { "y" } else { "ies" },
+            if f.total > f.entries.len() { format!(", the first {} shown", f.entries.len()) } else { String::new() }
+        );
+        for v in &f.entries {
+            text.push_str(&v.line());
+            text.push('\n');
+        }
+        if !f.products.is_empty() {
+            text.push_str(&format!("Products matched: {}\n", f.products.join(", ")));
+        }
+        text
+    };
+    let st = vulndb::status(home)?;
+    if !out.ends_with('\n') {
+        out.push('\n');
+    }
+    out.push_str(&source_coverage(&st));
+    Ok(out)
+}
+
+/// Each source is present, including never-read sources. A partial read or latest error does not erase
+/// a previous successful read; both facts matter for an assessment.
+fn source_coverage(st: &vulndb::Status) -> String {
+    let mut lines = vec!["Sources last read:".to_string()];
+    for name in vulndb::SOURCES {
+        let s = st.source(name);
+        let read = if s.updated > 0.0 { vulndb::date(s.updated) } else { "never".into() };
+        let partial = if s.partial { "; partial coverage" } else { "" };
+        let error = if s.error.is_empty() { String::new() } else { format!("; latest error: {}", s.error) };
+        lines.push(format!("{} {read} ({}){partial}{error}", label(name), s.count));
+    }
+    if st.running {
+        lines.push(if st.step.is_empty() {
+            "Catalog refresh in progress.".into()
+        } else {
+            format!("Catalog refresh in progress: {}.", st.step.trim_end_matches('.'))
+        });
+    } else if !st.step.is_empty() {
+        lines.push(format!("Last refresh error: {}", st.step));
+    }
+    if st.running {
+        lines.push("The available catalog is a snapshot; check again after the refresh before drawing conclusions.".into());
+    } else if !st.step.is_empty() || vulndb::SOURCES.iter().any(|name| {
+        let s = st.source(name);
+        s.updated == 0.0 || s.partial || !s.error.is_empty()
+    }) {
+        lines.push("Some sources are incomplete or unavailable. Ask the person to use Update now in the Vulnerabilities panel when a fresher catalog is needed.".into());
+    }
+    lines.join("\n") + "\n"
+}
+
+fn label(source: &str) -> &str {
+    match source {
+        "nvd" => "NVD",
+        "kev" => "CISA KEV",
+        "exploitdb" => "ExploitDB",
+        "github" => "GitHub",
+        s => s,
+    }
+}
+
+pub struct VulnGet;
+
+impl Tool for VulnGet {
+    fn spec(&self) -> ToolSpec {
+        ToolSpec {
+            name: "vuln_get".into(),
+            description: leeway_prompts::render("workbenches/security/tools/vuln_get.md.jinja", ()),
+            parameters: json!({
+                "type": "object",
+                "properties": {"id": {"type": "string", "description": "A CVE, a GHSA- id, an EDB- id, or a V- id."}},
+                "required": ["id"]
+            }),
+        }
+    }
+
+    fn call(&self, args: &Value, _ctx: &ToolContext<'_>) -> Result<String, String> {
+        let id = opt(args, "id").unwrap_or_default();
+        vulndb::get(&vulndb_home(), &id).map(|v| v.text()).map_err(|e| format!("vuln_get: {e}"))
+    }
+
+    fn reads_only(&self, _args: &Value) -> bool {
+        true
+    }
+}
+
+/// `vuln_add` and `vuln_update`.
+pub struct VulnWrite {
+    pub add: bool,
+}
+
+impl Tool for VulnWrite {
+    fn spec(&self) -> ToolSpec {
+        let range = json!({
+            "type": "object",
+            "properties": {
+                "vendor": {"type": "string"},
+                "product": {"type": "string"},
+                "version": {"type": "string", "description": "One affected version, or * for every version."},
+                "start": {"type": "string", "description": "The first affected version."},
+                "start_excl": {"type": "boolean", "description": "The range starts after `start`."},
+                "end": {"type": "string", "description": "The last affected version, or with end_excl the first fixed one."},
+                "end_excl": {"type": "boolean", "description": "`end` is the first version that isn't affected."},
+                "fixed": {"type": "string", "description": "The fixed version, when it isn't `end`."},
+                "text": {"type": "string", "description": "The versions in words, when they aren't a range."}
+            },
+            "required": ["product"]
+        });
+        let props = json!({
+            "id": {"type": "string", "description": if self.add { "The CVE, if there is one. Leave it out for an entry with no CVE (it gets a V- id)." } else { "The entry's id: a CVE, EDB- or V- id." }},
+            "title": {"type": "string"},
+            "summary": {"type": "string", "description": "What the vulnerability is and what it allows, in a few sentences."},
+            "severity": {"type": "string", "enum": vulndb::SEVERITIES},
+            "cvss": {"type": "number"},
+            "affected": {"type": "array", "items": range, "description": if self.add { "The products and versions it affects." } else { "Replaces the affected ranges." }},
+            "references": {"type": "array", "items": {"type": "object", "properties": {"url": {"type": "string"}, "kind": {"type": "string", "description": "Vendor advisory, Patch, Advisory, Exploit…"}}, "required": ["url"]}, "description": "Advisory and other public links, added to the entry's."},
+            "exploits": {"type": "array", "items": {"type": "object", "properties": {"source": {"type": "string", "description": "exploitdb, metasploit, or another source's name."}, "id": {"type": "string", "description": "ExploitDB's number or Metasploit's module name."}, "title": {"type": "string"}}, "required": ["source", "id"]}, "description": "Pointers to public exploits, added to the entry's."},
+            "notes": {"type": "string"}
+        });
+        ToolSpec {
+            name: if self.add { "vuln_add" } else { "vuln_update" }.into(),
+            description: leeway_prompts::render(
+                if self.add {
+                    "workbenches/security/tools/vuln_add.md.jinja"
+                } else {
+                    "workbenches/security/tools/vuln_update.md.jinja"
+                },
+                (),
+            ),
+            parameters: json!({"type": "object", "properties": props, "required": if self.add { json!(["affected"]) } else { json!(["id"]) }}),
+        }
+    }
+
+    fn call(&self, args: &Value, ctx: &ToolContext<'_>) -> Result<String, String> {
+        let name = if self.add { "vuln_add" } else { "vuln_update" };
+        let c: vulndb::Change = serde_json::from_value(args.clone()).map_err(|e| format!("{name}: {e}"))?;
+        let v = vulndb::write(&vulndb_home(), c, &by(ctx), self.add).map_err(|e| format!("{name}: {e}"))?;
+        Ok(format!("{} {}: {}", v.id, if self.add { "added" } else { "changed" }, v.line()))
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn empty_search_reports_never_read_sources_without_initializing_catalog() {
+        let home = tempfile::tempdir().expect("isolated home");
+        let found = search_catalog(home.path(), &json!({"query":"fixture-package"})).expect("read catalog");
+        assert!(found.contains("The vulnerability database is empty:"));
+        for source in ["NVD", "CISA KEV", "ExploitDB", "GitHub"] {
+            assert!(found.contains(&format!("{source} never (0)")), "{found}");
+        }
+        assert!(found.contains("Update now"));
+        assert!(!home.path().join("security/vulndb").exists());
+    }
+
+    #[test]
+    fn freshness_reports_prior_success_partial_failures_and_running_refresh() {
+        let st = vulndb::Status {
+            running: true,
+            step: "Reading fixture advisories".into(),
+            sources: vec![
+                vulndb::SourceStatus { name: "nvd".into(), updated: 1735689600.0, count: 2, ..Default::default() },
+                vulndb::SourceStatus { name: "github".into(), updated: 1735689600.0, count: 3, partial: true, ..Default::default() },
+                vulndb::SourceStatus { name: "kev".into(), updated: 1735689600.0, count: 1, error: "fixture timeout".into(), ..Default::default() },
+            ],
+            ..Default::default()
+        };
+        let txt = source_coverage(&st);
+        assert!(txt.contains(&format!("NVD {} (2)", vulndb::date(1735689600.0))), "{txt}");
+        assert!(txt.contains(&format!("GitHub {} (3); partial coverage", vulndb::date(1735689600.0))), "{txt}");
+        assert!(txt.contains(&format!("CISA KEV {} (1); latest error: fixture timeout", vulndb::date(1735689600.0))), "{txt}");
+        assert!(txt.contains("ExploitDB never (0)"), "{txt}");
+        assert!(txt.contains("Catalog refresh in progress: Reading fixture advisories."), "{txt}");
+        assert!(!txt.contains("Update now"), "{txt}");
+
+        let ended = vulndb::Status { running: false, step: "fixture database error".into(), ..st };
+        let txt = source_coverage(&ended);
+        assert!(txt.contains("Last refresh error: fixture database error"), "{txt}");
+        assert!(txt.contains("Update now"), "{txt}");
+    }
 
     #[test]
     fn names_are_unique_and_schemas_are_objects() {
@@ -218,9 +469,9 @@ mod tests {
         let mut names: Vec<&str> = specs.iter().map(|s| s.name.as_str()).collect();
         names.sort();
         names.dedup();
-        assert_eq!(names, ["report_get", "report_list", "report_refresh", "report_write"]);
+        assert_eq!(names.len(), 8);
         assert!(specs.iter().all(|s| s.parameters["type"] == "object"));
         let writes: Vec<String> = all().iter().filter(|t| !t.reads_only(&json!({}))).map(|t| t.spec().name).collect();
-        assert_eq!(writes, ["report_write", "report_refresh"]);
+        assert_eq!(writes, ["report_write", "report_refresh", "vuln_add", "vuln_update"]);
     }
 }

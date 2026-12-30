@@ -759,7 +759,7 @@ the GitHub CLI's own sign-in (`gh auth token`), and sends the token to `api.gith
 is dropped and the read goes on without it. An advisory with a CVE joins that CVE's entry: its GHSA id, its package
 ranges (named with the registry, such as `lodash (npm)`), its link, and its summary or severity where NVD has none.
 One without a CVE is an entry of its own under its GHSA id. A withdrawn advisory is taken out. A GHSA id finds its
-entry in a search or `security-catalog get`.
+entry in a search or `vuln_get`.
 
 An entry holds the products and affected version ranges with the fixed version, the CVE (or an `EDB-` id for an
 exploit with no CVE, or a `V-` id for an entry added by hand with neither), severity and CVSS, a summary, whether it's
@@ -770,25 +770,17 @@ update doesn't undo it. Versions compare the way people read them (1.10 after 1.
 8.2). The workbench's `vulnerabilities` skill says what an entry needs to include and how to use the database during
 an assessment.
 
-The bundled `vulnerabilities` skill uses the private `security-catalog` binary from normal agent Bash,
-through the same SQLite catalog and update engine as the panel. It is not a Leeway CLI subcommand or a separate
-public CLI installation. Standard Linux, macOS and Windows desktop installers place it beside Leeway; the workbench
-adds that directory to the agent's normal Bash PATH. MSIX and SSH executable-only distribution are not covered here.
-If the binary is missing, the skill reports the blocker and the person can use the Vulnerabilities panel.
-
-| Command | Does |
+| Tool | Does |
 |---|---|
-| `security-catalog status [--json]` | Each source's count, freshness, partial state, error and running update. |
-| `security-catalog update [--json]` | Explicit metadata refresh; waits for completion. Alias: `refresh`. |
-| `security-catalog search [QUERY] [--version VERSION] [--severity LEVEL] [--limit N] [--json]` | Bounded local search by product/version or id, with source freshness. |
-| `security-catalog get ID [--json]` | One record in full. |
+| `vuln_search` | Entries by product and version, CVE, GHSA or ExploitDB id, severity, known exploited, public exploit. Every search reports source freshness, partial coverage, errors and any running refresh, even with no matches. |
+| `vuln_get` | One entry in full. |
+| `vuln_add` | Adds an entry. |
+| `vuln_update` | Changes an entry: versions, severity, references, exploit pointers, notes. Marks it checked. |
 
-Search is limited to 100 entries (default 20), and `--known-exploited` and
-`--exploit` filter metadata. Refresh exits 0 only when every source completed; partial/error/refused refresh exits
-1 with source status or a structured error. Other catalog operations return 0 on success, 1 on failure; invalid
-syntax exits 2. The usual Bash sandbox and approval rules apply. Agents should explicitly ask before refreshing the
-shared catalog unless the person already authorized that work. Adding or editing local metadata remains in the
-Vulnerabilities panel. No target access or exploit contents are part of these commands.
+The two that write are approved like any other change. They update individual records, not the external feeds.
+The vulnerabilities skill guides bounded lookup, checking coverage and evidence, avoiding duplicate entries,
+and checking each validated write. When fresher source metadata is needed, the person uses **Update now** in the
+Vulnerabilities panel; the agent does not fetch feeds separately or invoke a new shell helper.
 
 **The scope check.** Before a shell command (the `browser` command too), an MCP tool or a web fetch runs, Leeway
 reads the host names, URLs, IPv4 addresses and ranges in its arguments and checks them against `## Out of scope` in

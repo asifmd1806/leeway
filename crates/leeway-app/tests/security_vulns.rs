@@ -144,6 +144,8 @@ fn update_now_fills_the_database_and_the_agent_looks_up_and_adds_to_it() {
     assert!(skill.contains("Update now"));
     assert!(skill.contains("vuln_search"));
     assert!(skill.contains("vuln_update"));
+    assert!(skill.contains("SQLite schema, indexes and imported advisory records as read-only"));
+    assert!(skill.contains("explicitly authorized edit to a user-owned record"));
 
     // Empty at first; Update now reads the feeds in the background.
     let s = sec("vulns_status", json!({})).unwrap();

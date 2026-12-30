@@ -15,7 +15,7 @@ import {
 } from "@dnd-kit/sortable";
 import { CSS } from "@dnd-kit/utilities";
 import { zodResolver } from "@hookform/resolvers/zod";
-import { Folder, GripVertical, Plus, Trash2 } from "lucide-react";
+import { CircleCheck, Folder, GripVertical, MessageSquare, Network, Plus, Trash2 } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { useFieldArray, useForm, type UseFormReturn } from "react-hook-form";
 import { z } from "zod";
@@ -24,8 +24,9 @@ import { Dialog } from "@/components/ui/dialog";
 import { Tip } from "@/components/ui/tip";
 import { cn } from "@/lib/cn";
 import { folderLabel } from "@/lib/format";
+import { canCreateSpace, effectiveSpaceMode, SPACE_MODES } from "@/lib/spaceMode";
 import { invoke, WEB } from "@/lib/transport";
-import type { Folder as FolderSpec, Project } from "@/lib/types";
+import type { Folder as FolderSpec, Project, SpaceMode } from "@/lib/types";
 import { call, refreshProjects, showPage, useApp } from "@/store/app";
 import { toast } from "@/store/toast";
 import { FormSelect } from "@/components/ui/select";
@@ -41,6 +42,7 @@ import { chooseFolder } from "./FolderBrowser";
 // made in steps; editing shows every field at once.
 
 const schema = z.object({
+  space_mode: z.enum(["", "collaborative", "managed"]).refine((v): boolean => v !== "", "Choose a space mode."),
   name: z.string().trim().min(1, "Give the project a name."),
   description: z.string(),
   computer: z.string(),
@@ -81,11 +83,15 @@ export function hostState(s: HostStatus | undefined) {
 
 // The project a folder already has: this computer's own, or one only the SSH host has (its name, description and
 // workbench).
-type Taken = { here?: Project; there?: { name: string; description?: string; workbench?: string | null } };
+type Taken = {
+  here?: Project;
+  there?: { name: string; description?: string; workbench?: string | null; space_mode?: SpaceMode };
+};
 
 // A new project's steps, and the fields each one checks before the next.
-const STEPS = ["Project", "Location", "Details"] as const;
+const STEPS = ["Mode", "Space", "Location", "Details"] as const;
 const STEP_FIELDS: (keyof Form)[][] = [
+  ["space_mode"],
   ["name", "description"],
   ["computer", "workdir", "sources"],
   ["workbench", "section"],
@@ -105,13 +111,14 @@ export function ProjectDialog() {
     <Dialog
       open={!!live}
       onClose={close}
-      title={p ? `Edit ${p.name}` : "New project"}
+      title={p ? `Edit ${p.name}` : "New space"}
+      className={!p && step === 0 ? "w-[min(780px,calc(100vw-32px))]" : undefined}
       footer={
         <>
           <Button onClick={close}>Cancel</Button>
           {!p && step > 0 && <Button onClick={() => setStep(step - 1)}>Back</Button>}
           <Button variant="primary" type="submit" form="project-form">
-            {p ? "Save" : step < LAST ? "Next" : "Create project"}
+            {p ? "Save" : step < LAST ? "Next" : "Create space"}
           </Button>
         </>
       }
@@ -195,6 +202,7 @@ function ProjectForm({
   const form = useForm<Form>({
     resolver: zodResolver(schema),
     defaultValues: {
+      space_mode: p ? (effectiveSpaceMode(p) ?? "collaborative") : "",
       name: p ? p.name : "",
       description: p?.description || "",
       computer: computer0,
@@ -210,7 +218,8 @@ function ProjectForm({
   const [taken, setTaken] = useState<Taken | null>(null);
   const [where, folder] = [form.watch("computer"), form.watch("workdir")];
   useEffect(() => setTaken(null), [where, folder]);
-  const firstError = formState.errors.name?.message || formState.errors.workdir?.message;
+  const firstError =
+    formState.errors.space_mode?.message || formState.errors.name?.message || formState.errors.workdir?.message;
   const shows = (n: number) => step === null || step === n;
 
   const workdirOf = (f: Pick<Form, "computer" | "workdir">) =>
@@ -226,13 +235,25 @@ function ProjectForm({
     const workbench = f.workbench || null;
     const section = f.section || null;
     try {
+      if (!p && !canCreateSpace(f.space_mode)) {
+        setError("Choose an available space mode before creating a space.");
+        return;
+      }
       const description = f.description.trim();
       const row = p
         ? await invoke<Project>("update_project", {
             id: p.id,
             edit: { name: f.name, description, workdir, sources, section },
           })
-        : await invoke<Project>("create_project", { name: f.name, description, workdir, sources, workbench, section });
+        : await invoke<Project>("create_space", {
+            name: f.name,
+            description,
+            workdir,
+            sources,
+            workbench,
+            section,
+            space_mode: f.space_mode,
+          });
       onDone();
       toast(p ? `Saved ${row.name}.` : `Created ${row.name}.`);
       await refreshProjects();
@@ -248,7 +269,11 @@ function ProjectForm({
       setError(null);
       setTaken(null);
       if (!(await form.trigger(STEP_FIELDS[step]))) return;
-      if (step === 1) {
+      if (step === 0 && !canCreateSpace(getValues("space_mode"))) {
+        setError("Choose an available space mode.");
+        return;
+      }
+      if (step === 2) {
         const found = await invoke<Taken | null>("project_at", { workdir: workdirOf(getValues()) }).catch(() => null);
         if (found) return setTaken(found);
       }
@@ -266,15 +291,18 @@ function ProjectForm({
       if (!id && taken.there) {
         const f = getValues();
         const there = taken.there;
+        const spaceMode = there.space_mode ?? "collaborative";
+        if (!canCreateSpace(spaceMode)) throw new Error("This host's Managed space is not available in this version.");
         const draft = {
+          space_mode: spaceMode,
           description: there.description || "",
           workdir: workdirOf(f),
           sources: [],
           workbench: there.workbench || null,
           section: f.section || null,
         };
-        const row = await invoke<Project>("create_project", { ...draft, name: there.name }).catch(() =>
-          invoke<Project>("create_project", { ...draft, name: f.name }),
+        const row = await invoke<Project>("create_space", { ...draft, name: there.name }).catch(() =>
+          invoke<Project>("create_space", { ...draft, name: f.name }),
         );
         id = row.id;
         await refreshProjects();
@@ -314,7 +342,21 @@ function ProjectForm({
       className="flex flex-col gap-4"
     >
       {step !== null && <Steps step={step} onStep={onStep} />}
-      {shows(0) && (
+      {p && effectiveSpaceMode(p) && (
+        <div className="rounded-md border border-border bg-side p-3">
+          <div className="flex items-center gap-2 text-sm font-semibold">
+            Space mode · {effectiveSpaceMode(p) === "managed" ? "Managed" : "Collaborative"}
+          </div>
+          <p className="m-0 mt-1 text-xs text-text-2">The mode is fixed when the space is created.</p>
+        </div>
+      )}
+      {!p && step === 0 && (
+        <SpaceModeChoice
+          value={form.watch("space_mode")}
+          onChange={(mode) => setValue("space_mode", mode, { shouldValidate: true })}
+        />
+      )}
+      {shows(1) && (
         <>
           <label className="flex flex-col gap-1.5">
             <span className="font-semibold">Name</span>
@@ -340,7 +382,7 @@ function ProjectForm({
           </label>
         </>
       )}
-      {shows(1) && (
+      {shows(2) && (
         <>
           <Computer form={form} locked={!!p} />
           <div className="flex flex-col gap-1.5">
@@ -363,7 +405,7 @@ function ProjectForm({
           <Sources form={form} />
         </>
       )}
-      {shows(2) && (
+      {shows(3) && (
         <>
           <WorkbenchChoice form={form} control={control} locked={!!p} />
           {!!sections.length && (
@@ -391,9 +433,81 @@ function ProjectForm({
         </div>
       )}
       {(error || firstError) && (
-        <p className="m-0 rounded-sm border border-border-strong px-2.5 py-2 text-[12.5px]">{error || firstError}</p>
+        <p role="alert" className="m-0 rounded-sm border border-border-strong px-2.5 py-2 text-[12.5px]">
+          {error || firstError}
+        </p>
       )}
     </form>
+  );
+}
+
+// The mode is an explicit creation-time choice, never inferred from a workbench or the person's settings.
+function SpaceModeChoice({ value, onChange }: { value: SpaceMode | ""; onChange: (mode: SpaceMode) => void }) {
+  return (
+    <fieldset className="m-0 flex min-w-0 flex-col gap-4 border-0 p-0">
+      <legend className="text-[22px] font-semibold tracking-tight">How do you want to work?</legend>
+      <p className="m-0 text-sm text-text-2">
+        Choose how this space operates. This is a one-time choice and cannot be changed later.
+      </p>
+      <div className="grid grid-cols-2 gap-3 max-sm:grid-cols-1">
+        {SPACE_MODES.map((mode) => {
+          const selected = value === mode.id;
+          const Icon = mode.id === "managed" ? Network : MessageSquare;
+          return (
+            <label
+              key={mode.id}
+              className={cn(
+                "relative flex min-w-0 flex-col gap-3 rounded-lg border bg-side p-4",
+                selected ? "border-text ring-1 ring-text" : "border-border",
+                mode.available
+                  ? "cursor-pointer hover:border-text-2 focus-within:ring-2 focus-within:ring-text"
+                  : "cursor-not-allowed",
+              )}
+            >
+              <div className="flex items-center justify-between gap-2">
+                <span className="grid size-11 shrink-0 place-items-center rounded-md border border-border bg-bg">
+                  <Icon className="size-5 text-text-2" />
+                </span>
+                <input
+                  type="radio"
+                  name="space-mode-choice"
+                  aria-label={mode.title}
+                  value={mode.id}
+                  checked={selected}
+                  disabled={!mode.available}
+                  onChange={() => onChange(mode.id)}
+                />
+              </div>
+              <div>
+                <div className="flex flex-wrap items-center gap-2">
+                  <strong className="text-[17px]">{mode.title}</strong>
+                  {!mode.available && (
+                    <span className="rounded-full border border-border px-2 py-0.5 text-[11px] text-text-2">
+                      Planned
+                    </span>
+                  )}
+                </div>
+                <p className="m-0 mt-1 text-sm font-medium">{mode.summary}</p>
+                <p className="m-0 mt-2 text-[13px] leading-relaxed text-text-2">{mode.detail}</p>
+              </div>
+              <ul className="m-0 flex list-none flex-col gap-2 border-t border-border p-0 pt-3 text-[12.5px] text-text-2">
+                {mode.points.map((point) => (
+                  <li key={point} className="flex items-start gap-2">
+                    <CircleCheck className="mt-0.5 size-3.5 shrink-0" />
+                    <span>{point}</span>
+                  </li>
+                ))}
+              </ul>
+              {!mode.available && (
+                <p className="m-0 text-xs text-text-3">
+                  Orchestration is not available yet. Managed creation is disabled.
+                </p>
+              )}
+            </label>
+          );
+        })}
+      </div>
+    </fieldset>
   );
 }
 

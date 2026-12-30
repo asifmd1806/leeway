@@ -432,6 +432,15 @@ pub(crate) fn their_project(on_host: &crate::onhost::OnHost, key: &str, relay: &
             && r["archived"] != true
             && r["kind"].as_str().unwrap_or("project") == kind
     });
+    if !p.is_bot() {
+        // This first Spaces foundation runs Collaborative spaces only. Never silently adopt a host's
+        // Managed space as a Collaborative project; older host rows have no mode and mean Collaborative.
+        if p.effective_space_mode() != Some(leeway_core::project::SpaceMode::Collaborative)
+            || found.is_some_and(|r| r.get("space_mode").is_some_and(|m| m != "collaborative"))
+        {
+            return Err("This host's space mode is not compatible with the Collaborative space.".into());
+        }
+    }
     let id = match found.and_then(|r| r["id"].as_str()) {
         Some(id) => id.to_string(),
         // A bot whose copy there is gone (removed there, or a host made new) gets a new one.
@@ -453,7 +462,7 @@ pub(crate) fn their_project(on_host: &crate::onhost::OnHost, key: &str, relay: &
                     _ => None,
                 })
                 .collect();
-            let draft = json!({"name": p.name, "description": p.description, "workdir": {"kind": "local", "path": path}, "sources": sources, "workbench": p.workbench});
+            let draft = json!({"name": p.name, "description": p.description, "workdir": {"kind": "local", "path": path}, "sources": sources, "workbench": p.workbench, "space_mode": p.effective_space_mode()});
             let made = relay.call("create_project", draft, WAIT)?;
             made["id"].as_str().ok_or("the host made no project")?.to_string()
         }

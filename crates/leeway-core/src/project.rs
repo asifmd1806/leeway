@@ -156,6 +156,14 @@ impl Kind {
     }
 }
 
+/// How a Space is operated. It is chosen once at creation, not a mutable session preference.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum SpaceMode {
+    Collaborative,
+    Managed,
+}
+
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Project {
     pub id: String,
@@ -163,6 +171,10 @@ pub struct Project {
     /// A plain project, or a bot; left out: a project.
     #[serde(default, skip_serializing_if = "Kind::is_project")]
     pub kind: Kind,
+    /// Every new non-bot space persists its chosen mode. Older project records without a mode are
+    /// Collaborative on read; bots are independent and have no space mode.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub space_mode: Option<SpaceMode>,
     /// A few words on what the project is; empty: none.
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub description: String,
@@ -236,6 +248,11 @@ impl Project {
         self.kind == Kind::Bot
     }
 
+    /// Compatibility for projects from before Spaces; never assign a space mode to a bot.
+    pub fn effective_space_mode(&self) -> Option<SpaceMode> {
+        self.kind.is_project().then(|| self.space_mode.unwrap_or(SpaceMode::Collaborative))
+    }
+
     /// Whether its chats make media: a Studio project's always do, any other's when generation is on.
     pub fn makes_media(&self) -> bool {
         self.generation || self.workbench.as_deref() == Some("studio")
@@ -254,6 +271,9 @@ pub struct Draft {
     /// A project or a bot; left out: a project. Bots are made with [`crate::bot::create`].
     #[serde(default)]
     pub kind: Kind,
+    /// Required by create_space; legacy project creation is Collaborative-only.
+    #[serde(default)]
+    pub space_mode: Option<SpaceMode>,
     #[serde(default)]
     pub description: String,
     pub workdir: Option<Folder>,
@@ -278,6 +298,9 @@ pub struct Section {
 /// A change to a project: fields left out stay as they are.
 #[derive(Clone, Debug, Default, Deserialize)]
 pub struct Edit {
+    /// Omitted or the existing mode is fine; changing it or clearing it is forbidden.
+    #[serde(default, deserialize_with = "present")]
+    pub space_mode: Option<Option<SpaceMode>>,
     pub name: Option<String>,
     pub description: Option<String>,
     pub workdir: Option<Folder>,
@@ -516,7 +539,32 @@ impl Projects {
     }
 
     /// Add a project. Folders must exist on this computer. A folder has one project: a second one there is refused.
+    /// Strict Space creation: a new Space must explicitly specify its immutable mode.
+    /// Managed is reserved until its single-conversation orchestration runtime is ready.
+    pub fn create_space(&mut self, draft: Draft) -> anyhow::Result<Project> {
+        if !draft.kind.is_project() {
+            anyhow::bail!("A bot is independent of Spaces and cannot have a space mode.");
+        }
+        if draft.space_mode.is_none() {
+            anyhow::bail!("Choose a space mode before creating a space.");
+        }
+        self.create(draft)
+    }
+
+    /// Compatibility for older project callers and internal bot creation. Plain projects on this path
+    /// are Collaborative only, including older host relays that do not send a mode.
     pub fn create(&mut self, draft: Draft) -> anyhow::Result<Project> {
+        let space_mode = if draft.kind.is_project() {
+            match draft.space_mode {
+                Some(SpaceMode::Managed) => anyhow::bail!("Managed spaces are not available yet."),
+                Some(SpaceMode::Collaborative) | None => Some(SpaceMode::Collaborative),
+            }
+        } else {
+            if draft.space_mode.is_some() {
+                anyhow::bail!("A bot is independent of Spaces and cannot have a space mode.");
+            }
+            None
+        };
         let name = self.checked_name(&draft.name, None)?;
         let workdir = draft.workdir.ok_or_else(|| anyhow::anyhow!("choose the working folder"))?.checked()?;
         if draft.kind.is_project() {
@@ -536,6 +584,7 @@ impl Projects {
             id: new_id(),
             name,
             kind: draft.kind,
+            space_mode,
             description: draft.description.trim().to_string(),
             workdir,
             sources,
@@ -558,6 +607,11 @@ impl Projects {
 
     pub fn update(&mut self, id: &str, edit: Edit) -> anyhow::Result<Project> {
         let i = self.index(id)?;
+        if let Some(mode) = edit.space_mode {
+            if mode.is_none() || mode != self.projects[i].effective_space_mode() {
+                anyhow::bail!("A space mode is chosen when the space is created and can't be changed or removed.");
+            }
+        }
         let name = match &edit.name {
             Some(n) => Some(self.checked_name(n, Some(id))?),
             None => None,
@@ -783,6 +837,52 @@ mod tests {
     }
 
     #[test]
+    fn spaces_require_explicit_immutable_mode_and_read_legacy_projects() {
+        let (tmp, work, src) = dirs();
+        let mut ps = Projects::default();
+        let draft = Draft { name: "Space".into(), workdir: Some(Folder::local(&work)), ..Draft::default() };
+        assert!(ps.create_space(draft.clone()).unwrap_err().to_string().contains("Choose a space mode"));
+        assert!(ps.create_space(Draft { space_mode: Some(SpaceMode::Managed), ..draft.clone() }).is_err());
+        assert!(ps.projects.is_empty());
+        let p = ps.create_space(Draft { space_mode: Some(SpaceMode::Collaborative), ..draft }).unwrap();
+        assert_eq!(p.space_mode, Some(SpaceMode::Collaborative));
+        let path = tmp.path().join("projects.json");
+        ps.save(&path).unwrap();
+        let mut saved: Value = serde_json::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
+        assert_eq!(saved["projects"][0]["space_mode"], "collaborative");
+        let old = saved["projects"][0].as_object_mut().unwrap();
+        old.remove("space_mode");
+        std::fs::write(&path, serde_json::to_vec(&saved).unwrap()).unwrap();
+        let mut legacy = Projects::load(&path).unwrap();
+        assert_eq!(legacy.get(&p.id).unwrap().space_mode, None);
+        assert_eq!(legacy.get(&p.id).unwrap().effective_space_mode(), Some(SpaceMode::Collaborative));
+        // A legacy record keeps its ID and omitted field; there is no eager migration.
+        let before = legacy.get(&p.id).unwrap().clone();
+        for edit in [
+            serde_json::json!({"space_mode": "managed", "name": "No"}),
+            serde_json::json!({"space_mode": null, "name": "No"}),
+        ] {
+            assert!(legacy.update(&p.id, serde_json::from_value(edit).unwrap()).is_err());
+            assert_eq!(legacy.get(&p.id).unwrap(), &before);
+        }
+        let same = serde_json::from_value(serde_json::json!({"space_mode": "collaborative"})).unwrap();
+        assert_eq!(legacy.update(&p.id, same).unwrap().space_mode, None);
+        let bot = legacy
+            .create(Draft {
+                name: "Bot".into(),
+                kind: Kind::Bot,
+                workdir: Some(Folder::local(&src)),
+                ..Draft::default()
+            })
+            .unwrap();
+        assert_eq!(bot.space_mode, None);
+        assert_eq!(bot.effective_space_mode(), None);
+        assert!(legacy
+            .update(&bot.id, serde_json::from_value(serde_json::json!({"space_mode":"collaborative"})).unwrap())
+            .is_err());
+    }
+
+    #[test]
     fn create_checks_and_keeps_folders() {
         let (t, work, src) = dirs();
         let mut ps = Projects::default();
@@ -795,6 +895,7 @@ mod tests {
                 section: None,
                 description: String::new(),
                 kind: Kind::Project,
+                space_mode: None,
             })
             .unwrap();
         assert_eq!(p.name, "Billing api");

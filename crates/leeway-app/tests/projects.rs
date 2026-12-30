@@ -47,15 +47,30 @@ fn projects_hold_sessions() {
 
     // Create: the name is cleaned, folders resolved; a project without a working folder is refused.
     let folder = |p: &std::path::Path| json!({"kind": "local", "path": p});
+    let missing_mode = json!({"name": "Billing", "workdir": folder(&work)});
+    assert!(call("create_space", missing_mode.clone()).unwrap_err().contains("Choose a space mode"));
+    for mode in ["managed", "unknown"] {
+        let mut bad = missing_mode.clone();
+        bad["space_mode"] = json!(mode);
+        assert!(call("create_space", bad).is_err());
+    }
+    assert_eq!(call("list_projects", json!({})).unwrap(), json!([]));
     let made = call(
-        "create_project",
-        json!({"name": " Billing ", "workdir": folder(&work), "sources": [folder(&api), folder(&ui)]}),
+        "create_space",
+        json!({"name": " Billing ", "space_mode": "collaborative", "workdir": folder(&work), "sources": [folder(&api), folder(&ui)]}),
     )
     .unwrap();
     let id = made["id"].as_str().unwrap().to_string();
     assert_eq!(made["name"], "Billing");
     assert_eq!(made["workdir"], folder(&work));
     assert_eq!(made["chats"], 0);
+    assert_eq!(made["space_mode"], "collaborative");
+    for mode in [json!("managed"), Value::Null] {
+        assert!(call("update_project", json!({"id": id, "edit": {"space_mode": mode, "name": "No"}})).is_err());
+    }
+    let unchanged = call("list_projects", json!({})).unwrap();
+    assert_eq!(unchanged[0]["name"], "Billing");
+    assert_eq!(unchanged[0]["space_mode"], "collaborative");
     assert!(call("create_project", json!({"name": "No folder"})).unwrap_err().contains("working folder"));
     // A folder has one project: the New project steps find it, and a second one there is refused.
     assert_eq!(call("project_at", json!({"workdir": folder(&work)})).unwrap()["here"]["id"], id.as_str());
@@ -67,6 +82,7 @@ fn projects_hold_sessions() {
     let ssh = json!({"kind": "ssh", "host": "me@box", "path": "/srv"});
     let remote = call("create_project", json!({"name": "Remote", "workdir": ssh})).unwrap();
     assert_eq!(remote["workdir"], ssh);
+    assert_eq!(remote["space_mode"], "collaborative");
     let refused = call("new_session", json!({"workdir": "", "project": remote["id"]})).unwrap_err();
     assert!(refused.contains("isn't connected"), "{refused}");
     // Its folder can move on that computer, not to another one.

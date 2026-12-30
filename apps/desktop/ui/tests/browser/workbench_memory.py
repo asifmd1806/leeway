@@ -126,6 +126,18 @@ try:
 
         # Real project creation offers None, installed title and name fallback, never uninstalled entries.
         page.evaluate("fixtureCatalogMode('success'); fixtureProjectDialog(null)")
+        expect(dialog.get_by_role("radio", name="Collaborative")).not_to_be_checked()
+        expect(dialog.get_by_role("radio", name="Managed")).to_be_disabled()
+        screenshots = os.environ.get("LEEWAY_SCREENSHOTS")
+        if screenshots:
+            Path(screenshots).mkdir(parents=True, exist_ok=True)
+            page.screenshot(path=str(Path(screenshots) / "space-mode-unselected.png"), animations="disabled")
+        dialog.get_by_role("button", name="Next", exact=True).click()
+        expect(dialog.get_by_role("alert")).to_contain_text("Choose a space mode")
+        dialog.get_by_role("radio", name="Collaborative").check()
+        if screenshots:
+            page.screenshot(path=str(Path(screenshots) / "space-mode-collaborative.png"), animations="disabled")
+        dialog.get_by_role("button", name="Next", exact=True).click()
         dialog.get_by_placeholder("Billing").fill("Test project")
         dialog.get_by_role("button", name="Next", exact=True).click()
         dialog.get_by_role("textbox", name="Working folder").fill("/demo/new")
@@ -138,8 +150,8 @@ try:
         expect(page.get_by_role("option", name="fallback-name", exact=True)).to_be_visible()
         expect(page.get_by_role("option", name="Not Installed", exact=True)).to_have_count(0)
         page.get_by_role("option", name="fallback-name", exact=True).click()
-        dialog.get_by_role("button", name="Create project", exact=True).click()
-        page.wait_for_function("fixtureCreated().some(c => c.cmd === 'create_project' && c.args.workbench === 'fallback-name')")
+        dialog.get_by_role("button", name="Create space", exact=True).click()
+        page.wait_for_function("fixtureCreated().some(c => c.cmd === 'create_space' && c.args.space_mode === 'collaborative' && c.args.workbench === 'fallback-name')")
         expect(dialog).to_have_count(0)
 
         # Actual bot wizard shows loading, then the same installed choices and sends the selected value.

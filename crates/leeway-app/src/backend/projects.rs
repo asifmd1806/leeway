@@ -87,6 +87,13 @@ impl Backend {
         self.row(p)
     }
 
+    /// New Space creation is explicit about mode; old create_project remains a Collaborative-only compatibility API.
+    pub fn create_space(&self, draft: Draft) -> Res<ProjectRow> {
+        let p = self.with_projects(|s| s.create_space(draft))?;
+        self.hosts.sync(&self.host_targets());
+        self.row(p)
+    }
+
     /// The project already in folder `folder`, which a new project there would clash with: this computer's own
     /// (`{"here": row}`), or, for a folder on a connected host, the host's own project there that none of this
     /// computer's projects is (`{"there": {name, description, workbench}}`). Null: none, or the folder isn't one yet.
@@ -127,7 +134,7 @@ impl Backend {
         });
         Ok(match theirs {
             Some(r) => {
-                json!({"there": {"name": r["name"], "description": r.get("description").cloned().unwrap_or(json!("")), "workbench": r["workbench"]}})
+                json!({"there": {"name": r["name"], "description": r.get("description").cloned().unwrap_or(json!("")), "workbench": r["workbench"], "space_mode": r.get("space_mode").cloned().unwrap_or(json!("collaborative"))}})
             }
             None => Value::Null,
         })

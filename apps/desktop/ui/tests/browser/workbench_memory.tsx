@@ -65,6 +65,7 @@ Object.assign(window, {
           case "update_project":
             created.push({ cmd, args });
             return project(args.id);
+          case "create_space":
           case "create_project":
             created.push({ cmd, args });
             return { ...project("created"), ...args };

@@ -400,6 +400,7 @@ impl Backend {
             "stop_session" => out(self.stop_session(&arg::<Id>(&args)?.id)?),
             "list_projects" => out(self.list_projects()?),
             "create_project" => out(self.create_project(arg(&args)?)?),
+            "create_space" => out(self.create_space(arg(&args)?)?),
             "project_at" => {
                 #[derive(Deserialize)]
                 struct A {

@@ -406,10 +406,13 @@ export interface Folder {
   host?: string;
 }
 
+export type SpaceMode = "collaborative" | "managed";
+
 export interface Project {
   id: string;
   name: string;
   kind?: "bot"; // a bot (listed apart from projects); left out: a project
+  space_mode?: SpaceMode; // immutable on new spaces; legacy projects without it are Collaborative
   description?: string; // left out when empty
   workdir: Folder;
   sources: Folder[];

@@ -772,12 +772,15 @@ an assessment.
 
 | Tool | Does |
 |---|---|
-| `vuln_search` | Entries by product and version, CVE, GHSA or ExploitDB id, severity, known exploited, public exploit. |
+| `vuln_search` | Entries by product and version, CVE, GHSA or ExploitDB id, severity, known exploited, public exploit. Every search reports source freshness, partial coverage, errors and any running refresh, even with no matches. |
 | `vuln_get` | One entry in full. |
 | `vuln_add` | Adds an entry. |
 | `vuln_update` | Changes an entry: versions, severity, references, exploit pointers, notes. Marks it checked. |
 
-The two that write are approved like any other change.
+The two that write are approved like any other change. They update individual records, not the external feeds.
+The vulnerabilities skill guides bounded lookup, checking coverage and evidence, avoiding duplicate entries,
+and checking each validated write. When fresher source metadata is needed, the person uses **Update now** in the
+Vulnerabilities panel; the agent does not fetch feeds separately or invoke a new shell helper.
 
 **The scope check.** Before a shell command (the `browser` command too), an MCP tool or a web fetch runs, Leeway
 reads the host names, URLs, IPv4 addresses and ranges in its arguments and checks them against `## Out of scope` in

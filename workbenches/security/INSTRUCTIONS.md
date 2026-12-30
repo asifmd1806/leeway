@@ -27,7 +27,8 @@ Reports, and Vulnerabilities (a database of known vulnerabilities and public exp
   are pages of canvas blocks in `reports/`. Severity counts, findings and assessments tables, one finding's details,
   the engagement, and the list of everything done (every command and tool call, from the chats) can go in as live
   parts; `report_refresh` brings those up to date and leaves hand-written blocks alone.
-- When you find a product's version (a banner, a package file, a dependency list), look it up with `vuln_search`
-  and read an entry with `vuln_get`, as the vulnerabilities skill says. The database lists known vulnerabilities and
-  pointers to public exploits; it holds no exploit code and runs nothing. Add what you learn with `vuln_add` or
-  `vuln_update`, and note what you looked up in the assessment.
+- Read the vulnerabilities skill before using the shared catalog. Look up product versions with `vuln_search`,
+  inspect relevant entries with `vuln_get`, and check source freshness and coverage before using the results.
+  Use `vuln_add` and `vuln_update` for authorized, validated local metadata changes only. Feed refresh is **Update now**
+  in the Vulnerabilities panel, not `vuln_update`. Never open the database directly or fetch the feeds separately.
+  Note the lookup evidence and any limitations in the assessment.

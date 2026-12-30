@@ -226,12 +226,6 @@ fn vulndb_home() -> std::path::PathBuf {
     leeway_core::config::home()
 }
 
-/// What to say when the database is empty.
-fn empty_db() -> Result<Option<String>, String> {
-    Ok(vulndb::is_empty(&vulndb_home())?
-        .then(|| "The vulnerability database is empty: the person can fill it from NVD, GitHub's advisories, CISA's known exploited list and ExploitDB's index with Update now on the Vulnerabilities panel.".into()))
-}
-
 pub struct VulnSearch;
 
 impl Tool for VulnSearch {
@@ -254,14 +248,23 @@ impl Tool for VulnSearch {
     }
 
     fn call(&self, args: &Value, _ctx: &ToolContext<'_>) -> Result<String, String> {
-        let mut q: Query = serde_json::from_value(args.clone()).map_err(|e| format!("vuln_search: {e}"))?;
-        q.limit = if q.limit == 0 { 20 } else { q.limit.min(100) };
-        let home = vulndb_home();
-        let f = vulndb::search(&home, &q)?;
-        if f.entries.is_empty() {
-            if let Some(e) = empty_db()? {
-                return Ok(e);
-            }
+        search_catalog(&vulndb_home(), args)
+    }
+
+    fn reads_only(&self, _args: &Value) -> bool {
+        true
+    }
+}
+
+/// Read the local catalog only, reporting source coverage even when no entry matches.
+fn search_catalog(home: &Path, args: &Value) -> Result<String, String> {
+    let mut q: Query = serde_json::from_value(args.clone()).map_err(|e| format!("vuln_search: {e}"))?;
+    q.limit = if q.limit == 0 { 20 } else { q.limit.min(100) };
+    let f = vulndb::search(home, &q)?;
+    let mut out = if f.entries.is_empty() {
+        if vulndb::is_empty(home)? {
+            "The vulnerability database is empty: the person can fill it from NVD, GitHub's advisories, CISA's known exploited list and ExploitDB's index with Update now on the Vulnerabilities panel.".into()
+        } else {
             let what = if q.query.trim().is_empty() {
                 "the filters".to_string()
             } else {
@@ -271,37 +274,61 @@ impl Tool for VulnSearch {
                     if q.version.trim().is_empty() { String::new() } else { format!(" version {}", q.version.trim()) }
                 )
             };
-            return Ok(format!("Nothing in the database matches {what}. That means no known entry, not that it's safe: the database only holds what its sources list."));
+            format!("Nothing in the database matches {what}. That means no known entry, not that it's safe: the database only holds what its sources list.")
         }
-        let mut out = format!(
+    } else {
+        let mut text = format!(
             "{} entr{}{}:\n",
             f.total,
             if f.total == 1 { "y" } else { "ies" },
             if f.total > f.entries.len() { format!(", the first {} shown", f.entries.len()) } else { String::new() }
         );
         for v in &f.entries {
-            out.push_str(&v.line());
-            out.push('\n');
+            text.push_str(&v.line());
+            text.push('\n');
         }
         if !f.products.is_empty() {
-            out.push_str(&format!("Products matched: {}\n", f.products.join(", ")));
+            text.push_str(&format!("Products matched: {}\n", f.products.join(", ")));
         }
-        let st = vulndb::status(&home)?;
-        let ages: Vec<String> = st
-            .sources
-            .iter()
-            .filter(|s| s.updated > 0.0)
-            .map(|s| format!("{} {}", label(&s.name), vulndb::date(s.updated)))
-            .collect();
-        if !ages.is_empty() {
-            out.push_str(&format!("Sources last read: {}\n", ages.join(", ")));
-        }
-        Ok(out)
+        text
+    };
+    let st = vulndb::status(home)?;
+    if !out.ends_with('\n') {
+        out.push('\n');
     }
+    out.push_str(&source_coverage(&st));
+    Ok(out)
+}
 
-    fn reads_only(&self, _args: &Value) -> bool {
-        true
+/// Each source is present, including never-read sources. A partial read or latest error does not erase
+/// a previous successful read; both facts matter for an assessment.
+fn source_coverage(st: &vulndb::Status) -> String {
+    let mut lines = vec!["Sources last read:".to_string()];
+    for name in vulndb::SOURCES {
+        let s = st.source(name);
+        let read = if s.updated > 0.0 { vulndb::date(s.updated) } else { "never".into() };
+        let partial = if s.partial { "; partial coverage" } else { "" };
+        let error = if s.error.is_empty() { String::new() } else { format!("; latest error: {}", s.error) };
+        lines.push(format!("{} {read} ({}){partial}{error}", label(name), s.count));
     }
+    if st.running {
+        lines.push(if st.step.is_empty() {
+            "Catalog refresh in progress.".into()
+        } else {
+            format!("Catalog refresh in progress: {}.", st.step.trim_end_matches('.'))
+        });
+    } else if !st.step.is_empty() {
+        lines.push(format!("Last refresh error: {}", st.step));
+    }
+    if st.running {
+        lines.push("The available catalog is a snapshot; check again after the refresh before drawing conclusions.".into());
+    } else if !st.step.is_empty() || vulndb::SOURCES.iter().any(|name| {
+        let s = st.source(name);
+        s.updated == 0.0 || s.partial || !s.error.is_empty()
+    }) {
+        lines.push("Some sources are incomplete or unavailable. Ask the person to use Update now in the Vulnerabilities panel when a fresher catalog is needed.".into());
+    }
+    lines.join("\n") + "\n"
 }
 
 fn label(source: &str) -> &str {
@@ -397,6 +424,44 @@ impl Tool for VulnWrite {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn empty_search_reports_never_read_sources_without_initializing_catalog() {
+        let home = tempfile::tempdir().expect("isolated home");
+        let found = search_catalog(home.path(), &json!({"query":"fixture-package"})).expect("read catalog");
+        assert!(found.contains("The vulnerability database is empty:"));
+        for source in ["NVD", "CISA KEV", "ExploitDB", "GitHub"] {
+            assert!(found.contains(&format!("{source} never (0)")), "{found}");
+        }
+        assert!(found.contains("Update now"));
+        assert!(!home.path().join("security/vulndb").exists());
+    }
+
+    #[test]
+    fn freshness_reports_prior_success_partial_failures_and_running_refresh() {
+        let st = vulndb::Status {
+            running: true,
+            step: "Reading fixture advisories".into(),
+            sources: vec![
+                vulndb::SourceStatus { name: "nvd".into(), updated: 1735689600.0, count: 2, ..Default::default() },
+                vulndb::SourceStatus { name: "github".into(), updated: 1735689600.0, count: 3, partial: true, ..Default::default() },
+                vulndb::SourceStatus { name: "kev".into(), updated: 1735689600.0, count: 1, error: "fixture timeout".into(), ..Default::default() },
+            ],
+            ..Default::default()
+        };
+        let txt = source_coverage(&st);
+        assert!(txt.contains(&format!("NVD {} (2)", vulndb::date(1735689600.0))), "{txt}");
+        assert!(txt.contains(&format!("GitHub {} (3); partial coverage", vulndb::date(1735689600.0))), "{txt}");
+        assert!(txt.contains(&format!("CISA KEV {} (1); latest error: fixture timeout", vulndb::date(1735689600.0))), "{txt}");
+        assert!(txt.contains("ExploitDB never (0)"), "{txt}");
+        assert!(txt.contains("Catalog refresh in progress: Reading fixture advisories."), "{txt}");
+        assert!(!txt.contains("Update now"), "{txt}");
+
+        let ended = vulndb::Status { running: false, step: "fixture database error".into(), ..st };
+        let txt = source_coverage(&ended);
+        assert!(txt.contains("Last refresh error: fixture database error"), "{txt}");
+        assert!(txt.contains("Update now"), "{txt}");
+    }
 
     #[test]
     fn names_are_unique_and_schemas_are_objects() {

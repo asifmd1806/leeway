@@ -104,6 +104,8 @@ fn update_now_fills_the_database_and_the_agent_looks_up_and_adds_to_it() {
 
     let model = ScriptedProvider::new(vec![
         tool_call("c1", "vuln_search", json!({"query": "jquery 3.4.1"})),
+        tool_call("c-miss", "vuln_search", json!({"query": "fixture-no-such-package"})),
+        tool_call("c-get", "vuln_get", json!({"id": "CVE-2020-11023"})),
         tool_call(
             "c2",
             "vuln_update",
@@ -138,7 +140,12 @@ fn update_now_fills_the_database_and_the_agent_looks_up_and_adds_to_it() {
     let sec = |action: &str, args: Value| b.call("security", json!({"action": action, "args": args}));
 
     call("install_workbench", json!({"name": "security"})).unwrap();
-    assert!(home.join("workbenches/security/skills/vulnerabilities/SKILL.md").is_file());
+    let skill = std::fs::read_to_string(home.join("workbenches/security/skills/vulnerabilities/SKILL.md")).unwrap();
+    assert!(skill.contains("Update now"));
+    assert!(skill.contains("vuln_search"));
+    assert!(skill.contains("vuln_update"));
+    assert!(skill.contains("SQLite schema, indexes and imported advisory records as read-only"));
+    assert!(skill.contains("explicitly authorized edit to a user-owned record"));
 
     // Empty at first; Update now reads the feeds in the background.
     let s = sec("vulns_status", json!({})).unwrap();
@@ -194,6 +201,8 @@ fn update_now_fills_the_database_and_the_agent_looks_up_and_adds_to_it() {
     until(&rx, "turn_end");
     let results = model.requests().last().unwrap().iter().map(|i| i.text()).collect::<Vec<_>>().join("\n");
     assert!(results.contains("CVE-2020-11023 · Medium 6.9 · known exploited · public exploit (EDB-49766) · jquery 1.0.3 to before 3.5.0; jquery (npm) 1.0.3 to before 3.5.0 · fixed in 3.5.0"), "{results}");
+    assert!(results.contains("Nothing in the database matches \"fixture-no-such-package\""), "{results}");
+    assert!(results.matches("Sources last read:").count() >= 2, "{results}");
     assert!(results.contains("CVE-2020-11023 changed"), "{results}");
     assert!(results.contains("never exploit code"), "{results}");
 

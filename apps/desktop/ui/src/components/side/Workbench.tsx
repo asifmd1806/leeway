@@ -223,6 +223,7 @@ export function WorkbenchPanel() {
   const { tabs, active } = usePanelTabs();
   const terms = useTerm((s) => s.list);
   useApp((s) => s.projectId); // a bot's chat has the bot's own view
+  useApp((s) => s.spaceId);
   useApp((s) => s.bots);
   // The bot's routines, memory and artifacts open from its chat's header, not from here.
   const kinds = viewKinds(session).filter((k) => !BOT_HEADER_VIEWS.includes(k.view));

@@ -72,13 +72,12 @@ decide how to work.
 - **The model owns its context.** The transcript is a file it can edit; nothing is compacted unless you turn it on.
 - **You set the limits.** A sandbox, approvals for destructive steps, spend caps and hooks, each set the way you want.
 - **Any model, your machines.** OpenAI, Anthropic, Bedrock, Vertex AI, Azure OpenAI, OpenRouter, Ollama, or your
-  ChatGPT plan. Projects and bots can live on another computer over SSH and keep running when your laptop
-  disconnects.
+  ChatGPT plan. Bots and direct remote Project workflows can run over SSH; new Spaces currently use a local machine.
 - **Extend anything.** MCP servers, plugin folders, plugins installed from marketplaces, or your own tools in Rust.
 
-## Projects and workbenches
+## Spaces and workbenches
 
-Besides bots, each project picks a **workbench** with its own panels beside the chat:
+A human-owned Space has a stable primary conversation, ordinary sessions, and can choose a **workbench** with its own tools and panels. Bots remain independent:
 
 - **Dev:** the agent works in your repository; review its changes side by side and comment on lines.
 - **Research:** search and read papers, track experiments, and write LaTeX papers.
@@ -100,6 +99,7 @@ for the `leeway` program and [Build and run](docs/desktop.md#build-and-run) for 
 
 ## Learn more
 
+- [Spaces](docs/spaces-foundation.md): independent machine-bound workspaces and Primary conversations.
 - [Bots](docs/bots.md): working together, tasks, routines, memory and talking to a bot.
 - [Documentation](docs/README.md): every page, for people using Leeway and for people building on it.
 - [Getting started](docs/getting-started.md), [Desktop and web apps](docs/desktop.md),

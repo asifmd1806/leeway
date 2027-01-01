@@ -10,13 +10,13 @@ import { Tag } from "@/components/ui/misc";
 import { cn } from "@/lib/cn";
 import { plural } from "@/lib/format";
 import { mediaUrl } from "@/lib/transport";
-import type { ArtifactKind, Project, ProjectArtifact } from "@/lib/types";
-import { KIND_NAME, projectArtifacts, sizeText } from "@/store/artifacts";
+import type { ArtifactKind, WorkspaceRow, WorkspaceScope, ProjectArtifact } from "@/lib/types";
+import { KIND_NAME, workspaceArtifacts, sizeText } from "@/store/artifacts";
 import { SearchBox } from "./common";
 
 const key = (a: ProjectArtifact) => `${a.made_by.session}:${a.id}`;
 
-export function ProjectArtifacts({ p }: { p: Project }) {
+export function ProjectArtifacts({ p, scope }: { p: WorkspaceRow; scope: WorkspaceScope }) {
   const [list, setList] = useState<ProjectArtifact[] | null>(null);
   const [failed, setFailed] = useState(false);
   const [query, setQuery] = useState("");
@@ -27,7 +27,7 @@ export function ProjectArtifacts({ p }: { p: Project }) {
     setList(null);
     setFailed(false);
     setOpen(null);
-    projectArtifacts(p.id)
+    workspaceArtifacts(scope)
       .then((l) => live && setList(l))
       .catch(() => live && (setFailed(true), setList([])));
     return () => {
@@ -95,7 +95,12 @@ export function ProjectArtifacts({ p }: { p: Project }) {
       ) : (
         <ul className="m-0 grid list-none grid-cols-[repeat(auto-fill,minmax(180px,1fr))] gap-3 p-0">
           {shown.map((a) => (
-            <Card bot={p.kind === "bot"} key={key(a)} a={a} onOpen={() => setOpen(key(a))} />
+            <Card
+              bot={scope.project !== undefined && p.id === scope.project && "kind" in p && p.kind === "bot"}
+              key={key(a)}
+              a={a}
+              onOpen={() => setOpen(key(a))}
+            />
           ))}
         </ul>
       )}

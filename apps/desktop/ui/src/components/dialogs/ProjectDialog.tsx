@@ -25,7 +25,7 @@ import { Tip } from "@/components/ui/tip";
 import { cn } from "@/lib/cn";
 import { folderLabel } from "@/lib/format";
 import { invoke, WEB } from "@/lib/transport";
-import type { Folder as FolderSpec, Project } from "@/lib/types";
+import type { Folder as FolderSpec, Project, SpaceRow, WorkspaceRow } from "@/lib/types";
 import { call, openSpacePrimary, refreshProjects, showPage, useApp } from "@/store/app";
 import { toast } from "@/store/toast";
 import { FormSelect } from "@/components/ui/select";
@@ -83,14 +83,14 @@ export function hostState(s: HostStatus | undefined) {
 
 // The project a folder already has: this computer's own, or one only the SSH host has (its name, description and
 // workbench).
-type Taken = { here?: Project; there?: { name: string; description?: string; workbench?: string | null } };
+type Taken = { here: SpaceRow };
 
 // A new project's steps, and the fields each one checks before the next.
 const STEPS = ["Space", "Location", "Workbench", "Resources"] as const;
 const STEP_FIELDS: (keyof Form)[][] = [
   ["name", "description"],
   ["computer", "workdir", "sources"],
-  ["workbench", "section"],
+  ["workbench"],
   ["plugins"],
 ];
 const LAST = STEPS.length - 1;
@@ -98,7 +98,8 @@ const LAST = STEPS.length - 1;
 export function ProjectDialog() {
   const live = useApp((s) => s.projectDialog);
   const dlg = useKept(live);
-  const p = dlg?.project || null;
+  const p = dlg?.space || dlg?.project || null;
+  const legacy = dlg?.project ?? null;
   const [step, setStep] = useState(0);
   const [submitting, setSubmitting] = useState(false);
   const done = () => useApp.setState({ projectDialog: null });
@@ -136,9 +137,9 @@ export function ProjectDialog() {
     >
       {dlg && (
         <ProjectForm
-          key={dlg.project?.id || "new"}
+          key={dlg.space?.id || dlg.project?.id || "new"}
           project={p}
-          section={dlg.section || null}
+          legacy={legacy}
           step={p ? null : step}
           onStep={setStep}
           onDone={done}
@@ -196,14 +197,14 @@ export function Steps({
 
 function ProjectForm({
   project: p,
-  section,
+  legacy,
   step,
   onStep,
   onDone,
   onBusy,
 }: {
-  project: Project | null;
-  section: string | null;
+  project: WorkspaceRow | null;
+  legacy: Project | null;
   // The new project's step; null: editing, every field at once.
   step: number | null;
   onStep: (n: number) => void;
@@ -222,7 +223,7 @@ function ProjectForm({
       workdir: p ? p.workdir.path : s.workdirInput.trim() || s.info?.settings?.last_workdir || "",
       sources: (p ? p.sources : []).map((f) => ({ path: shownIn(f, computer0) })),
       workbench: p?.workbench || "",
-      section: (p ? p.section : section) || "",
+      section: legacy?.section || "",
       plugins: [],
     },
   });
@@ -257,25 +258,30 @@ function ProjectForm({
     const section = f.section || null;
     try {
       const description = f.description.trim();
-      const draft = { name: f.name, description, workdir, sources, workbench, section };
+      const draft = { name: f.name, description, workdir, sources, workbench };
+      if (legacy) {
+        const row = await invoke<Project>("update_project", {
+          id: legacy.id,
+          edit: { name: f.name, description, workdir, sources, section },
+        });
+        onDone();
+        toast(`Saved ${row.name}.`);
+        showPage({ kind: "project", id: row.id });
+        await refreshProjects();
+        return;
+      }
+      if (f.computer) throw new Error("Remote Space creation is not available yet. Choose this computer.");
       const row = p
-        ? await invoke<Project>("update_project", {
-            id: p.id,
-            edit: { name: f.name, description, workdir, sources, section },
-          })
-        : f.computer
-          ? await invoke<Project>("create_project", { ...draft, workbench: null })
-          : await invoke<Project>("create_space_with_resources", { draft, plugins: f.plugins });
+        ? await invoke<SpaceRow>("update_space", { id: p.id, edit: { name: f.name, description, sources } })
+        : await invoke<SpaceRow>("create_space_with_resources", { draft, plugins: f.plugins });
       onDone();
       toast(p ? `Saved ${row.name}.` : `Created ${row.name}.`);
-      // Creation has committed. Navigation failure must not retry creation or leave the wizard open.
-      showPage({ kind: "project", id: row.id });
+      showPage({ kind: "space", id: row.id });
       await refreshProjects().catch(() => undefined);
-      if (!p && row.primary_session_id && !row.offline) {
+      if (!p && !row.offline)
         await openSpacePrimary(row.id).catch(() => {
           toast("Space created. Open its Primary conversation when ready.");
         });
-      }
     } catch (e) {
       setError(String(e));
     }
@@ -293,46 +299,33 @@ function ProjectForm({
         if (!(await form.trigger(STEP_FIELDS[step]))) return;
         if (step === 1) {
           // The duplicate check is useful, but the backend performs the authoritative folder validation.
-          const found = await invoke<Taken | null>("project_at", { workdir: workdirOf(getValues()) }).catch(() => null);
+          if (getValues("computer")) {
+            setError("Remote Space creation is not available yet. Choose this computer.");
+            return;
+          }
+          const found = await invoke<Taken | null>("space_at", { workdir: workdirOf(getValues()) }).catch((e) => {
+            setError(String(e));
+            throw e;
+          });
           if (found) return setTaken(found);
         }
         onStep(step + 1);
         return;
       }
       await save();
+    } catch (e) {
+      setError(String(e));
     } finally {
       pending.current = false;
       onBusy(false);
     }
   };
 
-  // Open the project already in the folder. One only the host has becomes this computer's too, as the host has it.
   const openTaken = async () => {
     if (!taken) return;
-    try {
-      let id = taken.here?.id;
-      if (!id && taken.there) {
-        const f = getValues();
-        const there = taken.there;
-        const draft = {
-          description: there.description || "",
-          workdir: workdirOf(f),
-          sources: [],
-          workbench: there.workbench || null,
-          section: f.section || null,
-        };
-        const row = await invoke<Project>("create_project", { ...draft, name: there.name }).catch(() =>
-          invoke<Project>("create_project", { ...draft, name: f.name }),
-        );
-        id = row.id;
-        await refreshProjects();
-      }
-      onDone();
-      if (id) showPage({ kind: "project", id });
-    } catch (e) {
-      setTaken(null);
-      setError(String(e));
-    }
+    onDone();
+    showPage({ kind: "space", id: taken.here.id });
+    if (!taken.here.offline) await openSpacePrimary(taken.here.id).catch(() => {});
   };
 
   const pickWorkdir = async () => {
@@ -417,6 +410,11 @@ function ProjectForm({
       {shows(1) && (
         <>
           <Computer form={form} locked={!!p} />
+          {!p && where && (
+            <p className="m-0 text-[12px] text-text-3">
+              Remote Space creation is not supported yet. No local Space will be substituted.
+            </p>
+          )}
           <div className="flex flex-col gap-1.5">
             <span className="font-semibold">Working folder</span>
             <div className="flex gap-1.5">
@@ -425,10 +423,16 @@ function ProjectForm({
                 placeholder={form.watch("computer") ? "~/src/app" : "/path/to/working/folder"}
                 spellCheck={false}
                 aria-label="Working folder"
+                readOnly={!!p && !legacy}
                 {...register("workdir")}
               />
               <Tip label="Choose a folder">
-                <Button size="icon" aria-label="Choose the working folder" onClick={() => void pickWorkdir()}>
+                <Button
+                  size="icon"
+                  aria-label="Choose the working folder"
+                  disabled={!!p && !legacy}
+                  onClick={() => void pickWorkdir()}
+                >
                   <Folder />
                 </Button>
               </Tip>
@@ -451,7 +455,7 @@ function ProjectForm({
           ) : (
             <WorkbenchChoice form={form} control={control} locked={!!p} />
           )}
-          {!!sections.length && (
+          {legacy && !!sections.length && (
             <label className="flex flex-col gap-1.5">
               <span className="font-semibold">Section</span>
               <FormSelect<Form>
@@ -476,11 +480,10 @@ function ProjectForm({
       {taken && (
         <div className="flex items-center gap-3 rounded-sm border border-border-strong px-2.5 py-2 text-[12.5px]">
           <span className="min-w-0 flex-1">
-            This folder already has a Space,{" "}
-            <span className="font-semibold">{taken.here?.name || taken.there?.name}</span>.
+            This folder already has a Space, <span className="font-semibold">{taken.here.name}</span>.
           </span>
           <Button size="sm" onClick={() => void openTaken()}>
-            Open project
+            Open Space
           </Button>
         </div>
       )}

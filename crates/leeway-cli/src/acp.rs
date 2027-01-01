@@ -1042,8 +1042,8 @@ impl Server {
                 match Session::find_exact(&self.setup.root, sid) {
                     Some(s) => {
                         if s.load_meta().is_ok_and(|m| m.is_space_primary())
-                            && leeway_core::project::Projects::load(&leeway_core::project::default_path())
-                                .map_or(true, |p| p.is_space_primary_id(sid))
+                            && leeway_core::space::Spaces::load(&leeway_core::space::default_path())
+                                .map_or(true, |spaces| spaces.is_primary(sid))
                         {
                             conn.fail(
                                 &id,

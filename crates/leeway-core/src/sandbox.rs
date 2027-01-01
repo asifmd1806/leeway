@@ -77,25 +77,35 @@ pub trait NetLimit: Send + Sync {
 /// The project's own network: from the projects file as it is now when the project is there (a change on the
 /// project page reaches running sessions), else the one the session started with. None: the one in Settings.
 pub fn project_network(config: &Config) -> Option<sb::Network> {
-    let id = config.project.as_deref()?;
-    match crate::project::Projects::load(&crate::project::default_path()) {
-        Ok(store) => match store.get(id) {
-            Some(p) => p.network.clone(),
-            None => config.project_network.clone(),
+    use crate::config::WorkspaceOwner;
+    let deny = || sb::Network { mode: sb::NetMode::Off, allow: vec![] };
+    match config.workspace_owner() {
+        Ok(WorkspaceOwner::Standalone) => None,
+        Ok(WorkspaceOwner::Space(id)) => match crate::space::Spaces::load(&crate::space::default_path()) {
+            Ok(store) => store.get(id).map_or_else(|| Some(deny()), |space| space.network.clone()),
+            Err(_) => Some(deny()),
         },
-        Err(_) => config.project_network.clone(),
+        Ok(WorkspaceOwner::Project(id)) => match crate::project::Projects::load(&crate::project::default_path()) {
+            Ok(store) => match store.get(id) {
+                Some(p) => p.network.clone(),
+                None => config.project_network.clone(),
+            },
+            Err(_) => config.project_network.clone(),
+        },
+        Err(_) => Some(deny()),
     }
 }
 
-/// The policy a session's commands run under: Settings' (with its preset's lists), the project's own network in
-/// place of Settings' when it has one, then narrowed by `limits`.
+/// The policy a session runs under, narrowed by the selected workspace's network policy.
 pub fn effective(config: &Config, limits: &[Arc<dyn NetLimit>]) -> sb::Policy {
     let mut p = policy(config).effective();
     if let Some(n) = project_network(config) {
         p.network = n;
     }
-    if let Some(project) = config.project.as_deref() {
-        narrow(&mut p.network, project, limits);
+    if let Ok(crate::config::WorkspaceOwner::Project(id) | crate::config::WorkspaceOwner::Space(id)) =
+        config.workspace_owner()
+    {
+        narrow(&mut p.network, id, limits);
     }
     p
 }

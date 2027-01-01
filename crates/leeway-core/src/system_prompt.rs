@@ -30,8 +30,8 @@ pub struct CoordinatorContext<'a> {
 }
 
 impl<'a> CoordinatorContext<'a> {
-    pub fn new(project: &'a crate::project::Project) -> Self {
-        Self { name: &project.name, objective: &project.description }
+    pub fn new(space: &'a crate::space::Space) -> Self {
+        Self { name: &space.name, objective: &space.description }
     }
 }
 
@@ -133,6 +133,7 @@ impl SystemPrompt<'_> {
 /// Whether a newly created session is expected to establish its own worktree when it changes code.
 pub fn independent_worktree(config: &crate::Config) -> bool {
     config.project.is_some()
+        || config.space.is_some()
         || config.bot.is_some()
         || config.workbenches.as_ref().is_some_and(|names| names.iter().any(|n| n == "dev"))
 }

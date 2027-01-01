@@ -148,7 +148,8 @@ impl Hub {
         }
         s.next += 1;
         let c = Arc::new(Client { n: s.next, out: Mutex::new(out) });
-        if !send(&c, &json!({"hello": {"keeper": PROTOCOL, "id": id, "pid": std::process::id()}})) {
+        if !send(&c, &json!({"hello": {"keeper": PROTOCOL, "id": id, "pid": std::process::id(), "space_owners": true}}))
+        {
             return None;
         }
         s.clients.push(c.clone());
@@ -184,6 +185,8 @@ struct OpenArgs {
     title: String,
     #[serde(default)]
     project: Option<String>,
+    #[serde(default)]
+    space: Option<String>,
     cols: u16,
     rows: u16,
     #[serde(default)]
@@ -215,7 +218,9 @@ fn answer(terms: &Terminals, cmd: &str, args: &Value) -> Res<Value> {
             let a: OpenArgs = arg(args)?;
             let shell = Shell { program: None, locale: a.locale };
             let size = Size { cols: a.cols, rows: a.rows };
-            terms.open(&Place::local(&a.folder), &a.title, a.project, size, &shell, a.keep).map(|i| json!(i))
+            terms
+                .open_for(&Place::local(&a.folder), &a.title, a.project, a.space, size, &shell, a.keep)
+                .map(|i| json!(i))
         }
         "write" => {
             let a: IdArgs = arg(args)?;
@@ -308,6 +313,7 @@ struct Conn {
     alive: Arc<AtomicBool>,
     /// The keeper's id: new each time a keeper starts.
     keeper: String,
+    space_owners: bool,
 }
 
 impl Conn {
@@ -382,6 +388,7 @@ impl Keeper {
             return None;
         }
         let keeper = hello.pointer("/hello/id").and_then(Value::as_str)?.to_string();
+        let space_owners = hello.pointer("/hello/space_owners").and_then(Value::as_bool).unwrap_or(false);
         let _ = stream.set_read_timeout(None);
         let pending: Pending = Arc::default();
         let alive = Arc::new(AtomicBool::new(true));
@@ -415,7 +422,7 @@ impl Keeper {
                 sink(json!({"kind": "terminals_reload"}));
             })
             .ok()?;
-        Some(Conn { writer: Mutex::new(stream), pending, next: AtomicU64::new(1), alive, keeper })
+        Some(Conn { writer: Mutex::new(stream), pending, next: AtomicU64::new(1), alive, keeper, space_owners })
     }
 
     /// The connection to the keeper; when none runs, None, or with `start`, a new keeper's.
@@ -468,9 +475,27 @@ impl Keeper {
         shell: &Shell,
         keep: usize,
     ) -> Result<Res<TerminalInfo>, String> {
+        self.open_for(id, place, title, project, None, size, shell, keep)
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    pub fn open_for(
+        &self,
+        id: u64,
+        place: &Place,
+        title: &str,
+        project: Option<String>,
+        space: Option<String>,
+        size: Size,
+        shell: &Shell,
+        keep: usize,
+    ) -> Result<Res<TerminalInfo>, String> {
         let c = self.conn(true)?.ok_or("no terminals' process")?;
+        if space.is_some() && !c.space_owners {
+            return Err("terminal keeper predates Space ownership".into());
+        }
         let args = json!({
-            "folder": place.path, "title": title, "project": project, "cols": size.cols, "rows": size.rows,
+            "folder": place.path, "title": title, "project": project, "space": space, "cols": size.cols, "rows": size.rows,
             "locale": shell.locale, "keep": keep,
         });
         Ok(c.call("open", args).and_then(|v| serde_json::from_value::<TerminalInfo>(v).map_err(err)).map(|mut info| {

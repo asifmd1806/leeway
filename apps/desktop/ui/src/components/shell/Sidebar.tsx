@@ -33,7 +33,7 @@ import {
 import { useState, type ReactNode } from "react";
 import { BotPicture } from "@/components/bots/BotPicture";
 import { openBotDialog } from "@/components/pages/BotsPage";
-import { openProjectDialog, ProjectMenu } from "@/components/pages/ProjectMenu";
+import { openSpaceDialog, ProjectMenu } from "@/components/pages/ProjectMenu";
 import { Button } from "@/components/ui/button";
 import { Menu, MenuCheck, MenuContent, MenuItem, MenuSep, MenuTrigger } from "@/components/ui/menu";
 import { ResizeHandle } from "@/components/ui/resize-handle";
@@ -42,7 +42,7 @@ import { Reveal } from "@/components/ui/reveal";
 import { taskLabel, taskOutcomeDetail } from "@/lib/botTasks";
 import { cn } from "@/lib/cn";
 import { runTime } from "@/lib/format";
-import type { Bot as BotRowType, Project, Schedule, Section, SessionRow } from "@/lib/types";
+import type { Bot as BotRowType, Project, SpaceRow, Schedule, Section, SessionRow } from "@/lib/types";
 import {
   moveSection,
   newChatIn,
@@ -129,14 +129,13 @@ export function Sidebar() {
   const known = new Set(projects.map((p) => p.id));
   const scheduled = new Set(schedules.map((s) => s.id));
   const isRun = (c: SessionRow) => !!c.schedule && scheduled.has(c.schedule);
-  const all = chats.filter((c) => withArchived || !c.archived);
+  const all = chats.filter((c) => !c.space && (withArchived || !c.archived));
   const shown = all.filter((c) => !isRun(c) || c.pinned);
-  const primaries = new Set(projects.flatMap((p) => (p.primary_session_id ? [p.primary_session_id] : [])));
-  const pinned = shown.filter((c) => c.pinned && !primaries.has(c.id) && (!q || has(c.title || c.id, q)));
+  const pinned = shown.filter((c) => c.pinned && (!q || has(c.title || c.id, q)));
   // A project's chats (pinned ones are listed under Pinned instead); with a search, those that match, or all of them
   // when the project's own name matches.
   const chatsOf = (p: Project) => {
-    const mine = shown.filter((c) => c.project === p.id && !c.pinned && c.id !== p.primary_session_id);
+    const mine = shown.filter((c) => c.project === p.id && !c.pinned);
     return !q || has(p.name, q) ? mine : mine.filter((c) => has(c.title || c.id, q));
   };
   // Bots are listed under Bots, and their chats open from there.
@@ -153,7 +152,7 @@ export function Sidebar() {
     return !q || has(s.name, q) ? mine : mine.filter((c) => has(c.title || c.id, q));
   };
   // Routines are listed with their bot, not here.
-  const liveSchedules = schedules.filter((s) => !s.bot && (!q || has(s.name, q) || runsOf(s).length));
+  const liveSchedules = schedules.filter((s) => !s.bot && !s.space && (!q || has(s.name, q) || runsOf(s).length));
   const nothing = !projects.length && !chats.length;
 
   const onDragStart = (e: DragStartEvent) => setDragging(projects.find((p) => p.id === e.active.id) || null);
@@ -167,7 +166,7 @@ export function Sidebar() {
 
   return (
     <aside
-      aria-label="Chats and Spaces"
+      aria-label="Conversations list"
       className={cn(
         "appearance-pane relative flex h-full w-[272px] flex-col gap-2.5 border-r border-border bg-side pb-2",
         !width && "max-[860px]:w-[236px]",
@@ -187,7 +186,7 @@ export function Sidebar() {
           type="search"
           value={query}
           placeholder="Search chats"
-          aria-label="Search chats and Spaces"
+          aria-label="Search conversations"
           spellCheck={false}
           onChange={(e) => setQuery(e.target.value)}
           onKeyDown={(e) => {
@@ -258,11 +257,11 @@ export function Sidebar() {
             />
           ))}
           {(!!inSection(null).length || (!!sections.length && !!dragging)) && (
-            <DropGroup id="sec:" title="Spaces" groupKey="projects" search={!!q}>
+            <DropGroup id="sec:" title="Legacy projects" groupKey="projects" search={!!q}>
               {inSection(null).map((p) => (
                 <ProjectGroup key={p.id} p={p} chats={chatsOf(p)} search={!!q} />
               ))}
-              {!inSection(null).length && <Hint>Drop a Space here to take it out of its section.</Hint>}
+              {!inSection(null).length && <Hint>Drop a project here to take it out of its section.</Hint>}
             </DropGroup>
           )}
           {!!liveSchedules.length && (
@@ -327,7 +326,7 @@ function NewMenu() {
           <Folder />
           New chat in a folder…
         </MenuItem>
-        <MenuItem onSelect={() => openProjectDialog(null)}>
+        <MenuItem onSelect={() => openSpaceDialog(null)}>
           <FolderPlus />
           New Space
         </MenuItem>
@@ -503,17 +502,6 @@ function SectionBlock({
           onToggle={() => toggleCollapsed(key)}
           actions={
             <>
-              <Tip label={`New Space in ${s.name}`}>
-                <Button
-                  variant="ghost"
-                  size="icon"
-                  aria-label={`New Space in ${s.name}`}
-                  className="p-[3px] [&_svg]:size-[14px]"
-                  onClick={() => openProjectDialog(null, s.id)}
-                >
-                  <Plus />
-                </Button>
-              </Tip>
               <Menu>
                 <MenuTrigger asChild>
                   <Button
@@ -526,10 +514,6 @@ function SectionBlock({
                   </Button>
                 </MenuTrigger>
                 <MenuContent>
-                  <MenuItem onSelect={() => openProjectDialog(null, s.id)}>
-                    <FolderPlus />
-                    New Space here
-                  </MenuItem>
                   <MenuItem onSelect={() => useApp.setState({ editing: `section:${s.id}` })}>
                     <Pencil />
                     Rename
@@ -557,7 +541,7 @@ function SectionBlock({
         {projects.map((p) => (
           <ProjectGroup key={p.id} p={p} chats={chatsOf(p)} search={search} />
         ))}
-        {!projects.length && <Hint>Drag a Space here, or use its ⋯ menu to move it.</Hint>}
+        {!projects.length && <Hint>Drag a project here, or use its ⋯ menu to move it.</Hint>}
       </Reveal>
     </section>
   );
@@ -622,7 +606,6 @@ function ProjectGroup({ p, chats, search }: { p: Project; chats: SessionRow[]; s
         </span>
       </div>
       <Reveal open={!shut} className="flex flex-col gap-px">
-        {!search && <SpacePrimaryRow key={p.id} p={p} visible={!shut} />}
         {rows.map(({ row, depth }) => (
           <ChatRow key={row.id} row={row} indent depth={depth} />
         ))}
@@ -651,10 +634,10 @@ function ProjectGroup({ p, chats, search }: { p: Project; chats: SessionRow[]; s
 
 // The reserved primary is a distinct row, not a Bot or an ordinary conversation. The
 // backend supplies its ID; no session is created or polled simply for displaying a Space.
-export function SpacePrimaryRow({ p, visible }: { p: Project; visible: boolean }) {
+export function SpacePrimaryRow({ p, visible }: { p: SpaceRow; visible: boolean }) {
   const row = useApp((s) => s.chats.find((c) => c.id === p.primary_session_id));
   const selected = useApp((s) => !s.page && !!p.primary_session_id && s.sessionId === p.primary_session_id);
-  const active = useApp((s) => !s.page && s.projectId === p.id);
+  const active = useApp((s) => !s.page && s.spaceId === p.id);
   const [expanded, setExpanded] = useState(true);
   const [opening, setOpening] = useState(false);
   const id = p.primary_session_id;

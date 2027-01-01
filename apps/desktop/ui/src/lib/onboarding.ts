@@ -31,6 +31,7 @@ export function shouldOfferGuide(input: {
   existingSettings: boolean;
   hasProvider: boolean;
   projects: number;
+  spaces: number;
   sessions: number;
   bots: number;
 }): boolean {
@@ -38,7 +39,7 @@ export function shouldOfferGuide(input: {
     !input.kept &&
     !input.existingSettings &&
     !input.hasProvider &&
-    [input.projects, input.sessions, input.bots].every((count) => count === 0)
+    [input.projects, input.spaces, input.sessions, input.bots].every((count) => count === 0)
   );
 }
 

@@ -6,7 +6,7 @@
 
 import { create } from "zustand";
 import { invoke } from "@/lib/transport";
-import type { Artifact, MediaJob, ProjectArtifact } from "@/lib/types";
+import type { Artifact, MediaJob, ProjectArtifact, WorkspaceScope } from "@/lib/types";
 import { onArtifacts, onSessionOpened, resume, useApp } from "./app";
 import { notify } from "./threads";
 import { toast } from "./toast";
@@ -60,7 +60,13 @@ export async function refreshArtifacts() {
 
 // Every artifact of a project's chats and threads, newest first.
 export async function projectArtifacts(project: string): Promise<ProjectArtifact[]> {
-  const r = await invoke<{ artifacts: ProjectArtifact[] }>("artifacts", { action: "project", args: { project } });
+  return workspaceArtifacts({ project });
+}
+export async function workspaceArtifacts(scope: WorkspaceScope): Promise<ProjectArtifact[]> {
+  const r = await invoke<{ artifacts: ProjectArtifact[] }>("artifacts", {
+    action: scope.space !== undefined ? "space" : "project",
+    args: scope,
+  });
   return r.artifacts || [];
 }
 
@@ -69,13 +75,13 @@ let othersGen = 0;
 // The open session's project's artifacts that other chats made.
 export async function refreshOthers() {
   const mine = ++othersGen;
-  const { projectId, sessionId } = useApp.getState();
-  if (!projectId) {
+  const { projectId, spaceId, sessionId } = useApp.getState();
+  if (!projectId && !spaceId) {
     set({ others: [] });
     return;
   }
   try {
-    const all = await projectArtifacts(projectId);
+    const all = await workspaceArtifacts(spaceId ? { space: spaceId } : { project: projectId! });
     if (mine === othersGen) set({ others: all.filter((a) => a.made_by.session !== sessionId) });
   } catch {
     if (mine === othersGen) set({ others: [] });
@@ -117,7 +123,7 @@ export async function openArtifactOutside(id: string, reveal = false, session = 
 // The SSH host the open chat's project is on, or "" when it is on this computer: a chat there keeps its artifacts there.
 export function useChatHost() {
   return useApp((s) => {
-    const p = s.projects.find((p) => p.id === s.projectId);
+    const p = s.spaceId ? s.spaces.find((p) => p.id === s.spaceId) : s.projects.find((p) => p.id === s.projectId);
     return p?.workdir.kind === "ssh" ? p.workdir.host || "" : "";
   });
 }

@@ -533,14 +533,25 @@ pub fn resume_config(session: &Session) -> anyhow::Result<(Config, PathBuf)> {
     let own = Config::read_layer(&session.config_path())?;
     let mut config = Config::layered(&[home, own])?;
     let meta = session.load_meta()?;
-    let store = leeway_core::project::Projects::load(&leeway_core::project::default_path()).unwrap_or_default();
-    let project = meta.project.as_deref().and_then(|id| store.get(id));
-    if let Some(p) = project {
-        p.apply(&mut config);
-    }
-    // A session left on a speech-to-speech model (the app closed while voice mode ran) opens on its text model.
+    use leeway_core::config::WorkspaceOwner;
+    let selected_model = match meta.workspace_owner()? {
+        WorkspaceOwner::Standalone => None,
+        WorkspaceOwner::Project(id) => {
+            let store = leeway_core::project::Projects::load(&leeway_core::project::default_path())?;
+            let p = store.get(id).ok_or_else(|| anyhow::anyhow!("the session's Project no longer exists"))?;
+            p.apply(&mut config);
+            p.model.clone()
+        }
+        WorkspaceOwner::Space(id) => {
+            let store = leeway_core::space::Spaces::load(&leeway_core::space::default_path())?;
+            let space = store.get(id).ok_or_else(|| anyhow::anyhow!("the session's Space no longer exists"))?;
+            space.apply(&mut config)?;
+            space.model.clone()
+        }
+    };
+    // A session left on a speech-to-speech model opens on its owner's text model.
     if leeway_voice::is_speech_model(&config.model) {
-        config = switched(&config, &text_model(project)?);
+        config = switched(&config, &text_model_value(selected_model.as_deref())?);
     }
     let workdir = config.workdir.clone().unwrap_or(meta.cwd);
     Ok((config, workdir))
@@ -548,16 +559,52 @@ pub fn resume_config(session: &Session) -> anyhow::Result<(Config, PathBuf)> {
 
 /// The model a chat in `project` uses for text: the project's own, else the one in the person's settings.
 pub fn text_model(project: Option<&leeway_core::project::Project>) -> anyhow::Result<Switch> {
+    text_model_value(project.and_then(|p| p.model.as_deref()))
+}
+
+pub(crate) fn text_model_value(model: Option<&str>) -> anyhow::Result<Switch> {
     let home = leeway_core::config::home();
     let settings = crate::settings::DesktopSettings::load(&home);
     let cfg = Config::layered(&[Config::read_layer(&home.join("config.json"))?, settings.layer()])?;
-    let own = project.and_then(|p| p.model.as_deref()).and_then(|v| v.split_once('/'));
+    let own = model.and_then(|v| v.split_once('/'));
     if let Some((provider, model)) = own.map(|(p, m)| (p.trim(), m.trim())) {
         if !provider.is_empty() && !model.is_empty() && !leeway_voice::is_speech_model(model) {
             return Ok(Switch::for_model(&cfg, provider, model));
         }
     }
     Ok(Switch::for_model(&cfg, &cfg.provider, &cfg.model))
+}
+
+/// Whether a session belongs to a live Space, a Bot, or is genuinely standalone.
+pub(crate) fn active_owner(
+    m: &leeway_core::session::Meta,
+    projects: &leeway_core::project::Projects,
+    spaces: &leeway_core::space::Spaces,
+) -> bool {
+    use leeway_core::config::WorkspaceOwner;
+    match m.workspace_owner() {
+        Ok(WorkspaceOwner::Standalone) => true,
+        Ok(WorkspaceOwner::Project(id)) => projects.get(id).is_some_and(|p| p.is_bot()),
+        Ok(WorkspaceOwner::Space(id)) => spaces.get(id).is_some_and(|s| s.workdir.is_local()),
+        Err(_) => false,
+    }
+}
+
+pub(crate) fn require_active_owner(m: &leeway_core::session::Meta) -> anyhow::Result<()> {
+    use leeway_core::config::WorkspaceOwner;
+    match m.workspace_owner()? {
+        WorkspaceOwner::Standalone => Ok(()),
+        WorkspaceOwner::Project(id) => {
+            let store = leeway_core::project::Projects::load(&leeway_core::project::default_path())?;
+            anyhow::ensure!(store.get(id).is_some(), "the session's Project no longer exists");
+            Ok(())
+        }
+        WorkspaceOwner::Space(id) => {
+            let store = leeway_core::space::Spaces::load(&leeway_core::space::default_path())?;
+            anyhow::ensure!(store.get(id).is_some_and(|s| s.workdir.is_local()), "the session's Space is missing or belongs to another computer");
+            Ok(())
+        }
+    }
 }
 
 /// Start the agent of a session the window already shows (see [`Start::Open`]): the window hears of a history the
@@ -598,6 +645,7 @@ pub fn publish_activity(agent: &Agent, shared: &Shared) {
         saved.then_some(agent.session.dir.as_path()),
         saved.then_some(agent.meta.created),
         agent.meta.project.as_deref(),
+        agent.meta.space.as_deref(),
         agent.meta.forked_from.as_deref(),
     );
     *shared.activity.lock().unwrap_or_else(|e| e.into_inner()) = Some(activity.clone());
@@ -612,6 +660,7 @@ pub fn add_session_info(
     dir: Option<&std::path::Path>,
     created: Option<f64>,
     project: Option<&str>,
+    space: Option<&str>,
     forked_from: Option<&str>,
 ) {
     let Some(obj) = activity.as_object_mut() else { return };
@@ -619,6 +668,11 @@ pub fn add_session_info(
         let name = leeway_core::project::Projects::load(&leeway_core::project::default_path())
             .ok()
             .and_then(|ps| ps.find(id).ok().map(|p| p.name.clone()));
+        serde_json::json!({"id": id, "name": name})
+    });
+    let space = space.map(|id| {
+        let name = leeway_core::space::Spaces::load(&leeway_core::space::default_path())
+            .ok().and_then(|all| all.get(id).map(|s| s.name.clone()));
         serde_json::json!({"id": id, "name": name})
     });
     obj.insert(
@@ -629,6 +683,7 @@ pub fn add_session_info(
             "created": created,
             "forked_from": forked_from,
             "project": project,
+            "space": space,
         }),
     );
 }
@@ -821,6 +876,10 @@ fn run(start: Start, rx: Receiver<Cmd>, shared: Arc<Shared>, make_registry: Regi
         if agent.is_none() {
             let Some((config, workdir, project)) = pending.as_ref() else { break };
             let made = (|| {
+                if let Some(id) = config.space.as_deref() {
+                    let store = leeway_core::space::Spaces::load(&leeway_core::space::default_path())?;
+                    anyhow::ensure!(store.get(id).is_some_and(|s| s.workdir.is_local()), "the Space no longer exists");
+                }
                 let session = Session::create_with(&Session::root(), workdir, config, true)?;
                 if project.is_some() {
                     let meta = session.load_meta()?;

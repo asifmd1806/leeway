@@ -9,30 +9,32 @@ import { Select } from "@/components/ui/select";
 import { Switch } from "@/components/ui/switch";
 import { VideoCapabilitySummary, type VideoCapabilities } from "@/components/settings/VideoCapabilitySummary";
 import { FileDialog, type OpenFile } from "@/components/side/FileDialog";
-import { openProjectSettings } from "@/components/dialogs/ProjectSettingsDialog";
+import { openProjectSettings, openSpaceSettings } from "@/components/dialogs/ProjectSettingsDialog";
 import { plural, tokens } from "@/lib/format";
-import type { Project } from "@/lib/types";
-import { updateProject } from "@/store/app";
+import type { WorkspaceRow, WorkspaceScope } from "@/lib/types";
+import { updateWorkspace } from "@/store/app";
 import {
-  projectPage,
+  workspacePage,
   type ContextFile,
   type PluginRow,
   type ProjectContext,
   type SkillRow,
 } from "@/store/projectPage";
-import { projectMemoryFile, useProjectMemory } from "@/store/projectMemory";
+import { workspaceMemoryFile, useWorkspaceMemory } from "@/store/projectMemory";
 import { toast } from "@/store/toast";
 
 // One action's answer for a project, loaded when the page opens and again on reload().
-function usePage<T>(p: Project, action: string) {
+type ResourceProps = { p: WorkspaceRow; scope: WorkspaceScope };
+function usePage<T>(scope: WorkspaceScope, action: string) {
+  const { space, project } = scope;
   const [data, setData] = useState<T | null>(null);
   const [error, setError] = useState("");
   const reload = useCallback(
     () =>
-      projectPage<T>(p.id, action)
+      workspacePage<T>(space !== undefined ? { space } : { project: project! }, action)
         .then((d) => (setData(d), setError("")))
         .catch((e) => setError(String(e))),
-    [p.id, action],
+    [space, project, action],
   );
   useEffect(() => {
     setData(null);
@@ -50,8 +52,8 @@ const List = ({ children }: { children: ReactNode }) => (
 
 // ---- Skills ----
 
-export function ProjectSkills({ p }: { p: Project }) {
-  const { data, error } = usePage<{ skills: SkillRow[] }>(p, "skills");
+export function ProjectSkills({ scope }: ResourceProps) {
+  const { data, error } = usePage<{ skills: SkillRow[] }>(scope, "skills");
   if (error) return <Note>{error}</Note>;
   if (!data) return <Note>Loading…</Note>;
   return (
@@ -92,8 +94,8 @@ export function ProjectSkills({ p }: { p: Project }) {
 // ---- Plugins ----
 
 // What the project's chats get: its own plugins (added in its settings) and those on for every chat.
-export function ProjectPlugins({ p }: { p: Project }) {
-  const { data, error, reload } = usePage<{ plugins: PluginRow[] }>(p, "plugins");
+export function ProjectPlugins({ p, scope }: ResourceProps) {
+  const { data, error, reload } = usePage<{ plugins: PluginRow[] }>(scope, "plugins");
   const [open, setOpen] = useState<string | null>(null);
   // Adding or removing one in the project's settings changes the project's list.
   const own = (p.plugins || []).join(",");
@@ -104,7 +106,12 @@ export function ProjectPlugins({ p }: { p: Project }) {
     <section aria-label="Plugins" className="flex min-w-0 flex-col gap-2.5">
       <div className="flex items-center gap-2">
         <span className="flex-1 text-[12.5px] text-text-3">{plural(data.plugins.length, "plugin", "plugins")}</span>
-        <Button variant="outline" onClick={() => openProjectSettings(p.id, "plugins")}>
+        <Button
+          variant="outline"
+          onClick={() =>
+            scope.space !== undefined ? openSpaceSettings(p.id, "plugins") : openProjectSettings(p.id, "plugins")
+          }
+        >
           <Plus />
           Add plugins
         </Button>
@@ -134,7 +141,7 @@ export function ProjectPlugins({ p }: { p: Project }) {
                     <span className="flex items-center gap-1.5 font-medium">
                       <span className="truncate">{r.name}</span>
                       {r.version && <span className="text-[12px] font-normal text-text-3">{r.version}</span>}
-                      <Tag>{r.project ? "this project" : "all chats"}</Tag>
+                      <Tag>{r.project ? (scope.space !== undefined ? "this Space" : "this project") : "all chats"}</Tag>
                       {r.error && <Tag>error</Tag>}
                     </span>
                     {s?.description && <span className="truncate text-[12.5px] text-text-2">{s.description}</span>}
@@ -185,13 +192,13 @@ export function ProjectPlugins({ p }: { p: Project }) {
 
 // ---- Memory ----
 
-export function ProjectMemoryTab({ p }: { p: Project }) {
+export function ProjectMemoryTab({ p, scope }: ResourceProps) {
   // Changing project closes its edit dialog and draft; a previous project's file cannot be saved in this view.
-  return <MemoryTab key={p.id} p={p} />;
+  return <MemoryTab key={`${scope.space !== undefined ? "space" : "project"}:${p.id}`} p={p} scope={scope} />;
 }
 
-function MemoryTab({ p }: { p: Project }) {
-  const { data, error, reload } = useProjectMemory(p.id);
+function MemoryTab({ scope }: ResourceProps) {
+  const { data, error, reload } = useWorkspaceMemory(scope);
   const [file, setFile] = useState<OpenFile | null>(null);
   const [naming, setNaming] = useState<string | null>(null);
   if (error) return <Note>{error}</Note>;
@@ -219,7 +226,7 @@ function MemoryTab({ p }: { p: Project }) {
             if (!name) return;
             const path = /\.[a-z0-9]+$/i.test(name) ? name : `${name}.md`;
             setNaming(null);
-            setFile(projectMemoryFile(p.id, path, true));
+            setFile(workspaceMemoryFile(scope, path, true));
           }}
         >
           <input
@@ -247,7 +254,9 @@ function MemoryTab({ p }: { p: Project }) {
               <li key={f.path}>
                 <button
                   type="button"
-                  onClick={() => setFile(projectMemoryFile(p.id, f.path, false, `Memory · ${tokens(f.tokens)} tokens`))}
+                  onClick={() =>
+                    setFile(workspaceMemoryFile(scope, f.path, false, `Memory · ${tokens(f.tokens)} tokens`))
+                  }
                   className="flex w-full items-center gap-3 px-3.5 py-2.5 text-left hover:bg-side"
                 >
                   <FileText className="size-[16px] shrink-0 text-text-2" />
@@ -270,19 +279,19 @@ function MemoryTab({ p }: { p: Project }) {
 
 // The right column's Context section: the model new chats start on, the project's AGENTS.md and the memory index
 // (MEMORY.md) every chat reads first, each with its size. A file opens to read or edit.
-export function ContextCard({ p }: { p: Project }) {
-  return <ProjectContextCard key={p.id} p={p} />;
+export function ContextCard({ p, scope }: ResourceProps) {
+  return <ProjectContextCard key={`${scope.space !== undefined ? "space" : "project"}:${p.id}`} p={p} scope={scope} />;
 }
 
-function ProjectContextCard({ p }: { p: Project }) {
-  const { data, error, reload, setData } = usePage<ProjectContext>(p, "context");
+function ProjectContextCard({ p, scope }: ResourceProps) {
+  const { data, error, reload, setData } = usePage<ProjectContext>(scope, "context");
   const [file, setFile] = useState<OpenFile | null>(null);
   // The project's own model changes what the section shows.
   useEffect(() => void reload(), [p.model, reload]);
   const pick = async (v: string) => {
     try {
-      await updateProject(p, { model: v || null });
-      setData(await projectPage<ProjectContext>(p.id, "context"));
+      await updateWorkspace(scope, { model: v || null });
+      setData(await workspacePage<ProjectContext>(scope, "context"));
     } catch (e) {
       toast(String(e), 6000);
     }
@@ -311,7 +320,7 @@ function ProjectContextCard({ p }: { p: Project }) {
       text: agents.text ?? "",
       editNow: !agents.exists,
       write: (text) =>
-        projectPage<ProjectContext>(p.id, "save_instructions", { path: agents.path, text }).then(setData),
+        workspacePage<ProjectContext>(scope, "save_instructions", { path: agents.path, text }).then(setData),
     });
   const mem = data.memory_md;
   return (
@@ -343,7 +352,9 @@ function ProjectContextCard({ p }: { p: Project }) {
         <FileLine
           name="MEMORY.md"
           file={mem}
-          onOpen={() => setFile({ ...projectMemoryFile(p.id, "MEMORY.md", !mem.exists, mem.path), name: "MEMORY.md" })}
+          onOpen={() =>
+            setFile({ ...workspaceMemoryFile(scope, "MEMORY.md", !mem.exists, mem.path), name: "MEMORY.md" })
+          }
         />
       ) : (
         <div className="flex items-center gap-2 text-[13px]">
@@ -378,11 +389,11 @@ interface MediaPage {
 
 // The project's media: whether its chats make pictures, video and sound (a Studio project's always do), and for each
 // thing they make, Studio's pick or one of the project's own.
-export function MediaCard({ p }: { p: Project }) {
-  const { data, error, setData } = usePage<MediaPage>(p, "media");
+export function MediaCard({ scope }: ResourceProps) {
+  const { data, error, setData } = usePage<MediaPage>(scope, "media");
   const run = async (action: string, args: Record<string, unknown>) => {
     try {
-      setData(await projectPage<MediaPage>(p.id, action, args));
+      setData(await workspacePage<MediaPage>(scope, action, args));
     } catch (e) {
       toast(String(e), 6000);
     }

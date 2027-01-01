@@ -227,7 +227,13 @@ const Detail = ({ label, children }: { label: string; children: ReactNode }) => 
 );
 
 function ScheduleDetails({ s }: { s: Schedule }) {
-  const project = useApp((st) => (s.project ? st.projects.find((p) => p.id === s.project) : undefined));
+  const project = useApp((st) =>
+    s.space
+      ? st.spaces.find((p) => p.id === s.space)
+      : s.project
+        ? st.projects.find((p) => p.id === s.project)
+        : undefined,
+  );
   const bot = useApp((st) => (s.bot ? st.bots.find((b) => b.id === s.bot) : undefined));
   return (
     <aside
@@ -267,7 +273,7 @@ function ScheduleDetails({ s }: { s: Schedule }) {
             <button
               type="button"
               className="text-left underline underline-offset-[3px]"
-              onClick={() => showPage({ kind: "project", id: project.id })}
+              onClick={() => showPage({ kind: s.space ? "space" : "project", id: project.id })}
             >
               {project.name}
             </button>

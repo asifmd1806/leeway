@@ -4,16 +4,9 @@ import { Button } from "@/components/ui/button";
 import { Dialog } from "@/components/ui/dialog";
 import { GUIDE_STEPS, TEAM_TEMPLATES } from "@/lib/onboarding";
 import { openBotDialog } from "@/components/pages/BotsPage";
-import { openProjectDialog } from "@/components/pages/ProjectMenu";
+import { openSpaceDialog } from "@/components/pages/ProjectMenu";
 import { openSettings, useApp } from "@/store/app";
-import {
-  finishGuide,
-  hideGuide,
-  moveGuide,
-  openGuide,
-  suspendGuide,
-  useOnboarding,
-} from "@/store/onboarding";
+import { finishGuide, hideGuide, moveGuide, openGuide, suspendGuide, useOnboarding } from "@/store/onboarding";
 
 export function OnboardingDialog() {
   const { open, progress, waiting } = useOnboarding();
@@ -163,7 +156,7 @@ export function OnboardingDialog() {
               variant="outline"
               className="justify-self-start"
               onClick={() => {
-                openProjectDialog(null);
+                openSpaceDialog(null);
                 suspendGuide("project");
               }}
             >

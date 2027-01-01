@@ -246,6 +246,10 @@ fn own(backend: &Arc<Backend>, cmd: &str, args: &Value) -> Option<Handled> {
     let (b, args) = (backend.clone(), args.clone());
     let run: Box<dyn FnOnce() -> Res<Value> + Send> = match cmd {
         "open_folder" => Box::new(move || b.open_folder(&arg::<PathArg>(&args)?.path).map(|_| Value::Null)),
+        "open_space_folder" => Box::new(move || {
+            let a: ProjectFolder = arg(&args)?;
+            b.open_space_folder(&a.id, &a.path).map(|_| Value::Null)
+        }),
         "open_project_folder" => Box::new(move || {
             let a: ProjectFolder = arg(&args)?;
             b.open_project_folder(&a.id, &a.path).map(|_| Value::Null)

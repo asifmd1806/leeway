@@ -25,6 +25,7 @@ test("first-run offer requires confirmed empty inventory and no previous setting
     existingSettings: false,
     hasProvider: false,
     projects: 0,
+    spaces: 0,
     sessions: 0,
     bots: 0,
   };
@@ -32,7 +33,7 @@ test("first-run offer requires confirmed empty inventory and no previous setting
   for (const key of ["kept", "existingSettings", "hasProvider"]) {
     assert.equal(shouldOfferGuide({ ...fresh, [key]: true }), false);
   }
-  for (const key of ["projects", "sessions", "bots"]) {
+  for (const key of ["projects", "spaces", "sessions", "bots"]) {
     assert.equal(shouldOfferGuide({ ...fresh, [key]: 1 }), false);
     assert.equal(shouldOfferGuide({ ...fresh, [key]: undefined }), false);
   }

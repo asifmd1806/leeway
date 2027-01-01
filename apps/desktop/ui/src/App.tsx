@@ -46,16 +46,14 @@ export function App() {
   const page = useApp((s) => s.page);
   const navigation = useApp((s) => s.navigation);
   const roster =
-    page?.kind === "all" || page?.kind === "project"
+    page?.kind === "all" || page?.kind === "space"
       ? "spaces"
       : page?.kind === "bots" || page?.kind === "bot"
         ? "bots"
         : !page && navigation !== "conversations"
           ? navigation
           : null;
-  const workspace = useApp((s) =>
-    s.worker && !s.page ? s.projects.find((p) => p.id === s.projectId && p.kind !== "bot") : undefined,
-  );
+  const workspace = useApp((s) => (s.worker && !s.page ? s.spaces.find((p) => p.id === s.spaceId) : undefined));
   const mainBot = useApp((s) =>
     s.worker && !s.page && !s.threadOf && s.sessionId
       ? s.bots.find((b) => b.chat === s.sessionId && b.id === s.projectId)

@@ -13,10 +13,15 @@ const get = useApp.getState;
 // ---- pages ---------------------------------------------------------------------------------------------------------
 
 // The navigation field belongs to the retained conversation, not to a page covering it.
-export function navigationForProject(s: ReturnType<typeof get>, project: string | null | undefined, fromPage = false) {
-  const matchesSpace = s.projects?.some((p) => p.id === project && p.kind !== "bot");
+export function navigationForProject(
+  s: ReturnType<typeof get>,
+  project: string | null | undefined,
+  space: string | null | undefined,
+  fromPage = false,
+) {
+  const matchesSpace = !!space && !project;
   const matchesBot = s.bots?.some((b) => b.id === project);
-  if (fromPage && (s.page?.kind === "all" || s.page?.kind === "project") && matchesSpace) return "spaces";
+  if (fromPage && matchesSpace) return "spaces";
   if (fromPage && (s.page?.kind === "bots" || s.page?.kind === "bot") && matchesBot) return "bots";
   if (s.navigation === "spaces" && matchesSpace) return "spaces";
   if (s.navigation === "bots" && matchesBot) return "bots";
@@ -27,11 +32,11 @@ export function showPage(page: Page | null) {
   const s = get();
   if (page?.kind === "project" && !(s.page?.kind === "project" && s.page.id === page.id))
     set({ showArchivedChats: false });
-  const rosterPage = page?.kind === "all" || page?.kind === "project" || page?.kind === "bots" || page?.kind === "bot";
+  const rosterPage = page?.kind === "all" || page?.kind === "space" || page?.kind === "bots" || page?.kind === "bot";
   set({
     page,
     ...(rosterPage ? { sidebarOpen: true } : {}),
-    ...(!page ? { navigation: navigationForProject(s, s.projectId) } : {}),
+    ...(!page ? { navigation: navigationForProject(s, s.projectId, s.spaceId) } : {}),
   });
   if (page?.kind === "bookmarks") void loadBookmarks();
   if (!page) void seenIfViewing();

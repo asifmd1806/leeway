@@ -69,9 +69,8 @@ export function SpaceResources({
           <Folder className="size-4" /> {computer}
         </div>
         <p className="m-0 text-[13px] text-text-2">
-          Resource inventory for this machine is not available here. Creating this Space will not copy any local skills
-          or plugins or select a workbench. Existing host-backed conversations can use their configured resources; the
-          Primary Coordinator is not available on remote hosts yet.
+          Remote Space creation and resource inventory are not available on this machine yet. No local resources or
+          workbench will be substituted.
         </p>
       </div>
     );

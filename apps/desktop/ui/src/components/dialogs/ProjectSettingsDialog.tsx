@@ -12,25 +12,35 @@ import { Segmented, Tag } from "@/components/ui/misc";
 import { cn } from "@/lib/cn";
 import { folderLabel } from "@/lib/format";
 import { invoke, WEB } from "@/lib/transport";
-import type { McpInfo, Project } from "@/lib/types";
+import type { McpInfo, SpaceRow, WorkspaceScope } from "@/lib/types";
 import { ask, MCP_RETRIES, refreshProjects, useApp } from "@/store/app";
 import { toast } from "@/store/toast";
 
 type Tab = "mcp" | "plugins" | "space";
 
-export const useProjectSettings = create<{ id: string | null; tab: Tab }>(() => ({ id: null, tab: "mcp" }));
+export const useProjectSettings = create<{ id: string | null; owner: "space" | "project"; tab: Tab }>(() => ({
+  id: null,
+  owner: "project",
+  tab: "mcp",
+}));
 
-export const openProjectSettings = (id: string, tab: Tab = "mcp") => useProjectSettings.setState({ id, tab });
+export const openProjectSettings = (id: string, tab: Tab = "mcp") =>
+  useProjectSettings.setState({ id, owner: "project", tab });
+export const openSpaceSettings = (id: string, tab: Tab = "space") =>
+  useProjectSettings.setState({ id, owner: "space", tab });
 
 const close = () => useProjectSettings.setState({ id: null });
 
 export function ProjectSettingsDialog() {
-  const { id, tab } = useProjectSettings();
-  const project = useApp((s) => (id ? s.projects.find((p) => p.id === id) : undefined));
+  const { id, tab, owner } = useProjectSettings();
+  const space = useApp((s) => (owner === "space" && id ? s.spaces.find((p) => p.id === id) : undefined));
+  const legacy = useApp((s) => (owner === "project" && id ? s.projects.find((p) => p.id === id) : undefined));
+  const project = space ?? legacy;
   if (!id || !project) return null;
-  const current = project.kind === "bot" && tab === "space" ? "mcp" : tab;
-  const spaceAvailable = project.kind !== "bot";
-  const readOnlySpace = current === "space" && (project.offline || project.workdir.kind !== "local");
+  const scope: WorkspaceScope = owner === "space" ? { space: id } : { project: id };
+  const current = owner === "project" && tab === "space" ? "mcp" : tab;
+  const spaceAvailable = !!space;
+  const readOnlySpace = !!space && (space.offline || space.workdir.kind !== "local");
   return (
     <Dialog
       open
@@ -41,7 +51,7 @@ export function ProjectSettingsDialog() {
       <div className="flex flex-col gap-4">
         {!readOnlySpace && (
           <Segmented<Tab>
-            label="Project settings"
+            label={space ? "Space settings" : "Project settings"}
             value={current}
             onChange={(t) => useProjectSettings.setState({ tab: t })}
             options={[
@@ -51,12 +61,12 @@ export function ProjectSettingsDialog() {
             ]}
           />
         )}
-        {current === "space" ? (
-          <SpaceSettingsDetails project={project} />
+        {space && (current === "space" || readOnlySpace) ? (
+          <SpaceSettingsDetails project={space} />
         ) : current === "mcp" ? (
-          <McpServers projectId={id} />
+          <McpServers key={`${owner}:${id}`} scope={scope} />
         ) : (
-          <ProjectPlugins projectId={id} />
+          <ProjectPlugins scope={scope} />
         )}
       </div>
     </Dialog>
@@ -65,7 +75,7 @@ export function ProjectSettingsDialog() {
 
 // Machine and folder belong to the Space's existing execution boundary. No relocation, resource fallback,
 // or independent model setting is invented here: ContextCard already owns the scoped model override.
-function SpaceSettingsDetails({ project }: { project: Project }) {
+function SpaceSettingsDetails({ project }: { project: SpaceRow }) {
   const local = project.workdir.kind === "local";
   return (
     <section aria-label="Space settings" className="flex min-w-0 flex-col gap-4">
@@ -91,7 +101,7 @@ function SpaceSettingsDetails({ project }: { project: Project }) {
       {!project.offline && local ? (
         <div className="flex min-w-0 flex-col gap-2">
           <h3 className="m-0 text-[15px] font-semibold">Model defaults</h3>
-          <ContextCard p={project} />
+          <ContextCard p={project} scope={{ space: project.id }} />
           <p className="m-0 text-[12px] text-text-3">Changes apply to this Space's new chats.</p>
         </div>
       ) : (
@@ -106,20 +116,27 @@ function SpaceSettingsDetails({ project }: { project: Project }) {
 }
 
 // Leeway's own plugins are on or off for every project (Settings > Plugins), so here they're shown only.
-function ProjectPlugins({ projectId }: { projectId: string }) {
+function ProjectPlugins({ scope }: { scope: WorkspaceScope }) {
   const info = useApp((s) => s.info);
   const builtIns = useMemo<BuiltIn[]>(() => {
     const on = info?.settings.plugins || [];
     return (info?.plugins || []).map((p) => ({ name: p.name, description: p.description, on: on.includes(p.name) }));
   }, [info]);
-  return <PluginBrowser key={projectId} projectId={projectId} builtIns={builtIns} />;
+  return (
+    <PluginBrowser
+      key={scope.space ? `space:${scope.space}` : `project:${scope.project}`}
+      scope={scope}
+      builtIns={builtIns}
+    />
+  );
 }
 
 // ---- MCP servers ----------------------------------------------------------------------------------------------------
 
 type Row = McpInfo & { from: string; enabled: boolean; entry?: { command?: string; args?: string[]; url?: string } };
 
-const mcp = (action: string, args: Record<string, unknown>) => invoke<Row[]>("project_mcp", { action, args });
+const mcp = (scope: WorkspaceScope, action: string, args: Record<string, unknown>) =>
+  invoke<Row[]>(scope.space !== undefined ? "space_mcp" : "project_mcp", { action, args: { ...args, ...scope } });
 
 /** The first part of an error, short enough for one line ("could not start npx: …" → "could not start npx"). */
 function shortReason(e?: string | null) {
@@ -151,7 +168,7 @@ function dot(m: Row) {
 
 // Where a server comes from, for the ones the project doesn't own.
 function origin(from: string) {
-  if (from === "config") return "All projects";
+  if (from === "config") return "Machine configuration";
   const [kind, name] = from.split(":");
   if (kind === "plugin") return `Plugin ${name}`;
   if (kind === "workbench") return `Workbench ${name}`;
@@ -163,7 +180,7 @@ function words(line: string) {
   return (line.match(/"[^"]*"|'[^']*'|\S+/g) || []).map((w) => w.replace(/^(["'])(.*)\1$/, "$2"));
 }
 
-export function McpServers({ projectId }: { projectId: string }) {
+export function McpServers({ scope }: { scope: WorkspaceScope }) {
   const info = useApp((s) => s.info);
   const [rows, setRows] = useState<Row[] | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -172,7 +189,7 @@ export function McpServers({ projectId }: { projectId: string }) {
 
   useEffect(() => {
     let live = true;
-    mcp("list", { project: projectId })
+    mcp(scope, "list", {})
       .then((r) => {
         if (!live) return;
         setRows(r);
@@ -185,12 +202,12 @@ export function McpServers({ projectId }: { projectId: string }) {
       live = false;
     };
     // A connection's health or a sign-in changes `info`: read the rows again.
-  }, [projectId, info]);
+  }, [scope.project, scope.space, info]);
 
   const run = async (action: string, args: Record<string, unknown>, done?: string) => {
     setBusy(true);
     try {
-      const r = await mcp(action, { project: projectId, ...args });
+      const r = await mcp(scope, action, args);
       if (Array.isArray(r)) setRows(r);
       if (done) toast(done);
       if (action === "add" || action === "remove") void refreshProjects();
@@ -206,7 +223,10 @@ export function McpServers({ projectId }: { projectId: string }) {
   const signIn = async (name: string) => {
     setBusy(true);
     try {
-      const url = await invoke<string | null>("project_mcp", { action: "login", args: { project: projectId, name } });
+      const url = await invoke<string | null>(scope.space !== undefined ? "space_mcp" : "project_mcp", {
+        action: "login",
+        args: { ...scope, name },
+      });
       if (url) setRows((rs) => (rs || []).map((m) => (m.name === name ? { ...m, signing_in: true } : m)));
       if (url && WEB) toast("If no browser tab opened, check the terminal where leeway serve runs.", 8000);
     } catch (e) {
@@ -222,7 +242,9 @@ export function McpServers({ projectId }: { projectId: string }) {
   };
 
   const list = [...(rows || [])].sort(
-    (a, b) => Number(b.from === "project") - Number(a.from === "project") || a.name.localeCompare(b.name),
+    (a, b) =>
+      Number(b.from === "project" || b.from === "space") - Number(a.from === "project" || a.from === "space") ||
+      a.name.localeCompare(b.name),
   );
 
   return (
@@ -251,7 +273,7 @@ export function McpServers({ projectId }: { projectId: string }) {
               <span className="flex min-w-0 flex-1 flex-col gap-0.5">
                 <span className="flex min-w-0 items-center gap-2">
                   <strong className="truncate text-[13.5px]">{m.name}</strong>
-                  {m.from !== "project" && <Tag>{origin(m.from)}</Tag>}
+                  {m.from !== "project" && m.from !== "space" && <Tag>{origin(m.from)}</Tag>}
                   {m.signs_in && <Tag>Sign-in</Tag>}
                 </span>
                 {m.entry && (
@@ -288,7 +310,7 @@ export function McpServers({ projectId }: { projectId: string }) {
                   {m.signed_in ? "Sign out" : "Sign in"}
                 </Button>
               )}
-              {m.from === "project" && (
+              {(m.from === "project" || m.from === "space") && (
                 <Menu>
                   <MenuTrigger asChild>
                     <Button size="icon" variant="ghost" aria-label={`More for ${m.name}`} disabled={busy}>

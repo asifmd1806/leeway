@@ -60,6 +60,7 @@ pub(crate) mod on_host;
 mod panels;
 mod project_page;
 mod projects;
+mod spaces;
 mod providers;
 mod review_comments;
 mod schedules;
@@ -311,6 +312,8 @@ pub struct SessionRow {
     pub updated: f64,
     /// The project the session belongs to, if any.
     pub project: Option<String>,
+    #[serde(default)]
+    pub space: Option<String>,
     pub archived: bool,
     pub pinned: bool,
     /// The transcript view chosen for this session, if one was (else the app's default applies).
@@ -356,6 +359,8 @@ pub struct SessionView {
     pub thread_of: Option<ForkParent>,
     /// Its project, for the message box's computer.
     pub project: Option<String>,
+    #[serde(default)]
+    pub space: Option<String>,
     pub provider: String,
     pub model: String,
     /// The models its message box's picker offers, its own first.
@@ -393,9 +398,6 @@ pub struct WaitingItem {
 /// A project as the window lists it: the project, and how many sessions it has.
 #[derive(Serialize)]
 pub struct ProjectRow {
-    /// Stable reserved id for a local, human-owned Space (even before first open).
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub primary_session_id: Option<String>,
     #[serde(flatten)]
     pub project: Project,
     /// Sessions in the project that are not archived.
@@ -404,6 +406,19 @@ pub struct ProjectRow {
     /// When the project or its newest session last changed.
     pub last_active: f64,
     /// The project's folder is on an SSH host that isn't connected: its chats can't be listed or opened now.
+    pub offline: bool,
+}
+
+/// An independent human-owned Space, with session counts for the roster.
+#[derive(Serialize)]
+pub struct SpaceRow {
+    #[serde(flatten)]
+    pub space: leeway_core::space::Space,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub primary_session_id: Option<String>,
+    pub chats: usize,
+    pub archived_chats: usize,
+    pub last_active: f64,
     pub offline: bool,
 }
 
@@ -455,6 +470,8 @@ pub struct BookmarkRow {
     pub exists: bool,
     pub title: Option<String>,
     pub project: Option<String>,
+    #[serde(default)]
+    pub space: Option<String>,
     /// For a chat kept on an SSH host that isn't connected: the host, whose chat shows once it connects.
     pub waiting_for: Option<String>,
 }
@@ -466,6 +483,8 @@ pub struct SessionQuery {
     pub workdir: Option<String>,
     /// Sessions in this project.
     pub project: Option<String>,
+    #[serde(default)]
+    pub space: Option<String>,
     /// Include archived sessions (each row says whether it is).
     #[serde(default)]
     pub include_archived: bool,
@@ -487,6 +506,8 @@ pub struct Opened {
     pub meter: String,
     pub transcript: Option<String>,
     pub project: Option<String>,
+    #[serde(default)]
+    pub space: Option<String>,
     /// Where the title came from: `task` (the first line, until the model names it), `model` or `person`.
     pub title_by: TitleSource,
     pub pinned: bool,
@@ -704,6 +725,8 @@ pub struct Backend {
     sink: Sink,
     /// Held while `projects.json` is read, changed and written.
     projects: Mutex<()>,
+    /// Held while spaces.json is read, changed and written.
+    spaces: Mutex<()>,
     /// Held while `bookmarks.json` is read, changed and written.
     bookmarks: Mutex<()>,
     /// The window's terminals (see [`crate::terminals`]).
@@ -823,7 +846,16 @@ fn mcp_sources(config: &Config, cwd: &Path) -> Vec<(String, Value, String)> {
 /// One that no longer reads is left out, with a line on stderr, so the session still opens.
 pub fn market_plugins(config: &Config) -> Vec<leeway_market::MarketPlugin> {
     let mut out = vec![];
-    for p in leeway_market::Store::default().for_session(&config.project_plugins) {
+    let store = leeway_market::Store::default();
+    let selected = if let Some(id) = config.space.as_deref() {
+        let Some(root) = leeway_core::space::Spaces::load(&leeway_core::space::default_path()).ok()
+            .and_then(|spaces| spaces.get(id).filter(|s| s.workdir.is_local()).and_then(|s| s.data_dir()))
+        else { return Vec::new(); };
+        store.for_space(&config.project_plugins, &root)
+    } else {
+        store.for_session(&config.project_plugins)
+    };
+    for p in selected {
         match p {
             Ok(p) => out.push(p),
             Err(e) => tracing::warn!(target: "backend", "{e}; the session goes on without it"),
@@ -923,6 +955,13 @@ pub(crate) fn apply_new_project_context(config: &mut Config, project: Option<&Pr
     catalog().settle(config, project.and_then(|p| p.workbench.as_deref()));
 }
 
+pub(crate) fn apply_new_space_context(config: &mut Config, space: &leeway_core::space::Space) -> anyhow::Result<()> {
+    space.apply(config)?;
+    config.source_dirs = space.source_dirs();
+    catalog().settle(config, space.workbench.as_deref());
+    Ok(())
+}
+
 /// The model a provider starts with when none is named: its own default, else the first one ticked for the picker.
 fn first_model(probe: &Registry, entries: &[catalog::ProviderEntry], provider: &str) -> Option<String> {
     probe.provider_factory(provider).and_then(|f| f.default_model().map(str::to_string)).or_else(|| {
@@ -979,6 +1018,7 @@ impl Backend {
             registry,
             plugins,
             projects: Mutex::new(()),
+            spaces: Mutex::new(()),
             bookmarks: Mutex::new(()),
             terminals: crate::terminals::Terminals::new(sink.clone()),
             host_terms: Arc::default(),
@@ -1072,6 +1112,25 @@ impl Backend {
         apply_new_project_context(&mut config, project);
         if let Some(m) = project.and_then(|p| p.model.as_deref()) {
             self.use_project_model(&mut config, dir, m);
+        }
+        Ok(config)
+    }
+
+    /// New sessions in a Space use the selected machine and its own resource policy.
+    /// An explicit model override must not silently fall back.
+    fn new_space_config(&self, settings: &DesktopSettings, dir: &Path, space: &leeway_core::space::Space) -> anyhow::Result<Config> {
+        let mut config = self.new_config(settings, dir)?;
+        apply_new_space_context(&mut config, space)?;
+        if let Some(value) = space.model.as_deref() {
+            let (provider, model) = value.split_once('/').map(|(p,m)| (p.trim(),m.trim()))
+                .filter(|(p,m)| !p.is_empty() && !m.is_empty())
+                .ok_or_else(|| anyhow::anyhow!("Invalid Space model override. Choose a provider/model in Space Settings."))?;
+            let probe = (self.registry)(&config, dir, Use::Probe)?;
+            let hidden = config.providers.get(provider).and_then(|v| v.get("hidden")).and_then(Value::as_bool) == Some(true);
+            anyhow::ensure!(!hidden && !probe.provider_meta(provider).is_none_or(|m| m.media_only) && !leeway_voice::is_speech_model(model),
+                "Space model {value:?} is not available for chat on the selected machine. Choose another model in Space Settings.");
+            config.select_provider(provider);
+            config.model = model.into();
         }
         Ok(config)
     }

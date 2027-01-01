@@ -24,6 +24,7 @@ impl Backend {
             #[serde(default)]
             workdir: String,
             project: Option<String>,
+            space: Option<String>,
         }
         #[derive(Deserialize)]
         struct ProjectEdit {
@@ -172,6 +173,8 @@ impl Backend {
             #[serde(default)]
             project: Option<String>,
             #[serde(default)]
+            space: Option<String>,
+            #[serde(default)]
             folder: Option<String>,
             #[serde(default = "cols80")]
             cols: u16,
@@ -264,7 +267,7 @@ impl Backend {
             "list_sessions" => out(self.query_sessions(arg(&args)?)),
             "new_session" => {
                 let a: Dir = arg(&args)?;
-                out(self.new_session(&a.workdir, a.project.as_deref())?)
+                out(self.new_session(&a.workdir, a.project.as_deref(), a.space.as_deref())?)
             }
             "archive_session" => {
                 let a: Archive = arg(&args)?;
@@ -399,6 +402,7 @@ impl Backend {
             }
             "stop_session" => out(self.stop_session(&arg::<Id>(&args)?.id)?),
             "list_projects" => out(self.list_projects()?),
+            "list_spaces" => out(self.list_spaces()?),
             "create_project" => out(self.create_project(arg(&args)?)?),
             "space_primary" => out(self.space_primary(&arg::<Id>(&args)?.id)?),
             "open_space_primary" => out(self.open_space_primary(&arg::<Id>(&args)?.id)?),
@@ -412,13 +416,27 @@ impl Backend {
             "create_space_with_resources" => {
                 #[derive(Deserialize)]
                 struct A {
-                    draft: Draft,
+                    draft: leeway_core::space::Draft,
                     #[serde(default)]
                     plugins: Vec<String>,
                 }
                 let a: A = arg(&args)?;
                 out(self.create_space_with_resources(a.draft, a.plugins)?)
             }
+            "space_at" => {
+                #[derive(Deserialize)]
+                struct A { workdir: Folder }
+                self.space_at(arg::<A>(&args)?.workdir)
+            }
+            "update_space" => {
+                #[derive(Deserialize)]
+                struct A { id: String, edit: leeway_core::space::Edit }
+                let a: A = arg(&args)?;
+                out(self.update_space(&a.id,a.edit)?)
+            }
+            "remove_space" => out(self.remove_space(&arg::<Id>(&args)?.id)?),
+            "archive_space_chats" => out(self.archive_space_chats(&arg::<Id>(&args)?.id)?),
+            "space_network" => out(self.space_network(&arg::<Id>(&args)?.id)?),
             "project_at" => {
                 #[derive(Deserialize)]
                 struct A {
@@ -561,6 +579,12 @@ impl Backend {
                 let a: A = arg(&args)?;
                 self.workbench_settings(&a.action, a.args)
             }
+            "space_mcp" => {
+                #[derive(Deserialize)]
+                struct A { action: String, #[serde(default)] args: Value }
+                let a: A = arg(&args)?;
+                self.space_mcp(&a.action,a.args)
+            }
             "project_mcp" => {
                 #[derive(Deserialize)]
                 struct A {
@@ -699,6 +723,12 @@ impl Backend {
                 let a: A = arg(&args)?;
                 self.artifacts(&a.action, a.args)
             }
+            "space_page" => {
+                #[derive(Deserialize)]
+                struct A { action: String, #[serde(default)] args: Value }
+                let a: A = arg(&args)?;
+                self.space_page(&a.action,a.args)
+            }
             "project_page" => {
                 #[derive(Deserialize)]
                 struct A {
@@ -796,8 +826,9 @@ impl Backend {
             "mcp_retry" => out(self.mcp_retry(&arg::<Server>(&args)?.server)?),
             "terminal_open" => {
                 let a: TermOpen = arg(&args)?;
-                out(self.terminal_open(
+                out(self.terminal_open_for(
                     a.project.as_deref(),
+                    a.space.as_deref(),
                     a.folder.as_deref(),
                     a.cols,
                     a.rows,

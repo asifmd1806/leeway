@@ -162,7 +162,7 @@ export const isBotChat = (session: string | null | undefined, project: string | 
   useApp.getState().bots.some((b) => (!!session && b.chat === session) || (!!project && b.id === project));
 export function viewKinds(session: WorkbenchInfo[]): ViewKind[] {
   const app = useApp.getState();
-  const inProject = !!app.projectId;
+  const inProject = !!(app.projectId || app.spaceId);
   const bot = isBotChat(app.sessionId, app.projectId);
   const shown = appKinds.filter((k) => (bot || !isBotView(k.view)) && (inProject || k.view !== "schedules"));
   if (!bot) return [...shown, ...(get().repo ? [GIT_KIND] : []), ...benchKinds(session)];
@@ -262,8 +262,17 @@ export function usePanelTabs(): { tabs: Tab[]; active: Tab | null } {
   const papers = useLib((s) => s.papers);
   const exps = useXp((s) => s.list);
   useApp((s) => s.projectId); // a bot's chat has its tasks
+  const space = useApp((s) => s.spaceId);
   useApp((s) => s.bots);
-  const tabs = tabsOf(order, session, docs, terms, [...own, ...others], papers || [], exps || []);
+  const tabs = tabsOf(
+    order,
+    session,
+    docs,
+    terms.filter((t) => (space ? t.space === space : !t.space)),
+    [...own, ...others],
+    papers || [],
+    exps || [],
+  );
   return { tabs, active: pickActive(tabs, activeId) };
 }
 
@@ -273,7 +282,9 @@ function currentTabs() {
     get().order,
     get().session,
     useFiles.getState().docs,
-    useTerm.getState().list,
+    useTerm
+      .getState()
+      .list.filter((t) => (useApp.getState().spaceId ? t.space === useApp.getState().spaceId : !t.space)),
     [...a.list, ...a.others],
     useLib.getState().papers || [],
     useXp.getState().list || [],
@@ -437,14 +448,15 @@ export async function openTerminalTab(fresh = false) {
     toast("Open a session to use its terminals.", 6000);
     return;
   }
-  const list = useTerm.getState().list;
+  const owner = useApp.getState();
+  const list = useTerm.getState().list.filter((t) => (owner.spaceId ? t.space === owner.spaceId : !t.space));
   if (!fresh && list.length) {
     const open = currentTabs().filter((t) => t.kind === "terminal");
     return showTab(
       open.find((t) => t.id === get().active)?.id || open[open.length - 1]?.id || `t:${list[list.length - 1].id}`,
     );
   }
-  const t = await openTerminal(useApp.getState().projectId);
+  const t = await openTerminal(owner.projectId, undefined, owner.spaceId);
   if (t) showTab(`t:${t.id}`);
 }
 
@@ -488,7 +500,7 @@ async function opened(o: Opened) {
     }
     if (mine !== gen) return;
   }
-  const repo = !!o.project && !benchKinds(list).some((k) => k.view === "review") && (await inRepo());
+  const repo = !!(o.project || o.space) && !benchKinds(list).some((k) => k.view === "review") && (await inRepo());
   if (mine !== gen) return;
   set({ session: list, repo });
   const wanted = load(SHOW);

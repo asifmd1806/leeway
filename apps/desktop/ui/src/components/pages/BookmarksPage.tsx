@@ -15,14 +15,18 @@ export function BookmarksPage() {
   const rows = useApp((s) => s.bookmarks);
   const loaded = useApp((s) => s.bookmarksLoaded);
   const projects = useApp((s) => s.projects);
+  const spaces = useApp((s) => s.spaces);
   const [query, setQuery] = useState("");
   const q = query.trim().toLowerCase();
   const shown = rows.filter(
     (b) =>
       !q ||
-      [b.text, b.message, b.title, b.project && projectName(b.project, projects)].some((s) =>
-        (s || "").toLowerCase().includes(q),
-      ),
+      [
+        b.text,
+        b.message,
+        b.title,
+        b.space ? spaces.find((sp) => sp.id === b.space)?.name : b.project && projectName(b.project, projects),
+      ].some((s) => (s || "").toLowerCase().includes(q)),
   );
   return (
     <PageWrap>
@@ -56,6 +60,7 @@ export function BookmarksPage() {
 
 function BookmarkCard({ b }: { b: Bookmark }) {
   const projects = useApp((s) => s.projects);
+  const spaces = useApp((s) => s.spaces);
   const body = useRef<HTMLDivElement>(null);
   const [long, setLong] = useState(false);
   const [open, setOpen] = useState(false);
@@ -63,7 +68,10 @@ function BookmarkCard({ b }: { b: Bookmark }) {
     const el = body.current;
     if (el && !open) setLong(el.scrollHeight > el.clientHeight + 4);
   }, [b.text, open]);
-  const meta = [b.project ? projectName(b.project, projects) : null, `saved ${ago(b.created)}`]
+  const meta = [
+    b.space ? spaces.find((sp) => sp.id === b.space)?.name : b.project ? projectName(b.project, projects) : null,
+    `saved ${ago(b.created)}`,
+  ]
     .filter(Boolean)
     .join("  ·  ");
   return (

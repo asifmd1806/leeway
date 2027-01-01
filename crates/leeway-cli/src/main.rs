@@ -1455,11 +1455,22 @@ fn apply_saved_project_context_from(
     meta: &leeway_core::session::Meta,
     projects_path: &Path,
 ) -> anyhow::Result<()> {
-    if let Some(id) = meta.project.as_deref() {
-        let store = leeway_core::project::Projects::load(projects_path)?;
-        if let Some(project) = store.get(id) {
-            project.apply(config);
+    use leeway_core::config::WorkspaceOwner;
+    match meta.workspace_owner()? {
+        WorkspaceOwner::Space(id) => {
+            // Spaces have their own store, never the similarly named Project record.
+            let space_path = projects_path.with_file_name("spaces.json");
+            let store = leeway_core::space::Spaces::load(&space_path)?;
+            let space = store.get(id).ok_or_else(|| anyhow::anyhow!("the session's Space no longer exists"))?;
+            space.apply(config)?;
         }
+        WorkspaceOwner::Project(id) => {
+            let store = leeway_core::project::Projects::load(projects_path)?;
+            if let Some(project) = store.get(id) {
+                project.apply(config);
+            }
+        }
+        WorkspaceOwner::Standalone => {}
     }
     Ok(())
 }

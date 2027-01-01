@@ -491,12 +491,17 @@ pub fn hook_fields(s: &Session, m: &Meta) -> (String, Value) {
         let store = crate::project::Projects::load(&crate::project::default_path()).ok()?;
         store.get(id).map(|p| (p.name.clone(), p.is_bot()))
     });
+    let space = m.space.as_deref().and_then(|id| {
+        let store = crate::space::Spaces::load(&crate::space::default_path()).ok()?;
+        store.get(id).map(|s| s.name.clone())
+    });
     let fields = json!({
         "task_id": m.session_id,
         "task_subject": m.title,
         "task_description": description,
         "source": source,
         "project": project.as_ref().map(|(name, _)| name),
+        "space": space,
         "bot": project.as_ref().filter(|(_, bot)| *bot).map(|(name, _)| name),
         "asked_by": m.asked_by.as_ref().map(|a| a.from.clone()),
         "parent_session_id": m.thread_of,
@@ -840,6 +845,10 @@ pub fn adopt(
     if parent.thread_of.is_some() {
         anyhow::bail!("a thread can't have threads");
     }
+    let meta = s.load_meta()?;
+    if parent.space.is_some() || meta.space.is_some() {
+        anyhow::ensure!(meta.workspace_owner()? == parent.workspace_owner()?, "a Space task must belong to its parent Space");
+    }
     let prompt = std::fs::read_to_string(s.prompt_path()).unwrap_or_default();
     let note = thread_note();
     if !prompt.ends_with(&note) {
@@ -851,7 +860,6 @@ pub fn adopt(
         .render();
         std::fs::write(s.prompt_path(), prompt)?;
     }
-    let meta = s.load_meta()?;
     let source = match title_by {
         crate::title::TitleSource::Task => SOURCE_PERSON,
         crate::title::TitleSource::Model => SOURCE_CHAT,
@@ -863,6 +871,7 @@ pub fn adopt(
     s.save_meta(&Meta {
         thread_of: Some(parent.session_id.clone()),
         project: parent.project.clone(),
+        space: parent.space.clone(),
         title: Some(title.to_string()),
         title_by,
         ..meta

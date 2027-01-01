@@ -5,7 +5,7 @@ import { save } from "@/lib/persisted";
 import { invoke } from "../../lib/transport";
 import { toast } from "../toast";
 import { plural } from "../../lib/format";
-import type { Bot, Project, Section, SessionRow } from "../../lib/types";
+import type { Bot, Project, Section, SessionRow, SpaceRow, WorkspaceFields, WorkspaceScope } from "../../lib/types";
 import { call, ask } from "./helpers";
 import { refreshSessions } from "./sessions";
 import { COLLAPSED, useApp } from "./state";
@@ -20,8 +20,11 @@ export function projectName(id: string | null | undefined, projects = get().proj
 export const byId = (id: string | null | undefined) => get().projects.find((p) => p.id === id);
 
 export async function refreshProjects() {
-  const [list, listed, sections, bots] = await Promise.all([
+  const [list, spaces, listed, sections, bots] = await Promise.all([
     invoke<Project[]>("list_projects").catch(() => get().projects),
+    invoke<SpaceRow[]>("list_spaces")
+      .then((rows) => (Array.isArray(rows) ? rows : get().spaces))
+      .catch(() => get().spaces),
     invoke<SessionRow[]>("list_sessions", { include_archived: true, limit: 5000 }).catch(() => null),
     invoke<Section[]>("list_sections").catch(() => get().sections),
     invoke<Bot[]>("list_bots").catch(() => get().bots),
@@ -31,13 +34,20 @@ export async function refreshProjects() {
   set((s) => {
     // A project page whose project is gone goes back to all projects.
     const page =
-      s.page?.kind === "project" && !list.some((p) => p.id === (s.page as { id: string }).id)
+      s.page?.kind === "space" && !spaces.some((p) => p.id === (s.page as { id: string }).id)
         ? { kind: "all" as const }
-        : s.page;
-    return { projects: list, bots, chats, sections, page };
+        : s.page?.kind === "project" && !list.some((p) => p.id === (s.page as { id: string }).id)
+          ? null
+          : s.page;
+    return { projects: list, spaces, bots, chats, sections, page };
   });
 }
 
+export async function updateWorkspace(scope: WorkspaceScope, edit: Partial<WorkspaceFields>) {
+  if (scope.space !== undefined) await call("update_space", { id: scope.space, edit });
+  else await call("update_project", { id: scope.project, edit });
+  await refreshProjects();
+}
 export async function updateProject(p: Project, edit: Partial<Project>) {
   await call("update_project", { id: p.id, edit });
   await refreshProjects();

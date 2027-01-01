@@ -409,6 +409,9 @@ pub struct Schedule {
     /// one, runs start in the person's home folder.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub project: Option<String>,
+    /// Explicit Space owner (never a legacy Project).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub space: Option<String>,
     /// A routine: the bot it belongs to (the bot's project id, which is also its `project`). Set when it is made.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub bot: Option<String>,
@@ -498,6 +501,8 @@ pub struct Draft {
     pub instructions: Option<String>,
     /// A project id; an empty string takes the schedule out of its project. A routine's project is its bot.
     pub project: Option<String>,
+    /// A Space id; an empty string removes this owner.
+    pub space: Option<String>,
     /// Makes it a routine of this bot (its id or name). Only when it is made.
     pub bot: Option<String>,
     /// `provider/model`; an empty string goes back to the model new sessions use.
@@ -763,6 +768,7 @@ impl Schedules {
             description: String::new(),
             instructions: String::new(),
             project: None,
+            space: None,
             bot: None,
             model: None,
             when: d.when.clone().ok_or_else(|| anyhow::anyhow!("say when it runs"))?,
@@ -901,17 +907,39 @@ fn apply(s: &mut Schedule, d: Draft) -> anyhow::Result<()> {
     if s.instructions.is_empty() {
         anyhow::bail!("write the instructions each run starts with");
     }
-    // A routine stays in its bot's project.
-    if let Some(p) = d.project.filter(|_| s.bot.is_none()) {
-        let p = p.trim();
-        if p.is_empty() {
-            s.project = None;
-        } else {
-            let store = leeway_core::project::Projects::load(&leeway_core::project::default_path())?;
-            // A project on an SSH host is fine: its runs happen there (see `crate::host_runs`).
-            s.project = Some(store.find(p)?.id.clone());
+    // Space and bot project ownership are mutually exclusive. A routine cannot change its owner.
+    if s.bot.is_some() {
+        anyhow::ensure!(
+            d.space.as_deref().is_none_or(|v| v.trim().is_empty()),
+            "a bot routine cannot belong to a Space"
+        );
+    } else {
+        if let Some(p) = d.project {
+            let p = p.trim();
+            s.project = if p.is_empty() {
+                None
+            } else {
+                let store = leeway_core::project::Projects::load(&leeway_core::project::default_path())?;
+                let found = store.find(p)?;
+                Some(found.id.clone())
+            };
+        }
+        if let Some(id) = d.space {
+            let id = id.trim();
+            s.space = if id.is_empty() {
+                None
+            } else {
+                let store = leeway_core::space::Spaces::load(&leeway_core::space::default_path())?;
+                let found = store.get(id).ok_or_else(|| anyhow::anyhow!("no such Space"))?;
+                anyhow::ensure!(found.workdir.is_local(), "remote Space schedules are not supported");
+                Some(found.id.clone())
+            };
         }
     }
+    anyhow::ensure!(
+        s.space.is_none() || s.project.is_none(),
+        "a schedule cannot have both a Project and a Space owner"
+    );
     if let Some(m) = d.model {
         let m = m.trim();
         s.model = if m.is_empty() {
@@ -1076,6 +1104,7 @@ mod tests {
             description: String::new(),
             instructions: "check".into(),
             project: None,
+            space: None,
             bot: None,
             model: None,
             when,
@@ -1187,20 +1216,29 @@ mod tests {
         let zone = "Asia/Kolkata";
         let at = ts("2026-12-28T08:30", zone);
         let cursor = ts("2026-12-30T09:00", zone);
-        let mut row = calendar_schedule(
-            "stored", Recurrence::Daily { times: vec!["09:00".into()] }, zone, Some(cursor),
-        );
+        let mut row =
+            calendar_schedule("stored", Recurrence::Daily { times: vec!["09:00".into()] }, zone, Some(cursor));
         row.extra.insert("future_schedule".into(), json!({"kept": true}));
         row.runs.push(Run {
-            id: "run-1".into(), status: "running".into(), runner: Some("runner-1".into()),
-            due: cursor - 86400.0, started: cursor - 86400.0, ..Run::default()
+            id: "run-1".into(),
+            status: "running".into(),
+            runner: Some("runner-1".into()),
+            due: cursor - 86400.0,
+            started: cursor - 86400.0,
+            ..Run::default()
         });
         // A single run omits count in the existing JSON schema; its canonical decoded count is zero.
         // A missed run with a count greater than one must persist that explicit count.
-        row.runs.insert(0, Run {
-            id: "missed-1".into(), status: "missed".into(), count: 3,
-            due: cursor - 4.0 * 86400.0, ..Run::default()
-        });
+        row.runs.insert(
+            0,
+            Run {
+                id: "missed-1".into(),
+                status: "missed".into(),
+                count: 3,
+                due: cursor - 4.0 * 86400.0,
+                ..Run::default()
+            },
+        );
         let runner = Runner { id: "runner-1".into(), kind: "app".into(), pid: 12, started: at, beat: at };
         let before = upcoming_week(&[row.clone()], &Default::default(), at, &TimeZone::get(zone).unwrap(), 0).unwrap();
         #[cfg(unix)]
@@ -1213,7 +1251,8 @@ mod tests {
             all.runners.push(runner.clone());
             all.extra.insert("future_store".into(), json!("kept"));
             Ok(())
-        }).unwrap();
+        })
+        .unwrap();
         let saved = Schedules::load(&path).unwrap();
         assert_eq!(saved.schedules, vec![row]);
         assert_eq!(saved.runners, vec![runner]);
@@ -1234,7 +1273,11 @@ mod tests {
         let path = dir.path().join("schedules.json");
         std::fs::write(&path, "{broken").unwrap();
         let mut called = false;
-        assert!(Schedules::update(&path, |_| { called = true; Ok(()) }).is_err());
+        assert!(Schedules::update(&path, |_| {
+            called = true;
+            Ok(())
+        })
+        .is_err());
         assert!(!called);
         assert_eq!(std::fs::read_to_string(&path).unwrap(), "{broken");
         assert!(!lock_path(&path).exists());
@@ -1244,7 +1287,8 @@ mod tests {
         assert!(Schedules::update::<()>(&path, |all| {
             all.extra.insert("unsaved".into(), json!(true));
             anyhow::bail!("aborted mutation")
-        }).is_err());
+        })
+        .is_err());
         assert_eq!(std::fs::read(&path).unwrap(), original);
         assert!(!lock_path(&path).exists());
 
@@ -1262,10 +1306,14 @@ mod tests {
         let start = 1_000_000.0;
         Schedules::update(&path, |all| {
             all.schedules.push(calendar_schedule(
-                "cursor", Recurrence::Daily { times: vec!["09:00".into()] }, "UTC", Some(start),
+                "cursor",
+                Recurrence::Daily { times: vec!["09:00".into()] },
+                "UTC",
+                Some(start),
             ));
             Ok(())
-        }).unwrap();
+        })
+        .unwrap();
         std::thread::scope(|scope| {
             for _ in 0..4 {
                 scope.spawn(|| {
@@ -1274,7 +1322,8 @@ mod tests {
                             let row = &mut all.schedules[0];
                             row.next_run = Some(row.next_run.unwrap() + 86400.0);
                             Ok(())
-                        }).unwrap();
+                        })
+                        .unwrap();
                     }
                 });
             }
@@ -1381,6 +1430,7 @@ mod tests {
             description: String::new(),
             instructions: "y".into(),
             project: None,
+            space: None,
             bot: None,
             model: None,
             when: Recurrence::Daily { times: vec!["09:00".into()] },

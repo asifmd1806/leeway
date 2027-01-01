@@ -46,12 +46,10 @@ impl Backend {
 
     /// Select only an already installed, enabled, valid project-scoped plugin explicitly for this local
     /// Space. Global defaults are not modified, disabled plugins stay disabled, nothing is installed.
-    /// The project and its selections are persisted as one update, using the usual Project ID.
-    pub fn create_space_with_resources(&self, draft: Draft, plugins: Vec<String>) -> Res<ProjectRow> {
-        if !draft.kind.is_project() {
-            return Err("Spaces must be human-owned projects".into());
-        }
-        if draft.workdir.as_ref().is_none_or(|w| !w.is_local()) {
+    /// The Space and its selected resources are persisted as one independent update.
+    pub fn create_space_with_resources(&self, draft: leeway_core::space::Draft, plugins: Vec<String>) -> Res<SpaceRow> {
+        let folder = draft.workdir.as_ref().ok_or("choose the working folder")?;
+        if !folder.is_local() {
             return Err("Resource selection is not available on that computer yet".into());
         }
         let selected: BTreeSet<_> = plugins.into_iter().collect();
@@ -66,14 +64,13 @@ impl Backend {
         if let Some(name) = draft.workbench.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
             catalog().find(name).ok_or_else(|| format!("Workbench {name:?} is not installed"))?.map_err(err)?;
         }
-        let p = self.with_projects(|store| {
+        let p = self.with_spaces(|store| {
             let mut p = store.create(draft)?;
             for id in selected {
                 p = store.set_plugin(&p.id, &id, true)?;
             }
             Ok(p)
         })?;
-        self.hosts.sync(&self.host_targets());
-        self.row(p)
+        self.space_row(p)
     }
 }

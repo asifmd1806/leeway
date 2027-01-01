@@ -62,7 +62,7 @@ export function TitleBar({ maximized = false }: { maximized?: boolean }) {
   const renaming = useApp((s) => s.renaming);
   const page = useApp((s) => s.page);
   const session = worker && !page;
-  const space = useApp((s) => (!s.page ? s.projects.find((p) => p.id === s.projectId && p.kind !== "bot") : undefined));
+  const space = useApp((s) => (!s.page ? s.spaces.find((p) => p.id === s.spaceId) : undefined));
   const primary = useApp((s) => !!space?.primary_session_id && s.sessionId === space.primary_session_id);
   // Voice mode is for the local bot's own chat, not its background tasks or unrelated project chats.
   const voiceBot = useApp((s) =>
@@ -144,7 +144,8 @@ function PageName() {
   const name = useApp((s) => {
     const p = s.page;
     if (!p) return "Conversations";
-    if (p.kind === "project") return s.projects.find((x) => x.id === p.id)?.name || "Space";
+    if (p.kind === "project") return s.projects.find((x) => x.id === p.id)?.name || "Project";
+    if (p.kind === "space") return s.spaces.find((x) => x.id === p.id)?.name || "Space";
     if (p.kind === "bot") return s.bots.find((x) => x.id === p.id)?.name || "Bot";
     if (p.kind === "schedule") return scheduleName || "Schedule";
     return (

@@ -227,6 +227,11 @@ impl Backend {
     /// while the open chat runs there, as they are what the agent there reads and writes.
     pub(super) fn workbench_on_host(&self, cmd: &str, args: &Value) -> Option<Res<Value>> {
         let action = args.get("action").and_then(Value::as_str).unwrap_or("");
+        // A Space action is resolved by its own selected machine; the open Bot's host
+        // cannot override it, even when that Bot was the previous active session.
+        if args.get("args").and_then(|a| a.get("space")).and_then(Value::as_str).is_some_and(|id| !id.trim().is_empty()) {
+            return None;
+        }
         match cmd {
             "session_workbenches"
             | "workbench_panel"
@@ -366,7 +371,7 @@ impl Backend {
     /// The sessions of projects on connected hosts, as `q` asks, made the window's. Each host is asked at once; one
     /// that doesn't answer in time is left out. Only sessions in one of this computer's projects are listed.
     pub(super) fn host_sessions(&self, q: &SessionQuery) -> Vec<SessionRow> {
-        if q.workdir.as_ref().is_some_and(|w| !w.trim().is_empty()) {
+        if q.space.is_some() || q.workdir.as_ref().is_some_and(|w| !w.trim().is_empty()) {
             return Vec::new();
         }
         let hosts = self.connected_projects(q.project.as_deref());
@@ -378,6 +383,7 @@ impl Backend {
                         let Ok(relay) = self.relay_of(&key) else { return Vec::new() };
                         let mut rows = Vec::new();
                         for p in &projects {
+                            if q.project.is_none() && !p.is_bot() { continue; }
                             let Ok(theirs) = self.their_project(&key, &relay, p) else { continue };
                             let args = json!({"project": theirs, "include_archived": q.include_archived, "include_threads": q.include_threads, "limit": q.limit});
                             let Ok(v) = self.host_call_with(&key, "list_sessions", args, LIST_WAIT) else { continue };

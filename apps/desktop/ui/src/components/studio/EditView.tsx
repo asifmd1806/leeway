@@ -1,3 +1,4 @@
+import { workspaceKey } from "@/lib/workspace";
 // The Studio workbench's Edit panel (view "edit", the app's own; store/studio.ts): the shown edit's frame, played with
 // its sound or scrubbed, and its timeline. On the timeline a click picks a clip (Shift or Cmd/Ctrl adds), a drag
 // moves the picked clips (up or down to another lane of their kind), a drag at a clip's edge trims it and Alt+drag
@@ -56,7 +57,7 @@ const EDGE = 6; // pixels at a clip's ends that trim it
 const INNER_H = LANE_H - 8; // a clip's height inside its border
 
 export function EditView() {
-  const project = useApp((s) => s.projectId);
+  const project = useApp(workspaceKey);
   const edits = useStudio((s) => s.edits);
   const edit = useStudio((s) => s.edit);
   const error = useStudio((s) => s.error);

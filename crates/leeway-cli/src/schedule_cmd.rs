@@ -64,6 +64,9 @@ pub struct Fields {
     /// The project its runs belong to and start in (name or id). An empty value takes it out of its project.
     #[arg(long)]
     pub project: Option<String>,
+    /// The Space to run in (empty removes the owner).
+    #[arg(long)]
+    pub space: Option<String>,
     /// Make it a routine of this bot (name or id): it runs as a thread of the bot's chat. Only with `add`.
     #[arg(long)]
     pub bot: Option<String>,
@@ -202,6 +205,7 @@ impl Fields {
             description: self.description.clone(),
             instructions,
             project,
+            space: self.space.clone(),
             bot: self.bot.clone(),
             model: self.model.clone(),
             when,
@@ -235,10 +239,14 @@ fn print_schedule(s: &Schedule, runs: usize) {
     if !s.description.is_empty() {
         println!("  {}", s.description);
     }
-    let place = match (&s.bot, &s.project) {
-        (Some(b), _) => format!("bot {b}, as a routine"),
-        (None, Some(p)) => format!("project {p}"),
-        (None, None) => "your home folder".into(),
+    let place = if let Some(id) = &s.space {
+        format!("Space {id}")
+    } else {
+        match (&s.bot, &s.project) {
+            (Some(b), _) => format!("bot {b}, as a routine"),
+            (None, Some(p)) => format!("project {p}"),
+            (None, None) => "your home folder".into(),
+        }
     };
     println!("  Runs:        {}", s.when.describe());
     if let Some(e) = s.ends_at {

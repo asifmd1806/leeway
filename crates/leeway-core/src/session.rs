@@ -56,6 +56,9 @@ pub struct Meta {
     /// The project the session belongs to (an id in `~/.leeway/projects.json`, see [`crate::project`]).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub project: Option<String>,
+    /// The owning Space, independent from project/bot identities. Absent in old sessions.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub space: Option<String>,
     /// The schedule that started the session, for a scheduled run (an id in `~/.leeway/schedules.json`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub schedule: Option<String>,
@@ -89,12 +92,15 @@ pub struct Meta {
 }
 
 impl Meta {
-    /// The role derives from the reserved id and owning project, not from a copied
-    /// prompt/config flag. A fork or child agent has a different id and is ordinary.
+    pub fn workspace_owner(&self) -> anyhow::Result<crate::config::WorkspaceOwner<'_>> {
+        crate::config::WorkspaceOwner::checked(self.project.as_deref(), self.space.as_deref())
+    }
+
+    /// The role derives from the distinct Space id, not a copied config or prompt.
     pub fn is_space_primary(&self) -> bool {
         self.thread_of.is_none()
-            && self.project.as_deref().and_then(crate::project::Project::primary_id_for).as_deref()
-                == Some(self.session_id.as_str())
+            && matches!(self.workspace_owner(), Ok(crate::config::WorkspaceOwner::Space(id))
+                if self.session_id == format!("primary-{id}"))
     }
 }
 
@@ -115,6 +121,7 @@ impl Default for Meta {
             forked_from: None,
             replied: None,
             project: None,
+            space: None,
             schedule: None,
             memory: Vec::new(),
             thread_of: None,
@@ -219,6 +226,7 @@ impl Session {
         config: &crate::Config,
         interactive: bool,
     ) -> anyhow::Result<Session> {
+        config.workspace_owner()?;
         let shaped =
             (8..=64).contains(&id.len()) && id.chars().all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_');
         if !shaped {
@@ -238,7 +246,10 @@ impl Session {
             Err(_) => w.repo.clone(),
         });
         let requires_worktree = crate::system_prompt::independent_worktree(config);
-        let meta = Meta { session_id: id, cwd: cwd.to_path_buf(), worktree_of, requires_worktree, ..Meta::default() };
+        let meta = Meta {
+            session_id: id, cwd: cwd.to_path_buf(), worktree_of, requires_worktree,
+            project: config.project.clone(), space: config.space.clone(), ..Meta::default()
+        };
         s.save_meta(&meta)?;
         Ok(s)
     }
@@ -249,15 +260,15 @@ impl Session {
     /// or incomplete directory with the reserved name.
     pub fn create_space_primary(
         root: &Path,
-        project: &crate::project::Project,
+        space: &crate::space::Space,
         cwd: &Path,
         config: &crate::Config,
     ) -> anyhow::Result<Session> {
-        let id = project
+        let id = space
             .primary_session_id()
             .ok_or_else(|| anyhow::anyhow!("this Space has no local primary conversation"))?;
         anyhow::ensure!(
-            config.project.as_deref() == Some(project.id.as_str()) && config.bot.is_none(),
+            config.workspace_owner()? == crate::config::WorkspaceOwner::Space(&space.id) && config.bot.is_none(),
             "the primary conversation needs its own Space configuration"
         );
         std::fs::create_dir_all(root)?;
@@ -268,23 +279,23 @@ impl Session {
             .truncate(false)
             .open(root.join(".space-primary.lock"))?;
         lock.lock()?;
-        if let Some(existing) = Self::find_space_primary(root, project)? {
+        if let Some(existing) = Self::find_space_primary(root, space)? {
             return Ok(existing);
         }
         let cwd = std::fs::canonicalize(cwd)?;
         anyhow::ensure!(
-            project.workdir.local_path() == Some(cwd.as_path()),
+            space.workdir.local_path() == Some(cwd.as_path()),
             "the primary conversation must use its Space's working folder"
         );
         let mut config = config.clone();
-        // The project owns the working folder: a machine-wide config must not
+        // The Space owns the working folder: a machine-wide config must not
         // silently move the newly materialized primary elsewhere on resume.
         config.workdir = Some(cwd.clone());
         let target = root.join(&id);
         let staging = tempfile::Builder::new().prefix(".space-primary-staging-").tempdir_in(root)?;
         let s = Self::create_as(staging.path(), &id, &cwd, &config, true)?;
         let mut meta = s.load_meta()?;
-        meta.project = Some(project.id.clone());
+        meta.space = Some(space.id.clone());
         meta.title = Some("Primary conversation".to_string());
         meta.title_by = crate::title::TitleSource::Person;
         s.save_meta(&meta)?;
@@ -296,8 +307,8 @@ impl Session {
 
     /// Find a previously materialized primary without probing a provider or
     /// re-reading its creation configuration. A collision is an error, not a miss.
-    pub fn find_space_primary(root: &Path, project: &crate::project::Project) -> anyhow::Result<Option<Session>> {
-        let id = project
+    pub fn find_space_primary(root: &Path, space: &crate::space::Space) -> anyhow::Result<Option<Session>> {
+        let id = space
             .primary_session_id()
             .ok_or_else(|| anyhow::anyhow!("this Space has no local primary conversation"))?;
         let target = root.join(&id);
@@ -308,7 +319,7 @@ impl Session {
                     .ok_or_else(|| anyhow::anyhow!("the reserved primary conversation is incomplete"))?;
                 let meta = s.load_meta()?;
                 anyhow::ensure!(
-                    meta.is_space_primary() && meta.project.as_deref() == Some(project.id.as_str()),
+                    meta.is_space_primary() && meta.space.as_deref() == Some(space.id.as_str()),
                     "the reserved primary id belongs to another session"
                 );
                 Ok(Some(s))
@@ -505,7 +516,9 @@ impl Session {
         }
         let guard: RetiredInteractionGuard = serde_json::from_str(&raw)?;
         anyhow::ensure!(!guard.retired, "retired internal interaction is not an available session");
-        Ok(serde_json::from_str(&raw)?)
+        let meta: Meta = serde_json::from_str(&raw)?;
+        meta.workspace_owner()?;
+        Ok(meta)
     }
 
     pub fn save_meta(&self, meta: &Meta) -> anyhow::Result<()> {
@@ -517,6 +530,7 @@ impl Session {
     /// Write meta.json whole, through a temporary file, so a reader (the app listing sessions while a turn saves)
     /// never sees half a file.
     fn write_meta(&self, m: &Meta) -> anyhow::Result<()> {
+        m.workspace_owner()?;
         let path = self.meta_path();
         let tmp = path.with_extension(format!("json.{}.{:?}.tmp", std::process::id(), std::thread::current().id()));
         std::fs::write(&tmp, serde_json::to_string_pretty(m)?)?;
@@ -793,16 +807,16 @@ mod tests {
         let root = temp.path().join("sessions");
         let work = temp.path().join("work");
         std::fs::create_dir_all(&work).unwrap();
-        let mut projects = crate::project::Projects::default();
-        let p = projects
-            .create(crate::project::Draft {
+        let mut spaces = crate::space::Spaces::default();
+        let p = spaces
+            .create(crate::space::Draft {
                 name: "Existing Space".into(),
                 workdir: Some(crate::project::Folder::Local { path: work.clone() }),
                 ..Default::default()
             })
             .unwrap();
         let id = p.primary_session_id().unwrap();
-        let config = crate::Config { project: Some(p.id.clone()), ..Default::default() };
+        let config = crate::Config { space: Some(p.id.clone()), ..Default::default() };
         std::thread::scope(|scope| {
             let a = scope.spawn(|| Session::create_space_primary(&root, &p, &work, &config).unwrap());
             let b = scope.spawn(|| Session::create_space_primary(&root, &p, &work, &config).unwrap());
@@ -812,7 +826,7 @@ mod tests {
         let primary = Session::find_exact(&root, &id).unwrap();
         let meta = primary.load_meta().unwrap();
         assert!(meta.is_space_primary());
-        assert_eq!(meta.project.as_deref(), Some(p.id.as_str()));
+        assert_eq!(meta.space.as_deref(), Some(p.id.as_str()));
         assert_eq!(meta.title.as_deref(), Some("Primary conversation"));
         assert!(primary.items().unwrap().is_empty());
         assert_eq!(Session::find_space_primary(&root, &p).unwrap().unwrap().dir, primary.dir);
@@ -820,8 +834,10 @@ mod tests {
         assert_eq!(saved.workdir, p.workdir.local_path().map(Path::to_path_buf));
         let fork = primary.fork(&root).unwrap();
         assert!(!fork.load_meta().unwrap().is_space_primary());
-        assert_eq!(projects.set_archived([id.as_str()], true), 0);
-        assert!(!projects.is_archived(&id));
+        assert_eq!(fork.load_meta().unwrap().space, Some(p.id.clone()));
+        assert!(meta.project.is_none());
+        assert_eq!(spaces.set_archived([id.as_str()], true), 0);
+        assert!(!spaces.is_archived(&id));
 
         // No partial or other-owner session can masquerade as the primary.
         let other_root = temp.path().join("other_sessions");
@@ -829,8 +845,8 @@ mod tests {
         assert!(Session::create_space_primary(&other_root, &p, &work, &config).is_err());
         assert_eq!(Session::find_exact(&other_root, &id).unwrap().load_meta().unwrap().project, None);
         assert!(Session::create_space_primary(&root, &p, &work, &crate::Config::default()).is_err());
-        projects.remove(&p.id).unwrap();
-        assert_eq!(projects.set_archived([id.as_str()], true), 1);
+        spaces.remove(&p.id).unwrap();
+        assert_eq!(spaces.set_archived([id.as_str()], true), 1);
     }
 
     #[test]

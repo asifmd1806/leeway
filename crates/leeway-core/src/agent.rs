@@ -331,6 +331,15 @@ impl Agent {
         provider: Box<dyn Provider>,
     ) -> anyhow::Result<Agent> {
         let meta = session.load_meta()?;
+        // A Space exists only under its explicit identity. Never use a Project/bot or
+        // unowned configuration for a Space conversation (including forks and tasks).
+        let owner = config.workspace_owner()?;
+        let persisted = meta.workspace_owner()?;
+        if matches!(owner, crate::config::WorkspaceOwner::Space(_))
+            || matches!(persisted, crate::config::WorkspaceOwner::Space(_))
+        {
+            anyhow::ensure!(owner == persisted && config.bot.is_none(), "Space session ownership mismatch");
+        }
         let workdir = config.workdir.clone().unwrap_or_else(|| meta.cwd.clone());
         let pricing = model_details(&mut config);
         install_subagent(&mut registry, &config, &workdir);
@@ -587,15 +596,15 @@ impl Agent {
         // cannot inherit it through a copied config or prompt.
         let spaces = if self.meta.is_space_primary()
             && self.config.bot.is_none()
-            && self.config.project.as_deref() == self.meta.project.as_deref()
+            && self.config.space.as_deref() == self.meta.space.as_deref()
         {
-            crate::project::Projects::load(&crate::project::default_path()).ok()
+            crate::space::Spaces::load(&crate::space::default_path()).ok()
         } else {
             None
         };
         let coordinator = spaces
             .as_ref()
-            .and_then(|all| self.meta.project.as_deref().and_then(|id| all.get(id)))
+            .and_then(|all| self.meta.space.as_deref().and_then(|id| all.get(id)))
             .filter(|p| p.primary_session_id().as_deref() == Some(self.meta.session_id.as_str()))
             .map(crate::system_prompt::CoordinatorContext::new);
         self.prompt = crate::system_prompt::request(

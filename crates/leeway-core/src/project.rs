@@ -211,6 +211,7 @@ impl Project {
         config.project_mcp_servers = self.mcp_servers.clone();
         config.project_plugins = self.plugins.clone();
         config.project = Some(self.id.clone());
+        config.space = None;
         config.project_network = self.network.clone();
         if let Some(dir) = self.memory_dir() {
             config.memory_dir = Some(dir);
@@ -234,25 +235,6 @@ impl Project {
 
     pub fn is_bot(&self) -> bool {
         self.kind == Kind::Bot
-    }
-
-    /// A stable, reserved session id for a human-owned local Space. Existing projects need
-    /// no migration; the reservation is derived from their unchanged id. Remote sessions
-    /// must be reserved by their authoritative host, never by a local shadow project.
-    pub fn primary_session_id(&self) -> Option<String> {
-        if self.is_bot() || !self.workdir.is_local() {
-            return None;
-        }
-        Self::primary_id_for(&self.id)
-    }
-
-    pub fn primary_id_for(project: &str) -> Option<String> {
-        if project.is_empty() || project.len() > 56
-            || !project.chars().all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_')
-        {
-            return None;
-        }
-        Some(format!("primary-{project}"))
     }
 
     /// Whether its chats make media: a Studio project's always do, any other's when generation is on.
@@ -318,7 +300,7 @@ pub struct Edit {
 }
 
 /// A project's network as kept: each site trimmed, blanks and repeats dropped, at most 500.
-fn checked_network(n: leeway_sandbox::Network) -> anyhow::Result<leeway_sandbox::Network> {
+pub(crate) fn checked_network(n: leeway_sandbox::Network) -> anyhow::Result<leeway_sandbox::Network> {
     let mut allow: Vec<String> = vec![];
     for s in n.allow {
         let s = s.trim();
@@ -344,7 +326,7 @@ pub(crate) fn present<'de, D: serde::Deserializer<'de>, T: Deserialize<'de>>(
 }
 
 /// A workbench name as kept: trimmed; blank is none.
-fn checked_workbench(name: Option<String>) -> Option<String> {
+pub(crate) fn checked_workbench(name: Option<String>) -> Option<String> {
     name.map(|n| n.trim().to_string()).filter(|n| !n.is_empty())
 }
 
@@ -506,7 +488,7 @@ impl Projects {
     }
 
     /// Checked source folders, each once, in the order given.
-    fn checked_sources(sources: &[Folder]) -> anyhow::Result<Vec<Folder>> {
+    pub(crate) fn checked_sources(sources: &[Folder]) -> anyhow::Result<Vec<Folder>> {
         let mut out: Vec<Folder> = Vec::new();
         for f in sources {
             if matches!(f, Folder::Local { path } if path.as_os_str().is_empty() || path.to_string_lossy().trim().is_empty())
@@ -522,7 +504,7 @@ impl Projects {
     }
 
     /// Source folders are on the working folder's computer: a project lives on one computer.
-    fn same_machine(workdir: &Folder, sources: &[Folder]) -> anyhow::Result<()> {
+    pub(crate) fn same_machine(workdir: &Folder, sources: &[Folder]) -> anyhow::Result<()> {
         match sources.iter().find(|f| f.machine() != workdir.machine()) {
             Some(f) => anyhow::bail!("{} isn't on the same computer as the working folder", f.label()),
             None => Ok(()),
@@ -730,18 +712,10 @@ impl Projects {
 
     // ---- sessions ----------------------------------------------------------------------------------------------------
 
-    /// A project's reserved primary cannot be archived or deleted while the Space exists.
-    pub fn is_space_primary_id(&self, session_id: &str) -> bool {
-        self.projects.iter().any(|p| p.primary_session_id().as_deref() == Some(session_id))
-    }
-
     /// Archive or bring back sessions. Returns how many changed.
     pub fn set_archived<'a>(&mut self, ids: impl IntoIterator<Item = &'a str>, archived: bool) -> usize {
         let mut n = 0;
         for id in ids {
-            if archived && self.is_space_primary_id(id) {
-                continue;
-            }
             let changed = if archived {
                 self.archived_sessions.insert(id.to_string())
             } else {

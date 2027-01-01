@@ -3,7 +3,7 @@ import { Segmented } from "@/components/ui/misc";
 import { cn } from "@/lib/cn";
 import { plural } from "@/lib/format";
 import { showPage } from "@/store/app";
-import { projectPage } from "@/store/projectPage";
+import { workspacePage } from "@/store/projectPage";
 
 // A project's or bot's Usage tab (Backend::project_page "usage"): what its sessions spent over a time, split into its
 // chats and each schedule's runs, a bar a day (a month for all of it) and the models it went on.
@@ -29,19 +29,23 @@ function when(key: string) {
   return d ? `${month} ${Number(d)}` : `${month} ${y}`;
 }
 
-export function ProjectUsage({ project, who }: { project: string; who: "project" | "bot" }) {
+export function ProjectUsage({ project, who }: { project: string; who: "project" | "bot" | "space" }) {
   const [period, setPeriod] = useState<Period>("30");
   const [u, setU] = useState<Usage | null>(null);
   const [error, setError] = useState("");
   useEffect(() => {
     let live = true;
     setError("");
-    projectPage<Usage>(project, "usage", period === "all" ? {} : { days: Number(period) }).then(
+    workspacePage<Usage>(
+      who === "space" ? { space: project } : { project },
+      "usage",
+      period === "all" ? {} : { days: Number(period) },
+    ).then(
       (r) => live && setU(r),
       (e) => live && setError(String(e)),
     );
     return () => void (live = false);
-  }, [project, period]);
+  }, [project, period, who]);
 
   const scheduled = u?.schedules.reduce((a, s) => a + s.usd, 0) ?? 0;
   const runs = u?.schedules.reduce((a, s) => a + s.sessions, 0) ?? 0;
@@ -84,7 +88,11 @@ export function ProjectUsage({ project, who }: { project: string; who: "project"
       ) : !u ? null : (
         <>
           <div className="grid grid-cols-3 gap-3 max-[700px]:grid-cols-1">
-            <Figure label={who === "bot" ? "This bot" : "This project"} value={usd(u.total) + plus} strong />
+            <Figure
+              label={who === "bot" ? "This bot" : who === "space" ? "This Space" : "This project"}
+              value={usd(u.total) + plus}
+              strong
+            />
             <Figure label="Chats" value={usd(u.chats.usd)} />
             <Figure label={runs ? `Scheduled · ${plural(runs, "run", "runs")}` : "Scheduled"} value={usd(scheduled)} />
           </div>

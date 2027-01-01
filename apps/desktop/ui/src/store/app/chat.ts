@@ -9,6 +9,7 @@ import { refreshNotifications } from "../notifications";
 import { activityLine, toolActivity } from "../../lib/activity";
 import type { Opened } from "../../lib/types";
 import { openBot } from "./bots";
+import { spaceById } from "./spaces";
 import { call, ask, removeWorktree } from "./helpers";
 import { showPage, refreshActivity, navigationForProject } from "./layout";
 import { byId, refreshProjects, toggleCollapsed } from "./projects";
@@ -30,11 +31,12 @@ export function showOpened(o: Opened) {
   set((s) => ({
     ...(same ? {} : { draft: "" }),
     page: null,
-    navigation: navigationForProject(s, o.project, true),
+    navigation: navigationForProject(s, o.project, o.space, true),
     suggestion: null,
     worker: o.worker,
     sessionId: o.session_id || null,
     projectId: o.project || null,
+    spaceId: o.space || null,
     workdir: o.workdir,
     pinned: !!o.pinned,
     archived: !!o.archived,
@@ -131,7 +133,7 @@ export async function resume(id: string) {
   // background.)
   const s = get();
   if (id === s.sessionId && s.worker) {
-    set({ navigation: navigationForProject(s, s.projectId, true) });
+    set({ navigation: navigationForProject(s, s.projectId, s.spaceId, true) });
     return showPage(null);
   }
   const o = await call<Opened>("resume_session", { id });
@@ -142,10 +144,10 @@ export async function resume(id: string) {
 /** Open the Space's designated Coordinator conversation, creating its durable session only if needed. */
 export async function openSpacePrimary(id: string) {
   const s = get();
-  const primary = byId(id)?.primary_session_id;
+  const primary = spaceById(id)?.primary_session_id;
   // Like resume(), navigating back to the open conversation must preserve its live
   // worker, especially the person's session-only permission mode and unsent draft.
-  if (primary && primary === s.sessionId && s.worker) {
+  if (primary && primary === s.sessionId && s.spaceId === id && s.worker) {
     set({ sidebarOpen: true, navigation: "spaces" });
     showPage(null);
   } else {
@@ -153,12 +155,18 @@ export async function openSpacePrimary(id: string) {
     set({ workdirInput: o.workdir, sidebarOpen: true, navigation: "spaces" });
     showOpened(o);
   }
-  if (get().collapsed[`p:${id}`]) toggleCollapsed(`p:${id}`, true);
+  if (get().collapsed[`space:${id}`]) toggleCollapsed(`space:${id}`, true);
 }
 
 export async function newChatIn(id: string) {
   const o = await call<Opened>("new_session", { project: id });
   set({ workdirInput: o.workdir });
+  showOpened(o);
+}
+
+export async function newChatInSpace(id: string) {
+  const o = await call<Opened>("new_session", { space: id });
+  set({ workdirInput: o.workdir, navigation: "spaces", sidebarOpen: true });
   showOpened(o);
 }
 
@@ -345,6 +353,7 @@ export async function deleteOpenSession() {
   // Carry on in a new chat in the same place, as after closing a tab. A bot has one chat: it starts a new one.
   const project = s.projectId;
   if (bot) await openBot(bot);
+  else if (s.spaceId && spaceById(s.spaceId)) await newChatInSpace(s.spaceId);
   else if (project && byId(project)) await newChatIn(project);
   else if (get().workdirInput.trim()) await newSession();
 }

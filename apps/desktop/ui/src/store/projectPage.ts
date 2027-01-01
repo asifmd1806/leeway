@@ -2,10 +2,19 @@
 // work to and the runs they made, its skills and plugins, the memory its chats use, and what a new chat starts with.
 
 import { invoke } from "@/lib/transport";
-import type { ModelChoice } from "@/lib/types";
+import type { ModelChoice, WorkspaceScope } from "@/lib/types";
 
 export const projectPage = <T = unknown>(project: string, action: string, args: Record<string, unknown> = {}) =>
-  invoke<T>("project_page", { action, args: { project, ...args } });
+  workspacePage<T>({ project }, action, args);
+export const workspacePage = <T = unknown>(
+  scope: WorkspaceScope,
+  action: string,
+  args: Record<string, unknown> = {},
+) => {
+  if ("space" in args || "project" in args || (scope.space !== undefined && scope.project !== undefined))
+    return Promise.reject(new Error("Workspace ownership is part of the route, not resource arguments."));
+  return invoke<T>(scope.space !== undefined ? "space_page" : "project_page", { action, args: { ...args, ...scope } });
+};
 
 export interface AgentDef {
   name: string;

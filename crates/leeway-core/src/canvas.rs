@@ -14,7 +14,7 @@
 //! The model writes a page with [`WRITE`], changes blocks with [`EDIT`] and reads it with [`READ`] (an outline unless
 //! it asks for blocks). Every block has a short id (`b1`, `b2`…) that stays, a version `v` that goes up each time the
 //! block changes, and `by`, who changed it last. An edit can name the version of the block it read, so a block that
-//! changed since is not overwritten. Other chats of the project can read a canvas but not write it.
+//! changed since is not overwritten. Other chats of the same workspace can read a canvas but not write it.
 //!
 //! Blocks: `markdown {text}`, `callout {tone, text}`, `checklist {items: [{id, text, state, evidence?}]}`,
 //! `table {columns, rows}` or `table {artifact}` (a CSV or TSV artifact), `facts {items: [{label, value}]}`,
@@ -190,7 +190,7 @@ pub struct Found {
     pub chat: Option<String>,
 }
 
-/// The canvas `id`: this chat's, or one of its project's other chats'.
+/// The canvas `id`: this chat's, or one of its explicit workspace's other chats'.
 pub fn find(session_dir: &Path, id: &str) -> Option<Found> {
     if let Some(page) = Page::load(session_dir, id) {
         return Some(Found { page, dir: session_dir.to_path_buf(), chat: None });
@@ -290,7 +290,7 @@ impl Media<'_> {
             return if known {
                 Ok(id.to_string())
             } else {
-                Err(format!("no artifact {id:?} in this chat or its project"))
+                Err(format!("no artifact {id:?} in this chat or its workspace"))
             };
         }
         let Some(p) = s("path") else { return Err("give `artifact` (an artifact id) or `path` (a file)".into()) };
@@ -890,7 +890,7 @@ impl Tool for ReadTool {
             .filter(|c| !c.is_empty())
             .ok_or_else(|| format!("{READ}: `canvas` is required"))?;
         let f =
-            find(ctx.session_dir, id).ok_or_else(|| format!("{READ}: no canvas {id} in this chat or its project"))?;
+            find(ctx.session_dir, id).ok_or_else(|| format!("{READ}: no canvas {id} in this chat or its workspace"))?;
         let from = match &f.chat {
             Some(c) => format!("\nfrom the chat {c:?} (read-only)"),
             None => String::new(),
@@ -1049,7 +1049,7 @@ pub fn outline_lines(blocks: &[Value], session_dir: &Path) -> Vec<String> {
 
 // ---- for the app -------------------------------------------------------------------------------------------------
 
-/// Canvas `id` of the session in `session_dir` (or of its project) as the app shows it: each media block with its
+/// Canvas `id` of the session in `session_dir` (or of its workspace) as the app shows it: each media block with its
 /// artifact (`media`: `session`, `kind`, `title`, `mime`, `gone`; none when it no longer exists), each table from an
 /// artifact with the artifact's `text` (up to `text_max` bytes), and each plan block with the chat's `steps`.
 pub fn shown(session_dir: &Path, id: &str, text_max: u64) -> Option<Value> {
@@ -1234,6 +1234,38 @@ mod tests {
         let err = WriteTool.call(&json!({"canvas": id, "title": "Mine", "blocks": []}), &cb).unwrap_err();
         assert!(err.contains("read-only"), "{err}");
         assert!(shown(&b, &id, 100).unwrap()["chat"] == json!("chat a"));
+    }
+
+    #[test]
+    fn same_space_can_read_but_other_space_and_legacy_project_cannot_read_canvas() {
+        use crate::session::Session;
+        let root = tempfile::tempdir().unwrap();
+        let w = tempfile::tempdir().unwrap();
+        let config = crate::Config::default();
+        let mk = |space: Option<&str>, project: Option<&str>| {
+            let s = Session::create(root.path(), w.path(), &config).unwrap();
+            let mut m = s.load_meta().unwrap();
+            m.space = space.map(str::to_string);
+            m.project = project.map(str::to_string);
+            s.save_meta(&m).unwrap();
+            s.dir
+        };
+        let a = mk(Some("space-one"), None);
+        let b = mk(Some("space-one"), None);
+        let elsewhere = mk(Some("space-two"), None);
+        let legacy = mk(None, Some("space-one"));
+        let out = WriteTool.call(
+            &json!({"title":"Notes","blocks":[{"type":"markdown","text":"private"}]}),
+            &ctx(&a, w.path(), &config),
+        ).unwrap();
+        let id = canvas_id(&out);
+        assert!(ReadTool.call(&json!({"canvas": id}), &ctx(&b, w.path(), &config)).unwrap().contains("read-only"));
+        assert!(EditTool.call(
+            &json!({"canvas": id, "ops":[{"op":"delete","id":"b1"}]}),
+            &ctx(&b, w.path(), &config),
+        ).unwrap_err().contains("read-only"));
+        assert!(find(&elsewhere, &id).is_none());
+        assert!(find(&legacy, &id).is_none());
     }
 
     #[test]

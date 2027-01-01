@@ -33,6 +33,7 @@ impl Backend {
             dirs: opened.source_dirs.iter().map(PathBuf::from).collect(),
             workbenches: opened.workbenches.clone(),
             project: opened.project.clone(),
+            space: opened.space.clone(),
             config,
         }));
         Ok(opened)
@@ -40,30 +41,46 @@ impl Backend {
 
     /// Start a new session in `workdir`, or in a project's working folder with its source folders. Nothing is
     /// written until the first message is sent.
-    pub fn new_session(&self, workdir: &str, project: Option<&str>) -> Res<Opened> {
-        let project = match project.filter(|p| !p.trim().is_empty()) {
-            Some(id) => Some(Projects::load(&project::default_path()).map_err(err)?.find(id).map_err(err)?.clone()),
-            None => None,
+    pub fn new_session(&self, workdir: &str, project: Option<&str>, space: Option<&str>) -> Res<Opened> {
+        use leeway_core::config::WorkspaceOwner;
+        let (project, space) = match WorkspaceOwner::checked(project.filter(|p| !p.trim().is_empty()), space.filter(|s| !s.trim().is_empty())).map_err(err)? {
+            WorkspaceOwner::Standalone => (None, None),
+            WorkspaceOwner::Project(id) => {
+                let store = Projects::load(&project::default_path()).map_err(err)?;
+                let p = store.find(id).map_err(err)?;
+                (Some(p.clone()), None)
+            }
+            WorkspaceOwner::Space(id) => {
+                let all = leeway_core::space::Spaces::load(&leeway_core::space::default_path()).map_err(err)?;
+                let space = all.get(id).ok_or("no such Space")?;
+                (None, Some(space.clone()))
+            }
         };
         if let Some(p) = project.as_ref().filter(|p| !p.workdir.is_local()) {
             return self.new_session_on_host(p);
         }
-        let dir = match &project {
-            Some(p) => {
-                let path = p.workdir.local_path().ok_or("the project's folder is on another computer")?;
-                check_dir(&path.display().to_string()).map_err(|e| format!("{}: {e}", p.name))?
-            }
-            None => check_dir(workdir)?,
+        let dir = if let Some(s) = &space {
+            let path = s.workdir.local_path().ok_or("this Space is on another computer")?;
+            check_dir(&path.display().to_string())?
+        } else if let Some(p) = &project {
+            let path = p.workdir.local_path().ok_or("the Bot's folder is on another computer")?;
+            check_dir(&path.display().to_string()).map_err(|e| format!("{}: {e}", p.name))?
+        } else {
+            check_dir(workdir)?
         };
         let mut s = DesktopSettings::load(&home());
         s.last_workdir = Some(dir.clone());
         s.save(&home()).map_err(err)?;
-        let config = self.new_project_config(&s, &dir, project.as_ref()).map_err(err)?;
+        let config = match &space {
+            Some(space) => self.new_space_config(&s, &dir, space),
+            None => self.new_project_config(&s, &dir, project.as_ref()),
+        }.map_err(err)?;
         let workbenches = config.workbenches.clone().unwrap_or_default();
         let project = project.map(|p| p.id);
+        let space = space.map(|s| s.id);
         let mut preview = self.preview_activity(&config, &dir);
         if let Some(v) = preview.as_mut() {
-            worker::add_session_info(v, None, None, None, project.as_deref(), None);
+            worker::add_session_info(v, None, None, None, project.as_deref(), space.as_deref(), None);
         }
         let opened = self.install(|_| {
             let opened = Opened {
@@ -77,6 +94,7 @@ impl Backend {
                 meter: String::new(),
                 transcript: None,
                 project: project.clone(),
+                space: space.clone(),
                 title_by: TitleSource::Task,
                 pinned: false,
                 archived: false,
@@ -253,6 +271,8 @@ impl Backend {
 
     /// Open an already resolved local session without another host lookup.
     pub(super) fn resume_local_session(&self, session: Session) -> Res<Opened> {
+        let meta = session.load_meta().map_err(err)?;
+        worker::require_active_owner(&meta).map_err(err)?;
         if let Some(schedule) = session.load_meta().ok().and_then(|m| m.schedule) {
             let file = Schedules::load(&sched::default_path()).unwrap_or_default();
             let sid = session.load_meta().map(|m| m.session_id).unwrap_or_default();
@@ -266,11 +286,12 @@ impl Backend {
             }
         }
         let store = Projects::load(&project::default_path()).unwrap_or_default();
+        let spaces = leeway_core::space::Spaces::load(&leeway_core::space::default_path()).unwrap_or_default();
         // A session still at work (in the background, or open and asked for again) is shown as it runs.
         let sid = session.load_meta().map_err(err)?.session_id;
         // So is one another window shows: both show the same worker.
         if let Some(o) = self.pool.take_bg(&sid).or_else(|| self.pool.shown_elsewhere(&sid)) {
-            let opened = self.live_opened(&session, &o, &store)?;
+            let opened = self.live_opened(&session, &o, &store, &spaces)?;
             self.shown_here();
             self.pool.show(o);
             return Ok(opened);
@@ -281,9 +302,9 @@ impl Backend {
                 // A repeated open of a reserved Primary is navigation, not a new worker.
                 // Replacing an idle worker would discard its session-specific permission mode.
                 if o.shared.busy.load(Ordering::SeqCst)
-                    || (store.is_space_primary_id(&sid) && session.load_meta().map_err(err)?.is_space_primary())
+                    || (spaces.is_primary(&sid) && session.load_meta().map_err(err)?.is_space_primary())
                 {
-                    return self.live_opened(&session, o, &store);
+                    return self.live_opened(&session, o, &store, &spaces);
                 }
             }
         }
@@ -317,10 +338,11 @@ impl Backend {
                 meter: last.unwrap_or_else(|| meta.meter.status_line(window, meta.meter.elapsed_s)),
                 transcript: Some(session.transcript_path().display().to_string()),
                 project: meta.project.clone(),
+                space: meta.space.clone(),
                 title_by: meta.title_by,
-                pinned: store.is_pinned(sid),
-                archived: store.is_archived(sid),
-                view: store.view_of(sid).map(str::to_string),
+                pinned: if meta.space.is_some() { spaces.is_pinned(sid) } else { store.is_pinned(sid) },
+                archived: if meta.space.is_some() { spaces.is_archived(sid) } else { store.is_archived(sid) },
+                view: if meta.space.is_some() { spaces.view_of(sid) } else { store.view_of(sid) }.map(str::to_string),
                 workbenches: catalog().active(&config),
                 models: self.model_choices(&config.provider, &config.model, &workdir),
                 source_dirs: crate::worktrees::folders(&config).iter().map(|d| d.display().to_string()).collect(),
@@ -339,7 +361,7 @@ impl Backend {
 
     /// What the window shows for `session`, whose worker `o` is live: its transcript as saved so far (the rest
     /// arrives as the worker's events), and the approval prompt if one waits.
-    pub(super) fn live_opened(&self, session: &Session, o: &Open, store: &Projects) -> Res<Opened> {
+    pub(super) fn live_opened(&self, session: &Session, o: &Open, store: &Projects, spaces: &leeway_core::space::Spaces) -> Res<Opened> {
         let meta = session.load_meta().map_err(err)?;
         let items = session.items().map_err(err)?;
         let (mut history, last) = crate::history::entries(&items);
@@ -364,10 +386,11 @@ impl Backend {
             }),
             transcript: Some(session.transcript_path().display().to_string()),
             project: meta.project.clone(),
+            space: meta.space.clone(),
             title_by: meta.title_by,
-            pinned: store.is_pinned(sid),
-            archived: store.is_archived(sid),
-            view: store.view_of(sid).map(str::to_string),
+            pinned: if meta.space.is_some() { spaces.is_pinned(sid) } else { store.is_pinned(sid) },
+            archived: if meta.space.is_some() { spaces.is_archived(sid) } else { store.is_archived(sid) },
+            view: if meta.space.is_some() { spaces.view_of(sid) } else { store.view_of(sid) }.map(str::to_string),
             workbenches: o.workbenches.clone(),
             models: self.model_choices(&config.provider, &config.model, &o.workdir()),
             source_dirs: o.sources().iter().map(|d| d.display().to_string()).collect(),

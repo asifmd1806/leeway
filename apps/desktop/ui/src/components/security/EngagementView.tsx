@@ -1,3 +1,4 @@
+import { workspaceKey } from "@/lib/workspace";
 // The Security workbench's Engagement (view "engagement", the app's own; store/security.ts): the project's
 // engagement.md as a page. Edit opens the file; the agent writes it too, and Leeway stops any of its tool calls that
 // names a target the file lists as out of scope.
@@ -14,7 +15,7 @@ import { openFileTab } from "@/store/workbench";
 export function EngagementView() {
   const e = useSec((s) => s.engagement);
   const error = useSec((s) => s.error);
-  const project = useApp((s) => s.projectId);
+  const project = useApp(workspaceKey);
 
   useEffect(() => {
     void loadEngagement();

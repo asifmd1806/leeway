@@ -67,6 +67,7 @@ export interface SideBox {
   stop: () => void;
   busy: boolean;
   project: string | null;
+  space: string | null;
   model: { provider: string; model: string } | null;
   models: ModelChoice[];
   switching: boolean;
@@ -501,8 +502,9 @@ function PlusMenu({
 // The computer the open session runs on: this one, or the SSH host its project's folder is on.
 function RunsOn({ side }: { side?: SideBox }) {
   const project = useApp((s) => {
+    const space = side ? side.space : s.spaceId;
     const id = side ? side.project : s.projectId;
-    return id ? s.projects.find((p) => p.id === id) : undefined;
+    return space ? s.spaces.find((p) => p.id === space) : id ? s.projects.find((p) => p.id === id) : undefined;
   });
   const host = project?.workdir.kind === "ssh" ? project.workdir.host || "" : "";
   const Icon = host ? Server : Laptop;

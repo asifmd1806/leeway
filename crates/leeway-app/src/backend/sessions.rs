@@ -20,6 +20,14 @@ fn write_turns(file: &Path, turns: &[Value]) -> std::io::Result<()> {
     std::fs::rename(&partial, file)
 }
 
+fn session_archived(projects: &Projects, spaces: &leeway_core::space::Spaces, m: &leeway_core::session::Meta) -> bool {
+    if m.space.is_some() { spaces.is_archived(&m.session_id) } else { projects.is_archived(&m.session_id) }
+}
+
+fn session_pinned(projects: &Projects, spaces: &leeway_core::space::Spaces, m: &leeway_core::session::Meta) -> bool {
+    if m.space.is_some() { spaces.is_pinned(&m.session_id) } else { projects.is_pinned(&m.session_id) }
+}
+
 impl Backend {
     /// Sessions, newest first: those started in `workdir`, or all of them.
     pub fn list_sessions(&self, workdir: Option<String>, limit: Option<usize>) -> Vec<SessionRow> {
@@ -28,18 +36,31 @@ impl Backend {
 
     /// Sessions as `q` asks, pinned ones first, then newest first: archived ones are left out unless asked for.
     pub fn query_sessions(&self, q: SessionQuery) -> Vec<SessionRow> {
-        let on_hosts = self.host_sessions(&q);
+        if q.project.is_some() && q.space.is_some() {
+            return vec![];
+        }
+        let on_hosts = if q.space.is_some() { vec![] } else { self.host_sessions(&q) };
         let want = q.workdir.filter(|w| !w.trim().is_empty()).map(PathBuf::from).map(|p| p.canonicalize().unwrap_or(p));
         let store = Projects::load(&project::default_path()).unwrap_or_default();
+        let spaces = leeway_core::space::Spaces::load(&leeway_core::space::default_path()).unwrap_or_default();
         let mut found: Vec<_> = Session::list(&Session::root())
             .into_iter()
             .filter(|(_, m)| want.as_ref().is_none_or(|w| &m.cwd == w || m.worktree_of.as_ref() == Some(w)))
-            .filter(|(_, m)| q.project.as_ref().is_none_or(|p| m.project.as_ref() == Some(p)))
-            .filter(|(_, m)| q.include_archived || !store.is_archived(&m.session_id))
+            .filter(|(_, m)| q.project.as_ref().is_none_or(|p| m.project.as_ref() == Some(p) && m.space.is_none()))
+            .filter(|(_, m)| q.space.as_ref().is_none_or(|s| m.space.as_ref() == Some(s) && m.project.is_none()))
+            .filter(|(_, m)| {
+                if let Some(id) = q.project.as_deref() {
+                    // Explicit legacy API may still address its own project. Global UI listing never adopts it.
+                    store.get(id).is_some()
+                } else {
+                    worker::active_owner(m, &store, &spaces)
+                }
+            })
+            .filter(|(_, m)| q.include_archived || !session_archived(&store, &spaces, m))
             .filter(|(_, m)| q.include_threads || m.thread_of.is_none())
             .collect();
         // Pinned sessions first; each part stays newest first (the sort is stable).
-        found.sort_by_key(|(_, m)| !store.is_pinned(&m.session_id));
+        found.sort_by_key(|(_, m)| !session_pinned(&store, &spaces, m));
         let here: Vec<SessionRow> = found
             .into_iter()
             .take(q.limit.unwrap_or(200))
@@ -48,9 +69,9 @@ impl Backend {
                 waiting: s.waiting().is_some() || leeway_core::thread::list(&s.dir).iter().any(|t| t.waiting.is_some()),
                 running: s.is_running(),
                 unseen: s.unseen(&m),
-                archived: store.is_archived(&m.session_id),
-                pinned: store.is_pinned(&m.session_id),
-                view: store.view_of(&m.session_id).map(str::to_string),
+                archived: session_archived(&store, &spaces, &m),
+                pinned: session_pinned(&store, &spaces, &m),
+                view: if m.space.is_some() { spaces.view_of(&m.session_id) } else { store.view_of(&m.session_id) }.map(str::to_string),
                 id: m.session_id,
                 title: m.title,
                 status: m.status,
@@ -59,6 +80,7 @@ impl Backend {
                 cwd: m.cwd.display().to_string(),
                 updated: m.updated,
                 project: m.project,
+                space: m.space,
                 schedule: m.schedule,
                 forked_from: m.forked_from,
             })
@@ -67,7 +89,13 @@ impl Backend {
             return here;
         }
         // The hosts' sessions go among this computer's: pinned first, then newest first.
-        let mut all: Vec<SessionRow> = here.into_iter().chain(on_hosts).collect();
+        let mut all: Vec<SessionRow> = here.into_iter().chain(on_hosts.into_iter().filter(|row| {
+            row.space.is_none() && match row.project.as_deref() {
+                Some(id) if q.project.as_deref() == Some(id) => store.get(id).is_some(),
+                Some(id) => q.project.is_none() && store.get(id).is_some_and(|p| p.is_bot()),
+                None => q.project.is_none(),
+            }
+        })).collect();
         all.sort_by(|a, b| b.pinned.cmp(&a.pinned).then(b.updated.total_cmp(&a.updated)));
         all.truncate(q.limit.unwrap_or(200));
         all
@@ -76,16 +104,20 @@ impl Backend {
     /// Archive or bring back several sessions. Returns how many changed; ids that match no session are skipped.
     pub fn archive_sessions(&self, ids: &[String], archived: bool) -> Res<usize> {
         let root = Session::root();
-        let store = Projects::load(&project::default_path()).map_err(err)?;
-        let sids: Vec<String> = ids
-            .iter()
+        let spaces = leeway_core::space::Spaces::load(&leeway_core::space::default_path()).map_err(err)?;
+        let metas: Vec<_> = ids.iter()
             .filter_map(|id| Session::find(&root, id.trim()).ok())
-            .filter_map(|s| s.load_meta().ok().map(|m| m.session_id))
-            .filter(|sid| !archived || !store.is_space_primary_id(sid))
+            .filter_map(|s| s.load_meta().ok())
+            .filter(|m| worker::require_active_owner(m).is_ok() && (!archived || m.space.is_none() || !spaces.is_primary(&m.session_id)))
             .collect();
-        let n = self.with_projects(|s| Ok(s.set_archived(sids.iter().map(String::as_str), archived)))?;
+        let (space, other): (Vec<_>, Vec<_>) = metas.iter().partition(|m| m.space.is_some());
+        let n = if space.is_empty() { 0 } else {
+            self.with_spaces(|s| Ok(s.set_archived(space.iter().map(|m| m.session_id.as_str()), archived)))?
+        } + if other.is_empty() { 0 } else {
+            self.with_projects(|s| Ok(s.set_archived(other.iter().map(|m| m.session_id.as_str()), archived)))?
+        };
         if archived {
-            tidy(&sids);
+            tidy(&metas.into_iter().map(|m| m.session_id).collect::<Vec<_>>());
         }
         Ok(n)
     }
@@ -119,19 +151,13 @@ impl Backend {
         let cutoff = leeway_core::util::now() - f64::from(days) * 86_400.0;
         let open = self.open_session_id();
         let store = Projects::load(&project::default_path()).map_err(err)?;
-        let ids: Vec<String> = Session::list(&Session::root())
-            .into_iter()
-            .filter(|(_, m)| {
-                m.updated < cutoff && Some(&m.session_id) != open.as_ref() && !store.is_space_primary_id(&m.session_id)
-            })
+        let spaces = leeway_core::space::Spaces::load(&leeway_core::space::default_path()).map_err(err)?;
+        let ids: Vec<String> = Session::list(&Session::root()).into_iter()
+            .filter(|(_, m)| worker::active_owner(m, &store, &spaces) &&
+                m.updated < cutoff && Some(&m.session_id) != open.as_ref() && !spaces.is_primary(&m.session_id))
             .map(|(_, m)| m.session_id)
             .collect();
-        if ids.is_empty() {
-            return Ok(0);
-        }
-        let n = self.with_projects(|s| Ok(s.set_archived(ids.iter().map(String::as_str), true)))?;
-        tidy(&ids);
-        Ok(n)
+        self.archive_sessions(&ids, true)
     }
 
     /// Archive a session, or bring it back.
@@ -140,14 +166,17 @@ impl Backend {
             return on_host::typed(self.host_call(&key, "archive_session", json!({"id": id, "archived": archived})));
         }
         let session = Session::find(&Session::root(), id.trim()).map_err(err)?;
-        let sid = session.load_meta().map_err(err)?.session_id;
-        let changed = self.with_projects(|s| {
-            anyhow::ensure!(
-                !archived || !s.is_space_primary_id(&sid),
-                "the Space's Primary conversation cannot be archived"
-            );
-            Ok(s.set_archived([sid.as_str()], archived) > 0)
-        })?;
+        let m = session.load_meta().map_err(err)?;
+        worker::require_active_owner(&m).map_err(err)?;
+        let sid = &m.session_id;
+        let changed = if m.space.is_some() {
+            self.with_spaces(|s| {
+                anyhow::ensure!(!archived || !s.is_primary(sid), "the Space's Primary conversation cannot be archived");
+                Ok(s.set_archived([sid.as_str()], archived) > 0)
+            })?
+        } else {
+            self.with_projects(|s| Ok(s.set_archived([sid.as_str()], archived) > 0))?
+        };
         if archived {
             crate::worktrees::tidy(vec![session]);
         }
@@ -188,8 +217,13 @@ impl Backend {
             return on_host::typed(self.host_call(&key, "pin_session", json!({"id": id, "pinned": pinned})));
         }
         let session = Session::find(&Session::root(), id.trim()).map_err(err)?;
-        let sid = session.load_meta().map_err(err)?.session_id;
-        self.with_projects(|s| Ok(s.set_pinned(&sid, pinned)))
+        let m = session.load_meta().map_err(err)?;
+        worker::require_active_owner(&m).map_err(err)?;
+        if m.space.is_some() {
+            self.with_spaces(|s| Ok(s.set_pinned(&m.session_id, pinned)))
+        } else {
+            self.with_projects(|s| Ok(s.set_pinned(&m.session_id, pinned)))
+        }
     }
 
     /// Keep a transcript view (`normal`, `thinking` or `verbose`) for one session; None or `default` goes back to
@@ -199,9 +233,11 @@ impl Backend {
             return on_host::typed(self.host_call(&key, "set_session_view", json!({"id": id, "view": view})));
         }
         let session = Session::find(&Session::root(), id.trim()).map_err(err)?;
-        let sid = session.load_meta().map_err(err)?.session_id;
+        let m = session.load_meta().map_err(err)?;
+        worker::require_active_owner(&m).map_err(err)?;
         let view = view.filter(|v| !v.is_empty() && *v != "default");
-        self.with_projects(|s| s.set_view(&sid, view))
+        if m.space.is_some() { self.with_spaces(|s| s.set_view(&m.session_id, view)) }
+        else { self.with_projects(|s| s.set_view(&m.session_id, view)) }
     }
 
     /// The ids of the sessions with a turn running now, whoever runs them: the window polls this to notice runs it
@@ -408,9 +444,11 @@ impl Backend {
             return Ok(());
         }
         let session = Session::find(&Session::root(), id.trim()).map_err(err)?;
-        let sid = session.load_meta().map_err(err)?.session_id;
-        let store = Projects::load(&project::default_path()).map_err(err)?;
-        if store.is_space_primary_id(&sid) {
+        let meta = session.load_meta().map_err(err)?;
+        worker::require_active_owner(&meta).map_err(err)?;
+        let sid = meta.session_id.clone();
+        let spaces = leeway_core::space::Spaces::load(&leeway_core::space::default_path()).map_err(err)?;
+        if meta.space.is_some() && spaces.is_primary(&sid) {
             return Err("the Space's Primary conversation cannot be deleted while the Space exists".into());
         }
         // Every worker of the session is let go first: the one shown, one in the background (a bot's chat after a
@@ -434,10 +472,11 @@ impl Backend {
                 }
             }
         }
-        self.with_projects(|s| {
-            s.forget_session(&sid);
-            Ok(())
-        })?;
+        if meta.space.is_some() {
+            self.with_spaces(|s| { s.forget_session(&sid); Ok(()) })?;
+        } else {
+            self.with_projects(|s| { s.forget_session(&sid); Ok(()) })?;
+        }
         self.forget_bot_chat(&sid);
         self.forget_notifications(&sid);
         Ok(())
@@ -483,6 +522,7 @@ impl Backend {
         }
         let session = self.find_here(id)?;
         let meta = session.load_meta().map_err(err)?;
+        worker::require_active_owner(&meta).map_err(err)?;
         let items = session.items().map_err(err)?;
         let (mut history, _) = crate::history::entries(&items);
         // Messages sent while the turn runs show at the end until the agent takes them in.
@@ -505,6 +545,7 @@ impl Backend {
             doing: session.doing(),
             thread_of: ForkParent::of(meta.thread_of.as_deref()),
             project: meta.project.clone(),
+            space: meta.space.clone(),
             models: self.model_choices(&provider, &model, &cwd),
             provider,
             model,
@@ -612,6 +653,7 @@ impl Backend {
     pub fn waiting_on_you(&self) -> Res<Vec<WaitingItem>> {
         let recent = leeway_core::util::now() - RECENT;
         let store = Projects::load(&project::default_path()).unwrap_or_default();
+        let spaces = leeway_core::space::Spaces::load(&leeway_core::space::default_path()).unwrap_or_default();
         let mut out = vec![];
         let file = Schedules::load(&sched::default_path()).unwrap_or_default();
         // A routine's session also exposes its live wait for the board. The actual answer belongs to
@@ -624,6 +666,7 @@ impl Backend {
             .filter_map(|r| r.session.as_deref())
             .collect();
         for (s, m) in Session::list(&Session::root()) {
+            if !worker::active_owner(&m, &store, &spaces) { continue; }
             if let Some(w) = s.waiting() {
                 if scheduled_waits.contains(m.session_id.as_str()) {
                     continue;
@@ -643,7 +686,8 @@ impl Backend {
                 continue;
             }
             let Some(parent) = &m.thread_of else { continue };
-            if store.is_archived(&m.session_id) || store.is_archived(parent) {
+            if session_archived(&store, &spaces, &m)
+                || if m.space.is_some() { spaces.is_archived(parent) } else { store.is_archived(parent) } {
                 continue;
             }
             // Explicit task review/input persists until the decision, even after the result is read or old.
@@ -773,4 +817,44 @@ const RECENT: f64 = 7.0 * 24.0 * 3600.0;
 fn tidy(ids: &[String]) {
     let root = Session::root();
     crate::worktrees::tidy(ids.iter().filter_map(|id| Session::find_exact(&root, id)).collect());
+}
+
+#[cfg(test)]
+mod space_owner_tests {
+    use super::*;
+    use leeway_core::{project::{Draft, Folder, Kind}, session::Meta, space};
+
+    #[test]
+    fn default_visibility_and_preferences_do_not_adopt_legacy_project() {
+        let t = tempfile::tempdir().unwrap();
+        let mut projects = Projects::default();
+        let legacy = projects.create(Draft {
+            name: "Legacy".into(), workdir: Some(Folder::local(t.path())), ..Default::default()
+        }).unwrap();
+        let bot = projects.create(Draft {
+            name: "Bot".into(), kind: Kind::Bot, workdir: Some(Folder::local(t.path())), ..Default::default()
+        }).unwrap();
+        let mut spaces = space::Spaces::default();
+        let fresh = spaces.create(space::Draft {
+            name: "Fresh".into(), workdir: Some(Folder::local(t.path())), ..Default::default()
+        }).unwrap();
+        let old = Meta { project: Some(legacy.id), ..Meta::default() };
+        let b = Meta { project: Some(bot.id), ..Meta::default() };
+        let s = Meta { session_id: "fresh-session".into(), space: Some(fresh.id), ..Meta::default() };
+        assert!(!worker::active_owner(&old, &projects, &spaces));
+        assert!(worker::active_owner(&b, &projects, &spaces));
+        assert!(worker::active_owner(&s, &projects, &spaces));
+        assert!(worker::active_owner(&Meta::default(), &projects, &spaces));
+        let missing = Meta { space: Some("space-missing".into()), ..Meta::default() };
+        assert!(!worker::active_owner(&missing, &projects, &spaces));
+
+        projects.set_archived([s.session_id.as_str()], true);
+        projects.set_pinned(&s.session_id, true);
+        assert!(!session_archived(&projects, &spaces, &s));
+        assert!(!session_pinned(&projects, &spaces, &s));
+        spaces.set_archived([s.session_id.as_str()], true);
+        spaces.set_pinned(&s.session_id, true);
+        assert!(session_archived(&projects, &spaces, &s));
+        assert!(session_pinned(&projects, &spaces, &s));
+    }
 }

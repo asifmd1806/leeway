@@ -111,9 +111,17 @@ fn of_journal(raw: &str, chat: &str, out: &mut Vec<Action>) {
 
 /// Every tool call of project `project`'s chats under Leeway's home `home`, oldest first.
 pub fn of_project(home: &Path, project: &str) -> Vec<Action> {
+    of_owner(home, leeway_core::config::WorkspaceOwner::Project(project))
+}
+
+pub fn of_space(home: &Path, space: &str) -> Vec<Action> {
+    of_owner(home, leeway_core::config::WorkspaceOwner::Space(space))
+}
+
+fn of_owner(home: &Path, owner: leeway_core::config::WorkspaceOwner<'_>) -> Vec<Action> {
     let mut out = vec![];
     for (s, m) in Session::list(&home.join("sessions")) {
-        if m.project.as_deref() != Some(project) {
+        if leeway_core::config::WorkspaceOwner::checked(m.project.as_deref(), m.space.as_deref()).ok() != Some(owner) {
             continue;
         }
         let Ok(raw) = std::fs::read_to_string(s.journal_path()) else { continue };

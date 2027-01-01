@@ -39,6 +39,12 @@ impl Backend {
         if action == "jobs_done" {
             return jobs_done(&args);
         }
+        if action == "space" {
+            let id = args.get("space").and_then(Value::as_str).ok_or("space needs a Space id")?;
+            let s = self.load_space(id)?;
+            if !s.workdir.is_local() { return Err("Space artifacts are on another computer".into()); }
+            return Ok(json!({"space": id, "artifacts": artifact::in_space(&Session::root(), id)}));
+        }
         if action == "project" {
             let project = args
                 .get("project")

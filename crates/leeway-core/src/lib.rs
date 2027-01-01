@@ -39,6 +39,7 @@ pub mod plan;
 pub mod plugin;
 mod process;
 pub mod project;
+pub mod space;
 pub mod provider;
 pub mod review;
 pub mod sandbox;

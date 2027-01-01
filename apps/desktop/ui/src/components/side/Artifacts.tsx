@@ -238,7 +238,11 @@ export function ArtifactRow({
 
 // A picture, video or recording of the open Studio project's chats, which the Edit panel can take.
 function useAddsToEdit(a: Artifact, gone: boolean): boolean {
-  const studio = useApp((s) => s.projects.find((p) => p.id === s.projectId)?.workbench === "studio");
+  const studio = useApp(
+    (s) =>
+      (s.spaceId ? s.spaces.find((p) => p.id === s.spaceId) : s.projects.find((p) => p.id === s.projectId))
+        ?.workbench === "studio",
+  );
   const ours = useArt((s) => s.list.some((x) => x.id === a.id) || s.others.some((x) => x.id === a.id));
   return studio && ours && !gone && (a.kind === "video" || a.kind === "image" || a.kind === "audio");
 }

@@ -15,10 +15,11 @@
 //!
 //! An artifact's id comes from its content, so the same file saved twice is one artifact.
 //!
-//! The artifacts of every session in a project are the project's ([`in_project`]): any session of the project lists
+//! The artifacts of every session in a Project or Space are owned by that workspace ([`in_project`], [`in_space`]): its sessions list
 //! and reads them with [`LIST`] and [`READ`], but only the session that made one keeps or removes it, and the sandbox
 //! lets commands read other sessions' folders without writing to them (Leeway's own folder is never writable).
 
+use crate::config::WorkspaceOwner;
 use crate::tool::{Tool, ToolContext, ToolSpec};
 use crate::util::now;
 use serde::{Deserialize, Serialize};
@@ -374,12 +375,24 @@ impl Found {
     }
 }
 
-/// Every artifact made in the sessions of `project` under the sessions folder `root`, newest first. Threads are
-/// sessions of their parent's project, so theirs are in it too.
+/// Every artifact made in the sessions of a Project under `root`, newest first.
+/// A Space never matches even if an old project id happens to look like its id.
 pub fn in_project(root: &Path, project: &str) -> Vec<Found> {
+    in_owner(root, WorkspaceOwner::Project(project))
+}
+
+/// Every artifact made in a Space's sessions and child tasks under `root`, newest first.
+pub fn in_space(root: &Path, space: &str) -> Vec<Found> {
+    in_owner(root, WorkspaceOwner::Space(space))
+}
+
+fn in_owner(root: &Path, owner: WorkspaceOwner<'_>) -> Vec<Found> {
+    if owner == WorkspaceOwner::Standalone {
+        return vec![];
+    }
     let mut out: Vec<Found> = vec![];
     for (s, m) in crate::session::Session::list(root) {
-        if m.project.as_deref() != Some(project) {
+        if WorkspaceOwner::checked(m.project.as_deref(), m.space.as_deref()).ok() != Some(owner) {
             continue;
         }
         let chat = m.title.clone().filter(|t| !t.trim().is_empty()).unwrap_or_else(|| m.session_id.clone());
@@ -392,21 +405,21 @@ pub fn in_project(root: &Path, project: &str) -> Vec<Found> {
     out
 }
 
-/// The project of the session in `session_dir`, if it has one.
-pub(crate) fn project_of(session_dir: &Path) -> Option<String> {
-    crate::session::Session { dir: session_dir.to_path_buf() }.load_meta().ok()?.project.filter(|p| !p.is_empty())
-}
-
 /// The sessions folder a session's folder is in.
 fn root_of(session_dir: &Path) -> PathBuf {
     session_dir.parent().map(Path::to_path_buf).unwrap_or_else(crate::session::Session::root)
 }
 
-/// The artifacts of the project of the session in `session_dir` made by its other sessions.
+/// The artifacts made by the other sessions of this chat's explicit owner, if any.
 pub(crate) fn others(session_dir: &Path) -> Vec<Found> {
-    let Some(project) = project_of(session_dir) else { return vec![] };
+    let Ok(meta) = (crate::session::Session { dir: session_dir.to_path_buf() }).load_meta() else {
+        return vec![];
+    };
+    let Ok(owner) = WorkspaceOwner::checked(meta.project.as_deref(), meta.space.as_deref()) else {
+        return vec![];
+    };
     let me = std::fs::canonicalize(session_dir).unwrap_or_else(|_| session_dir.to_path_buf());
-    in_project(&root_of(session_dir), &project)
+    in_owner(&root_of(session_dir), owner)
         .into_iter()
         .filter(|f| std::fs::canonicalize(&f.dir).unwrap_or_else(|_| f.dir.clone()) != me)
         .collect()
@@ -773,7 +786,7 @@ impl Tool for ListTool {
             parameters: json!({
                 "type": "object",
                 "properties": {
-                    "scope": {"type": "string", "enum": ["session", "project"], "description": "Leave out for this chat's."},
+                    "scope": {"type": "string", "enum": ["session", "project", "space"], "description": "Leave out for this chat's; space and project name the chat's explicit owner type."},
                     "kind": {"type": "string", "enum": ["image", "video", "audio", "pdf", "html", "file", "canvas"]},
                     "query": {"type": "string", "description": "Words in the title or file name."}
                 }
@@ -784,8 +797,7 @@ impl Tool for ListTool {
     fn call(&self, args: &Value, ctx: &ToolContext<'_>) -> Result<String, String> {
         let kind = args.get("kind").and_then(Value::as_str).and_then(Kind::parse);
         let query = args.get("query").and_then(Value::as_str).unwrap_or("").to_lowercase();
-        let project =
-            args.get("scope").and_then(Value::as_str).is_some_and(|s| s.trim().eq_ignore_ascii_case("project"));
+        let scope = args.get("scope").and_then(Value::as_str).unwrap_or("session").trim().to_ascii_lowercase();
         let fits = |a: &Entry| {
             kind.is_none_or(|k| a.kind == k)
                 && query
@@ -794,7 +806,7 @@ impl Tool for ListTool {
         };
         let index = Index::load(ctx.session_dir);
         let mine: Vec<String> = index.artifacts.iter().rev().filter(|a| fits(a)).take(100).map(Entry::line).collect();
-        if !project {
+        if scope == "session" {
             if mine.is_empty() {
                 return Ok(if index.artifacts.is_empty() {
                     "This chat has no artifacts yet.".into()
@@ -804,9 +816,16 @@ impl Tool for ListTool {
             }
             return Ok(mine.join("\n"));
         }
-        if project_of(ctx.session_dir).is_none() {
-            return Err(format!("{LIST}: this chat is in no project, so it has only its own artifacts"));
-        }
+        let meta = (crate::session::Session { dir: ctx.session_dir.to_path_buf() })
+            .load_meta()
+            .map_err(|e| format!("{LIST}: cannot read this chat's ownership: {e}"))?;
+        let owner = WorkspaceOwner::checked(meta.project.as_deref(), meta.space.as_deref())
+            .map_err(|e| format!("{LIST}: {e}"))?;
+        let label = match (scope.as_str(), owner) {
+            ("space", WorkspaceOwner::Space(_)) => "Space",
+            ("project", WorkspaceOwner::Project(_)) => "project",
+            _ => return Err(format!("{LIST}: this chat has no {scope} owner")),
+        };
         let theirs: Vec<String> = others(ctx.session_dir)
             .iter()
             .filter(|f| fits(&f.entry))
@@ -818,10 +837,10 @@ impl Tool for ListTool {
             out.push(format!("This chat:\n{}", mine.join("\n")));
         }
         if !theirs.is_empty() {
-            out.push(format!("Other chats of the project (read-only):\n{}", theirs.join("\n")));
+            out.push(format!("Other chats of the {label} (read-only):\n{}", theirs.join("\n")));
         }
         if out.is_empty() {
-            return Ok("No artifacts match in this project.".into());
+            return Ok(format!("No artifacts match in this {label}."));
         }
         Ok(out.join("\n\n"))
     }
@@ -873,7 +892,7 @@ impl Tool for ReadTool {
                     match found.iter().find(|f| f.entry.id == id.trim()) {
                         Some(f) => (f.entry.clone(), f.path(), format!("\n  from the chat {:?} (read-only)", f.chat)),
                         None => {
-                            out.push(format!("{id}: no such artifact in this chat or its project"));
+                            out.push(format!("{id}: no such artifact in this chat or its workspace"));
                             continue;
                         }
                     }
@@ -1078,6 +1097,57 @@ mod tests {
         let lone = chat(None, "Lone");
         let ctx = ToolContext { session_dir: &lone.dir, ..ctx };
         assert!(ListTool.call(&json!({"scope": "project"}), &ctx).is_err());
+    }
+
+    #[test]
+    fn space_artifacts_never_cross_into_another_space_or_legacy_project() {
+        use crate::session::Session;
+        let root = tempfile::tempdir().unwrap();
+        let w = tempfile::tempdir().unwrap();
+        let config = crate::Config::default();
+        let chat = |project: Option<&str>, space: Option<&str>, title: &str| {
+            let s = Session::create(root.path(), w.path(), &config).unwrap();
+            let mut m = s.load_meta().unwrap();
+            m.project = project.map(String::from);
+            m.space = space.map(String::from);
+            m.title = Some(title.into());
+            s.save_meta(&m).unwrap();
+            s
+        };
+        let me = chat(None, Some("space-one"), "Mine");
+        let sibling = chat(None, Some("space-one"), "Sibling");
+        let another = chat(None, Some("space-two"), "Another");
+        let legacy = chat(Some("space-one"), None, "Legacy with same ID");
+        let standalone = chat(None, None, "Standalone");
+        let attach = |s: &Session, name: &str| {
+            let path = w.path().join(format!("{name}.txt"));
+            std::fs::write(&path, name).unwrap();
+            add(&s.dir, &path, &opts(How::Saved)).unwrap().0
+        };
+        let ours = attach(&sibling, "ours");
+        let other = attach(&another, "other");
+        let old = attach(&legacy, "old");
+        let lone = attach(&standalone, "lone");
+        assert_eq!(in_space(root.path(), "space-one").len(), 1);
+        assert_eq!(in_space(root.path(), "space-one")[0].entry.id, ours.id);
+        assert_eq!(in_project(root.path(), "space-one")[0].entry.id, old.id);
+        let ctx = ToolContext {
+            workdir: w.path(),
+            session_dir: &me.dir,
+            output_path: me.dir.join("out.txt"),
+            config: &config,
+            cancel: Arc::new(std::sync::atomic::AtomicBool::new(false)),
+            env: Default::default(),
+            budget: Default::default(),
+            sandbox: None,
+        };
+        let list = ListTool.call(&json!({"scope": "space"}), &ctx).unwrap();
+        assert!(list.contains("ours.txt") && !list.contains("old.txt") && !list.contains("other.txt"));
+        assert!(ListTool.call(&json!({"scope": "project"}), &ctx).is_err());
+        assert!(ReadTool.call(&json!({"ids":[ours.id]}), &ctx).unwrap().contains("read-only"));
+        for denied in [other.id, old.id, lone.id] {
+            assert!(ReadTool.call(&json!({"ids":[denied]}), &ctx).unwrap().contains("no such artifact"));
+        }
     }
 
     #[test]

@@ -43,6 +43,17 @@ impl Backend {
         let to = |v: Result<Value, serde_json::Error>| v.map_err(err);
         let project =
             args.get("project").and_then(Value::as_str).map(str::trim).filter(|p| !p.is_empty()).map(str::to_string);
+        let space =
+            args.get("space").and_then(Value::as_str).map(str::trim).filter(|s| !s.is_empty()).map(str::to_string);
+        if project.is_some() && space.is_some() {
+            return Err("choose exactly one plugin scope".into());
+        }
+        if let Some(id) = &space {
+            let owner = self.load_space(id)?;
+            if !owner.workdir.is_local() {
+                return Err("Space resources are on another computer".into());
+            }
+        }
         match action {
             "list" => {
                 let mut marketplaces = store.marketplaces().map_err(e)?;
@@ -65,6 +76,12 @@ impl Backend {
             "remove_marketplace" => to(Ok(json!({"kept": store.remove_marketplace(&s("name")?).map_err(e)?}))),
             "update_marketplace" => to(serde_json::to_value(store.update_marketplace(&s("name")?).map_err(e)?)),
             "browse" => to(serde_json::to_value(store.browse(&s("name")?).map_err(e)?)),
+            "install" if space.is_some() => {
+                let sid = space.as_deref().unwrap_or_default();
+                let r = store.install_scoped(&s("spec")?, &cwd, true).map_err(e)?;
+                self.with_spaces(|all| all.set_plugin(sid, &r.id, true))?;
+                to(serde_json::to_value(r))
+            }
             "install" => match project {
                 Some(pid) => {
                     // The project must be there before anything is fetched.
@@ -84,7 +101,27 @@ impl Backend {
                 })?;
                 // A plugin installed for projects only goes once no project uses it.
                 let rec = store.installed().map_err(e)?.into_iter().find(|r| r.id == id);
-                let removed = rec.is_some_and(|r| r.project_only) && !used;
+                let space_used = leeway_core::space::Spaces::load(&leeway_core::space::default_path())
+                    .map_err(err)?
+                    .plugin_used(&id, None);
+                let removed = rec.is_some_and(|r| r.project_only) && !used && !space_used;
+                if removed {
+                    store.uninstall(&id).map_err(e)?;
+                }
+                to(Ok(json!({"id": id, "uninstalled": removed})))
+            }
+            "remove_from_space" => {
+                let sid = space.ok_or("remove_from_space needs space")?;
+                let id = s("id")?;
+                let used = self.with_spaces(|all| {
+                    all.set_plugin(&sid, &id, false)?;
+                    Ok(all.plugin_used(&id, None))
+                })?;
+                let bot_used = Projects::load(&project::default_path()).map_err(err)?.plugin_used(&id, None);
+                let removed =
+                    store.installed().map_err(e)?.into_iter().find(|r| r.id == id).is_some_and(|r| r.project_only)
+                        && !used
+                        && !bot_used;
                 if removed {
                     store.uninstall(&id).map_err(e)?;
                 }
@@ -101,6 +138,14 @@ impl Backend {
                     }
                     Ok(())
                 });
+                self.with_spaces(|all| {
+                    let ids: Vec<_> =
+                        all.spaces.iter().filter(|x| x.plugins.contains(&id)).map(|s| s.id.clone()).collect();
+                    for sid in ids {
+                        all.set_plugin(&sid, &id, false)?;
+                    }
+                    Ok(())
+                })?;
                 to(Ok(json!({"removed": id})))
             }
             "update" => to(serde_json::to_value(store.update(&s("id")?, &cwd).map_err(e)?)),

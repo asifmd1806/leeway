@@ -69,6 +69,8 @@ pub struct TerminalInfo {
     /// The project it was opened for, if any.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub project: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub space: Option<String>,
     pub cols: u16,
     pub rows: u16,
     /// The shell's exit code, once it has ended.
@@ -327,6 +329,21 @@ impl Terminals {
         shell: &Shell,
         keep: usize,
     ) -> Res<TerminalInfo> {
+        self.open_for(place, title, project, None, size, shell, keep)
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    pub fn open_for(
+        &self,
+        place: &Place,
+        title: &str,
+        project: Option<String>,
+        space: Option<String>,
+        size: Size,
+        shell: &Shell,
+        keep: usize,
+    ) -> Res<TerminalInfo> {
+        leeway_core::config::WorkspaceOwner::checked(project.as_deref(), space.as_deref()).map_err(err)?;
         if self.running() >= MAX_TERMINALS {
             return Err(format!("{MAX_TERMINALS} terminals are open already; close one first"));
         }
@@ -341,6 +358,7 @@ impl Terminals {
             host: place.host.label(),
             remote: !place.host.is_local(),
             project,
+            space,
             cols: size.cols,
             rows: size.rows,
             exited: None,

@@ -1,3 +1,4 @@
+import { workspaceScope, workspaceKey } from "@/lib/workspace";
 // The Research workbench's paper library (the backend's `library` command; docs/workbenches.md#research): one library
 // for every project, kept in ~/.leeway/library. Each project pins the papers it cares about, and those are listed first.
 // The list is read when the Library shows, after each of the agent's tool calls (it may have added papers) and after
@@ -52,7 +53,7 @@ export const useLib = create<Lib>(() => ({ papers: null, error: null, notes: {} 
 
 export const lib = <T>(action: string, args: Record<string, unknown> = {}) => invoke<T>("library", { action, args });
 
-const project = () => useApp.getState().projectId || "";
+const project = () => workspaceKey(useApp.getState());
 
 export const isPinned = (p: Paper, pr = project()) => !!pr && !!p.pins?.includes(pr);
 
@@ -76,7 +77,7 @@ let gen = 0;
 export async function loadLibrary() {
   const mine = ++gen;
   try {
-    const r = await lib<{ papers: Paper[] }>("list", { project: project() });
+    const r = await lib<{ papers: Paper[] }>("list", { ...(workspaceScope(useApp.getState()) ?? {}) });
     if (mine === gen) useLib.setState({ papers: r.papers, error: null });
   } catch (e) {
     if (mine === gen) useLib.setState({ error: String(e) });
@@ -93,7 +94,7 @@ export async function togglePin(p: Paper) {
   const on = !isPinned(p, pr);
   replace({ ...p, pins: on ? [...(p.pins || []), pr] : (p.pins || []).filter((x) => x !== pr) });
   try {
-    await lib("pin", { id: p.id, project: pr, pinned: on });
+    await lib("pin", { id: p.id, ...(workspaceScope(useApp.getState()) ?? {}), pinned: on });
   } catch (e) {
     toast(String(e));
   }
@@ -105,7 +106,7 @@ export async function addPaper(d: PaperDetails, pdf: string | null): Promise<Pap
     const r = await lib<{ paper: Paper; added: boolean }>("add", {
       ...d,
       pdf: pdf || undefined,
-      project: project() || undefined,
+      ...(workspaceScope(useApp.getState()) ?? {}),
     });
     toast(r.added ? "Added to the library." : "That paper is already in the library.");
     await loadLibrary();

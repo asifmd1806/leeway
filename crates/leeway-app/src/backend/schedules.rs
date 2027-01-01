@@ -46,12 +46,16 @@ impl Backend {
     /// A schedule suggested from the person's recent chats (see [`crate::recommend`]), for the new-schedule dialog
     /// to open with; nothing is created. `{"suggestion": null}` when the model saw nothing worth scheduling. The call
     /// goes to the fast tier's model when there is one, else to the model new sessions use.
-    pub(super) fn recommend_schedule(&self, project: Option<&str>) -> Res<Value> {
+    pub(super) fn recommend_schedule(&self, space: Option<&str>) -> Res<Value> {
         let projects = Projects::load(&project::default_path()).map_err(err)?;
-        let chats = crate::recommend::recent_chats(&Session::root(), &projects, project);
+        let spaces = leeway_core::space::Spaces::load(&leeway_core::space::default_path()).map_err(err)?;
+        if let Some(id) = space {
+            self.load_space(id)?;
+        }
+        let chats = crate::recommend::recent_chats(&Session::root(), &projects, &spaces, space);
         if chats.is_empty() {
-            return Err(if project.is_some() {
-                "This project has no chats to recommend from yet."
+            return Err(if space.is_some() {
+                "This Space has no chats to recommend from yet."
             } else {
                 "There are no chats to recommend from yet."
             }
@@ -64,7 +68,7 @@ impl Backend {
         let probe = (self.registry)(&cfg, &cwd, Use::Probe).map_err(err)?;
         let ask = |cfg: &Config| -> Res<Option<crate::recommend::Suggestion>> {
             let provider = probe.provider(cfg).map_err(|e| format!("{e:#}"))?;
-            crate::recommend::recommend(provider.as_ref(), cfg, &chats, &projects, &existing)
+            crate::recommend::recommend(provider.as_ref(), cfg, &chats, &spaces, &existing)
                 .map(|(s, _)| s)
                 .map_err(|e| e.to_string())
         };
@@ -176,8 +180,11 @@ impl Backend {
                 serde_json::to_value(week).map_err(err)
             }
             "recommend" => {
-                let project = args.get("project").and_then(Value::as_str).filter(|p| !p.is_empty());
-                self.recommend_schedule(project)
+                if args.get("project").and_then(Value::as_str).is_some_and(|p| !p.is_empty()) {
+                    return Err("schedule recommendations use a Space, not a legacy project".into());
+                }
+                let space = args.get("space").and_then(Value::as_str).filter(|p| !p.is_empty());
+                self.recommend_schedule(space)
             }
             other => Err(format!("unknown schedules action {other}")),
         }

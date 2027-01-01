@@ -64,6 +64,7 @@ pub(crate) struct Open {
     pub workbenches: Vec<String>,
     /// The session's project, by id.
     pub project: Option<String>,
+    pub space: Option<String>,
     /// The settings the session started with, for its slash menu.
     pub config: Box<Config>,
 }
@@ -220,7 +221,7 @@ impl Pool {
             let mut r = base(config, cwd, Use::Session)?;
             // The browser works in project chats, through the `browser` command its skill teaches: each project has
             // its own sign-ins (see leeway-browser).
-            if config.project.is_some() {
+            if config.project.is_some() || config.space.is_some() {
                 r.add_skill_source(Arc::new(leeway_browser::skill::BrowserSkill));
                 r.add_environment(Arc::new(leeway_browser::skill::Command));
             }
@@ -230,6 +231,13 @@ impl Pool {
                 let all =
                     leeway_core::project::Projects::load(&leeway_core::project::default_path()).unwrap_or_default();
                 if all.get(id).is_some_and(|p| p.generation && p.workbench.as_deref() != Some("studio")) {
+                    leeway_workbench_studio::media_for(&mut r, config);
+                }
+            }
+            #[cfg(feature = "studio")]
+            if let Some(id) = config.space.as_deref() {
+                let all = leeway_core::space::Spaces::load(&leeway_core::space::default_path()).unwrap_or_default();
+                if all.get(id).is_some_and(|s| s.generation && s.workbench.as_deref() != Some("studio")) {
                     leeway_workbench_studio::media_for(&mut r, config);
                 }
             }
@@ -563,6 +571,7 @@ impl Pool {
             dirs: crate::worktrees::folders(&agent.config),
             workbenches: crate::workbenches::catalog().active(&agent.config),
             project: agent.meta.project.clone(),
+            space: agent.meta.space.clone(),
             config: Box::new(agent.config.clone()),
             tx: worker::spawn(Start::Resume(Box::new(agent)), shared.clone(), make),
             shared,

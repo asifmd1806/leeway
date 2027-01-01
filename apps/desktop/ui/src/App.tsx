@@ -39,7 +39,7 @@ const still = { duration: 0 } as const;
 export function App() {
   const sidebarOpen = useApp((s) => s.sidebarOpen);
   const showRight = usePanelShown();
-  // A maximised side panel takes the chat's place (the bar over the chat goes with it).
+  // A maximised side panel takes the chat's place, but the shared window header stays visible.
   const maximized = useApp((s) => s.panelMaximized) && showRight;
   const page = useApp((s) => s.page);
   const workspace = useApp((s) =>
@@ -49,68 +49,69 @@ export function App() {
   const empty = useEmptyChat();
   useShortcuts();
   useTalkMenu();
-  // Each column has its own piece of the window's title bar, so the bar lines up with what is under it: the rail's
-  // mark, the sidebar's "Conversations", the session's title over the chat and the workbench tabs over the panel. The activity is a drawer over the chat.
+  // One shared draggable header sits above the navigation, content and optional side panel.
   return (
     <TipProvider>
       <MotionConfig reducedMotion={reduce ? "always" : "never"} transition={reduce ? still : slide}>
-        <div className="appearance-shell flex h-screen overflow-hidden bg-bg font-ui text-text">
-          <Rail />
-          <AnimatePresence initial={false}>
-            {sidebarOpen && !page && (
-              <motion.div
-                key="sidebar"
-                className="shrink-0 overflow-hidden"
-                initial={{ width: 0 }}
-                animate={{ width: "auto" }}
-                exit={{ width: 0 }}
-              >
-                <Sidebar />
-              </motion.div>
-            )}
-          </AnimatePresence>
-          <div className={cn("appearance-pane flex min-w-0 flex-1 flex-col", maximized && "hidden")}>
-            <TitleBar />
-            <main className="relative flex min-h-0 min-w-0 flex-1 flex-col">
-              {page ? (
-                <Pages />
-              ) : (
-                <div key="chat" className="enter-fade relative flex min-h-0 min-w-0 flex-1 flex-col">
-                  {/* A chat with no messages yet has its message box a little above the middle, under a welcome. The
-                      box stays the same element when the first message arrives, so talking mode goes on listening. */}
-                  <div
-                    className={cn(
-                      "relative flex min-h-0 min-w-0 flex-1 flex-col",
-                      empty && "justify-center overflow-y-auto pb-[12vh]",
-                    )}
-                  >
-                    {empty ? <EmptyChat /> : <Transcript />}
-                    <Composer />
-                  </div>
-                  <ActivityDrawer />
-                  {workspace && <SpaceWorkspaceDock key={workspace.id} project={workspace} />}
-                </div>
+        <div className="appearance-shell flex h-screen flex-col overflow-hidden bg-bg font-ui text-text">
+          <TitleBar maximized={maximized} />
+          <div className="relative flex min-h-0 min-w-0 flex-1 overflow-hidden gap-[inherit]">
+            <Rail />
+            <AnimatePresence initial={false}>
+              {sidebarOpen && !page && (
+                <motion.div
+                  key="sidebar"
+                  className="shrink-0 overflow-hidden"
+                  initial={{ width: 0 }}
+                  animate={{ width: "auto" }}
+                  exit={{ width: 0 }}
+                >
+                  <Sidebar />
+                </motion.div>
               )}
-            </main>
-          </div>
-          <AnimatePresence initial={false}>
-            {showRight && (
-              <motion.div
-                key="side"
-                className={cn(
-                  "appearance-floating-panel overflow-hidden",
-                  maximized
-                    ? "min-w-0 flex-1"
-                    : "shrink-0 max-[900px]:fixed max-[900px]:bottom-0 max-[900px]:right-0 max-[900px]:top-0 max-[900px]:z-30",
+            </AnimatePresence>
+            <div className={cn("appearance-pane flex min-w-0 flex-1 flex-col", maximized && "hidden")}>
+              <main className="relative flex min-h-0 min-w-0 flex-1 flex-col">
+                {page ? (
+                  <Pages />
+                ) : (
+                  <div key="chat" className="enter-fade relative flex min-h-0 min-w-0 flex-1 flex-col">
+                    {/* A chat with no messages yet has its message box a little above the middle, under a welcome. The
+                        box stays the same element when the first message arrives, so talking mode goes on listening. */}
+                    <div
+                      className={cn(
+                        "relative flex min-h-0 min-w-0 flex-1 flex-col",
+                        empty && "justify-center overflow-y-auto pb-[12vh]",
+                      )}
+                    >
+                      {empty ? <EmptyChat /> : <Transcript />}
+                      <Composer />
+                    </div>
+                    <ActivityDrawer />
+                    {workspace && <SpaceWorkspaceDock key={workspace.id} project={workspace} />}
+                  </div>
                 )}
-                initial={{ width: 0 }}
-                animate={{ width: "auto" }}
-                exit={{ width: 0 }}
-              >
-                <RightPanel />
-              </motion.div>
-            )}
-          </AnimatePresence>
+              </main>
+            </div>
+            <AnimatePresence initial={false}>
+              {showRight && (
+                <motion.div
+                  key="side"
+                  className={cn(
+                    "appearance-floating-panel overflow-hidden",
+                    maximized
+                      ? "min-w-0 flex-1"
+                      : "shrink-0 max-[900px]:absolute max-[900px]:inset-y-0 max-[900px]:right-0 max-[900px]:z-30",
+                  )}
+                  initial={{ width: 0 }}
+                  animate={{ width: "auto" }}
+                  exit={{ width: 0 }}
+                >
+                  <RightPanel />
+                </motion.div>
+              )}
+            </AnimatePresence>
+          </div>
         </div>
         <SettingsDialog />
         <ProjectDialog />

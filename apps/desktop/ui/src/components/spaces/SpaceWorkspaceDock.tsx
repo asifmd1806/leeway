@@ -182,7 +182,8 @@ function WorkspaceTools({ project, hidden }: { project: Project; hidden: boolean
               <SpaceToolHub project={project} open={openTool} />
             ) : current.id === "memory" ? (
               <SpaceMemoryPanel project={project} />
-            ) : current.id === "settings" || project.offline ? null : current.id === "canvas" || current.id === "artifacts" ? (
+            ) : current.id === "settings" || project.offline ? null : current.id === "canvas" ||
+              current.id === "artifacts" ? (
               <SpaceArtifactsPanel project={project} canvas={current.id === "canvas"} />
             ) : (
               <SpaceSkillsPanel project={project} />
@@ -383,7 +384,8 @@ function SpaceArtifactsPanel({ project, canvas }: { project: Project; canvas: bo
     // The existing artifact store receives new/changed artifacts and refreshed other-chat lists.
     const unsubscribe = useArt.subscribe((next, previous) => {
       if (useApp.getState().projectId !== project.id) return;
-      if (next.list !== previous.list || next.others !== previous.others || next.missing !== previous.missing) refresh();
+      if (next.list !== previous.list || next.others !== previous.others || next.missing !== previous.missing)
+        refresh();
     });
     refresh();
     return () => {

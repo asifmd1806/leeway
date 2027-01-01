@@ -178,7 +178,9 @@ function Fixture() {
       })),
     fixtureArtifactRevision: (revision: number) => {
       artifactRevision = revision;
-      useArt.setState({ list: [{ ...artifact("canvas1", "Experiment outline", "canvas"), hash: `canvas-${revision}` }] });
+      useArt.setState({
+        list: [{ ...artifact("canvas1", "Experiment outline", "canvas"), hash: `canvas-${revision}` }],
+      });
     },
     fixtureActivity: (open: boolean) => useApp.setState({ activityOpen: open }),
     fixtureTheme: (style: "glass" | "classic", theme: "light" | "dark") => {

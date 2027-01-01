@@ -18,7 +18,9 @@ import {
 } from "lucide-react";
 import { DropdownMenu } from "radix-ui";
 import { useEffect, useRef, type ReactNode } from "react";
-import { LIGHTS_PAD, ownWindowButtons, useLightsBesideRail, WindowButtons } from "@/components/shell/WindowButtons";
+import { ownWindowButtons, useMacLights, WindowButtons } from "@/components/shell/WindowButtons";
+import { Mark } from "./Mark";
+import { useSched } from "@/store/schedules";
 import { SpendMeter } from "@/components/shell/SpendMeter";
 import { ThreadOf, ThreadsButton, WaitingPill } from "@/components/shell/Threads";
 import { usePanelShown } from "@/components/side/SidePanel";
@@ -50,21 +52,14 @@ import {
 } from "@/store/app";
 import { showBotView, usePanelTabs } from "@/store/workbench";
 
-// The bar over the main column, part of the window's own title bar (each column has its piece: the rail its mark, the
-// sidebar "Conversations", the right-hand panel its tabs). It is the session's own bar: the title, starting where the
-// chat starts, with its ⋯ menu (rename, pin, transcript view, archive, delete) and bookmarks, and at the right end the
-// session's views (for now just Activity, a drawer that slides over the chat). The panel on the right is the session's
-// side panel (files, terminals and its workbench's views): while it is closed, the button that opens it sits here too, and while it is closed, so do the
-// window's minimise, maximise and close buttons on Windows and Linux (with the panel open they move to its bar). The empty parts of the
-// bar move the window and a double-click maximises it. The web app has no window, so the bar is the top of its page.
-export function TitleBar() {
+// The single shared window header: native controls, current page or session context and its actions.
+// The entire application body starts below it, including the navigation rail and the maximised workbench.
+export function TitleBar({ maximized = false }: { maximized?: boolean }) {
   const worker = useApp((s) => s.worker);
   const title = useApp((s) => s.title);
   const pinned = useApp((s) => s.pinned);
   const renaming = useApp((s) => s.renaming);
   const page = useApp((s) => s.page);
-  const sidebarOpen = useApp((s) => s.sidebarOpen);
-  const panel = usePanelShown();
   const session = worker && !page;
   const space = useApp((s) => (!s.page ? s.projects.find((p) => p.id === s.projectId && p.kind !== "bot") : undefined));
   const primary = useApp((s) => !!space?.primary_session_id && s.sessionId === space.primary_session_id);
@@ -74,16 +69,17 @@ export function TitleBar() {
       ? s.bots.find((b) => b.chat === s.sessionId && b.workdir.kind === "local")?.id
       : undefined,
   );
-  // On a Mac the traffic lights spill past the rail; with no sidebar between, this bar starts past their corner.
-  const lights = useLightsBesideRail() && (!sidebarOpen || !!page);
+  // Native controls occupy x=16..78 on macOS. The whole row reserves that corner, never the rail.
+  const lights = useMacLights();
   return (
     <header
       data-tauri-drag-region="deep"
       className={cn(
-        "appearance-chrome flex h-11 shrink-0 select-none items-center gap-2 border-b border-border bg-side pr-1.5",
-        lights ? LIGHTS_PAD : "pl-4",
+        "appearance-chrome flex h-9 min-w-0 shrink-0 select-none items-center gap-2 border-b border-border bg-side pr-1.5",
+        lights ? "pl-[96px]" : "pl-3",
       )}
     >
+      <Mark />
       <div className="flex min-w-0 flex-1 items-center gap-1">
         {session ? (
           <>
@@ -130,22 +126,26 @@ export function TitleBar() {
           <PageName />
         )}
       </div>
-      {voiceBot && <VoiceCallButton bot={voiceBot} />}
+      {voiceBot && !maximized && <VoiceCallButton bot={voiceBot} />}
       <WaitingPill />
-      {session ? <BotViewButtons /> : null}
-      {session ? <SpendMeter /> : null}
-      {session ? <PanelButtons /> : null}
-      {ownWindowButtons() && !panel ? <WindowButtons /> : null}
+      {session && !maximized ? <BotViewButtons /> : null}
+      {session && !maximized ? <SpendMeter /> : null}
+      {session && !maximized ? <PanelButtons /> : null}
+      {ownWindowButtons() ? <WindowButtons /> : null}
     </header>
   );
 }
 
 // The page on screen, named in the bar over it.
 function PageName() {
+  const scheduleId = useApp((s) => (s.page?.kind === "schedule" ? s.page.id : undefined));
+  const scheduleName = useSched((s) => s.list.find((item) => item.id === scheduleId)?.name);
   const name = useApp((s) => {
     const p = s.page;
-    if (!p) return "";
+    if (!p) return "Conversations";
     if (p.kind === "project") return s.projects.find((x) => x.id === p.id)?.name || "Space";
+    if (p.kind === "bot") return s.bots.find((x) => x.id === p.id)?.name || "Bot";
+    if (p.kind === "schedule") return scheduleName || "Schedule";
     return (
       (
         {
@@ -154,6 +154,7 @@ function PageName() {
           channels: "Legacy channels",
           bookmarks: "Bookmarks",
           review: "Review",
+          scheduled: "Schedules",
         } as Record<string, string>
       )[p.kind] || ""
     );

@@ -72,7 +72,7 @@ export function App() {
           <div className="relative flex min-h-0 min-w-0 flex-1 overflow-hidden gap-[inherit]">
             <Rail />
             <AnimatePresence initial={false}>
-              {sidebarOpen && (!page || roster) && (
+              {sidebarOpen && (!page || roster || page.kind === "chats") && (
                 <motion.div
                   key="sidebar"
                   className="shrink-0 overflow-hidden"

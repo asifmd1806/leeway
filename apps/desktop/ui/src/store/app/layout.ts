@@ -17,14 +17,10 @@ export function navigationForProject(
   s: ReturnType<typeof get>,
   project: string | null | undefined,
   space: string | null | undefined,
-  fromPage = false,
+  _fromPage = false,
 ) {
-  const matchesSpace = !!space && !project;
-  const matchesBot = s.bots?.some((b) => b.id === project);
-  if (fromPage && matchesSpace) return "spaces";
-  if (fromPage && (s.page?.kind === "bots" || s.page?.kind === "bot") && matchesBot) return "bots";
-  if (s.navigation === "spaces" && matchesSpace) return "spaces";
-  if (s.navigation === "bots" && matchesBot) return "bots";
+  if (space && !project) return "spaces";
+  if (s.bots?.some((b) => b.id === project)) return "bots";
   return "conversations";
 }
 
@@ -54,7 +50,12 @@ export function railPage(kind: "all" | "bots" | "bookmarks" | "scheduled") {
 // the list; from a page it goes back to the chat with the list open. The list shows only beside the chat.
 export function railConversations() {
   const s = get();
-  if (s.page || s.navigation !== "conversations") {
+  if (s.page?.kind === "chats") {
+    set({ sidebarOpen: !s.sidebarOpen });
+  } else if (s.projectId || s.spaceId || !s.worker) {
+    // Do not replace the retained workspace worker or its unsent draft.
+    set({ page: { kind: "chats" }, sidebarOpen: true });
+  } else if (s.page || s.navigation !== "conversations") {
     set({ navigation: "conversations", sidebarOpen: true });
     showPage(null);
   } else set({ sidebarOpen: !s.sidebarOpen });

@@ -135,7 +135,14 @@ const legacyRow = {
   space: undefined,
   project: legacy.id,
 };
-let chats = [ordinary, primary, botRow, legacyRow];
+const standaloneRow = {
+  ...ordinary,
+  id: "standalone",
+  title: "Standalone learning notes",
+  space: undefined,
+  project: undefined,
+};
+let chats = [ordinary, primary, botRow, legacyRow, standaloneRow];
 const calls: { cmd: string; args: Record<string, unknown> }[] = [];
 let workerSerial = 0;
 const opened = (
@@ -201,7 +208,9 @@ Object.assign(window, {
                   ? secondBot
                   : args.id === "legacy-chat"
                     ? legacy
-                    : a,
+                    : args.id === "standalone"
+                      ? null
+                      : a,
               String(args.id),
               String(args.id).startsWith("bot-") || args.id === "legacy-chat" ? "project" : "space",
             );

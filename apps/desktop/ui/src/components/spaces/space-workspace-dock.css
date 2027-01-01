@@ -5,7 +5,7 @@
   inset: 15px 14px 14px 0;
   z-index: 15;
   display: flex;
-  align-items: flex-start;
+  align-items: center;
   justify-content: flex-end;
   gap: 7px;
   pointer-events: none;
@@ -56,16 +56,6 @@
   padding: 7px 5px;
   border-radius: 13px;
   background: var(--space-dock-bg);
-}
-.space-workspace-dock-label {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 2px;
-  font-size: 9px;
-  line-height: 1.15;
-  text-align: center;
-  color: var(--text-2);
 }
 .space-workspace-dock-divider {
   width: 24px;
@@ -236,13 +226,6 @@
 }
 
 /* The selected top control opens a compact labeled hub, while the individual icons still open their own view. */
-.space-workspace-dock-button.space-workspace-dock-label {
-  display: flex;
-  height: auto;
-  min-height: 44px;
-  justify-content: center;
-  padding: 3px 0;
-}
 .space-workspace-hub {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));

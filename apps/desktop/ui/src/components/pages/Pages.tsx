@@ -1,5 +1,7 @@
+import { Button } from "@/components/ui/button";
+import { Plus } from "lucide-react";
 import { ReviewPage } from "@/components/review/ReviewPage";
-import { useApp } from "@/store/app";
+import { newChatInFolder, useApp } from "@/store/app";
 import { useSched } from "@/store/schedules";
 import { BookmarksPage } from "./BookmarksPage";
 import { BotPage } from "./BotPage";
@@ -33,6 +35,17 @@ function PageBody() {
   );
   const schedule = useSched((s) => (page?.kind === "schedule" ? s.list.find((x) => x.id === page.id) : undefined));
   const loaded = useSched((s) => s.loaded);
+  if (page?.kind === "chats")
+    return (
+      <div className="flex flex-1 flex-col items-center justify-center gap-3 text-center">
+        <h1 className="m-0 text-page-title">Chats</h1>
+        <p className="m-0 text-text-3">Select a chat from the list or start a new one.</p>
+        <Button variant="primary" onClick={() => void newChatInFolder()}>
+          <Plus />
+          New chat
+        </Button>
+      </div>
+    );
   if (page?.kind === "bots") return <BotsPage />;
   if (page?.kind === "bot")
     return bot ? <BotPage key={`${bot.id}:${page.tab ?? ""}`} b={bot} tab={page.tab} /> : <BotsPage />;

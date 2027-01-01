@@ -61,12 +61,6 @@ export function BotWorkspaceDock({ bot }: { bot: Bot }) {
       }}
     >
       <div className="space-workspace-dock" role="group" aria-label={`${bot.name} tools`}>
-        <div className="space-workspace-dock-label" aria-hidden="true">
-          Bot
-          <br />
-          tools
-        </div>
-        <div className="space-workspace-dock-divider" />
         {tools.map(({ id, label, icon: Icon, color }) => (
           <Tip key={id} label={label} side="left" delay={250}>
             <button

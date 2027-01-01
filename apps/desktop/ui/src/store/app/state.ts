@@ -73,6 +73,7 @@ export type Item = TextItem | ReasoningItem | ToolItem | ReportItem;
 export type BotView = "all" | "suggested" | "scheduled";
 
 export type Page =
+  | { kind: "chats" }
   | { kind: "all" }
   | { kind: "project"; id: string }
   | { kind: "space"; id: string }

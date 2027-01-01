@@ -38,10 +38,21 @@ const Note = ({ children }: { children: ReactNode }) => (
 // selection and cancels obsolete requests; independent bots never mount it.
 export function SpaceWorkspaceDock({ project }: { project: Project }) {
   const session = useApp((s) => s.sessionId);
+  const worker = useApp((s) => s.worker);
   const activity = useApp((s) => s.activityOpen);
+  // A new chat gets its durable ID on the first message, without changing its worker. A reconnect can
+  // replace a worker while keeping the durable chat. Neither is navigation to another conversation.
+  const [identity, setIdentity] = useState({ worker, session, revision: 0 });
+  let revision = identity.revision;
+  if (worker !== identity.worker || session !== identity.session) {
+    const sameSavedChat = !!session && session === identity.session;
+    const newlySaved = worker === identity.worker && !identity.session && !!session;
+    if (!sameSavedChat && !newlySaved) revision += 1;
+    setIdentity({ worker, session, revision });
+  }
   if (project.kind === "bot") return null;
   // Activity hides the dock, not its portalled editor: the window shortcut can run while a file is being edited.
-  return <WorkspaceTools key={JSON.stringify([project.id, session])} project={project} hidden={activity} />;
+  return <WorkspaceTools key={JSON.stringify([project.id, revision])} project={project} hidden={activity} />;
 }
 
 function WorkspaceTools({ project, hidden }: { project: Project; hidden: boolean }) {

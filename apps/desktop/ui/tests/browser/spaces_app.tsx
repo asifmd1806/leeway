@@ -54,8 +54,9 @@ const primary: SessionRow = {
 };
 let chats = [ordinary, primary];
 const calls: { cmd: string; args: Record<string, unknown> }[] = [];
-const opened = (id: string, proj: Project | null, title: string): Opened => ({
-  worker: calls.length + 1,
+let workerSerial = 0;
+const opened = (id: string | null, proj: Project | null, title: string): Opened => ({
+  worker: ++workerSerial,
   session_id: id,
   workdir: proj?.workdir.path || "/demo",
   project: proj?.id,
@@ -99,6 +100,8 @@ Object.assign(window, {
               chats = [...chats, { ...primary, id: p.primary_session_id, project: p.id }];
             return opened(p.primary_session_id, p, "Primary conversation");
           }
+          case "new_session":
+            return opened(null, projects.find((p) => p.id === args.project) || null, "New session");
           case "resume_session":
             return opened(String(args.id), args.id === "bot-chat" ? bot : a, ordinary.title!);
           case "session_threads":
@@ -176,13 +179,13 @@ Object.assign(window, {
 const { createRoot } = await import("react-dom/client");
 const { StrictMode } = await import("react");
 const { App } = await import("../../src/App");
-const { useApp } = await import("../../src/store/app");
+const { useApp, newChatIn, onEvent } = await import("../../src/store/app");
 const { applyUi, setUi, useUi } = await import("../../src/store/ui");
 applyUi();
 const show = (p: Project | null, sessionId: string, title: string) =>
   useApp.setState({
     page: null,
-    worker: 1,
+    worker: ++workerSerial,
     projectId: p?.id || null,
     sessionId,
     title,
@@ -204,6 +207,11 @@ useApp.setState({ projects, chats, bots: [bot], sections: [], model: { provider:
 show(a, primary.id, "Primary conversation");
 Object.assign(window, {
   fixtureCurrent: () => useApp.getState().sessionId,
+  fixtureWorker: () => useApp.getState().worker,
+  fixtureNewChat: () => newChatIn(a.id),
+  fixturePersist: () =>
+    onEvent({ kind: "session", worker: useApp.getState().worker, id: "newly-saved", title: "Saved experiment" }),
+  fixtureReload: () => onEvent({ kind: "reload_session" }),
   fixtureShow: (id: string) => {
     if (id === "bot") show(bot, "bot-chat", "Atlas");
     else if (id === "none") show(null, "standalone", "Standalone");

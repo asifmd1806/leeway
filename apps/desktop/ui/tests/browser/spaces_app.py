@@ -113,6 +113,19 @@ try:
         expect(dock).to_have_count(0)
         page.evaluate("fixtureShow('page')")
         expect(dock).to_have_count(0)
+        # Only one top-level workspace entry; old channel data stays reachable without a second rail.
+        rail = page.get_by_role("navigation", name="Leeway")
+        expect(rail.get_by_role("button", name="Spaces", exact=True)).to_have_count(1)
+        for old in ("Projects", "Channels", "Legacy channels"):
+            expect(rail.get_by_role("button", name=old, exact=True)).to_have_count(0)
+        expect(page.get_by_role("heading", name="Spaces", exact=True)).to_be_visible()
+        expect(page.get_by_role("link").filter(has_text="Project Northstar")).to_be_visible()
+        if out:
+            page.screenshot(path=str(Path(out) / "spaces-only-rail.png"))
+        page.get_by_role("button", name="Open legacy channels", exact=True).click()
+        expect(page.get_by_role("navigation", name="Channels", exact=True)).to_be_visible()
+        rail.get_by_role("button", name="Spaces", exact=True).click()
+        expect(page.get_by_role("heading", name="Spaces", exact=True)).to_be_visible()
         page.evaluate("fixtureShow('northstar')")
         page.get_by_role("button", name="Open primary conversation in Project Northstar").click()
         page.wait_for_function("fixtureCurrent() === 'primary-northstar'")

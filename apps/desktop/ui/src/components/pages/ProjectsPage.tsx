@@ -1,4 +1,4 @@
-import { Pin, Plus } from "lucide-react";
+import { Archive, Pin, Plus } from "lucide-react";
 import { useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Segmented, Tag } from "@/components/ui/misc";
@@ -76,6 +76,13 @@ export function ProjectsPage() {
           {projects.length ? "No Spaces match." : "No Spaces yet. Make one with New Space."}
         </p>
       )}
+      <div className="mt-2 flex flex-wrap items-center justify-between gap-2 border-t border-border pt-3">
+        <p className="m-0 text-[12px] text-text-3">Existing channel conversations are preserved separately.</p>
+        <Button variant="ghost" size="sm" className="text-text-3" onClick={() => showPage({ kind: "channels" })}>
+          <Archive />
+          Open legacy channels
+        </Button>
+      </div>
     </PageWrap>
   );
 }

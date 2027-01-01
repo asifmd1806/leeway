@@ -16,6 +16,17 @@ const pending = new Map<string, Pending[]>();
 const calls: { action: string; args: Record<string, unknown> }[] = [];
 const created: { cmd: string; args: Record<string, unknown> }[] = [];
 let catalogMode = "defer";
+const inventoryCalls: Record<string, unknown>[] = [];
+const inventory = {
+  skills: [{ name: "workspace-skill", description: "From the chosen folder", kind: "project", from: "Workspace", model_invocation: true }],
+  configured_plugins: ["builtin-local"],
+  plugins: [
+    { id: "scoped@local", name: "Scoped plugin", marketplace: "local", enabled: true, project_only: true, has_hooks: false, hooks_allowed: false, error: null },
+    { id: "global@local", name: "Global plugin", marketplace: "local", enabled: true, project_only: false, has_hooks: false, hooks_allowed: false, error: null },
+    { id: "disabled@local", name: "Disabled plugin", marketplace: "local", enabled: false, project_only: true, has_hooks: false, hooks_allowed: false, error: null },
+    { id: "broken@local", name: "Broken plugin", marketplace: "local", enabled: true, project_only: true, has_hooks: false, hooks_allowed: false, error: "invalid" },
+  ],
+};
 const catalog = { dir: "/demo", workbenches: [
   { name: "installed", title: "Installed Lab", installed: true },
   { name: "fallback-name", installed: true },
@@ -26,6 +37,7 @@ Object.assign(window, {
   fixturePending: (id: string) => pending.get(id)?.length || 0,
   fixtureCalls: () => calls,
   fixtureCreated: () => created,
+  fixtureInventoryCalls: () => inventoryCalls,
   fixtureCatalogPending: () => catalogPending.length,
   fixtureCatalogMode: (mode: string) => { catalogMode = mode; },
   fixtureResolveCatalog: () => {
@@ -65,6 +77,15 @@ Object.assign(window, {
           case "update_project":
             created.push({ cmd, args });
             return project(args.id);
+          case "space_creation_resources":
+            inventoryCalls.push(args);
+            return inventory;
+          case "create_space_with_resources":
+            created.push({ cmd, args });
+            return { ...project("created"), ...args.draft, primary_session_id: "primary-created" };
+          case "open_space_primary":
+            created.push({ cmd, args });
+            throw new Error("synthetic opening failure");
           case "create_project":
             created.push({ cmd, args });
             return { ...project("created"), ...args };
@@ -75,7 +96,7 @@ Object.assign(window, {
           case "bot_chat":
             return null;
           case "hosts":
-            return { hosts: [], importable: [], passwords: false };
+            return { hosts: [{ name: "research-node", status: { connection: "offline", relay: "stopped" } }], importable: [], passwords: false };
           case "get_app_info":
             return { version: "demo", settings: {}, effective: {}, providers: [] };
           case "schedules":

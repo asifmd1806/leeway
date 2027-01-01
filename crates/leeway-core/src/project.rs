@@ -236,6 +236,25 @@ impl Project {
         self.kind == Kind::Bot
     }
 
+    /// A stable, reserved session id for a human-owned local Space. Existing projects need
+    /// no migration; the reservation is derived from their unchanged id. Remote sessions
+    /// must be reserved by their authoritative host, never by a local shadow project.
+    pub fn primary_session_id(&self) -> Option<String> {
+        if self.is_bot() || !self.workdir.is_local() {
+            return None;
+        }
+        Self::primary_id_for(&self.id)
+    }
+
+    pub fn primary_id_for(project: &str) -> Option<String> {
+        if project.is_empty() || project.len() > 56
+            || !project.chars().all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_')
+        {
+            return None;
+        }
+        Some(format!("primary-{project}"))
+    }
+
     /// Whether its chats make media: a Studio project's always do, any other's when generation is on.
     pub fn makes_media(&self) -> bool {
         self.generation || self.workbench.as_deref() == Some("studio")
@@ -711,10 +730,18 @@ impl Projects {
 
     // ---- sessions ----------------------------------------------------------------------------------------------------
 
+    /// A project's reserved primary cannot be archived or deleted while the Space exists.
+    pub fn is_space_primary_id(&self, session_id: &str) -> bool {
+        self.projects.iter().any(|p| p.primary_session_id().as_deref() == Some(session_id))
+    }
+
     /// Archive or bring back sessions. Returns how many changed.
     pub fn set_archived<'a>(&mut self, ids: impl IntoIterator<Item = &'a str>, archived: bool) -> usize {
         let mut n = 0;
         for id in ids {
+            if archived && self.is_space_primary_id(id) {
+                continue;
+            }
             let changed = if archived {
                 self.archived_sessions.insert(id.to_string())
             } else {

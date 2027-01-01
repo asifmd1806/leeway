@@ -1,6 +1,7 @@
 // The window's store as the backend's events drive it: the transcript, the activity line and whether a turn runs.
 import assert from "node:assert/strict";
 import { beforeEach, test } from "node:test";
+import { openSpacePrimary, setPermission } from "../src/store/app/chat.ts";
 import { resetStream } from "../src/store/app/transcript.ts";
 import { onEvent, useApp } from "../src/store/app/index.ts";
 import { backend } from "./support/backend.mjs";
@@ -111,4 +112,45 @@ test("an empty plan clears the plan", () => {
 test("events from a session that isn't open are left out", () => {
   onEvent({ kind: "assistant", worker: 7, text: "From another chat" });
   assert.deepEqual(items(), []);
+});
+
+test("reopening an idle Space Primary keeps the chosen permission, worker and draft", async () => {
+  const id = "p-space";
+  const primary = "primary-p-space";
+  useApp.setState({
+    worker: 42,
+    busy: false,
+    sessionId: primary,
+    projectId: id,
+    projects: [{ id, primary_session_id: primary }],
+    page: { kind: "all" },
+    sidebarOpen: false,
+    collapsed: { [`p:${id}`]: true },
+    perm: "bypass",
+    permOwn: false,
+    draft: "my unsent message",
+  });
+  backend.answer("set_permission", "ask");
+  await setPermission("ask");
+  // An erroneous replacement worker would use the machine-wide Bypass setting.
+  backend.answer("open_space_primary", {
+    worker: 43, session_id: primary, project: id, workdir: "/tmp/space",
+    provider: "fixture", model: "m", permission: "bypass",
+  });
+  await openSpacePrimary(id);
+  assert.deepEqual(backend.sent("open_space_primary"), []);
+  const state = useApp.getState();
+  assert.equal(state.worker, 42);
+  assert.equal(state.perm, "ask");
+  assert.equal(state.permOwn, true);
+  assert.equal(state.draft, "my unsent message");
+  assert.equal(state.page, null);
+  assert.equal(state.sidebarOpen, true);
+  assert.equal(state.collapsed[`p:${id}`], undefined);
+
+  // Different session (or not materialized) still takes the real opening path.
+  useApp.setState({ sessionId: "ordinary" });
+  await openSpacePrimary(id);
+  assert.deepEqual(backend.sent("open_space_primary"), [{ id }]);
+  assert.equal(useApp.getState().worker, 43);
 });

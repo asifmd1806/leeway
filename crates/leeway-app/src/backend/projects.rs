@@ -36,6 +36,7 @@ impl Backend {
                     let archived = mine.iter().filter(|r| r.archived).count();
                     let newest = mine.iter().map(|r| r.updated).fold(p.updated, f64::max);
                     return ProjectRow {
+                        primary_session_id: None,
                         chats: mine.len() - archived,
                         archived_chats: archived,
                         last_active: newest,
@@ -52,6 +53,7 @@ impl Backend {
                 let archived = mine.iter().filter(|(_, m)| store.is_archived(&m.session_id)).count();
                 let newest = mine.iter().map(|(_, m)| m.updated).fold(p.updated, f64::max);
                 ProjectRow {
+                    primary_session_id: p.primary_session_id(),
                     chats: mine.len() - archived,
                     archived_chats: archived,
                     last_active: newest,
@@ -85,6 +87,72 @@ impl Backend {
         let p = self.with_projects(|s| s.create(draft))?;
         self.hosts.sync(&self.host_targets());
         self.row(p)
+    }
+
+    /// Inspect the Space's primary reservation without creating a session or invoking a model.
+    pub fn space_primary(&self, id: &str) -> Res<Value> {
+        let store = Projects::load(&project::default_path()).map_err(err)?;
+        let p = store.find(id).map_err(err)?;
+        if p.is_bot() {
+            return Err("bots have their own independent conversations".into());
+        }
+        Ok(match p.primary_session_id() {
+            Some(id) => json!({"id": id, "available": true}),
+            None => json!({"id": null, "available": false, "reason": if p.workdir.is_local() {
+                "The Space's project id cannot safely identify a primary conversation."
+            } else {
+                "The primary conversation must run on the Space's selected machine; remote Coordinator support is not available yet."
+            }}),
+        })
+    }
+
+    /// Open the same local Primary conversation every time; nothing is delegated or sent by opening it.
+    /// Ordinary Project sessions still use new_session and coexist with this reservation.
+    pub fn open_space_primary(&self, id: &str) -> Res<Opened> {
+        let store = Projects::load(&project::default_path()).map_err(err)?;
+        let p = store.find(id).map_err(err)?;
+        if p.is_bot() {
+            return Err("bots have their own independent conversations".into());
+        }
+        if !p.workdir.is_local() {
+            return Err("The primary conversation must run on the Space's selected machine; remote Coordinator support is not available yet.".into());
+        }
+        if p.primary_session_id().is_none() {
+            return Err("The Space's project id cannot safely identify a primary conversation.".into());
+        }
+        let root = Session::root();
+        if let Some(session) = Session::find_space_primary(&root, p).map_err(err)? {
+            return self.resume_local_session(session);
+        }
+        let path = p.workdir.local_path().ok_or("the Space is on another computer")?;
+        let dir = check_dir(&path.display().to_string())?;
+        let settings = DesktopSettings::load(&home());
+        let mut config = self.new_config(&settings, &dir).map_err(err)?;
+        apply_new_project_context(&mut config, Some(p));
+        // This Space's explicit model must never fall back to another provider/model.
+        // With no override, the selected machine's settings are the intended defaults.
+        if let Some(value) = p.model.as_deref() {
+            let (provider, model) = value
+                .split_once('/')
+                .map(|(p, m)| (p.trim(), m.trim()))
+                .filter(|(p, m)| !p.is_empty() && !m.is_empty())
+                .ok_or_else(|| "Invalid Space model override. Choose a provider/model in Space Settings.".to_string())?;
+            let probe = (self.registry)(&config, &dir, Use::Probe).map_err(err)?;
+            let hidden = config.providers.get(provider).and_then(|v| v.get("hidden")).and_then(Value::as_bool)
+                == Some(true);
+            if hidden
+                || probe.provider_meta(provider).is_none_or(|m| m.media_only)
+                || leeway_voice::is_speech_model(model)
+            {
+                return Err(format!(
+                    "Space model {value:?} is not available for chat on the selected machine. Choose another model in Space Settings."
+                ));
+            }
+            config.select_provider(provider);
+            config.model = model.to_string();
+        }
+        let session = Session::create_space_primary(&root, p, &dir, &config).map_err(err)?;
+        self.resume_local_session(session)
     }
 
     /// The project already in folder `folder`, which a new project there would clash with: this computer's own
@@ -194,9 +262,10 @@ impl Backend {
 
     /// Archive every session in a project. Returns how many were archived.
     pub fn archive_project_chats(&self, id: &str) -> Res<usize> {
+        let store = Projects::load(&project::default_path()).map_err(err)?;
         let ids: Vec<String> = Session::list(&Session::root())
             .into_iter()
-            .filter(|(_, m)| m.project.as_deref() == Some(id))
+            .filter(|(_, m)| m.project.as_deref() == Some(id) && !store.is_space_primary_id(&m.session_id))
             .map(|(_, m)| m.session_id)
             .collect();
         let n = self.with_projects(|s| {

@@ -410,6 +410,8 @@ export interface Project {
   id: string;
   name: string;
   kind?: "bot"; // a bot (listed apart from projects); left out: a project
+  /** Stable primary conversation ID, reserved for a supported human-owned Space. */
+  primary_session_id?: string | null;
   description?: string; // left out when empty
   workdir: Folder;
   sources: Folder[];

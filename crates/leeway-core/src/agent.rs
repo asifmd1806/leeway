@@ -576,12 +576,28 @@ impl Agent {
             tool_available = true;
         }
         let tools: Vec<String> = self.registry.tools().iter().filter(|t| t.offered()).map(|t| t.spec().name).collect();
+        // The role is resolved only from the owning Space's live record and the
+        // persisted session identity. Ordinary conversations and child/fork sessions
+        // cannot inherit it through a copied config or prompt.
+        let spaces = if self.meta.is_space_primary()
+            && self.config.bot.is_none()
+            && self.config.project.as_deref() == self.meta.project.as_deref()
+        {
+            crate::project::Projects::load(&crate::project::default_path()).ok()
+        } else {
+            None
+        };
+        let coordinator = spaces.as_ref()
+            .and_then(|all| self.meta.project.as_deref().and_then(|id| all.get(id)))
+            .filter(|p| p.primary_session_id().as_deref() == Some(self.meta.session_id.as_str()))
+            .map(crate::system_prompt::CoordinatorContext::new);
         self.prompt = crate::system_prompt::request(
             &self.prompt_source,
             &self.session.transcript_path(),
             &tools,
             self.config.bot.as_ref().map(|b| crate::system_prompt::BotContext::new(b, self.meta.thread_of.is_some())),
             self.meta.channel_interaction,
+            coordinator,
             crate::system_prompt::WorktreeContext::new(
                 git_repository,
                 tool_available,

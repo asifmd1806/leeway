@@ -104,7 +104,7 @@ export function Rail() {
           <MessagesSquare />
         </RailButton>
         <RailButton
-          name="Projects"
+          name="Spaces"
           expanded={expanded}
           active={page === "all" || page === "project"}
           onClick={() => railPage("all")}
@@ -120,7 +120,7 @@ export function Rail() {
           <Bot />
         </RailButton>
         <RailButton
-          name="Channels"
+          name="Legacy channels"
           expanded={expanded}
           active={page === "channels"}
           onClick={() => railPage("channels")}

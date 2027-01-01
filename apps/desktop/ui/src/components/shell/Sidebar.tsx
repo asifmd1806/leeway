@@ -46,6 +46,7 @@ import {
   moveSection,
   newChatIn,
   newChatInFolder,
+  openSpacePrimary,
   openBot,
   removeSection,
   renameRow,
@@ -67,6 +68,7 @@ import {
   waitingRun,
 } from "@/store/schedules";
 import { openBotTasks } from "@/store/workbench";
+import { useSessionTasks } from "@/store/sessionThreads";
 import { usePanelWidth } from "@/store/panelWidth";
 import { LIGHTS_PAD, useLightsBesideRail } from "./WindowButtons";
 import { ChatMenu, InlineName, StatusMark, useRowMenu } from "./SessionRow";
@@ -130,11 +132,12 @@ export function Sidebar() {
   const isRun = (c: SessionRow) => !!c.schedule && scheduled.has(c.schedule);
   const all = chats.filter((c) => withArchived || !c.archived);
   const shown = all.filter((c) => !isRun(c) || c.pinned);
-  const pinned = shown.filter((c) => c.pinned && (!q || has(c.title || c.id, q)));
+  const primaries = new Set(projects.flatMap((p) => (p.primary_session_id ? [p.primary_session_id] : [])));
+  const pinned = shown.filter((c) => c.pinned && !primaries.has(c.id) && (!q || has(c.title || c.id, q)));
   // A project's chats (pinned ones are listed under Pinned instead); with a search, those that match, or all of them
   // when the project's own name matches.
   const chatsOf = (p: Project) => {
-    const mine = shown.filter((c) => c.project === p.id && !c.pinned);
+    const mine = shown.filter((c) => c.project === p.id && !c.pinned && c.id !== p.primary_session_id);
     return !q || has(p.name, q) ? mine : mine.filter((c) => has(c.title || c.id, q));
   };
   // Bots are listed under Bots, and their chats open from there.
@@ -212,7 +215,7 @@ export function Sidebar() {
         <nav aria-label="Chats" className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto px-2 pb-4">
           {nothing && (
             <p className="m-0 px-2.5 py-1 text-[12.5px] text-text-3">
-              No chats yet. Start one with the + button, or make a project for a folder you work in.
+              New conversation with the + button, or make a project for a folder you work in.
             </p>
           )}
           {q && !pinned.length && !liveBots.length && !live.length && !loose.length && !nothing && (
@@ -262,7 +265,7 @@ export function Sidebar() {
             />
           ))}
           {(!!inSection(null).length || (!!sections.length && !!dragging)) && (
-            <DropGroup id="sec:" title="Projects" groupKey="projects" search={!!q}>
+            <DropGroup id="sec:" title="Spaces" groupKey="projects" search={!!q}>
               {inSection(null).map((p) => (
                 <ProjectGroup key={p.id} p={p} chats={chatsOf(p)} search={!!q} />
               ))}
@@ -321,7 +324,7 @@ function NewMenu() {
     <Menu>
       <Tip label="New">
         <MenuTrigger asChild>
-          <Button variant="ghost" size="icon" aria-label="New chat, project, bot or section" className="p-[5px]">
+          <Button variant="ghost" size="icon" aria-label="New chat, Space, bot or section" className="p-[5px]">
             <Plus />
           </Button>
         </MenuTrigger>
@@ -333,7 +336,7 @@ function NewMenu() {
         </MenuItem>
         <MenuItem onSelect={() => openProjectDialog(null)}>
           <FolderPlus />
-          New project
+          New Space
         </MenuItem>
         <MenuItem onSelect={openBotDialog}>
           <Bot />
@@ -366,7 +369,7 @@ function ViewMenu() {
         <MenuSep />
         <MenuItem onSelect={() => showPage({ kind: "all" })}>
           <FolderKanban />
-          All projects
+          All Spaces
         </MenuItem>
       </MenuContent>
     </Menu>
@@ -571,7 +574,7 @@ function SectionBlock({
 function ProjectGroup({ p, chats, search }: { p: Project; chats: SessionRow[]; search: boolean }) {
   const key = `p:${p.id}`;
   const shut = useApp((s) => !!s.collapsed[key]) && !search;
-  const onPage = useApp((s) => s.page?.kind === "project" && s.page.id === p.id);
+  const onPage = useApp((s) => (s.page?.kind === "project" && s.page.id === p.id) || (!s.page && s.projectId === p.id));
   const [more, setMore] = useState(false);
   const { setNodeRef, listeners, isDragging } = useDraggable({ id: p.id });
   const nested = nestForks(chats);
@@ -626,6 +629,7 @@ function ProjectGroup({ p, chats, search }: { p: Project; chats: SessionRow[]; s
         </span>
       </div>
       <Reveal open={!shut} className="flex flex-col gap-px">
+        {!search && <SpacePrimaryRow key={p.id} p={p} visible={!shut} />}
         {rows.map(({ row, depth }) => (
           <ChatRow key={row.id} row={row} indent depth={depth} />
         ))}
@@ -648,6 +652,98 @@ function ProjectGroup({ p, chats, search }: { p: Project; chats: SessionRow[]; s
           </button>
         )}
       </Reveal>
+    </div>
+  );
+}
+
+// The reserved primary is a distinct row, not a Bot or an ordinary conversation. The
+// backend supplies its ID; no session is created or polled simply for displaying a Space.
+function SpacePrimaryRow({ p, visible }: { p: Project; visible: boolean }) {
+  const row = useApp((s) => s.chats.find((c) => c.id === p.primary_session_id));
+  const selected = useApp((s) => !s.page && !!p.primary_session_id && s.sessionId === p.primary_session_id);
+  const active = useApp((s) => !s.page && s.projectId === p.id);
+  const [expanded, setExpanded] = useState(true);
+  const [opening, setOpening] = useState(false);
+  const id = p.primary_session_id;
+  const tasks = useSessionTasks(visible && active && expanded && row && id ? id : null);
+  // A remote Space remains usable as an ordinary project; don't substitute a local coordinator.
+  if (!id && p.workdir.kind !== "ssh") return null;
+  const unavailable = !id || !!p.offline;
+  const open = async () => {
+    if (!id || unavailable || opening) return;
+    setOpening(true);
+    try {
+      await openSpacePrimary(p.id);
+    } catch {
+      // call() already reports the real backend error.
+    } finally {
+      setOpening(false);
+    }
+  };
+  const taskStatus = (state: string, complete?: boolean) =>
+    complete
+      ? "Completed"
+      : (
+          {
+            starting: "Starting",
+            working: "Running",
+            waiting: "Blocked",
+            done: "Ready for review",
+            stopped: "Stopped",
+            failed: "Failed",
+          } as Record<string, string>
+        )[state] || state;
+  return (
+    <div className="ml-5 flex min-w-0 flex-col border-l border-border pl-1">
+      <div className={cn("flex min-w-0 items-center gap-1 rounded-sm pr-1", selected && "bg-surface-2")}>
+        <button
+          type="button"
+          aria-label={expanded ? "Hide primary background tasks" : "Show primary background tasks"}
+          aria-expanded={expanded}
+          className="p-1 text-text-3 hover:text-text"
+          onClick={() => setExpanded(!expanded)}
+          disabled={!row || !id || unavailable}
+        >
+          <ChevronRight className={cn("size-3", expanded && row && "rotate-90")} />
+        </button>
+        <button
+          type="button"
+          aria-current={selected || undefined}
+          aria-label={`Open primary conversation in ${p.name}`}
+          disabled={unavailable || opening}
+          title={
+            unavailable
+              ? "Coordinator is unavailable on this host. Ordinary conversations are unchanged."
+              : "Open the stable Coordinator conversation"
+          }
+          onClick={() => void open()}
+          className="flex min-w-0 flex-1 items-center gap-1.5 rounded-sm py-1.5 text-left text-[12px] text-text-2 hover:text-text disabled:opacity-60"
+        >
+          <span className="min-w-0 flex-1 truncate">Primary conversation</span>
+          <span className="shrink-0 rounded-full border border-border px-1.5 text-[9px] leading-4 text-text-3">
+            {unavailable ? "Unavailable" : "Coordinator"}
+          </span>
+          {row && <StatusMark row={row} />}
+        </button>
+      </div>
+      {visible && active && expanded && tasks.tasks.length > 0 && (
+        <div className="ml-3 flex flex-col border-l border-border pl-2">
+          {tasks.tasks.map((task) => (
+            <button
+              key={task.id}
+              type="button"
+              title={task.last || task.title}
+              className="flex min-w-0 items-center gap-1 rounded-sm px-1 py-1.5 text-left hover:bg-surface-2"
+              onClick={() => void resume(task.id).catch(() => {})}
+            >
+              <span className="min-w-0 flex-1 truncate text-[11px] text-text-2">{task.title}</span>
+              <span className="shrink-0 rounded-md border border-border px-1 text-[9px] text-text-3">
+                {taskStatus(task.state, task.complete)}
+              </span>
+            </button>
+          ))}
+        </div>
+      )}
     </div>
   );
 }

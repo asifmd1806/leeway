@@ -27,6 +27,7 @@ export {
   newSession,
   resume,
   newChatIn,
+  openSpacePrimary,
   newChatInFolder,
   send,
   takeDraft,

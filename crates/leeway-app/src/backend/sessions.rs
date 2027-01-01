@@ -76,10 +76,12 @@ impl Backend {
     /// Archive or bring back several sessions. Returns how many changed; ids that match no session are skipped.
     pub fn archive_sessions(&self, ids: &[String], archived: bool) -> Res<usize> {
         let root = Session::root();
+        let store = Projects::load(&project::default_path()).map_err(err)?;
         let sids: Vec<String> = ids
             .iter()
             .filter_map(|id| Session::find(&root, id.trim()).ok())
             .filter_map(|s| s.load_meta().ok().map(|m| m.session_id))
+            .filter(|sid| !archived || !store.is_space_primary_id(sid))
             .collect();
         let n = self.with_projects(|s| Ok(s.set_archived(sids.iter().map(String::as_str), archived)))?;
         if archived {
@@ -116,9 +118,10 @@ impl Backend {
         }
         let cutoff = leeway_core::util::now() - f64::from(days) * 86_400.0;
         let open = self.open_session_id();
+        let store = Projects::load(&project::default_path()).map_err(err)?;
         let ids: Vec<String> = Session::list(&Session::root())
             .into_iter()
-            .filter(|(_, m)| m.updated < cutoff && Some(&m.session_id) != open.as_ref())
+            .filter(|(_, m)| m.updated < cutoff && Some(&m.session_id) != open.as_ref() && !store.is_space_primary_id(&m.session_id))
             .map(|(_, m)| m.session_id)
             .collect();
         if ids.is_empty() {
@@ -136,7 +139,10 @@ impl Backend {
         }
         let session = Session::find(&Session::root(), id.trim()).map_err(err)?;
         let sid = session.load_meta().map_err(err)?.session_id;
-        let changed = self.with_projects(|s| Ok(s.set_archived([sid.as_str()], archived) > 0))?;
+        let changed = self.with_projects(|s| {
+            anyhow::ensure!(!archived || !s.is_space_primary_id(&sid), "the Space's Primary conversation cannot be archived");
+            Ok(s.set_archived([sid.as_str()], archived) > 0)
+        })?;
         if archived {
             crate::worktrees::tidy(vec![session]);
         }
@@ -401,6 +407,10 @@ impl Backend {
         }
         let session = Session::find(&Session::root(), id.trim()).map_err(err)?;
         let sid = session.load_meta().map_err(err)?.session_id;
+        let store = Projects::load(&project::default_path()).map_err(err)?;
+        if store.is_space_primary_id(&sid) {
+            return Err("the Space's Primary conversation cannot be deleted while the Space exists".into());
+        }
         // Every worker of the session is let go first: the one shown, one in the background (a bot's chat after a
         // routine's report woke it, say) and those let go a moment ago whose threads are still ending. A session
         // just opened may still be starting its agent, which writes into the folder; only once each thread has

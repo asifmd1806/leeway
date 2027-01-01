@@ -39,6 +39,7 @@ import {
   openBookmark,
   rename,
   resume,
+  showPage,
   toggleActivity,
   toggleArchive,
   togglePin,
@@ -65,6 +66,8 @@ export function TitleBar() {
   const sidebarOpen = useApp((s) => s.sidebarOpen);
   const panel = usePanelShown();
   const session = worker && !page;
+  const space = useApp((s) => (!s.page ? s.projects.find((p) => p.id === s.projectId && p.kind !== "bot") : undefined));
+  const primary = useApp((s) => !!space?.primary_session_id && s.sessionId === space.primary_session_id);
   // Voice mode is for the local bot's own chat, not its background tasks or unrelated project chats.
   const voiceBot = useApp((s) =>
     s.worker && !s.page && !s.threadOf && s.sessionId
@@ -84,15 +87,39 @@ export function TitleBar() {
       <div className="flex min-w-0 flex-1 items-center gap-1">
         {session ? (
           <>
+            {space && (
+              <>
+                <button
+                  type="button"
+                  title={space.name}
+                  onClick={() => showPage({ kind: "all" })}
+                  className="max-w-[32%] truncate rounded-sm px-1 py-0.5 text-[12px] text-text-2 hover:bg-surface-2"
+                >
+                  {space.name}
+                </button>
+                <span aria-hidden className="text-text-3">
+                  /
+                </span>
+              </>
+            )}
             {pinned ? <Pin aria-label="Pinned" className="size-[13px] shrink-0 text-text-3" /> : null}
             {renaming ? (
               <TitleEdit initial={title || ""} />
             ) : (
               <h1 className="m-0 min-w-0 cursor-default truncate text-[13.5px] font-semibold" title={title || ""}>
-                {title || "New session"}
+                {primary ? "Primary conversation" : title || "New session"}
               </h1>
             )}
-            <SessionMenu />
+            {space && (
+              <span
+                title={space.offline ? "Host offline" : "Host online"}
+                className="flex shrink-0 items-center gap-1 rounded-full border border-border px-1.5 text-[10px] text-text-3"
+              >
+                <span className={cn("size-1.5 rounded-full", space.offline ? "bg-text-3" : "bg-emerald-500")} />
+                {space.offline ? "Offline" : "Online"}
+              </span>
+            )}
+            <SessionMenu primary={primary} />
             <SessionBookmarks />
             <ThreadsButton />
             <Branch />
@@ -121,10 +148,13 @@ function PageName() {
     if (p.kind === "project") return s.projects.find((x) => x.id === p.id)?.name || "Project";
     return (
       (
-        { all: "Projects", bots: "Bots", channels: "Channels", bookmarks: "Bookmarks", review: "Review" } as Record<
-          string,
-          string
-        >
+        {
+          all: "Spaces",
+          bots: "Bots",
+          channels: "Legacy channels",
+          bookmarks: "Bookmarks",
+          review: "Review",
+        } as Record<string, string>
       )[p.kind] || ""
     );
   });
@@ -340,7 +370,7 @@ function TitleEdit({ initial }: { initial: string }) {
   );
 }
 
-function SessionMenu() {
+function SessionMenu({ primary = false }: { primary?: boolean }) {
   const saved = useApp((s) => !!s.sessionId);
   const busy = useApp((s) => s.busy);
   const pinned = useApp((s) => s.pinned);
@@ -357,11 +387,14 @@ function SessionMenu() {
         </MenuTrigger>
       </Tip>
       <MenuContent>
-        <MenuItem disabled={!saved} onSelect={() => setTimeout(() => useApp.setState({ renaming: true }), 0)}>
+        <MenuItem
+          disabled={!saved || primary}
+          onSelect={() => setTimeout(() => useApp.setState({ renaming: true }), 0)}
+        >
           <Pencil />
           Rename
         </MenuItem>
-        <MenuItem disabled={!saved} onSelect={() => void togglePin()}>
+        <MenuItem disabled={!saved || primary} onSelect={() => void togglePin()}>
           {pinned ? <PinOff /> : <Pin />}
           {pinned ? "Unpin" : "Pin"}
         </MenuItem>
@@ -377,11 +410,11 @@ function SessionMenu() {
           </MenuCheck>
         ))}
         <MenuSep />
-        <MenuItem disabled={!saved} onSelect={() => void toggleArchive()}>
+        <MenuItem disabled={!saved || primary} onSelect={() => void toggleArchive()}>
           {archived ? <ArchiveRestore /> : <Archive />}
           {archived ? "Bring back" : "Archive"}
         </MenuItem>
-        <MenuItem danger disabled={!saved} onSelect={() => void deleteOpenSession()}>
+        <MenuItem danger disabled={!saved || primary} onSelect={() => void deleteOpenSession()}>
           <Trash2 />
           Delete…
         </MenuItem>

@@ -75,7 +75,6 @@ export type Page =
   | { kind: "all" }
   | { kind: "project"; id: string }
   | { kind: "bots" }
-  | { kind: "channels" }
   | { kind: "bot"; id: string; tab?: "Settings" }
   | { kind: "bookmarks" }
   | { kind: "review" }

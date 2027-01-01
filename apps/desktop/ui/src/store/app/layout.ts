@@ -39,7 +39,7 @@ export function showPage(page: Page | null) {
 
 // The rail's Projects, Bots and Scheduled buttons (and Bookmarks from the bar): the page, or back to the session
 // from it.
-export function railPage(kind: "all" | "bots" | "channels" | "bookmarks" | "scheduled") {
+export function railPage(kind: "all" | "bots" | "bookmarks" | "scheduled") {
   const s = get();
   if (kind !== "all" && kind !== "bots" && s.page?.kind === kind && s.worker) return showPage(null);
   showPage({ kind } as Page);

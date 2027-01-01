@@ -143,8 +143,6 @@ pub(crate) struct Pool {
     /// Kept so deleting the session can wait for them (see [`Pool::let_go`]); dropped once ended.
     closing: Mutex<Vec<Arc<Shared>>>,
     me: Weak<Pool>,
-    channel_inbox_started: AtomicBool,
-    channel_inbox_stopped: AtomicBool,
 }
 
 impl Pool {
@@ -168,35 +166,7 @@ impl Pool {
             picked: Mutex::new(HashMap::new()),
             closing: Mutex::new(Vec::new()),
             me: me.clone(),
-            channel_inbox_started: AtomicBool::new(false),
-            channel_inbox_stopped: AtomicBool::new(false),
         })
-    }
-
-    /// Keep the channel mailbox moving even if no channel page is open. The weak pool prevents
-    /// a background poller from keeping the application alive.
-    pub(crate) fn start_channel_inbox(&self) {
-        if self.channel_inbox_started.swap(true, Ordering::SeqCst) {
-            return;
-        }
-        let me = self.me.clone();
-        let _ = std::thread::Builder::new().name("leeway-channel-inbox".into()).spawn(move || {
-            while let Some(pool) = me.upgrade() {
-                if pool.channel_inbox_stopped.load(Ordering::SeqCst) {
-                    break;
-                }
-                crate::backend::bot_channels::pump_channel_inbox(&pool, None);
-                drop(pool);
-                std::thread::sleep(std::time::Duration::from_secs(2));
-            }
-        });
-    }
-
-    pub(crate) fn stop_channel_inbox(&self) {
-        self.channel_inbox_stopped.store(true, Ordering::SeqCst);
-    }
-    pub(crate) fn channel_inbox_stopped(&self) -> bool {
-        self.channel_inbox_stopped.load(Ordering::SeqCst)
     }
 
     /// State for a new worker, whose events reach the window tagged with its id.
@@ -610,11 +580,10 @@ impl Pool {
             if let Some(o) = &gone {
                 self.closing(o.shared.clone());
             }
-            gone.map(|_| idle.unwrap_or_default())
+            gone.is_some()
         };
-        if let Some(session) = ended {
+        if ended {
             self.changed();
-            crate::backend::bot_channels::pump_channel_inbox(self, Some(&session));
         }
     }
 

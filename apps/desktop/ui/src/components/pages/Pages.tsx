@@ -4,7 +4,6 @@ import { useSched } from "@/store/schedules";
 import { BookmarksPage } from "./BookmarksPage";
 import { BotPage } from "./BotPage";
 import { BotsPage } from "./BotsPage";
-import { ChannelsPage } from "./ChannelsPage";
 import { ProjectPage } from "./ProjectPage";
 import { ProjectsPage } from "./ProjectsPage";
 import { SchedulePage, SchedulesPage } from "./SchedulesPage";
@@ -31,7 +30,6 @@ function PageBody() {
   );
   const schedule = useSched((s) => (page?.kind === "schedule" ? s.list.find((x) => x.id === page.id) : undefined));
   const loaded = useSched((s) => s.loaded);
-  if (page?.kind === "channels") return <ChannelsPage />;
   if (page?.kind === "bots") return <BotsPage />;
   if (page?.kind === "bot")
     return bot ? <BotPage key={`${bot.id}:${page.tab ?? ""}`} b={bot} tab={page.tab} /> : <BotsPage />;

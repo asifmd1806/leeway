@@ -46,9 +46,7 @@ impl Backend {
                 }
                 let mine: Vec<_> = sessions
                     .iter()
-                    .filter(|(_, m)| {
-                        m.project.as_ref() == Some(&p.id) && m.thread_of.is_none() && !m.channel_interaction
-                    })
+                    .filter(|(_, m)| m.project.as_ref() == Some(&p.id) && m.thread_of.is_none())
                     .collect();
                 let archived = mine.iter().filter(|(_, m)| store.is_archived(&m.session_id)).count();
                 let newest = mine.iter().map(|(_, m)| m.updated).fold(p.updated, f64::max);
@@ -136,10 +134,12 @@ impl Backend {
                 .split_once('/')
                 .map(|(p, m)| (p.trim(), m.trim()))
                 .filter(|(p, m)| !p.is_empty() && !m.is_empty())
-                .ok_or_else(|| "Invalid Space model override. Choose a provider/model in Space Settings.".to_string())?;
+                .ok_or_else(|| {
+                    "Invalid Space model override. Choose a provider/model in Space Settings.".to_string()
+                })?;
             let probe = (self.registry)(&config, &dir, Use::Probe).map_err(err)?;
-            let hidden = config.providers.get(provider).and_then(|v| v.get("hidden")).and_then(Value::as_bool)
-                == Some(true);
+            let hidden =
+                config.providers.get(provider).and_then(|v| v.get("hidden")).and_then(Value::as_bool) == Some(true);
             if hidden
                 || probe.provider_meta(provider).is_none_or(|m| m.media_only)
                 || leeway_voice::is_speech_model(model)

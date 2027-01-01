@@ -282,7 +282,7 @@ fn lock(s: &Session) -> anyhow::Result<std::fs::File> {
 
 fn task_meta(s: &Session) -> anyhow::Result<Meta> {
     let meta = s.load_meta()?;
-    anyhow::ensure!(meta.thread_of.is_some() && !meta.channel_interaction, "only a visible task has an outcome");
+    anyhow::ensure!(meta.thread_of.is_some(), "only a visible task has an outcome");
     Ok(meta)
 }
 

@@ -46,7 +46,6 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 mod artifacts;
-pub(crate) mod bot_channels;
 mod bot_tasks;
 mod bots;
 mod chat;

@@ -124,7 +124,6 @@ impl Backend {
             &Session::root().join("<new session>").join("transcript.json"),
             &names,
             config.bot.as_ref().map(|b| BotContext::new(b, false)),
-            false,
             None,
             WorktreeContext::new(git_repository, tool_available, independent, config.worktree.as_ref(), "", None),
         );

@@ -147,15 +147,6 @@ Object.assign(window, {
             return projects;
           case "list_bots":
             return [bot, secondBot];
-          case "list_bot_channels":
-            return [
-              {
-                id: "legacy-discussion",
-                name: "Existing discussion",
-                participants: [],
-                messages: [{ id: "legacy-note", author: "person", text: "Historical channel note", t: 1 }],
-              },
-            ];
           case "list_sessions":
             return args.include_threads ? [...chats, botTask] : chats;
           case "bot_chat":
@@ -310,7 +301,6 @@ Object.assign(window, {
   fixtureWorker: () => useApp.getState().worker,
   fixtureBotOverview: () => showPage({ kind: "bots" }),
   fixturePaletteOpen: () => useApp.getState().palette,
-  fixtureOpenLegacyChannels: () => showPage({ kind: "channels" }),
   fixtureNewChat: () => newChatIn(a.id),
   fixturePersist: () =>
     onEvent({ kind: "session", worker: useApp.getState().worker, id: "newly-saved", title: "Saved experiment" }),

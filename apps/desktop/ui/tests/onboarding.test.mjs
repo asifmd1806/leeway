@@ -7,7 +7,6 @@ import {
   initialGuide,
   shouldOfferGuide,
   TEAM_TEMPLATES,
-  validMembers,
 } from "../src/lib/onboarding.ts";
 import {
   finishGuide,
@@ -15,9 +14,7 @@ import {
   hideGuide,
   moveGuide,
   openGuide,
-  stageChannel,
   suspendGuide,
-  takeChannelDraft,
   useOnboarding,
 } from "../src/store/onboarding.ts";
 import { backend } from "./support/backend.mjs";
@@ -30,13 +27,12 @@ test("first-run offer requires confirmed empty inventory and no previous setting
     projects: 0,
     sessions: 0,
     bots: 0,
-    channels: 0,
   };
   assert.equal(shouldOfferGuide(fresh), true);
   for (const key of ["kept", "existingSettings", "hasProvider"]) {
     assert.equal(shouldOfferGuide({ ...fresh, [key]: true }), false);
   }
-  for (const key of ["projects", "sessions", "bots", "channels"]) {
+  for (const key of ["projects", "sessions", "bots"]) {
     assert.equal(shouldOfferGuide({ ...fresh, [key]: 1 }), false);
     assert.equal(shouldOfferGuide({ ...fresh, [key]: undefined }), false);
   }
@@ -59,7 +55,7 @@ test("guide progress is bounded; invalid saved data is ignored", () => {
 
 test("closing and resuming retains progress; finishing dismisses the optional offer", () => {
   localStorage.clear();
-  useOnboarding.setState({ open: false, progress: initialGuide, waiting: null, channelDraft: null });
+  useOnboarding.setState({ open: false, progress: initialGuide, waiting: null });
   backend.reset();
   openGuide();
   assert.equal(guideWasKept(), true);
@@ -80,7 +76,7 @@ test("closing and resuming retains progress; finishing dismisses the optional of
   assert.equal(backend.calls.length, 0);
 });
 
-test("template roles are suggestions; draft handoff is one-shot and does not write to backend", () => {
+test("bot role suggestions do not grant permissions or write to backend", () => {
   backend.reset();
   assert.deepEqual(
     TEAM_TEMPLATES.map((t) => t.id),
@@ -91,12 +87,5 @@ test("template roles are suggestions; draft handoff is one-shot and does not wri
     assert.ok(t.description.length <= 500);
     assert.ok(t.roles.every(([role, purpose]) => role && purpose));
   }
-  const members = validMembers(["a", "gone", "a", "b"], ["a", "b"]);
-  assert.deepEqual(members, ["a", "b"]);
-  const draft = { name: "engineering", description: "edited scope", members };
-  stageChannel(draft);
-  assert.equal(useOnboarding.getState().open, false);
-  assert.deepEqual(takeChannelDraft(), draft);
-  assert.equal(takeChannelDraft(), null);
   assert.equal(backend.calls.length, 0);
 });

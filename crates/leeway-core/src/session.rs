@@ -66,9 +66,6 @@ pub struct Meta {
     /// For a thread: the session that started it, which its reports go to (see [`crate::thread`]).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub thread_of: Option<String>,
-    /// Hidden, single-turn channel interaction; never a visible task or ordinary private chat.
-    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
-    pub channel_interaction: bool,
     /// For a thread another bot asked for: which bot, and the chat its answers go to.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub asked_by: Option<crate::thread::Asked>,
@@ -95,7 +92,7 @@ impl Meta {
     /// The role derives from the reserved id and owning project, not from a copied
     /// prompt/config flag. A fork or child agent has a different id and is ordinary.
     pub fn is_space_primary(&self) -> bool {
-        self.thread_of.is_none() && !self.channel_interaction
+        self.thread_of.is_none()
             && self.project.as_deref().and_then(crate::project::Project::primary_id_for).as_deref()
                 == Some(self.session_id.as_str())
     }
@@ -121,7 +118,6 @@ impl Default for Meta {
             schedule: None,
             memory: Vec::new(),
             thread_of: None,
-            channel_interaction: false,
             asked_by: None,
             last_reply: None,
             asks: None,
@@ -257,19 +253,29 @@ impl Session {
         cwd: &Path,
         config: &crate::Config,
     ) -> anyhow::Result<Session> {
-        let id = project.primary_session_id().ok_or_else(|| anyhow::anyhow!("this Space has no local primary conversation"))?;
-        anyhow::ensure!(config.project.as_deref() == Some(project.id.as_str()) && config.bot.is_none(),
-            "the primary conversation needs its own Space configuration");
+        let id = project
+            .primary_session_id()
+            .ok_or_else(|| anyhow::anyhow!("this Space has no local primary conversation"))?;
+        anyhow::ensure!(
+            config.project.as_deref() == Some(project.id.as_str()) && config.bot.is_none(),
+            "the primary conversation needs its own Space configuration"
+        );
         std::fs::create_dir_all(root)?;
-        let lock = std::fs::OpenOptions::new().read(true).write(true).create(true).truncate(false)
+        let lock = std::fs::OpenOptions::new()
+            .read(true)
+            .write(true)
+            .create(true)
+            .truncate(false)
             .open(root.join(".space-primary.lock"))?;
         lock.lock()?;
         if let Some(existing) = Self::find_space_primary(root, project)? {
             return Ok(existing);
         }
         let cwd = std::fs::canonicalize(cwd)?;
-        anyhow::ensure!(project.workdir.local_path() == Some(cwd.as_path()),
-            "the primary conversation must use its Space's working folder");
+        anyhow::ensure!(
+            project.workdir.local_path() == Some(cwd.as_path()),
+            "the primary conversation must use its Space's working folder"
+        );
         let mut config = config.clone();
         // The project owns the working folder: a machine-wide config must not
         // silently move the newly materialized primary elsewhere on resume.
@@ -291,7 +297,9 @@ impl Session {
     /// Find a previously materialized primary without probing a provider or
     /// re-reading its creation configuration. A collision is an error, not a miss.
     pub fn find_space_primary(root: &Path, project: &crate::project::Project) -> anyhow::Result<Option<Session>> {
-        let id = project.primary_session_id().ok_or_else(|| anyhow::anyhow!("this Space has no local primary conversation"))?;
+        let id = project
+            .primary_session_id()
+            .ok_or_else(|| anyhow::anyhow!("this Space has no local primary conversation"))?;
         let target = root.join(&id);
         match std::fs::symlink_metadata(&target) {
             Ok(info) => {
@@ -299,8 +307,10 @@ impl Session {
                 let s = Self::find_exact(root, &id)
                     .ok_or_else(|| anyhow::anyhow!("the reserved primary conversation is incomplete"))?;
                 let meta = s.load_meta()?;
-                anyhow::ensure!(meta.is_space_primary() && meta.project.as_deref() == Some(project.id.as_str()),
-                    "the reserved primary id belongs to another session");
+                anyhow::ensure!(
+                    meta.is_space_primary() && meta.project.as_deref() == Some(project.id.as_str()),
+                    "the reserved primary id belongs to another session"
+                );
                 Ok(Some(s))
             }
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
@@ -312,7 +322,9 @@ impl Session {
         if !dir.join(".state").join("meta.json").is_file() {
             anyhow::bail!("{} is not a session directory", dir.display());
         }
-        Ok(Session { dir: dir.to_path_buf() })
+        let session = Session { dir: dir.to_path_buf() };
+        session.load_meta()?;
+        Ok(session)
     }
 
     pub fn prompt_path(&self) -> PathBuf {
@@ -457,7 +469,10 @@ impl Session {
             .into_iter()
             .flatten()
             .filter_map(|e| e.ok())
-            .filter(|e| Session { dir: e.path() }.is_running())
+            .filter(|e| {
+                let s = Session { dir: e.path() };
+                s.is_running() && s.load_meta().is_ok()
+            })
             .filter_map(|e| e.file_name().into_string().ok())
             .collect()
     }
@@ -480,7 +495,14 @@ impl Session {
 
     pub fn load_meta(&self) -> anyhow::Result<Meta> {
         let raw = std::fs::read_to_string(self.meta_path())?;
-        Ok(serde_json::from_str(&raw)?)
+        let value: serde_json::Value = serde_json::from_str(&raw)?;
+        // Retired private interaction sessions must never become ordinary conversations.
+        // Reject their old persisted marker without loading their contents or modifying their directory.
+        anyhow::ensure!(
+            value.get("channel_interaction").is_none_or(|v| v.as_bool() == Some(false)),
+            "retired internal interaction is not an available session"
+        );
+        Ok(serde_json::from_value(value)?)
     }
 
     pub fn save_meta(&self, meta: &Meta) -> anyhow::Result<()> {
@@ -592,7 +614,7 @@ impl Session {
             .flatten()
             .filter_map(|e| e.ok())
             .filter_map(|e| {
-                let s = Session::open(&e.path()).ok()?;
+                let s = Session { dir: e.path() };
                 let m = s.load_meta().ok()?;
                 Some((s, m))
             })
@@ -601,21 +623,16 @@ impl Session {
         out
     }
 
-    /// User-facing session lists omit internal channel interactions. Internal delivery and reconciliation still
-    /// use `list`/exact lookup; these sessions must not be continued as ordinary chats.
-    pub fn list_visible(root: &Path) -> Vec<(Session, Meta)> {
-        Self::list(root).into_iter().filter(|(_, m)| !m.channel_interaction).collect()
-    }
-
     /// The most recently used visible session for `cwd`.
     pub fn latest_for(root: &Path, cwd: &Path) -> Option<Session> {
-        Self::list_visible(root).into_iter().find(|(_, m)| m.cwd == cwd).map(|(s, _)| s)
+        Self::list(root).into_iter().find(|(_, m)| m.cwd == cwd).map(|(s, _)| s)
     }
 
     /// A copy of this session under a new id, to branch the conversation: the settings, prompt, first message,
     /// transcript and plan. Logs, tool outputs, undo history and spending stay with the original: the fork's meter starts at
     /// zero, so its cost is only what is spent in it and adding up sessions counts nothing twice.
     pub fn fork(&self, root: &Path) -> anyhow::Result<Session> {
+        let old = self.load_meta()?;
         let id = crate::util::new_session_id();
         let s = Session { dir: root.join(&id) };
         std::fs::create_dir_all(s.outputs_dir())?;
@@ -632,7 +649,6 @@ impl Session {
                 std::fs::copy(&from, &to)?;
             }
         }
-        let old = self.load_meta()?;
         let meta = Meta {
             session_id: id,
             created: now(),
@@ -645,7 +661,6 @@ impl Session {
             memory: Vec::new(),
             // A fork of a thread is a session of its own: it reports to no one.
             thread_of: None,
-            channel_interaction: false,
             last_reply: None,
             asks: None,
             ..old
@@ -659,6 +674,7 @@ impl Session {
     /// there in a new session. `keep` may be 0, for a fork that starts again from the first message. The fork is
     /// titled after the original, and keeps its hook stats.
     pub fn fork_at(&self, root: &Path, keep: usize) -> anyhow::Result<Session> {
+        self.load_meta()?;
         let items = self.items()?;
         anyhow::ensure!(keep <= items.len(), "the transcript has {} items; cannot keep {keep}", items.len());
         let s = self.fork(root)?;
@@ -714,7 +730,7 @@ impl Session {
         if id.is_empty() || id.contains(['/', '\\']) || id.starts_with('.') {
             return None;
         }
-        let s = Session::open(&root.join(id)).ok()?;
+        let s = Session { dir: root.join(id) };
         (s.load_meta().ok()?.session_id == id).then_some(s)
     }
 
@@ -775,11 +791,13 @@ mod tests {
         let work = temp.path().join("work");
         std::fs::create_dir_all(&work).unwrap();
         let mut projects = crate::project::Projects::default();
-        let p = projects.create(crate::project::Draft {
-            name: "Existing Space".into(),
-            workdir: Some(crate::project::Folder::Local { path: work.clone() }),
-            ..Default::default()
-        }).unwrap();
+        let p = projects
+            .create(crate::project::Draft {
+                name: "Existing Space".into(),
+                workdir: Some(crate::project::Folder::Local { path: work.clone() }),
+                ..Default::default()
+            })
+            .unwrap();
         let id = p.primary_session_id().unwrap();
         let config = crate::Config { project: Some(p.id.clone()), ..Default::default() };
         std::thread::scope(|scope| {
@@ -918,18 +936,29 @@ mod tests {
     }
 
     #[test]
-    fn automatic_session_selection_never_chooses_internal_channel_interactions() {
+    fn retired_internal_sessions_are_never_opened_or_selected() {
         let root = tempfile::tempdir().unwrap();
         let cwd = Path::new("/work/a");
         let visible = Session::create(root.path(), cwd, &crate::Config::default()).unwrap();
         let hidden = Session::create(root.path(), cwd, &crate::Config::default()).unwrap();
-        let mut meta = hidden.load_meta().unwrap();
-        meta.channel_interaction = true;
-        meta.updated = visible.load_meta().unwrap().updated + 100.0;
-        hidden.write_meta(&meta).unwrap();
-        assert_eq!(Session::list(root.path())[0].0.dir, hidden.dir);
-        assert_eq!(Session::list_visible(root.path()).len(), 1);
+        let mut old = serde_json::to_value(hidden.load_meta().unwrap()).unwrap();
+        let id = old["session_id"].as_str().unwrap().to_owned();
+        old["channel_interaction"] = json!(true);
+        old["updated"] = json!(visible.load_meta().unwrap().updated + 100.0);
+        let raw = serde_json::to_vec(&old).unwrap();
+        std::fs::write(hidden.meta_path(), &raw).unwrap();
+        assert!(hidden.load_meta().is_err());
+        assert!(Session::open(&hidden.dir).is_err());
+        assert!(Session::find_exact(root.path(), &id).is_none());
+        assert!(Session::find(root.path(), &id).is_err());
+        assert_eq!(Session::list(root.path()).len(), 1);
         assert_eq!(Session::latest_for(root.path(), cwd).unwrap().dir, visible.dir);
-        assert!(Session::find_exact(root.path(), &meta.session_id).is_some(), "internal lookup remains available");
+        let running = hidden.mark_running().unwrap();
+        assert!(!Session::running(root.path()).contains(&id));
+        drop(running);
+        assert!(hidden.fork(root.path()).is_err());
+        assert!(hidden.fork_at(root.path(), 0).is_err());
+        assert_eq!(std::fs::read(hidden.meta_path()).unwrap(), raw);
+        assert_eq!(std::fs::read_dir(root.path()).unwrap().count(), 2);
     }
 }

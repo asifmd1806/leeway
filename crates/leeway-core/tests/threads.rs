@@ -4,7 +4,7 @@ use leeway_core::config::Config;
 use leeway_core::item::Item;
 use leeway_core::plugin::Registry;
 use leeway_core::session::Session;
-use leeway_core::testing::{ScriptedProvider, call, reply};
+use leeway_core::testing::{call, reply, ScriptedProvider};
 use leeway_core::thread::{self, ThreadHost};
 use leeway_core::{Agent, RunStatus};
 use serde_json::json;
@@ -234,67 +234,10 @@ fn cross_host_report_replay_after_later_transcript_save_is_not_a_new_turn() {
 }
 
 #[test]
-fn a_channel_result_is_only_the_first_explicit_submission_and_preserves_parent_reports() {
-    let tmp = tempfile::tempdir().unwrap();
-    let root = tmp.path().join("sessions");
-    let cfg = Config::layered(&[json!({"provider":"main","model":"big","status_line":false,"threads":false})]).unwrap();
-    let host = Arc::new(Recorder::default());
-    let mut reg = Registry::core(&cfg, tmp.path());
-    reg.set_thread_host(host.clone());
-    let parent = Session::create(&root, tmp.path(), &cfg).unwrap();
-    let mut pm = parent.load_meta().unwrap();
-    pm.project = Some("bot-id".into());
-    parent.save_meta(&pm).unwrap();
-
-    let make_task = |required: Option<bool>| {
-        let task = Session::create(&root, tmp.path(), &cfg).unwrap();
-        thread::adopt(&parent.dir, &pm, &task, "Channel task", leeway_core::title::TitleSource::Person).unwrap();
-        let origin = thread::ChannelOrigin {
-            channel: "channel".into(),
-            root_message: "root".into(),
-            request_message: "mention".into(),
-            bot: "bot-id".into(),
-            task: task.load_meta().unwrap().session_id,
-            submitted_text: "Explicit request".into(),
-            response_required: required,
-        };
-        thread::set_channel_origin(&task, &origin).unwrap();
-        (task, origin)
-    };
-    let (task, origin) = make_task(None);
-    let model = ScriptedProvider::new(vec![reply("Channel answer"), reply("Private answer")]);
-    let mut agent = Agent::with_provider(cfg.clone(), task.clone(), reg.clone(), Box::new(model)).unwrap();
-    agent.submit("Explicit request", vec![]).unwrap();
-    let report = thread::channel_report(&task).unwrap().unwrap();
-    assert_eq!(report.origin, origin);
-    assert_eq!(report.text, "Channel answer");
-    assert_eq!(host.woken.lock().unwrap().as_slice(), &[pm.session_id.clone()]);
-    agent.submit("Private follow-up", vec![]).unwrap();
-    assert_eq!(thread::channel_report(&task).unwrap().unwrap().text, "Channel answer");
-
-    let (other, _) = make_task(None);
-    let model = ScriptedProvider::new(vec![reply("Private first"), reply("Later matching request")]);
-    let mut agent = Agent::with_provider(cfg.clone(), other.clone(), reg.clone(), Box::new(model)).unwrap();
-    agent.submit("Private first input", vec![]).unwrap();
-    agent.submit("Explicit request", vec![]).unwrap();
-    assert!(thread::channel_report(&other).unwrap().is_none());
-    for (required, expected) in [(false, "no reply"), (true, "required response missing")] {
-        let (task, _) = make_task(Some(required));
-        let model = ScriptedProvider::new(vec![reply("NO_CHANNEL_REPLY")]);
-        let mut agent = Agent::with_provider(cfg.clone(), task.clone(), reg.clone(), Box::new(model)).unwrap();
-        agent.submit("Explicit request", vec![]).unwrap();
-        let report = thread::channel_report(&task).unwrap().unwrap();
-        assert!(!report.publish);
-        assert!(report.text.is_empty());
-        assert_eq!(report.state, expected);
-    }
-}
-
-#[test]
 fn explicit_task_outcomes_require_actual_attempt_evidence_and_preserve_pending_decisions() {
-    use leeway_core::Response;
     use leeway_core::provider::ProviderError;
-    use leeway_core::thread::{TaskOutcome, current_task_outcome, is_complete};
+    use leeway_core::thread::{current_task_outcome, is_complete, TaskOutcome};
+    use leeway_core::Response;
     let tmp = tempfile::tempdir().unwrap();
     let root = tmp.path().join("sessions");
     let cfg = Config::layered(&[json!({"provider":"main","model":"big","status_line":false,
@@ -399,7 +342,7 @@ fn explicit_task_outcomes_require_actual_attempt_evidence_and_preserve_pending_d
 #[test]
 fn completion_hook_cannot_replace_verified_evidence_or_final_reply() {
     use leeway_core::hooks::{Hook, HookResponse, SessionEvent};
-    use leeway_core::thread::{TaskOutcome, current_task_outcome, is_complete};
+    use leeway_core::thread::{current_task_outcome, is_complete, TaskOutcome};
     use std::sync::atomic::{AtomicUsize, Ordering};
 
     struct ChangesEvidence {

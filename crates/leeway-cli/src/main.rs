@@ -1031,7 +1031,7 @@ fn run(cli: Cli) -> anyhow::Result<i32> {
             return secrets_cmd::run(action.as_ref().unwrap_or(&secrets_cmd::SecretsCmd::Status))
         }
         Some(Cmd::Sessions { all, limit }) => {
-            let rows = Session::list_visible(&root);
+            let rows = Session::list(&root);
             let rows: Vec<_> = rows.into_iter().filter(|(_, m)| *all || m.cwd == cwd).take(*limit).collect();
             if rows.is_empty() {
                 println!("No sessions{}.", if *all { "" } else { " in this directory (try --all)" });
@@ -1060,7 +1060,7 @@ fn run(cli: Cli) -> anyhow::Result<i32> {
                     if *all { "" } else { " (try --all)" }
                 );
             }
-            let sessions = Session::list_visible(&root);
+            let sessions = Session::list(&root);
             // Grouped as in the sidebar: each section in order, then the projects in none.
             let mut shown = shown;
             let place = |p: &leeway_core::project::Project| {
@@ -1444,13 +1444,6 @@ fn apply_project_model(config: &mut Config, project: &leeway_core::project::Proj
     }
 }
 
-fn ensure_visible_session(meta: &leeway_core::session::Meta) -> anyhow::Result<()> {
-    if meta.channel_interaction {
-        anyhow::bail!("This is an internal channel interaction; continue the conversation in its channel thread.");
-    }
-    Ok(())
-}
-
 /// Refresh project fields that are intentionally never serialized with a session. Saved model, workbench, and
 /// source folders still belong to that session and are not reselected. Deleted projects leave ordinary chats.
 fn apply_saved_project_context(config: &mut Config, meta: &leeway_core::session::Meta) -> anyhow::Result<()> {
@@ -1462,7 +1455,6 @@ fn apply_saved_project_context_from(
     meta: &leeway_core::session::Meta,
     projects_path: &Path,
 ) -> anyhow::Result<()> {
-    ensure_visible_session(meta)?;
     if let Some(id) = meta.project.as_deref() {
         let store = leeway_core::project::Projects::load(projects_path)?;
         if let Some(project) = store.get(id) {
@@ -1474,17 +1466,18 @@ fn apply_saved_project_context_from(
 
 /// The settings of an existing session: home, saved settings, flags, then the project's live context.
 fn session_config(s: &Session, cli: &Cli) -> anyhow::Result<Config> {
+    let meta = s.load_meta()?;
     let home = Config::read_layer(&leeway_core::config::home().join("config.json"))?;
     let own = Config::read_layer(&s.config_path())?;
     let mut config = Config::layered(&[home, own, flag_layer(cli)])?;
-    apply_saved_project_context(&mut config, &s.load_meta()?)?;
+    apply_saved_project_context(&mut config, &meta)?;
     Ok(config)
 }
 
 /// A fork of `session` next to it: the whole conversation, or with `keep`, only its first `keep` messages and their
 /// replies, with the text of the message after them (to send again, changed).
 pub fn fork(session: &Session, keep: Option<usize>) -> anyhow::Result<(Session, Option<String>)> {
-    ensure_visible_session(&session.load_meta()?)?;
+    session.load_meta()?;
     let root = session.dir.parent().map(Path::to_path_buf).unwrap_or_else(Session::root);
     match keep {
         Some(n) => session.fork_before(&root, n),
@@ -2004,10 +1997,13 @@ mod tests {
         assert_eq!(resumed.model, saved_model);
         assert_eq!(resumed.source_dirs, saved_sources);
         assert_eq!(resumed.workbenches, saved_workbench);
-        meta.channel_interaction = true;
-        s.save_meta(&meta).unwrap();
-        assert!(apply_saved_project_context_from(&mut resumed, &meta, &path).is_err());
+        let mut old = serde_json::to_value(&meta).unwrap();
+        old["channel_interaction"] = json!(true);
+        let raw = serde_json::to_vec(&old).unwrap();
+        std::fs::write(s.meta_path(), &raw).unwrap();
+        assert!(session_config(&s, &Cli::try_parse_from(["leeway"]).unwrap()).is_err());
         assert!(fork(&s, None).is_err());
+        assert_eq!(std::fs::read(s.meta_path()).unwrap(), raw);
     }
 
     #[test]

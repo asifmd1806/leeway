@@ -6,7 +6,7 @@
 use super::*;
 use leeway_core::thread;
 
-/// Ordinary bot work has a distinct lifecycle from hidden channel conversations. A reservation
+/// Bot work has an explicit lifecycle. A reservation
 /// reuses its durable ID; a direct task allocates a new one. The caller is responsible for target
 /// authorization, adoption, origin, cleanup policy, and dispatch (which can be ambiguous).
 pub(super) enum TaskIdentity<'a> {

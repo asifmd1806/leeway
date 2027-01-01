@@ -6,7 +6,6 @@ impl Backend {
     /// Start running scheduled sessions in this program (once). `kind` is `app` or `serve`.
     pub fn start_scheduler(&self, kind: &str) {
         self.scheduler_as(kind).start();
-        self.pool.start_channel_inbox();
         // This program is the app: it carries work between bots on different computers.
         crate::bot_post::start(
             self.hosts.clone(),
@@ -23,7 +22,6 @@ impl Backend {
 
     /// Start no more scheduled runs here; those running go on (a daemon a newer build took over from).
     pub fn stop_starting_runs(&self) {
-        self.pool.stop_channel_inbox();
         if let Some(s) = self.scheduler.get() {
             s.stop_claiming();
         }

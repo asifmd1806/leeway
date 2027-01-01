@@ -54,7 +54,7 @@ function InterfaceFontPick() {
         />
       )}
       <p className="m-0 text-[12px] leading-normal text-text-3">
-        Changes the window and channel messages. The chat, code and terminal fonts remain independently configurable.
+        Changes the window and app navigation. The chat, code and terminal fonts remain independently configurable.
       </p>
     </Row>
   );

@@ -1,6 +1,6 @@
 # Spaces, Coordinator, and compatibility
 
-This implementation supersedes the old immutable-mode draft (#374). A Space is a human-owned Project with its existing stable ID, description, selected machine and working folder. It has one designated primary Coordinator conversation **and** ordinary user-created conversations; there is no mode or ownership selector. Independent Bots are not Spaces, and retain their existing identities, purposes, routines, memory, permissions and chats. Existing Channels remain available through their legacy navigation and original storage.
+This implementation supersedes the old immutable-mode draft (#374). A Space is a human-owned Project with its existing stable ID, description, selected machine and working folder. It has one designated primary Coordinator conversation **and** ordinary user-created conversations; there is no mode or ownership selector. Independent Bots are not Spaces, and retain their existing identities, purposes, routines, memory, permissions and chats. The retired local Channels feature is not loaded or converted. Existing channel data on disk is left untouched, and hidden interaction sessions are excluded from normal session access.
 
 ## Primary lifecycle
 
@@ -16,6 +16,6 @@ Remote Projects can continue their legacy creation and ordinary conversation flo
 
 ## UX stack
 
-The Space list and primary/background/ordinary session rows adapt existing native app navigation instead of introducing a parallel navigation store. Project detail pages and legacy Channels remain available. The companion floating Workspace Tools change is reviewable separately; the selected top-right floating dock is the only new resource affordance in an active conversation. It uses actual project-scoped resource APIs, closes on context change, and leaves the transcript and draft in place. Unsupported provider/host operations are explicitly unavailable, not simulated.
+The Space list and primary/background/ordinary session rows adapt existing native app navigation instead of introducing a parallel navigation store. Project detail pages remain available. The companion floating Workspace Tools change is reviewable separately; the selected top-right floating dock is the only new resource affordance in an active conversation. It uses actual project-scoped resource APIs, closes on context change, and leaves the transcript and draft in place. Unsupported provider/host operations are explicitly unavailable, not simulated.
 
-Acceptance: reopening the reserved primary returns the same ID; a newly created Space with a failed primary open is not created twice; normal sessions and existing Bots/Channels remain accessible; the Coordinator role does not leak into ordinary sessions; resource selection uses the chosen local machine/folder; no remote fallback; switching Space while reading a resource cannot display the previous Space's result.
+Acceptance: reopening the reserved primary returns the same ID; a newly created Space with a failed primary open is not created twice; normal sessions and existing Bots remain accessible; the Coordinator role does not leak into ordinary sessions; resource selection uses the chosen local machine/folder; no remote fallback; switching Space while reading a resource cannot display the previous Space's result.

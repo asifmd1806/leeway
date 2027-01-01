@@ -152,7 +152,6 @@ function PageName() {
         {
           all: "Spaces",
           bots: "Bots",
-          channels: "Legacy channels",
           bookmarks: "Bookmarks",
           review: "Review",
           scheduled: "Schedules",

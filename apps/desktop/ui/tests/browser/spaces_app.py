@@ -114,7 +114,7 @@ try:
         expect(dock).to_have_count(0)
         page.evaluate("fixtureShow('page')")
         expect(dock).to_have_count(0)
-        # Only one visible workspace entry; the old channel data and internal route remain intact.
+        # Only one visible workspace entry; retired channels have no route or backend startup request.
         rail = page.get_by_role("navigation", name="Leeway")
         expect(rail.get_by_role("button", name="Spaces", exact=True)).to_have_count(1)
         for old in ("Projects", "Channels", "Legacy channels"):
@@ -132,10 +132,7 @@ try:
             expect(commands.get_by_role("option", name=old, exact=True)).to_have_count(0)
         expect(commands.get_by_text("Projects", exact=True)).to_have_count(0)
         page.keyboard.press("Escape")
-        page.evaluate("fixtureOpenLegacyChannels()")
-        channels = page.get_by_role("navigation", name="Channels", exact=True)
-        expect(channels.get_by_role("button", name="Existing discussion", exact=True)).to_be_visible()
-        expect(page.get_by_text("Historical channel note", exact=True)).to_be_visible()
+        assert not page.evaluate("fixtureCalls().some(c => c.cmd.includes('bot_channel'))")
         rail.get_by_role("button", name="Spaces", exact=True).click()
         expect(page.locator("main").get_by_role("heading", name="Spaces", exact=True)).to_be_visible()
         page.evaluate("fixtureShow('northstar')")

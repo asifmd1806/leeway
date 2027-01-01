@@ -10,7 +10,17 @@ import { toast } from "@/store/toast";
 import { cn } from "@/lib/cn";
 import { ago, folderLabel, plural } from "@/lib/format";
 import type { Catalog, Project, SessionRow } from "@/lib/types";
-import { archiveChats, deleteChats, newChatIn, openSpacePrimary, renameRow, resume, showPage, useApp, useChatStatus } from "@/store/app";
+import {
+  archiveChats,
+  deleteChats,
+  newChatIn,
+  openSpacePrimary,
+  renameRow,
+  resume,
+  showPage,
+  useApp,
+  useChatStatus,
+} from "@/store/app";
 import { BackButton } from "./common";
 import { ProjectAgents } from "./ProjectAgents";
 import { ProjectArtifacts } from "./ProjectArtifacts";
@@ -104,7 +114,11 @@ export function ProjectPage({ p }: { p: Project }) {
             </p>
           </div>
           <span className="flex-1" />
-          {p.primary_session_id && <Button variant="outline" disabled={p.offline} onClick={() => void openSpacePrimary(p.id).catch(() => {})}>Primary conversation</Button>}
+          {p.primary_session_id && (
+            <Button variant="outline" disabled={p.offline} onClick={() => void openSpacePrimary(p.id).catch(() => {})}>
+              Primary conversation
+            </Button>
+          )}
           <Button variant="primary" disabled={p.offline} onClick={() => void newChatIn(p.id)}>
             <Plus />
             New chat

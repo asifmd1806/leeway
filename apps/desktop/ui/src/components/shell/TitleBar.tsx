@@ -66,7 +66,7 @@ export function TitleBar() {
   const sidebarOpen = useApp((s) => s.sidebarOpen);
   const panel = usePanelShown();
   const session = worker && !page;
-  const space = useApp((s) => !s.page ? s.projects.find((p) => p.id === s.projectId && p.kind !== "bot") : undefined);
+  const space = useApp((s) => (!s.page ? s.projects.find((p) => p.id === s.projectId && p.kind !== "bot") : undefined));
   const primary = useApp((s) => !!space?.primary_session_id && s.sessionId === space.primary_session_id);
   // Voice mode is for the local bot's own chat, not its background tasks or unrelated project chats.
   const voiceBot = useApp((s) =>
@@ -87,7 +87,21 @@ export function TitleBar() {
       <div className="flex min-w-0 flex-1 items-center gap-1">
         {session ? (
           <>
-            {space && <><button type="button" title={space.name} onClick={() => showPage({ kind: "all" })} className="max-w-[32%] truncate rounded-sm px-1 py-0.5 text-[12px] text-text-2 hover:bg-surface-2">{space.name}</button><span aria-hidden className="text-text-3">/</span></>}
+            {space && (
+              <>
+                <button
+                  type="button"
+                  title={space.name}
+                  onClick={() => showPage({ kind: "all" })}
+                  className="max-w-[32%] truncate rounded-sm px-1 py-0.5 text-[12px] text-text-2 hover:bg-surface-2"
+                >
+                  {space.name}
+                </button>
+                <span aria-hidden className="text-text-3">
+                  /
+                </span>
+              </>
+            )}
             {pinned ? <Pin aria-label="Pinned" className="size-[13px] shrink-0 text-text-3" /> : null}
             {renaming ? (
               <TitleEdit initial={title || ""} />
@@ -96,7 +110,15 @@ export function TitleBar() {
                 {primary ? "Primary conversation" : title || "New session"}
               </h1>
             )}
-            {space && <span title={space.offline ? "Host offline" : "Host online"} className="flex shrink-0 items-center gap-1 rounded-full border border-border px-1.5 text-[10px] text-text-3"><span className={cn("size-1.5 rounded-full", space.offline ? "bg-text-3" : "bg-emerald-500")} />{space.offline ? "Offline" : "Online"}</span>}
+            {space && (
+              <span
+                title={space.offline ? "Host offline" : "Host online"}
+                className="flex shrink-0 items-center gap-1 rounded-full border border-border px-1.5 text-[10px] text-text-3"
+              >
+                <span className={cn("size-1.5 rounded-full", space.offline ? "bg-text-3" : "bg-emerald-500")} />
+                {space.offline ? "Offline" : "Online"}
+              </span>
+            )}
             <SessionMenu primary={primary} />
             <SessionBookmarks />
             <ThreadsButton />
@@ -126,10 +148,13 @@ function PageName() {
     if (p.kind === "project") return s.projects.find((x) => x.id === p.id)?.name || "Project";
     return (
       (
-        { all: "Spaces", bots: "Bots", channels: "Legacy channels", bookmarks: "Bookmarks", review: "Review" } as Record<
-          string,
-          string
-        >
+        {
+          all: "Spaces",
+          bots: "Bots",
+          channels: "Legacy channels",
+          bookmarks: "Bookmarks",
+          review: "Review",
+        } as Record<string, string>
       )[p.kind] || ""
     );
   });
@@ -362,7 +387,10 @@ function SessionMenu({ primary = false }: { primary?: boolean }) {
         </MenuTrigger>
       </Tip>
       <MenuContent>
-        <MenuItem disabled={!saved || primary} onSelect={() => setTimeout(() => useApp.setState({ renaming: true }), 0)}>
+        <MenuItem
+          disabled={!saved || primary}
+          onSelect={() => setTimeout(() => useApp.setState({ renaming: true }), 0)}
+        >
           <Pencil />
           Rename
         </MenuItem>

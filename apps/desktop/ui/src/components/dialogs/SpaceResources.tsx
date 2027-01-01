@@ -156,8 +156,8 @@ export function SpaceResources({
               <Puzzle className="size-4 text-text-3" /> Installed plugins
             </div>
             <p className="m-0 text-[12px] text-text-3">
-              Machine-enabled defaults apply to new sessions. Select only an enabled Space-scoped plugin to
-              make it available to this Space. This never installs or enables a disabled plugin.
+              Machine-enabled defaults apply to new sessions. Select only an enabled Space-scoped plugin to make it
+              available to this Space. This never installs or enables a disabled plugin.
             </p>
             <div className="max-h-[200px] overflow-y-auto rounded-md border border-border">
               {!data.plugins.length && (
@@ -209,7 +209,9 @@ export function SpaceResources({
             </div>
             {!!unavailable.length && (
               <div className="flex items-center gap-2 rounded-md border border-border-strong px-3 py-2 text-[12px]">
-                <span className="flex-1">Some selected plugins are no longer available. Clear them before creating.</span>
+                <span className="flex-1">
+                  Some selected plugins are no longer available. Clear them before creating.
+                </span>
                 <Button size="sm" onClick={() => onChange(selected.filter((id) => !unavailable.includes(id)))}>
                   Clear unavailable
                 </Button>

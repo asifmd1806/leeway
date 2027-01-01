@@ -366,20 +366,24 @@ function ProjectForm({
           <Steps step={step} onStep={onStep} />
           <header className="flex flex-col gap-1 border-b border-border pb-3">
             <span className="text-[17px] font-semibold">
-              {[
-                "What are you working on?",
-                "Where does this Space live?",
-                "Choose an installed workbench",
-                "Review this Space’s resources",
-              ][step]}
+              {
+                [
+                  "What are you working on?",
+                  "Where does this Space live?",
+                  "Choose an installed workbench",
+                  "Review this Space’s resources",
+                ][step]
+              }
             </span>
             <span className="text-[12.5px] text-text-3">
-              {[
-                "Give your work a clear name and describe what you want to achieve.",
-                "Choose one machine and its working folder. The machine stays with this Space.",
-                "The selected workbench stays with this Space and adds its tools, skills and panels.",
-                "Review host resources and choose any additional installed Space-scoped plugins.",
-              ][step]}
+              {
+                [
+                  "Give your work a clear name and describe what you want to achieve.",
+                  "Choose one machine and its working folder. The machine stays with this Space.",
+                  "The selected workbench stays with this Space and adds its tools, skills and panels.",
+                  "Review host resources and choose any additional installed Space-scoped plugins.",
+                ][step]
+              }
             </span>
           </header>
         </>

@@ -127,7 +127,30 @@ impl Backend {
         let path = p.workdir.local_path().ok_or("the Space is on another computer")?;
         let dir = check_dir(&path.display().to_string())?;
         let settings = DesktopSettings::load(&home());
-        let config = self.new_project_config(&settings, &dir, Some(p)).map_err(err)?;
+        let mut config = self.new_config(&settings, &dir).map_err(err)?;
+        apply_new_project_context(&mut config, Some(p));
+        // This Space's explicit model must never fall back to another provider/model.
+        // With no override, the selected machine's settings are the intended defaults.
+        if let Some(value) = p.model.as_deref() {
+            let (provider, model) = value
+                .split_once('/')
+                .map(|(p, m)| (p.trim(), m.trim()))
+                .filter(|(p, m)| !p.is_empty() && !m.is_empty())
+                .ok_or_else(|| "Invalid Space model override. Choose a provider/model in Space Settings.".to_string())?;
+            let probe = (self.registry)(&config, &dir, Use::Probe).map_err(err)?;
+            let hidden = config.providers.get(provider).and_then(|v| v.get("hidden")).and_then(Value::as_bool)
+                == Some(true);
+            if hidden
+                || probe.provider_meta(provider).is_none_or(|m| m.media_only)
+                || leeway_voice::is_speech_model(model)
+            {
+                return Err(format!(
+                    "Space model {value:?} is not available for chat on the selected machine. Choose another model in Space Settings."
+                ));
+            }
+            config.select_provider(provider);
+            config.model = model.to_string();
+        }
         let session = Session::create_space_primary(&root, p, &dir, &config).map_err(err)?;
         self.resume_local_session(session)
     }

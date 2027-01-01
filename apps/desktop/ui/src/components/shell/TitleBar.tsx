@@ -75,7 +75,7 @@ export function TitleBar({ maximized = false }: { maximized?: boolean }) {
     <header
       data-tauri-drag-region="deep"
       className={cn(
-        "appearance-chrome flex h-9 min-w-0 shrink-0 select-none items-center gap-2 border-b border-border bg-side pr-1.5",
+        "appearance-pane appearance-chrome flex h-9 min-w-0 shrink-0 select-none items-center gap-2 border-b border-border bg-side pr-1.5",
         lights ? "pl-[96px]" : "pl-3",
       )}
     >

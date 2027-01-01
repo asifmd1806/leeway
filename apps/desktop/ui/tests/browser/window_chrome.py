@@ -170,6 +170,16 @@ try:
         screenshot(page, "mac-classic-shared-header-browser-simulation.png")
         page.evaluate("fixtureAppearance('glass')")
         shared_header(page)
+        # Light Glass keeps dark text on the same frosted pane surface as the content, even over dark wallpaper.
+        for _ in range(3):
+            if page.locator("html").get_attribute("data-scheme") == "light":
+                break
+            page.get_by_role("button", name="Theme", exact=True).click()
+        expect(page.locator("html")).to_have_attribute("data-scheme", "light")
+        shared_header(page)
+        rgba = title.evaluate("""(el) => getComputedStyle(el).backgroundColor.match(/[\\d.]+/g).map(Number)""")
+        assert len(rgba) >= 3 and min(rgba[:3]) > 180 and (len(rgba) == 3 or rgba[3] > 0), rgba
+        screenshot(page, "mac-glass-light-shared-header-browser-simulation.png")
         page.evaluate("fixtureShow('page')")
         expect(title.get_by_text("Spaces", exact=True)).to_be_visible()
         shared_header(page)

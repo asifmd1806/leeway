@@ -307,6 +307,10 @@ impl Backend {
         let mut n = 0;
         for t in v["turns"].as_array().into_iter().flatten() {
             let Some(session) = t["session"].as_str() else { continue };
+            // Missing or retired sessions cannot be resumed, even if a stale turn record exists.
+            if Session::find_exact(&Session::root(), session).is_none() {
+                continue;
+            }
             if let Some(mode) = t["mode"].as_str().and_then(leeway_core::permission::Mode::parse) {
                 self.pool.pick_mode(session, mode);
             }

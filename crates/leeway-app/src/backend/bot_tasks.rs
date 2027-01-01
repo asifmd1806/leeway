@@ -6,31 +6,6 @@
 use super::*;
 use leeway_core::thread;
 
-/// Bot work has an explicit lifecycle. A reservation
-/// reuses its durable ID; a direct task allocates a new one. The caller is responsible for target
-/// authorization, adoption, origin, cleanup policy, and dispatch (which can be ambiguous).
-pub(super) enum TaskIdentity<'a> {
-    New,
-    Reserved(&'a str),
-}
-
-pub(super) fn prepare_local_task(
-    registry: &BaseRegistry,
-    project: &Project,
-    root: &Path,
-    identity: TaskIdentity<'_>,
-) -> Res<Session> {
-    let (mut config, dir) =
-        crate::scheduler::project_config(registry, Some(project), project.model.as_deref()).map_err(err)?;
-    config.threads = false;
-    config.workdir = Some(dir.clone());
-    match identity {
-        TaskIdentity::New => Session::create_with(root, &dir, &config, true),
-        TaskIdentity::Reserved(id) => Session::create_as(root, id, &dir, &config, true),
-    }
-    .map_err(err)
-}
-
 impl Backend {
     /// Add a task to the bot whose chat is `chat`: a new thread of the chat that starts on `text` at once. Returns the
     /// thread's id.
@@ -59,7 +34,11 @@ impl Backend {
             .filter(|p| p.is_bot())
             .ok_or("only a bot's chat takes tasks")?
             .clone();
-        let task = prepare_local_task(&self.registry, &p, &root, TaskIdentity::New)?;
+        let (mut config, dir) =
+            crate::scheduler::project_config(&self.registry, Some(&p), p.model.as_deref()).map_err(err)?;
+        config.threads = false;
+        config.workdir = Some(dir.clone());
+        let task = Session::create_with(&root, &dir, &config, true).map_err(err)?;
         let folder = task.dir.clone();
         let title = leeway_core::title::fallback(text);
         let made = thread::adopt(&session.dir, &meta, &task, &title, TitleSource::Task)

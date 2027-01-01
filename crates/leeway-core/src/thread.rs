@@ -754,7 +754,7 @@ pub fn status_note(parent: &Path) -> Option<String> {
                 "marked complete by the person"
             }
         } else if i.state == State::Done {
-            if i.outcome.as_ref().is_some_and(|r| r.completion_error.is_some()) {
+            if i.outcome.as_ref().is_some_and(|r| r.completion_error.is_some() || r.accepted_at.is_some()) {
                 "outcome blocked"
             } else {
                 match i.outcome.as_ref().map(|r| &r.outcome) {

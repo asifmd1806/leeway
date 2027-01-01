@@ -294,11 +294,9 @@ impl Agent {
                 .into(),
         };
         // Validate the actual final assistant response in the persisted conversation, not just file existence.
-        let verified_reply = !reply.trim().is_empty()
-            && self.session.items().is_ok_and(|items| {
-                matches!(items.iter().rev().find(|i| !matches!(i, Item::Note { .. } | Item::Reasoning { .. })),
-                Some(Item::Assistant { text }) if !text.trim().is_empty() && reply.ends_with(text.as_str()))
-            });
+        let persisted_reply = final_assistant_reply(&self.session, reply);
+        let verified_reply = persisted_reply.is_some();
+        let mut cited_calls = Vec::new();
         let active_child = crate::thread::list(&self.session.dir).iter().any(|r| {
             matches!(
                 r.state,
@@ -338,6 +336,7 @@ impl Agent {
                                     return None;
                                 }
                                 let relative = call.path.strip_prefix(&self.session.dir).ok()?;
+                                cited_calls.push(call);
                                 Some(TaskEvidence {
                                     kind: TaskEvidenceKind::ToolOutput,
                                     reference: relative.to_string_lossy().replace('\\', "/"),
@@ -386,6 +385,18 @@ impl Agent {
         }
         // A message can arrive while TaskCompleted runs; do not publish success over new, queued work.
         let steer = self.steer.lock().unwrap_or_else(|e| e.into_inner());
+        // Completion hooks run arbitrary user-configured commands. They may change a cited output
+        // or edit the final assistant response; never fingerprint different bytes as verified proof.
+        if matches!(outcome, TaskOutcome::Verified { .. })
+            && (final_assistant_reply(&self.session, reply) != persisted_reply
+                || cited_calls
+                    .iter()
+                    .any(|call| output_identity(&call.path, &self.session.dir).as_ref() != Some(&call.identity)))
+        {
+            outcome = TaskOutcome::Blocked {
+                reason: "A cited result or final reply changed or became unavailable during completion. Inspect before relying on it.".into(),
+            };
+        }
         if !steer.is_empty()
             || !self.session.sent().is_empty()
             || self.session.waiting().is_some()
@@ -410,6 +421,17 @@ impl Agent {
                 _ => {}
             },
         }
+    }
+}
+
+fn final_assistant_reply(session: &Session, reply: &str) -> Option<String> {
+    if reply.trim().is_empty() {
+        return None;
+    }
+    let items = session.items().ok()?;
+    match items.into_iter().rev().find(|i| !matches!(i, Item::Note { .. } | Item::Reasoning { .. }))? {
+        Item::Assistant { text } if !text.trim().is_empty() && reply.ends_with(text.as_str()) => Some(text),
+        _ => None,
     }
 }
 

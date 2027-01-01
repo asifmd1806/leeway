@@ -187,9 +187,15 @@ fn a_verified_routine_task_survives_history_rollover_and_backend_restart() {
     let work = std::path::PathBuf::from(bot["workdir"]["path"].as_str().unwrap());
     std::fs::write(work.join("comparison.csv"), &csv).unwrap();
     let parent = Session::find_exact(&Session::root(), &chat).unwrap();
-    wait("the bot's initial greeting", || {
-        !parent.is_running() && parent.load_meta().unwrap().last_reply.as_deref() == Some("Hello.")
-    });
+    let parent_said = |expected: &str| {
+        !parent.is_running()
+            && parent
+                .items()
+                .unwrap()
+                .iter()
+                .any(|item| matches!(item, Item::Assistant { .. }) && item.text() == expected)
+    };
+    wait("the bot's initial greeting", || parent_said("Hello."));
     call("update_bot", json!({"id": bot_id, "permissions": "always_allow"})).unwrap();
     let made = s(
         "create",
@@ -273,9 +279,7 @@ fn a_verified_routine_task_survives_history_rollover_and_backend_restart() {
     // This small artifact is a Leeway copy, not just a linked working file. Remove only the isolated fixture source.
     std::fs::remove_file(work.join("comparison.csv")).unwrap();
     // Once the report reached the bot, there should be no live thread/parent turn to carry on after restart.
-    wait("the bot to receive its completed report", || {
-        !parent.is_running() && parent.load_meta().unwrap().last_reply.as_deref() == Some("Noted the nightly check.")
-    });
+    wait("the bot to receive its completed report", || parent_said("Noted the nightly check."));
 
     // Populate only synthetic skipped history, using the real bounded writer. No additional routine is run
     // and no task is invented. Pausing this isolated test schedule prevents an incidental due time.
@@ -350,10 +354,7 @@ fn a_verified_routine_task_survives_history_rollover_and_backend_restart() {
     let receipts = leeway_core::thread::task_receipts(&task).unwrap();
     assert_eq!(receipts.len(), 2);
     assert_eq!(serde_json::to_value(&receipts[0]).unwrap(), receipt, "the original verified evidence remains");
-    wait("the parent to receive the unresolved follow-up", || {
-        !parent.is_running()
-            && parent.load_meta().unwrap().last_reply.as_deref() == Some("Noted the unresolved follow-up.")
-    });
+    wait("the parent to receive the unresolved follow-up", || parent_said("Noted the unresolved follow-up."));
 }
 
 #[test]

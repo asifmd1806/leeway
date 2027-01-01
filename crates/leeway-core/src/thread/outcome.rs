@@ -167,6 +167,32 @@ fn fingerprint(s: &Session, attempt: &TaskAttempt, e: &TaskEvidence) -> anyhow::
     Ok(EvidenceFingerprint { reference: e.reference.clone(), size_bytes: meta.len(), sha256 })
 }
 
+/// The human reviews the delivered final reply, not arbitrary mutable files linked from it. Hash only
+/// the last Assistant text, so harmless saved notes or unrelated metadata do not invalidate its version.
+fn review_reference(attempt_id: &str) -> String {
+    format!("transcript.json#attempt={attempt_id}&part=final_assistant")
+}
+
+fn review_fingerprint(s: &Session, attempt_id: &str) -> anyhow::Result<EvidenceFingerprint> {
+    let path = s.transcript_path();
+    anyhow::ensure!(std::fs::symlink_metadata(&path)?.is_file(), "review must have a regular task transcript");
+    let canonical = path.canonicalize()?;
+    anyhow::ensure!(canonical.starts_with(s.dir.canonicalize()?), "review transcript escapes the task");
+    let items = crate::agent::parse_transcript(&std::fs::read(canonical)?)
+        .map_err(|e| anyhow::anyhow!("invalid review transcript: {e}"))?;
+    let Some(crate::Item::Assistant { text }) =
+        items.iter().rev().find(|i| !matches!(i, crate::Item::Note { .. } | crate::Item::Reasoning { .. }))
+    else {
+        anyhow::bail!("the review has no final assistant reply");
+    };
+    anyhow::ensure!(!text.trim().is_empty(), "the final review reply is empty");
+    Ok(EvidenceFingerprint {
+        reference: review_reference(attempt_id),
+        size_bytes: text.len() as u64,
+        sha256: Some(crate::util::sha256_hex(text.as_bytes())),
+    })
+}
+
 impl TaskReceipt {
     pub fn verified(&self) -> bool {
         matches!(self.outcome, TaskOutcome::Verified { .. })
@@ -442,6 +468,7 @@ pub fn record_task_outcome(s: &Session, attempt_id: &str, outcome: TaskOutcome) 
             );
             evidence.iter().map(|e| fingerprint(s, attempt, e)).collect::<anyhow::Result<Vec<_>>>()?
         }
+        TaskOutcome::Review { .. } => vec![review_fingerprint(s, &attempt.id)?],
         _ => Vec::new(),
     };
     let receipt = TaskReceipt {
@@ -497,6 +524,34 @@ pub(super) fn completion_view(s: &Session, meta: &Meta) -> (bool, Option<TaskRec
     )
 }
 
+/// Verify the immutable review fingerprint against its current final reply. A missing or changed
+/// version cannot be accepted; keep the blocker visible without reserving a completion hook.
+fn check_review_or_block(s: &Session, meta: &Meta, ledger: &mut Ledger) -> anyhow::Result<()> {
+    let receipt = ledger.active_receipt(meta).ok_or_else(|| anyhow::anyhow!("the review is no longer current"))?;
+    let reference = review_reference(&receipt.attempt_id);
+    let expected = receipt.fingerprints.iter().find(|f| f.reference == reference && f.sha256.is_some());
+    let error = match expected {
+        None => Some("This review has no recorded reply fingerprint. Request a fresh review before accepting."),
+        Some(expected) => match review_fingerprint(s, &receipt.attempt_id) {
+            Ok(actual) if actual == *expected => None,
+            Ok(_) => Some(
+                "The delivered review text changed after it was presented. Request a fresh review before accepting.",
+            ),
+            Err(_) => Some(
+                "The delivered review text could not be read and confirmed. Request a fresh review before accepting.",
+            ),
+        },
+    };
+    if let Some(error) = error {
+        if let Some(receipt) = ledger.active_receipt_mut(meta) {
+            receipt.completion_error = Some(error.to_string());
+            ledger.save(s)?;
+        }
+        anyhow::bail!("{error}");
+    }
+    Ok(())
+}
+
 /// Explicit review acceptance is bound to its exact attempt. A review before further work needs a task reply,
 /// not Mark Complete. Other explicit unresolved outcomes cannot be silently converted to successful resolution.
 /// Legacy tasks retain their existing manual behavior.
@@ -539,7 +594,7 @@ where
     // cannot deadlock this ledger → try-running order. Legacy manual completion keeps its old behavior.
     let acceptance_guard = if ledger.active.is_some() {
         let receipt =
-            ledger.active_receipt(&meta).ok_or_else(|| anyhow::anyhow!("this task has no settled outcome"))?;
+            ledger.active_receipt(&meta).cloned().ok_or_else(|| anyhow::anyhow!("this task has no settled outcome"))?;
         match &receipt.outcome {
             TaskOutcome::Review { requires_action: false, .. } => {
                 anyhow::ensure!(
@@ -554,7 +609,9 @@ where
             TaskOutcome::Blocked { .. } => anyhow::bail!("the task is blocked; resolve the blocker or stop the task"),
             TaskOutcome::Verified { .. } => anyhow::bail!("the task's verification is no longer current"),
         }
-        anyhow::ensure!(current_success(s, &meta, receipt), "the current review is no longer ready to accept");
+        anyhow::ensure!(current_success(s, &meta, &receipt), "the current review is no longer ready to accept");
+        anyhow::ensure!(receipt.completion_error.is_none(), "the review is blocked; request a fresh review");
+        check_review_or_block(s, &meta, &mut ledger)?;
         anyhow::ensure!(
             ledger.completion_claim.is_none(),
             "the completion hook was already reserved; inspect the review before another attempt"
@@ -564,9 +621,10 @@ where
             s.mark_running().ok_or_else(|| anyhow::anyhow!("another task turn has started; refresh the review"))?;
         let current = task_meta(s)?;
         anyhow::ensure!(
-            current_success(s, &current, receipt) && current.status == meta.status,
+            current_success(s, &current, &receipt) && current.status == meta.status,
             "the current review changed before acceptance"
         );
+        check_review_or_block(s, &current, &mut ledger)?;
         ledger.completion_claim = Some(id);
         ledger.save(s)?;
         Some(guard)
@@ -590,7 +648,10 @@ where
             && current.status == meta.status,
         "the task changed while completion was being checked"
     );
-    if let Some(receipt) = ledger.active_receipt_mut(&current) {
+    if ledger.active_receipt(&current).is_some() {
+        check_review_or_block(s, &current, &mut ledger)?;
+        let receipt =
+            ledger.active_receipt_mut(&current).ok_or_else(|| anyhow::anyhow!("the review is no longer current"))?;
         anyhow::ensure!(current_success(s, &current, receipt), "the current review is no longer ready to accept");
         receipt.accepted_at = Some(now());
         receipt.completion_error = None;
@@ -813,10 +874,19 @@ mod tests {
         assert!(!super::super::is_complete(&task, &task.load_meta().unwrap()));
     }
 
+    fn write_review_text(s: &Session, text: &str, note: Option<&str>) {
+        let mut items = vec![crate::Item::Assistant { text: text.into() }];
+        if let Some(note) = note {
+            items.push(crate::Item::note(note));
+        }
+        std::fs::write(s.transcript_path(), serde_json::to_vec(&serde_json::json!({"items": items})).unwrap()).unwrap();
+    }
+
     fn review(s: &Session, requires_action: bool) -> TaskReceipt {
         let running = s.mark_running().unwrap();
         let attempt = begin_task_attempt(s, None).unwrap();
         finish(s, "idle");
+        write_review_text(s, "Original review version", None);
         let receipt = record_task_outcome(
             s,
             &attempt.id,
@@ -858,6 +928,57 @@ mod tests {
         let current = current_task_outcome(&task).unwrap().unwrap();
         assert!(current.accepted_at.is_some());
         assert!(!current.verified());
+        assert!(super::super::is_complete(&task, &task.load_meta().unwrap()));
+    }
+
+    #[test]
+    fn review_direct_edit_or_missing_fingerprint_rejects_before_completion_hook() {
+        let (_root, _parent, task) = fixture();
+        let receipt = review(&task, false);
+        assert!(receipt.fingerprints[0].sha256.is_some());
+        let before = task.load_meta().unwrap().replied;
+        // An external editor can change the final reply without updating Meta.replied.
+        write_review_text(&task, "A different reviewed version", None);
+        assert_eq!(task.load_meta().unwrap().replied, before);
+        assert!(set_complete_with_hook(&task, true, Some(&receipt.attempt_id), |_| panic!(
+            "changed review must not run hook"
+        ))
+        .is_err());
+        assert!(current_task_outcome(&task).unwrap().unwrap().completion_error.unwrap().contains("changed"));
+        assert!(!super::super::is_complete(&task, &task.load_meta().unwrap()));
+        let receipt = review(&task, false);
+        let mut ledger = Ledger::read(&task).unwrap();
+        ledger.receipts.last_mut().unwrap().fingerprints.clear();
+        ledger.save(&task).unwrap();
+        assert!(set_complete_with_hook(&task, true, Some(&receipt.attempt_id), |_| panic!(
+            "missing fingerprint must not run hook"
+        ))
+        .is_err());
+        assert!(current_task_outcome(&task).unwrap().unwrap().completion_error.unwrap().contains("no recorded"));
+    }
+
+    #[test]
+    fn review_rechecks_version_after_hook_and_ignores_harmless_notes() {
+        let (_root, _parent, task) = fixture();
+        let receipt = review(&task, false);
+        let calls = Cell::new(0);
+        assert!(set_complete_with_hook(&task, true, Some(&receipt.attempt_id), |_| {
+            calls.set(calls.get() + 1);
+            write_review_text(&task, "Changed during hook", None);
+            Ok(())
+        })
+        .is_err());
+        let pending = current_task_outcome(&task).unwrap().unwrap();
+        assert!(pending.accepted_at.is_none() && pending.completion_error.unwrap().contains("changed"));
+        assert_eq!(calls.get(), 1);
+        assert!(!super::super::is_complete(&task, &task.load_meta().unwrap()));
+        assert!(set_complete_with_hook(&task, true, Some(&receipt.attempt_id), |_| panic!(
+            "reserved hook must not repeat"
+        ))
+        .is_err());
+        let receipt = review(&task, false);
+        write_review_text(&task, "Original review version", Some("non-deliverable harness note"));
+        set_complete_with_hook(&task, true, Some(&receipt.attempt_id), |_| Ok(())).unwrap();
         assert!(super::super::is_complete(&task, &task.load_meta().unwrap()));
     }
 

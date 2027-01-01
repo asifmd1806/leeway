@@ -78,6 +78,20 @@ fn a_deleted_bot_chat_leaves_nothing_pointing_at_it() {
     .unwrap();
     assert_eq!(call("notifications", json!({})).unwrap()["items"].as_array().unwrap().len(), 1);
 
+    // The real Settings save path suppresses a pending notification before
+    // delivery, keeps its history, and never replays it when switched back On.
+    let mut settings = leeway_app::settings::DesktopSettings::load(&home);
+    settings.notifications.bots.insert(bot.clone(), notifications::BotSetting::Off);
+    b.save_settings(settings.clone(), Default::default()).unwrap();
+    assert_eq!(call("notifications_due", json!({"looking":null})).unwrap(), json!([]));
+    let muted = call("notifications", json!({})).unwrap();
+    assert_eq!(muted["unread"], 0);
+    assert_eq!(muted["items"][0]["state"], "listed");
+    settings.notifications.bots.remove(&bot);
+    b.save_settings(settings, Default::default()).unwrap();
+    assert_eq!(call("notifications_due", json!({"looking":null})).unwrap(), json!([]));
+    assert_eq!(call("notifications", json!({})).unwrap()["items"].as_array().unwrap().len(), 1);
+
     // The person has the chat open, then deletes it.
     call("resume_session", json!({"id": chat})).unwrap();
     call("delete_session", json!({"id": chat})).unwrap();

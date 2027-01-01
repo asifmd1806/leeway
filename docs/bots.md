@@ -300,15 +300,15 @@ and a kind filter, as on a project's Artifacts tab. Each shows which chat or run
 
 ## Notifications
 
-A bot can send you a notification with its `notify` tool: a title, a line of detail, a priority and an optional group.
-**Urgent** ones go out at once (at most 3 a bot an hour; the rest count as normal), **normal** ones wait for the bot's
-digest, and **low** ones only go in the list. The bell on the left rail counts what you haven't read and lists the
-last 30 days; opening a bot's chat marks its notifications read. **Settings > Notifications** sets **Digest every**,
-**At most per hour** across all bots, and each bot's **All**, **Urgent only** or **Off**.
+A bot can send you a notification with its `notify` tool: a title, a line of detail, a priority and an optional
+category. **Settings > Notifications** has one **On/Off** choice per bot. On delivers each note independently
+on the next delivery poll; Off retains notes quietly in the history without a system notification or new unread
+badge. Previously urgent-only bots become Off rather than receiving more notifications than before; you can
+explicitly turn them On. The bell lists the last 30 days; opening a bot's chat marks its notifications read.
 
-The desktop app or a `leeway serve` page shows them. With neither open, `leeway scheduler run` (the login service)
-shows them itself. A bot on an SSH host keeps its notifications on the host, which never shows them; this computer
-picks them up while the host is connected, and what came in while it wasn't goes out as one digest per bot.
+The desktop app or a `leeway serve` page shows notes that are due. With neither open, the login scheduler shows
+them. A bot on an SSH host keeps its notes on the host; this computer receives each event once and applies its
+own bot setting. Approval and other requests waiting for the person are independent.
 
 ## Bots on an SSH host
 

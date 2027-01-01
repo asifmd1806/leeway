@@ -1,6 +1,6 @@
 // Bots' notifications (see leeway_app::notifications): the rail's bell with its unread count and list, and the system
 // notifications that are due, which the window asks for every few seconds and shows. The backend decides what goes
-// out and when (urgent at once, normal in a bot's digest, low never); the window only shows it.
+// out according to each bot's On/Off setting; the window only shows it.
 
 import { create } from "zustand";
 import { invoke } from "@/lib/transport";

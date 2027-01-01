@@ -1,6 +1,6 @@
 // Test the actual App mounting points and the typed Space routes with a synthetic local backend.
 import "../../src/styles/index.css";
-import type { Bot, Opened, Project, SessionRow } from "../../src/lib/types";
+import type { Bot, Opened, Project, SessionRow, Settings } from "../../src/lib/types";
 
 // Opt-in window chrome simulation. Production transport computes the platform before App imports.
 // The ordinary fixture still has synthetic IPC but no AppWindow, exactly as before.
@@ -134,6 +134,9 @@ const opened = (id: string | null, proj: Project | null, title: string): Opened 
   workbenches: [],
   permission: "ask",
 });
+let fixtureSettings = {
+  notifications: { bots: { "bot-lumen": "urgent" } },
+} as unknown as Settings; // exercise conservative handling of older preferences
 Object.assign(window, {
   fixtureCalls: () => calls,
   __TAURI__: {
@@ -244,8 +247,11 @@ Object.assign(window, {
             return null;
           case "artifacts":
             return { artifacts: [] };
+          case "save_settings":
+            fixtureSettings = args.settings as Settings;
+            return { version: "fixture", settings: fixtureSettings, effective: {}, providers: [] };
           case "get_app_info":
-            return { version: "fixture", settings: {}, effective: {}, providers: [] };
+            return { version: "fixture", settings: fixtureSettings, effective: {}, providers: [] };
           case "schedules":
             return { schedules: [routine], runners: [], timezone: "UTC" };
           case "hosts":

@@ -269,6 +269,29 @@ try:
         rail.get_by_role("button", name="Conversations", exact=True).click()
         expect(roster).to_have_count(0)
         expect(page.get_by_role("complementary", name="Chats and Spaces")).to_be_visible()
+        # Exercise the real Settings form and Save IPC. Older urgent-only is
+        # conservatively Off; independent notes remain an explicit On choice.
+        rail.get_by_role("button", name="Settings", exact=True).click()
+        dialog = page.get_by_role("dialog")
+        sections = dialog.get_by_role("navigation", name="Settings sections")
+        sections.get_by_role("button", name="Notifications", exact=True).click()
+        atlas = dialog.get_by_role("radiogroup", name="Notifications from Atlas")
+        lumen = dialog.get_by_role("radiogroup", name="Notifications from Lumen")
+        expect(atlas.get_by_role("radio", name="On", exact=True)).to_have_attribute("aria-checked", "true")
+        expect(lumen.get_by_role("radio", name="Off", exact=True)).to_have_attribute("aria-checked", "true")
+        expect(dialog.get_by_text("Digest every", exact=True)).to_have_count(0)
+        expect(dialog.get_by_text("At most per hour", exact=True)).to_have_count(0)
+        expect(atlas.get_by_role("radio")).to_have_count(2)
+        expect(lumen.get_by_role("radio")).to_have_count(2)
+        if out:
+            page.screenshot(path=str(Path(out) / "notifications-on-off.png"), animations="disabled")
+        atlas.get_by_role("radio", name="Off", exact=True).click()
+        lumen.get_by_role("radio", name="On", exact=True).click()
+        dialog.get_by_role("button", name="Save", exact=True).click()
+        page.wait_for_function("fixtureCalls().some(c => c.cmd === 'save_settings')")
+        saved = page.evaluate("fixtureCalls().filter(c => c.cmd === 'save_settings').at(-1).args.settings.notifications")
+        assert saved == {"bots": {"bot": "off"}}, saved
+        expect(dialog).to_have_count(0)
         assert not errors, errors
         browser.close()
         print("PASS: actual App Space/Bot rosters, overview state, stable main chats, direct dock tools, drafts, Space memory scope, and standalone/Classic navigation.")

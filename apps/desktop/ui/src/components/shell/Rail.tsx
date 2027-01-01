@@ -22,7 +22,7 @@ import { Mark } from "./Mark";
 import { RAIL_TIP_DELAY, railButtonClass, RailName, railTip, useRailExpanded } from "./railParts";
 import { NotificationsRailButton } from "./Notifications";
 import { WaitingRailButton } from "./Threads";
-import { LightsPlate, useClassicMacLights } from "./WindowButtons";
+import { LightsPlate, useClassicMacLights, useGlassMacLights } from "./WindowButtons";
 
 function RailButton({
   name,
@@ -65,7 +65,8 @@ function RailButton({
 export function Rail() {
   const [expanded, setExpanded] = useRailExpanded();
   const sidebarOpen = useApp((s) => s.sidebarOpen);
-  const lights = useClassicMacLights();
+  const classicLights = useClassicMacLights();
+  const glassLights = useGlassMacLights();
   const page = useApp((s) => s.page?.kind);
   const theme = useUi((s) => s.look.theme);
   const themeWord = theme === "system" ? "System" : theme === "light" ? "Light" : "Dark";
@@ -74,16 +75,19 @@ export function Rail() {
     <div
       className={cn(
         "appearance-pane flex shrink-0 flex-col border-r border-border bg-side transition-[width] duration-150",
-        expanded ? "w-[184px]" : "w-[52px]",
+        expanded ? "w-[184px]" : glassLights ? "w-[84px]" : "w-[52px]",
+        // AppKit controls end around x=78; the rail starts at x=6 in Glass. Reserve this footprint immediately
+        // on leaving fullscreen, even while the ordinary rail-width transition is running.
+        glassLights && "min-w-[84px]",
       )}
     >
-      {/* The rail's piece of the title bar: the mark, or on a Mac the traffic lights. Narrow, the rail is too slim for
-          them, so they get their own corner of the bar; expanded, they fit in it. */}
+      {/* Native macOS traffic lights share this existing title row. Glass reserves their footprint within the
+          rail itself; narrow Classic keeps its original shared corner plate. Neither adds a second title row. */}
       <div
         data-tauri-drag-region="deep"
         className={cn("flex h-11 shrink-0 items-center border-b border-border", expanded ? "px-4" : "justify-center")}
       >
-        {lights ? expanded ? null : <LightsPlate /> : <Mark />}
+        {glassLights ? null : classicLights ? expanded ? null : <LightsPlate /> : <Mark />}
       </div>
       <nav
         aria-label="Leeway"
@@ -126,9 +130,9 @@ export function Rail() {
         >
           <CalendarClock />
         </RailButton>
+        <div className="flex-1" />
         <WaitingRailButton expanded={expanded} />
         <NotificationsRailButton expanded={expanded} />
-        <div className="flex-1" />
         <RailButton name={expanded ? "Collapse" : "Expand"} expanded={expanded} onClick={() => setExpanded((e) => !e)}>
           {expanded ? <PanelLeftClose /> : <PanelLeftOpen />}
         </RailButton>

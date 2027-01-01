@@ -98,7 +98,7 @@ export function ProjectMenu({ p, outlined, inSidebar }: { p: Project; outlined?:
         </MenuItem>
         <MenuItem onSelect={() => void setProjectArchived(p, !p.archived)}>
           {p.archived ? <ArchiveRestore /> : <Archive />}
-          {p.archived ? "Restore project" : "Archive project"}
+          {p.archived ? "Restore Space" : "Archive Space"}
         </MenuItem>
         <MenuItem danger onSelect={() => void removeProject(p)}>
           <Trash2 />

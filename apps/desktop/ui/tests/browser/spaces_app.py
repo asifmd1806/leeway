@@ -113,7 +113,7 @@ try:
         expect(dock).to_have_count(0)
         page.evaluate("fixtureShow('page')")
         expect(dock).to_have_count(0)
-        # Only one top-level workspace entry; old channel data stays reachable without a second rail.
+        # Only one visible workspace entry; the old channel data and internal route remain intact.
         rail = page.get_by_role("navigation", name="Leeway")
         expect(rail.get_by_role("button", name="Spaces", exact=True)).to_have_count(1)
         for old in ("Projects", "Channels", "Legacy channels"):
@@ -122,7 +122,16 @@ try:
         expect(page.get_by_role("link").filter(has_text="Project Northstar")).to_be_visible()
         if out:
             page.screenshot(path=str(Path(out) / "spaces-only-rail.png"))
-        page.get_by_role("button", name="Open legacy channels", exact=True).click()
+        expect(page.get_by_role("button", name="Open legacy channels", exact=True)).to_have_count(0)
+        page.keyboard.press("Control+k")
+        commands = page.get_by_role("dialog", name="Commands", exact=True)
+        expect(commands.get_by_role("option", name="Spaces", exact=True)).to_be_visible()
+        expect(commands.get_by_role("option", name="New Space", exact=True)).to_be_visible()
+        for old in ("Projects", "New project", "Channels"):
+            expect(commands.get_by_role("option", name=old, exact=True)).to_have_count(0)
+        expect(commands.get_by_text("Projects", exact=True)).to_have_count(0)
+        page.keyboard.press("Escape")
+        page.evaluate("fixtureOpenLegacyChannels()")
         channels = page.get_by_role("navigation", name="Channels", exact=True)
         expect(channels.get_by_role("button", name="Existing discussion", exact=True)).to_be_visible()
         expect(page.get_by_text("Historical channel note", exact=True)).to_be_visible()

@@ -1838,35 +1838,6 @@ html.island #root {
   gap: 6px;
   padding: 6px;
 }
-/* In a normal macOS window, AppKit draws traffic lights in window coordinates, not pane coordinates.
-   A dedicated window-wide strip leaves their native location untouched and avoids bisecting them with
-   rounded pane edges or an opaque plate inside a backdrop-filter containing block. */
-:root[data-appearance="glass"] .appearance-shell--mac-glass {
-  --mac-glass-titlebar-height: 38px;
-  position: relative;
-  padding-top: calc(var(--mac-glass-titlebar-height) + 6px);
-}
-.glass-window-titlebar {
-  position: absolute;
-  inset: 0 0 auto;
-  height: var(--mac-glass-titlebar-height);
-  background-color: var(--side);
-  border-bottom: 1px solid var(--border-strong);
-  user-select: none;
-  z-index: 20;
-}
-@supports (backdrop-filter: blur(12px)) or (-webkit-backdrop-filter: blur(12px)) {
-  .glass-window-titlebar {
-    background-color: var(--frost);
-    border-color: var(--frost-border);
-  }
-}
-@media (max-width: 900px) {
-  .appearance-shell--mac-glass .appearance-floating-panel {
-    top: calc(var(--mac-glass-titlebar-height) + 6px);
-    bottom: 6px;
-  }
-}
 :root[data-appearance="glass"] .appearance-shell,
 [data-appearance="glass"].appearance-preview-shell {
   background-image: var(--wallpaper);
@@ -1898,7 +1869,6 @@ html.island #root {
   [data-appearance="glass"].appearance-preview-shell {
     background: Canvas;
   }
-  .glass-window-titlebar,
   :root[data-appearance="glass"] .appearance-pane,
   [data-appearance="glass"].appearance-preview-shell .appearance-preview-pane {
     background: Canvas;

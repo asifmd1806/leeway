@@ -17,7 +17,6 @@ import {
   FolderKanban,
   FolderTree,
   Gauge,
-  Hash,
   MessageSquare,
   Moon,
   PanelLeft,
@@ -127,7 +126,7 @@ function Palette({ close }: { close: () => void }) {
         <Search className="size-4 shrink-0 text-text-3" />
         <Command.Input
           autoFocus
-          placeholder="Type a command, a session or a project"
+          placeholder="Type a command, a session or a Space"
           className="h-12 flex-1 bg-transparent text-[14.5px] outline-none"
         />
       </div>
@@ -230,17 +229,24 @@ function Palette({ close }: { close: () => void }) {
           >
             Getting started / resume setup
           </Item>
-          <Item value="Projects" icon={<FolderKanban />} onSelect={run(() => showPage({ kind: "all" }))}>
-            Projects
+          <Item
+            value="Spaces"
+            keywords={["projects"]}
+            icon={<FolderKanban />}
+            onSelect={run(() => showPage({ kind: "all" }))}
+          >
+            Spaces
           </Item>
-          <Item value="New project" icon={<Plus />} onSelect={run(() => openProjectDialog(null))}>
-            New project
+          <Item
+            value="New Space"
+            keywords={["new project"]}
+            icon={<Plus />}
+            onSelect={run(() => openProjectDialog(null))}
+          >
+            New Space
           </Item>
           <Item value="Bots" icon={<Bot />} onSelect={run(() => showPage({ kind: "bots" }))}>
             Bots
-          </Item>
-          <Item value="Channels" icon={<Hash />} onSelect={run(() => showPage({ kind: "channels" }))}>
-            Channels
           </Item>
           <Item value="New bot" icon={<Plus />} onSelect={run(openBotDialog)}>
             New bot
@@ -288,7 +294,7 @@ function Palette({ close }: { close: () => void }) {
           ))}
         </Command.Group>
         {!!projects.length && (
-          <Command.Group heading="Projects">
+          <Command.Group heading="Spaces">
             {projects.map((p) => (
               <Item
                 key={p.id}

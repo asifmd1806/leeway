@@ -168,7 +168,7 @@ export function Sidebar() {
 
   return (
     <aside
-      aria-label="Chats and projects"
+      aria-label="Chats and Spaces"
       className={cn(
         "appearance-pane relative flex h-full w-[272px] flex-col gap-2.5 border-r border-border bg-side pb-2",
         !width && "max-[860px]:w-[236px]",
@@ -194,7 +194,7 @@ export function Sidebar() {
           type="search"
           value={query}
           placeholder="Search chats"
-          aria-label="Search chats and projects"
+          aria-label="Search chats and Spaces"
           spellCheck={false}
           onChange={(e) => setQuery(e.target.value)}
           onKeyDown={(e) => {
@@ -215,7 +215,7 @@ export function Sidebar() {
         <nav aria-label="Chats" className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto px-2 pb-4">
           {nothing && (
             <p className="m-0 px-2.5 py-1 text-[12.5px] text-text-3">
-              New conversation with the + button, or make a project for a folder you work in.
+              New conversation with the + button, or create a Space for a folder you work in.
             </p>
           )}
           {q && !pinned.length && !liveBots.length && !live.length && !loose.length && !nothing && (
@@ -269,7 +269,7 @@ export function Sidebar() {
               {inSection(null).map((p) => (
                 <ProjectGroup key={p.id} p={p} chats={chatsOf(p)} search={!!q} />
               ))}
-              {!inSection(null).length && <Hint>Drop a project here to take it out of its section.</Hint>}
+              {!inSection(null).length && <Hint>Drop a Space here to take it out of its section.</Hint>}
             </DropGroup>
           )}
           {!!liveSchedules.length && (
@@ -510,11 +510,11 @@ function SectionBlock({
           onToggle={() => toggleCollapsed(key)}
           actions={
             <>
-              <Tip label={`New project in ${s.name}`}>
+              <Tip label={`New Space in ${s.name}`}>
                 <Button
                   variant="ghost"
                   size="icon"
-                  aria-label={`New project in ${s.name}`}
+                  aria-label={`New Space in ${s.name}`}
                   className="p-[3px] [&_svg]:size-[14px]"
                   onClick={() => openProjectDialog(null, s.id)}
                 >
@@ -535,7 +535,7 @@ function SectionBlock({
                 <MenuContent>
                   <MenuItem onSelect={() => openProjectDialog(null, s.id)}>
                     <FolderPlus />
-                    New project here
+                    New Space here
                   </MenuItem>
                   <MenuItem onSelect={() => useApp.setState({ editing: `section:${s.id}` })}>
                     <Pencil />
@@ -564,7 +564,7 @@ function SectionBlock({
         {projects.map((p) => (
           <ProjectGroup key={p.id} p={p} chats={chatsOf(p)} search={search} />
         ))}
-        {!projects.length && <Hint>Drag a project here, or use its ⋯ menu to move it.</Hint>}
+        {!projects.length && <Hint>Drag a Space here, or use its ⋯ menu to move it.</Hint>}
       </Reveal>
     </section>
   );

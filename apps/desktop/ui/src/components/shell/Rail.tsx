@@ -3,7 +3,6 @@ import {
   CalendarClock,
   Contrast,
   FolderKanban,
-  Hash,
   MessagesSquare,
   Moon,
   PanelLeftClose,
@@ -118,14 +117,6 @@ export function Rail() {
           onClick={() => railPage("bots")}
         >
           <Bot />
-        </RailButton>
-        <RailButton
-          name="Legacy channels"
-          expanded={expanded}
-          active={page === "channels"}
-          onClick={() => railPage("channels")}
-        >
-          <Hash />
         </RailButton>
         <RailButton
           name="Scheduled"

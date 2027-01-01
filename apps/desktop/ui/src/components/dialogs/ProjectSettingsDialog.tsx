@@ -3,18 +3,20 @@
 import { MoreHorizontal, Plus } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import { create } from "zustand";
+import { ContextCard } from "@/components/pages/ProjectExtras";
 import { PluginBrowser, type BuiltIn } from "@/components/plugins/PluginBrowser";
 import { Button } from "@/components/ui/button";
 import { Dialog } from "@/components/ui/dialog";
 import { Menu, MenuContent, MenuItem, MenuTrigger } from "@/components/ui/menu";
 import { Segmented, Tag } from "@/components/ui/misc";
 import { cn } from "@/lib/cn";
+import { folderLabel } from "@/lib/format";
 import { invoke, WEB } from "@/lib/transport";
-import type { McpInfo } from "@/lib/types";
+import type { McpInfo, Project } from "@/lib/types";
 import { ask, MCP_RETRIES, refreshProjects, useApp } from "@/store/app";
 import { toast } from "@/store/toast";
 
-type Tab = "mcp" | "plugins";
+type Tab = "mcp" | "plugins" | "space";
 
 export const useProjectSettings = create<{ id: string | null; tab: Tab }>(() => ({ id: null, tab: "mcp" }));
 
@@ -26,6 +28,9 @@ export function ProjectSettingsDialog() {
   const { id, tab } = useProjectSettings();
   const project = useApp((s) => (id ? s.projects.find((p) => p.id === id) : undefined));
   if (!id || !project) return null;
+  const current = project.kind === "bot" && tab === "space" ? "mcp" : tab;
+  const spaceAvailable = project.kind !== "bot";
+  const readOnlySpace = current === "space" && (project.offline || project.workdir.kind !== "local");
   return (
     <Dialog
       open
@@ -34,18 +39,69 @@ export function ProjectSettingsDialog() {
       className="h-[min(86vh,760px)] w-[min(820px,calc(100vw-32px))]"
     >
       <div className="flex flex-col gap-4">
-        <Segmented<Tab>
-          label="Project settings"
-          value={tab}
-          onChange={(t) => useProjectSettings.setState({ tab: t })}
-          options={[
-            { value: "mcp", label: "MCP servers" },
-            { value: "plugins", label: "Plugins" },
-          ]}
-        />
-        {tab === "mcp" ? <McpServers projectId={id} /> : <ProjectPlugins projectId={id} />}
+        {!readOnlySpace && (
+          <Segmented<Tab>
+            label="Project settings"
+            value={current}
+            onChange={(t) => useProjectSettings.setState({ tab: t })}
+            options={[
+              ...(spaceAvailable ? [{ value: "space" as const, label: "Space" }] : []),
+              { value: "mcp", label: "MCP servers" },
+              { value: "plugins", label: "Plugins" },
+            ]}
+          />
+        )}
+        {current === "space" ? (
+          <SpaceSettingsDetails project={project} />
+        ) : current === "mcp" ? (
+          <McpServers projectId={id} />
+        ) : (
+          <ProjectPlugins projectId={id} />
+        )}
       </div>
     </Dialog>
+  );
+}
+
+// Machine and folder belong to the Space's existing execution boundary. No relocation, resource fallback,
+// or independent model setting is invented here: ContextCard already owns the scoped model override.
+function SpaceSettingsDetails({ project }: { project: Project }) {
+  const local = project.workdir.kind === "local";
+  return (
+    <section aria-label="Space settings" className="flex min-w-0 flex-col gap-4">
+      <div className="rounded-md border border-border p-4">
+        <h3 className="m-0 mb-3 text-[15px] font-semibold">Execution context</h3>
+        <dl className="m-0 grid grid-cols-[max-content_minmax(0,1fr)] gap-x-4 gap-y-3 text-[13px]">
+          <dt className="text-text-3">Machine</dt>
+          <dd className="m-0 [overflow-wrap:anywhere]">
+            {local ? "This computer" : project.workdir.host || "Remote machine"} ·{" "}
+            {project.offline ? "Offline" : "Online"}
+          </dd>
+          <dt className="text-text-3">Workspace folder</dt>
+          <dd className="m-0 font-code text-[12px] [overflow-wrap:anywhere]">{folderLabel(project.workdir)}</dd>
+          <dt className="text-text-3">Workbench</dt>
+          <dd className="m-0 [overflow-wrap:anywhere]">{project.workbench || "None selected"}</dd>
+          <dt className="text-text-3">Model override</dt>
+          <dd className="m-0 [overflow-wrap:anywhere]">{project.model || "Machine default"}</dd>
+        </dl>
+        <p className="mb-0 mt-3 text-[12px] text-text-3">
+          The execution machine, folder and workbench are read-only here.
+        </p>
+      </div>
+      {!project.offline && local ? (
+        <div className="flex min-w-0 flex-col gap-2">
+          <h3 className="m-0 text-[15px] font-semibold">Model defaults</h3>
+          <ContextCard p={project} />
+          <p className="m-0 text-[12px] text-text-3">Changes apply to this Space's new chats.</p>
+        </div>
+      ) : (
+        <p className="m-0 text-[13px] text-text-3">
+          {project.offline
+            ? "Connect the Space's machine to view its settings."
+            : "Remote model and resource editing is not available here. No fallback to this computer."}
+        </p>
+      )}
+    </section>
   );
 }
 

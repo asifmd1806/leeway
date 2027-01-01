@@ -3,15 +3,19 @@ import {
   CalendarDays,
   ChevronLeft,
   ChevronRight,
+  ArrowUpRight,
   CircleCheck,
+  History,
   Clock3,
   List,
   Pencil,
   Repeat2,
 } from "lucide-react";
-import { useEffect, useMemo, useState, type ReactNode } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { Tabs } from "radix-ui";
 import { BotPicture } from "@/components/bots/BotPicture";
 import { Button } from "@/components/ui/button";
+import { Tip } from "@/components/ui/tip";
 import { Caption, Segmented, Tag } from "@/components/ui/misc";
 import { Switch } from "@/components/ui/switch";
 import { cn } from "@/lib/cn";
@@ -28,6 +32,8 @@ import {
   useSched,
   waitingRun,
 } from "@/store/schedules";
+import { running, ScheduleMore, ScheduleRunActions } from "./ScheduleControls";
+import { RunList } from "./ScheduleRuns";
 
 const MAX_WEEKS = 52; // Matches the bounded upcoming_week backend action.
 const COLORS = [
@@ -217,24 +223,40 @@ function ScheduleRow({
   );
 }
 
+// Compact selected routine/schedule inspector. Recurrence and run state are still owned by the scheduler.
 function Inspector({
   s,
   o,
   selectedDue,
   now,
   timezone,
-  actions,
 }: {
   s: Schedule;
   o: Owner;
   selectedDue?: number;
   now: number;
   timezone: string;
-  actions: (s: Schedule) => ReactNode;
 }) {
   const last = s.runs[s.runs.length - 1];
-  const word = status(s, o);
+  const active = running(s);
+  const pending = waitingRun(s);
+  const automatic = s.ended
+    ? "Ended"
+    : s.paused
+      ? "Paused"
+      : o.bot?.paused
+        ? "Bot paused"
+        : s.next_run != null
+          ? "Enabled"
+          : "No next run";
   const next = !s.ended && !s.paused && !o.bot?.paused ? s.next_run : null;
+  const hasInstructions = !!s.instructions.trim();
+  const [tab, setTab] = useState(() => (pending ? "runs" : "instructions"));
+  const pendingId = pending?.id;
+  useEffect(() => {
+    if (pendingId) setTab("runs");
+  }, [pendingId]);
+  const open = () => showPage({ kind: "schedule", id: s.id });
   return (
     <aside
       aria-label="Selected schedule"
@@ -242,67 +264,184 @@ function Inspector({
     >
       <div className="flex items-center justify-between gap-2">
         <Caption>Selected {o.kind.toLowerCase()}</Caption>
-        <Button size="sm" variant="ghost" onClick={() => openScheduleDialog(s)}>
-          <Pencil className="size-3.5" /> Edit
-        </Button>
+        <div className="flex items-center gap-0.5">
+          <Tip label="Edit">
+            <Button size="icon" variant="ghost" aria-label={`Edit ${s.name}`} onClick={() => openScheduleDialog(s)}>
+              <Pencil className="size-3.5" />
+            </Button>
+          </Tip>
+          <ScheduleMore s={s} edit={false} />
+        </div>
       </div>
       <div className="flex items-center gap-2.5">
         <OwnerIcon o={o} large />
-        <h2 className="m-0 min-w-0 text-[16px] font-semibold [overflow-wrap:anywhere]">{s.name}</h2>
+        <div className="min-w-0 flex-1">
+          <h2 className="m-0 text-[16px] font-semibold [overflow-wrap:anywhere]">{s.name}</h2>
+          <p className="m-0 mt-0.5 text-[12px] text-text-3">
+            {o.name} · {o.kind}
+          </p>
+        </div>
       </div>
-      <p className="m-0 max-h-32 overflow-auto whitespace-pre-wrap text-[13px] leading-relaxed text-text-2">
-        {s.description || s.instructions}
-      </p>
-      {selectedDue !== undefined && (
-        <InspectorLine icon={<CalendarDays />} label="Selected occurrence">
-          <strong>{runTime(selectedDue, timezone)}</strong>
-        </InspectorLine>
+      <div className="flex flex-wrap items-center gap-2">
+        <ScheduleRunActions s={s} size="sm" />
+        {active && <Tag>{pending ? "Needs you" : active.stop ? "Stopping" : "Running"}</Tag>}
+      </div>
+      <section
+        aria-label="Automatic schedule"
+        className="flex min-w-0 flex-col gap-2.5 rounded-md border border-border bg-surface-2 p-3"
+      >
+        <div className="flex items-center justify-between gap-2">
+          <span className="text-[12px] text-text-3">Automatic schedule</span>
+          <Tag className={cn(automatic === "Enabled" && "inline-flex items-center gap-1.5 text-text")}>
+            {automatic === "Enabled" && <span aria-hidden="true" className="size-1.5 rounded-full bg-emerald-500" />}
+            {automatic}
+          </Tag>
+        </div>
+        <div className="grid grid-cols-2 gap-3 border-t border-border pt-2.5">
+          <div className="min-w-0">
+            <span className="flex items-center gap-1.5 text-[11.5px] text-text-3">
+              <Clock3 className="size-3.5" /> Next run
+            </span>
+            <p className="m-0 mt-1 text-[13px] font-medium [overflow-wrap:anywhere]">
+              {next != null
+                ? civilDate(next, timezone) === civilDate(now, timezone)
+                  ? `Today, ${dueClock(next, timezone)}`
+                  : runTime(next, timezone)
+                : "None scheduled"}
+            </p>
+            {next != null && <span className="text-[11.5px] text-text-3">{relativeDue(next, now)}</span>}
+          </div>
+          <div className="min-w-0">
+            <span className="flex items-center gap-1.5 text-[11.5px] text-text-3">
+              <Repeat2 className="size-3.5" /> Cadence
+            </span>
+            <p className="m-0 mt-1 text-[13px] font-medium [overflow-wrap:anywhere]">{repeatsLabel(s)}</p>
+          </div>
+        </div>
+        {selectedDue !== undefined && selectedDue !== next && (
+          <div className="flex items-start gap-1.5 border-t border-border pt-2 text-[12px]">
+            <CalendarDays className="mt-0.5 size-3.5 shrink-0 text-text-3" />
+            <span className="text-text-3">Selected occurrence</span>
+            <strong className="min-w-0 flex-1 text-right font-medium [overflow-wrap:anywhere]">
+              {runTime(selectedDue, timezone)}
+            </strong>
+          </div>
+        )}
+      </section>
+      {s.description && s.description.trim() !== s.instructions.trim() && (
+        <p className="line-clamp-2 m-0 whitespace-pre-wrap break-words text-[12.5px] leading-relaxed text-text-2">
+          {s.description}
+        </p>
       )}
-      <InspectorLine icon={<Clock3 />} label="Next run">
-        {next != null ? (
-          <>
-            <strong>{runTime(next, timezone)}</strong>
-            <span className="text-[12px] text-text-3">{relativeDue(next, now)}</span>
-          </>
-        ) : (
-          <strong>{word}</strong>
-        )}
-      </InspectorLine>
-      <InspectorLine icon={<Repeat2 />} label="Cadence">
-        <span className="font-medium">{repeatsLabel(s)}</span>
-      </InspectorLine>
-      <InspectorLine icon={<OwnerIcon o={o} />} label={o.kind === "Routine" ? "Assigned bot" : "Project"}>
-        <span className="font-medium">{o.name}</span>
-      </InspectorLine>
-      <InspectorLine icon={<CalendarClock />} label="Status">
-        <Tag className="w-fit">{word}</Tag>
-      </InspectorLine>
-      <InspectorLine icon={<CircleCheck />} label="Last result">
-        {last ? (
-          <>
-            <span className="font-medium">{statusWord(last)}</span>
-            <span className="text-[12px] text-text-3">{runTime(last.finished || last.started, timezone)}</span>
-          </>
-        ) : (
-          <span className="text-text-3">No runs yet</span>
-        )}
-      </InspectorLine>
-      <div className="flex flex-wrap items-center gap-1.5 border-t border-border pt-3">{actions(s)}</div>
-      <Button variant="outline" onClick={() => showPage({ kind: "schedule", id: s.id })}>
-        View instructions and runs
-      </Button>
+      {hasInstructions ? (
+        <Tabs.Root value={tab} onValueChange={setTab} className="flex min-w-0 flex-col gap-2.5">
+          <Tabs.List
+            aria-label="Selected schedule details"
+            className="grid grid-cols-2 gap-0.5 rounded-md border border-border bg-surface-2 p-0.5"
+          >
+            <Tabs.Trigger
+              value="instructions"
+              className="rounded-sm px-2 py-1.5 text-[12px] font-medium text-text-3 data-[state=active]:bg-surface data-[state=active]:text-text data-[state=active]:shadow-[0_0_0_1px_var(--border)]"
+            >
+              Instructions
+            </Tabs.Trigger>
+            <Tabs.Trigger
+              value="runs"
+              className="rounded-sm px-2 py-1.5 text-[12px] font-medium text-text-3 data-[state=active]:bg-surface data-[state=active]:text-text data-[state=active]:shadow-[0_0_0_1px_var(--border)]"
+            >
+              Runs {s.runs.length > 0 ? <span className="text-text-3">({s.runs.length})</span> : null}
+            </Tabs.Trigger>
+          </Tabs.List>
+          <Tabs.Content value="instructions" className="flex min-w-0 flex-col gap-3">
+            <InstructionPreview text={s.instructions} />
+            <div className="flex flex-col gap-1.5 border-t border-border pt-3">
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-[12px] font-semibold">Last run</span>
+                {last && (
+                  <span className="text-[11.5px] text-text-3">
+                    {civilLabel(civilDate(last.finished || last.started, timezone), { month: "short", day: "numeric" })}
+                  </span>
+                )}
+              </div>
+              {last ? (
+                <div className="flex min-w-0 items-start gap-2 rounded-md border border-border bg-surface-2 p-2.5">
+                  {last.status === "done" ? (
+                    <CircleCheck className="mt-0.5 size-4 shrink-0 text-emerald-500" />
+                  ) : (
+                    <History className="mt-0.5 size-4 shrink-0 text-text-3" />
+                  )}
+                  <div className="min-w-0 flex-1">
+                    <div className="text-[13px] font-medium">{statusWord(last)}</div>
+                    <div className="text-[11.5px] text-text-3">{runTime(last.finished || last.started, timezone)}</div>
+                    {last.summary && (
+                      <p className="line-clamp-2 m-0 mt-1 break-words text-[12px] text-text-2">{last.summary}</p>
+                    )}
+                  </div>
+                </div>
+              ) : (
+                <span className="text-[12px] text-text-3">No runs yet</span>
+              )}
+            </div>
+          </Tabs.Content>
+          <Tabs.Content value="runs" className="min-w-0 max-h-[360px] overflow-auto">
+            <RunList s={s} compact />
+          </Tabs.Content>
+        </Tabs.Root>
+      ) : (
+        <section aria-label="Runs" className="flex min-w-0 flex-col gap-2.5">
+          <Caption>Runs</Caption>
+          <div className="max-h-[360px] overflow-auto">
+            <RunList s={s} compact />
+          </div>
+        </section>
+      )}
+      <div className="flex items-center justify-between gap-2 border-t border-border pt-2.5">
+        <Button variant="ghost" size="sm" className="px-0 text-text-2" onClick={open}>
+          <ArrowUpRight className="size-3.5" /> Open {o.kind.toLowerCase()}
+        </Button>
+        <span className="text-[11.5px] text-text-3">Full details</span>
+      </div>
     </aside>
   );
 }
 
-function InspectorLine({ icon, label, children }: { icon: ReactNode; label: string; children: ReactNode }) {
+// Limit the actual visible preview to three lines, including wrapped text. Measure the collapsed
+// content so short instructions don't acquire an unnecessary button. Full text is opt-in and scrollable.
+function InstructionPreview({ text }: { text: string }) {
+  const ref = useRef<HTMLParagraphElement>(null);
+  const [expanded, setExpanded] = useState(false);
+  const [overflow, setOverflow] = useState(false);
+  useEffect(() => {
+    const el = ref.current;
+    if (!el || expanded) return;
+    const check = () => setOverflow(el.scrollHeight > el.clientHeight + 1);
+    check();
+    const observer = new ResizeObserver(check);
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, [text, expanded]);
   return (
-    <div className="flex items-start gap-3 border-t border-border pt-3">
-      <span className="mt-0.5 flex size-5 shrink-0 items-center justify-center text-text-3 [&>svg]:size-4">{icon}</span>
-      <div className="flex min-w-0 flex-1 flex-col gap-1 text-[13px]">
-        <span className="text-[11.5px] text-text-3">{label}</span>
-        {children}
-      </div>
+    <div className="flex min-w-0 flex-col gap-1.5">
+      <p
+        ref={ref}
+        className={cn(
+          "m-0 whitespace-pre-wrap break-words text-[13px] leading-relaxed text-text-2 [overflow-wrap:anywhere]",
+          expanded ? "max-h-64 overflow-auto" : "line-clamp-3",
+        )}
+      >
+        {text}
+      </p>
+      {(overflow || expanded) && (
+        <Button
+          variant="link"
+          size="sm"
+          className="self-start"
+          aria-expanded={expanded}
+          onClick={() => setExpanded((v) => !v)}
+        >
+          {expanded ? "Show less" : "Read full instructions"}
+        </Button>
+      )}
     </div>
   );
 }
@@ -456,13 +595,7 @@ function WeekCalendar({
   );
 }
 
-export function ScheduleOverview({
-  schedules,
-  actions,
-}: {
-  schedules: Schedule[];
-  actions: (s: Schedule) => ReactNode;
-}) {
+export function ScheduleOverview({ schedules }: { schedules: Schedule[] }) {
   const bots = useApp((s) => s.bots);
   const projects = useApp((s) => s.projects);
   const timezone = useSched((s) => s.timezone) || undefined;
@@ -545,7 +678,7 @@ export function ScheduleOverview({
       {view === "agenda" && (
         <NextRuns schedules={schedules} now={now} timezone={timezone || ""} pausedBots={pausedBots} select={select} />
       )}
-      <div className="grid min-w-0 items-start gap-4 min-[1050px]:grid-cols-[minmax(0,1fr)_280px]">
+      <div className="grid min-w-0 items-start gap-4 min-[1050px]:grid-cols-[minmax(0,1fr)_320px]">
         {view === "agenda" ? (
           <section className="flex min-w-0 flex-col gap-4" aria-label="Upcoming agenda">
             {groups.map((g) => (
@@ -611,6 +744,7 @@ export function ScheduleOverview({
           </div>
         )}
         <Inspector
+          key={s.id}
           s={s}
           o={owners.get(s.id)!}
           selectedDue={
@@ -624,7 +758,6 @@ export function ScheduleOverview({
           }
           now={now}
           timezone={timezone || ""}
-          actions={actions}
         />
       </div>
     </div>

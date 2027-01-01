@@ -10,6 +10,7 @@ from pathlib import Path
 from urllib.parse import urlparse
 import json
 import os
+import re
 import tempfile
 import threading
 import time
@@ -54,10 +55,21 @@ SCHEDULES = [
     schedule("paused", "Cost review", "Review API usage and flag unexpected costs.", "ops", None, {"every": "daily", "times": ["16:00"]}, paused=True),
     schedule("botpaused", "Quiet research", "Collect the latest references.", "resting", at(0, 14), {"every": "daily", "times": ["14:00"]}),
 ]
+# Intentionally long instructions, an ended routine with no instructions, and one approval-waiting run.
+SCHEDULES[0]["instructions"] = "Review the latest research sources.\nSummarize important findings and cite original papers.\nFlag anything requiring follow-up.\n" + "Additional guidance for a thorough research review. " * 50 + "\nEnd of the long instructions."
+SCHEDULES[2]["runs"].append(dict(id="running-registry", due=TS(NOW), started=TS(NOW), status="running", trigger="manual", waiting={"tool":"bash", "what":"check synthetic catalog", "reason":"Fixture approval required"}))
+SCHEDULES.append(schedule("ended", "Finished campaign", "", "ops", None, {"every":"daily", "times":["08:00"]}, ended=True))
+SCHEDULES[-1]["runs"] = []
 INFO = dict(version="0.1.245", home="/demo", settings={"provider":"openai","model":"gpt-5","last_workdir":"/demo"},
             effective={"provider":"openai","model":"gpt-5"}, providers=[{"id":"openai","name":"OpenAI","key":"saved","models":["gpt-5"]}],
             plugins=[], keys={}, chatgpt={"signed_in":True}, legacy_ui={"appearance":{"style":"glass","theme":"dark","glass_background":"sunset","accent":"violet"}})
 CALLS=[]
+
+def wait_call(action, args):
+    deadline=time.monotonic()+10
+    while (action,args) not in CALLS and time.monotonic()<deadline:
+        time.sleep(0.02)
+    assert (action,args) in CALLS, (action,args,CALLS)
 
 
 def week(offset):
@@ -104,6 +116,12 @@ class Server(SimpleHTTPRequestHandler):
                 row=next(s for s in SCHEDULES if s["id"]==args["key"]); row["paused"]=action=="pause"
                 row["next_run"]=None if row["paused"] else TS(at(0,12)); return self.json(row)
             if action=="run_now": return self.json({"run":"test-run"})
+            if action in ["answer","stop"]:
+                row=next(s for s in SCHEDULES if s["id"]==args["key"])
+                run=next(r for r in row["runs"] if r["id"]==args["run"])
+                if action=="answer": run.pop("waiting",None)
+                else: run["stop"]=True
+                return self.json({"ok":True})
         records={"get_app_info":INFO,"list_bots":BOTS,"list_projects":[],"list_sessions":[],"list_sections":[],"list_workbenches":{"workbenches":[]},"configured_models":[],"notifications":{"items":[],"unread":0},"artifacts":{"artifacts":[],"missing":[],"jobs":[],"done":[],"now":TS(NOW)}}
         return self.json(records.get(cmd, []))
 
@@ -125,9 +143,35 @@ with sync_playwright() as p:
     assert page.get_by_role("region",name="This week",exact=True).get_by_role("button",name="Select Weekly project summary").is_visible()
     assert page.get_by_role("region",name="Not upcoming",exact=True).get_by_role("button",name="Select Quiet research").is_visible()
     assert page.get_by_role("complementary",name="Selected schedule").get_by_role("heading",name="Daily research review").is_visible()
+    inspector=page.get_by_role("complementary",name="Selected schedule")
+    assert inspector.get_by_role("tab",name="Instructions").get_attribute("aria-selected")=="true"
+    full=inspector.get_by_role("button",name="Read full instructions",exact=True)
+    full.wait_for()
+    preview=inspector.get_by_role("tabpanel").locator("p").first
+    assert preview.evaluate("(el)=>el.scrollHeight>el.clientHeight")
+    assert preview.evaluate("(el)=>getComputedStyle(el).webkitLineClamp")=="3"
+    full.click()
+    less=inspector.get_by_role("button",name="Show less",exact=True)
+    assert less.get_attribute("aria-expanded")=="true"
+    assert preview.evaluate("(el)=>el.scrollHeight>=el.clientHeight")
+    page.screenshot(path=str(OUT/"leeway-routine-expanded-glass.png"),animations="disabled",timeout=90000)
+    less.click()
+    full.wait_for()
+    inspector.get_by_role("button",name="More for Daily research review").click()
+    assert page.get_by_role("menuitem",name="Delete",exact=True).is_visible()
+    assert page.get_by_role("menuitem",name="Edit",exact=True).count()==0
+    page.keyboard.press("Escape")
+    inspector.get_by_role("button",name="Edit Daily research review",exact=True).click()
+    page.get_by_role("dialog").get_by_role("heading",name="Edit Daily research review",exact=True).wait_for()
+    page.get_by_role("button",name="Cancel",exact=True).click()
+    inspector.get_by_role("tab",name=re.compile("Runs")).click()
+    assert inspector.get_by_role("tab",name=re.compile("Runs")).get_attribute("aria-selected")=="true"
+    assert inspector.get_by_text("Completed the previous check.",exact=True).is_visible()
+    inspector.get_by_role("tab",name="Instructions").click()
     page.screenshot(path=str(OUT/"leeway-schedules-agenda.png"),animations="disabled",timeout=90000)
     page.get_by_role("button",name="Select Inbox triage").click()
     assert page.get_by_role("complementary",name="Selected schedule").get_by_role("heading",name="Inbox triage").is_visible()
+    assert inspector.get_by_role("button",name="Read full instructions",exact=True).count()==0
     page.get_by_role("switch",name="Pause Inbox triage").click()
     page.get_by_role("switch",name="Resume Inbox triage").wait_for()
     assert ("pause",{"key":"inbox"}) in CALLS
@@ -152,10 +196,65 @@ with sync_playwright() as p:
     dialog.get_by_role("heading",name="Edit Daily research review",exact=True).wait_for()
     page.screenshot(path=str(OUT/"leeway-schedules-calendar-edit.png"),animations="disabled",timeout=90000)
     dialog.get_by_role("button",name="Cancel",exact=True).click()
+    inspector.get_by_role("heading",name="Daily research review",exact=True).wait_for()
+    inspector.get_by_role("button",name="Read full instructions",exact=True).wait_for()
+    page.screenshot(path=str(OUT/"leeway-routine-calendar-active-glass.png"),animations="disabled",timeout=90000)
+    # Paused schedule keeps manual run. Only automatic runs resume.
+    page.get_by_role("button",name="Select Cost review",exact=True).click()
+    assert inspector.get_by_role("button",name="Run Cost review now",exact=True).is_visible()
+    assert inspector.get_by_role("button",name="Resume Cost review",exact=True).is_visible()
+    assert inspector.get_by_role("region",name="Automatic schedule").get_by_text("Paused",exact=True).is_visible()
+    page.screenshot(path=str(OUT/"leeway-routine-paused-glass.png"),animations="disabled",timeout=90000)
+    inspector.get_by_role("button",name="Run Cost review now",exact=True).click()
+    wait_call("run_now",{"key":"paused"})
+    page.get_by_text("Cost review is running.",exact=False).wait_for(state="hidden")
+    # The selected ended routine has manual Run now, no pause/resume, and no empty Instructions tab.
+    page.get_by_role("button",name="Select Finished campaign",exact=True).click()
+    assert inspector.get_by_role("button",name="Run Finished campaign now",exact=True).is_visible()
+    assert inspector.get_by_role("button",name=re.compile("Pause|Resume")).count()==0
+    assert inspector.get_by_role("tab",name="Instructions",exact=True).count()==0
+    assert inspector.get_by_role("region",name="Runs").get_by_text("No runs. It has ended.",exact=True).is_visible()
+    page.screenshot(path=str(OUT/"leeway-routine-ended-glass.png"),animations="disabled",timeout=90000)
+    inspector.get_by_role("button",name="Run Finished campaign now",exact=True).click()
+    wait_call("run_now",{"key":"ended"})
+    page.get_by_text("Finished campaign is running.",exact=False).wait_for(state="hidden")
+    calendar_run=cal.get_by_role("button",name="Edit Model registry check at",exact=False).first
+    calendar_run.click()
+    page.get_by_role("dialog").get_by_role("heading",name="Edit Model registry check",exact=True).wait_for()
+    page.get_by_role("dialog").get_by_role("button",name="Cancel",exact=True).click()
+    assert inspector.get_by_role("tab",name=re.compile("Runs")).get_attribute("aria-selected")=="true"
+    assert inspector.get_by_role("button",name="Stop Model registry check's run",exact=True).is_visible()
+    assert inspector.get_by_role("button",name="Run Model registry check now",exact=True).count()==0
+    assert inspector.get_by_text("Fixture approval required",exact=False).is_visible()
+    page.screenshot(path=str(OUT/"leeway-routine-running-glass.png"),animations="disabled",timeout=90000)
+    inspector.get_by_role("button",name="Allow",exact=True).click()
+    wait_call("answer",{"key":"registry","run":"running-registry","allow":True})
+    inspector.get_by_role("button",name="Stop Model registry check's run",exact=True).click()
+    wait_call("stop",{"key":"registry","run":"running-registry"})
+    inspector.get_by_role("button",name="Stop Model registry check's run",exact=True).wait_for()
+    assert inspector.get_by_role("button",name="Stop Model registry check's run",exact=True).is_disabled()
     page.get_by_role("radio",name="Agenda",exact=True).click()
     page.get_by_role("button",name="New schedule",exact=True).first.click()
     page.get_by_role("dialog").get_by_role("heading",name="New scheduled session",exact=True).wait_for()
     assert not errors, errors
-    print("Agenda groups, inspector selection, pause/resume, calendar request/next week/today, event editor and create entry passed; screenshots",OUT,flush=True)
+    # Verify the same real view in Classic Light using a fresh user preference context.
+    browser.close()
+    INFO["legacy_ui"]["appearance"]={"style":"classic","theme":"light","accent":"violet"}
+    browser=p.chromium.launch(executable_path=os.environ.get("CHROMIUM_PATH"),headless=True,args=["--no-sandbox","--disable-dev-shm-usage","--single-process","--no-zygote","--use-gl=angle","--use-angle=swiftshader"])
+    classic=browser.new_page(viewport={"width":1500,"height":1000},device_scale_factor=1,reduced_motion="reduce")
+    classic.on("pageerror", lambda e: errors.append(e.stack or str(e)))
+    classic.goto(f"http://127.0.0.1:{server.server_port}/",wait_until="domcontentloaded")
+    classic.get_by_role("button",name="Expand",exact=True).click()
+    classic.get_by_role("button",name="Scheduled",exact=True).click()
+    classic.get_by_role("radio",name="Calendar",exact=True).click()
+    classic.get_by_role("region",name="Upcoming calendar").wait_for()
+    cpanel=classic.get_by_role("complementary",name="Selected schedule")
+    cpanel.get_by_role("heading",name="Daily research review").wait_for()
+    cpanel.get_by_role("button",name="Read full instructions").wait_for()
+    assert classic.locator("html").get_attribute("data-appearance")=="classic"
+    assert classic.locator("html").get_attribute("data-scheme")=="light"
+    classic.screenshot(path=str(OUT/"leeway-routine-calendar-classic.png"),animations="disabled",timeout=90000)
+    assert not errors, errors
+    print("Agenda/calendar, compact routine inspector, long/short/empty instructions, menu, history, manual paused/ended runs, approval/stop, Classic and Glass passed; screenshots",OUT,flush=True)
     browser.close()
 server.shutdown()

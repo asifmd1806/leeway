@@ -23,7 +23,6 @@ import {
   Pencil,
   Plus,
   Search,
-  Settings,
   Sparkles,
   X,
 } from "lucide-react";
@@ -40,7 +39,7 @@ import { cn } from "@/lib/cn";
 import { agoWords } from "@/lib/format";
 import { usePersisted, type Kept } from "@/lib/persisted";
 import type { Artifact, Bot, BotPictureValue, ThreadInfo } from "@/lib/types";
-import { call, openBot, refreshProjects, sendText, showPage, useApp, type BotView } from "@/store/app";
+import { call, openBot, refreshProjects, sendText, useApp, type BotView } from "@/store/app";
 import { invoke } from "@/lib/transport";
 import { useSessionTasks } from "@/store/sessionThreads";
 import {
@@ -282,10 +281,6 @@ function Head({
             <MenuItem onSelect={add} disabled={b.offline}>
               <Plus />
               New task
-            </MenuItem>
-            <MenuItem onSelect={() => showPage({ kind: "bot", id: b.id, tab: "Settings" })}>
-              <Settings />
-              Bot settings
             </MenuItem>
           </MenuContent>
         </Menu>

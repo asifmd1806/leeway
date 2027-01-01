@@ -1,9 +1,9 @@
-import { Ellipsis, ListChecks, Plus, Settings, Star, Trash2 } from "lucide-react";
+import { Ellipsis, ListChecks, Pause, Play, Plus, Star, Trash2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Menu, MenuContent, MenuItem, MenuSep, MenuTrigger } from "@/components/ui/menu";
 import { Tip } from "@/components/ui/tip";
 import type { Bot } from "@/lib/types";
-import { removeBot, setPrimaryBot, showPage, useApp } from "@/store/app";
+import { call, refreshProjects, removeBot, setPrimaryBot, useApp } from "@/store/app";
 import { PageHead, PageWrap } from "./common";
 import { openBotTasks } from "@/store/workbench";
 import { BotOverview } from "./RosterOverviews";
@@ -46,16 +46,22 @@ export function BotMenu({ b }: { b: Bot }) {
             <ListChecks />
             Tasks
           </MenuItem>
-          <MenuItem onSelect={() => showPage({ kind: "bot", id: b.id, tab: "Settings" })}>
-            <Settings />
-            Settings
-          </MenuItem>
           {!b.primary && (
             <MenuItem onSelect={() => void setPrimaryBot(b.id)}>
               <Star />
               Make primary
             </MenuItem>
           )}
+          <MenuItem
+            onSelect={() =>
+              void call("update_bot", { id: b.id, paused: !b.paused })
+                .finally(refreshProjects)
+                .catch(() => {})
+            }
+          >
+            {b.paused ? <Play /> : <Pause />}
+            {b.paused ? "Resume" : "Pause"}
+          </MenuItem>
           <MenuSep />
           <MenuItem onSelect={() => void removeBot(b)}>
             <Trash2 />

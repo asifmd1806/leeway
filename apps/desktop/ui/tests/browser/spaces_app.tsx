@@ -178,6 +178,12 @@ Object.assign(window, {
             return spaces;
           case "list_bots":
             return [bot, secondBot];
+          case "update_bot": {
+            const updated = args.id === bot.id ? bot : args.id === secondBot.id ? secondBot : null;
+            if (!updated || typeof args.paused !== "boolean") throw Error("Unexpected synthetic Bot update");
+            updated.paused = args.paused;
+            return updated;
+          }
           case "list_sessions":
             return args.include_threads ? [...chats, botTask] : chats;
           case "bot_chat":
@@ -263,7 +269,10 @@ Object.assign(window, {
               return {
                 total: 2.12,
                 chats: { sessions: 3, usd: 1.48 },
-                schedules: [],
+                schedules:
+                  owner === "bot"
+                    ? [{ id: "routine-1", name: "Repository status review", sessions: 1, usd: 0.64 }]
+                    : [],
                 bars: [],
                 models: [],
                 unpriced: false,
@@ -312,8 +321,36 @@ Object.assign(window, {
             return { items: [], unread: 0 };
           case "session_spend":
             return null;
-          case "artifacts":
+          case "configured_models":
+            return [
+              { value: "fixture/fixture-model", provider: "fixture", model: "fixture-model", name: "Fixture model" },
+            ];
+          case "artifacts": {
+            const scoped = args.args as { project?: string; session?: string };
+            if (args.action === "project" && scoped.project === "bot")
+              return {
+                artifacts: [
+                  {
+                    id: "notes-artifact",
+                    kind: "file",
+                    title: "Evaluation notes",
+                    source: "/demo/notes.md",
+                    mime: "text/markdown",
+                    size: 1024,
+                    made_by: { session: "bot-chat" },
+                    turn: 1,
+                    how: "saved",
+                    created: 1800000000,
+                    hash: "fixture",
+                    chat: "Atlas",
+                    gone: false,
+                  },
+                ],
+              };
+            if (args.action === "text" && scoped.session === "bot-chat")
+              return { text: "Synthetic artifact evaluation findings", cut: false };
             return { artifacts: [] };
+          }
           case "get_app_info":
             return { version: "fixture", settings: {}, effective: {}, providers: [] };
           case "schedules":
@@ -406,6 +443,7 @@ Object.assign(window, {
           useApp.setState({ sidebarOpen: sidebar, right: panel ? "workbench" : null, panelMaximized: maximizePanel }),
       }
     : {}),
+  fixtureTheme: (theme: "light" | "dark") => setUi({ look: { ...useUi.getState().look, theme } }),
   fixtureAppearance: (appearance: "classic" | "glass") =>
     setUi({ look: { ...useUi.getState().look, style: appearance } }),
 });

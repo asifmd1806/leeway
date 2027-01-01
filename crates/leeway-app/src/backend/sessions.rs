@@ -121,7 +121,9 @@ impl Backend {
         let store = Projects::load(&project::default_path()).map_err(err)?;
         let ids: Vec<String> = Session::list(&Session::root())
             .into_iter()
-            .filter(|(_, m)| m.updated < cutoff && Some(&m.session_id) != open.as_ref() && !store.is_space_primary_id(&m.session_id))
+            .filter(|(_, m)| {
+                m.updated < cutoff && Some(&m.session_id) != open.as_ref() && !store.is_space_primary_id(&m.session_id)
+            })
             .map(|(_, m)| m.session_id)
             .collect();
         if ids.is_empty() {
@@ -140,7 +142,10 @@ impl Backend {
         let session = Session::find(&Session::root(), id.trim()).map_err(err)?;
         let sid = session.load_meta().map_err(err)?.session_id;
         let changed = self.with_projects(|s| {
-            anyhow::ensure!(!archived || !s.is_space_primary_id(&sid), "the Space's Primary conversation cannot be archived");
+            anyhow::ensure!(
+                !archived || !s.is_space_primary_id(&sid),
+                "the Space's Primary conversation cannot be archived"
+            );
             Ok(s.set_archived([sid.as_str()], archived) > 0)
         })?;
         if archived {
@@ -611,8 +616,21 @@ impl Backend {
         let recent = leeway_core::util::now() - RECENT;
         let store = Projects::load(&project::default_path()).unwrap_or_default();
         let mut out = vec![];
+        let file = Schedules::load(&sched::default_path()).unwrap_or_default();
+        // A routine's session also exposes its live wait for the board. The actual answer belongs to
+        // the schedule gate, not the ordinary session IPC; keep precisely that WaitingItem below.
+        let scheduled_waits: std::collections::HashSet<&str> = file
+            .schedules
+            .iter()
+            .flat_map(|sch| sch.runs.iter())
+            .filter(|r| r.status == "running" && r.waiting.is_some())
+            .filter_map(|r| r.session.as_deref())
+            .collect();
         for (s, m) in Session::list(&Session::root()) {
             if let Some(w) = s.waiting() {
+                if scheduled_waits.contains(m.session_id.as_str()) {
+                    continue;
+                }
                 out.push(WaitingItem {
                     kind: "approval",
                     session: m.session_id,
@@ -628,12 +646,50 @@ impl Backend {
                 continue;
             }
             let Some(parent) = &m.thread_of else { continue };
+            if store.is_archived(&m.session_id) || store.is_archived(parent) {
+                continue;
+            }
+            // Explicit task review/input persists until the decision, even after the result is read or old.
+            // Legacy threads retain their previous unread and seven-day behavior.
+            if !m.channel_interaction {
+                use leeway_core::thread::{self, TaskOutcome};
+                if thread::task_lifecycle_known(&s) {
+                    if !s.is_running()
+                        && thread::State::of(&s, &m) == thread::State::Done
+                        && !thread::is_complete(&s, &m)
+                    {
+                        if let Ok(Some(receipt)) = thread::current_task_outcome(&s) {
+                            if receipt.replied_at == m.replied
+                                && receipt.completion_error.is_none()
+                                && receipt.accepted_at.is_none()
+                            {
+                                let (kind, reason) = match receipt.outcome {
+                                    TaskOutcome::Review { reason, .. } => ("review", reason),
+                                    TaskOutcome::Input { reason } => ("question", reason),
+                                    _ => continue,
+                                };
+                                out.push(WaitingItem {
+                                    kind,
+                                    thread_of: ForkParent::of(Some(parent)),
+                                    session: m.session_id,
+                                    title: m.title,
+                                    schedule: None,
+                                    schedule_id: None,
+                                    tool: String::new(),
+                                    what: reason,
+                                    reason: None,
+                                    since: receipt.at,
+                                });
+                            }
+                        }
+                    }
+                    continue; // New lifecycle, including corrupt, reopened, or unknown receipts.
+                }
+            }
             let Some(replied) = m.replied.filter(|r| *r > recent) else { continue };
             if !s.unseen(&m)
                 || leeway_core::thread::State::of(&s, &m) != leeway_core::thread::State::Done
                 || leeway_core::thread::is_complete(&s, &m)
-                || store.is_archived(&m.session_id)
-                || store.is_archived(parent)
             {
                 continue;
             }
@@ -654,7 +710,6 @@ impl Backend {
                 since: replied,
             });
         }
-        let file = Schedules::load(&sched::default_path()).unwrap_or_default();
         let title_of = |sid: &str| {
             Session::find_exact(&Session::root(), sid).and_then(|s| s.load_meta().ok()).and_then(|m| m.title)
         };

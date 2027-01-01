@@ -8,10 +8,11 @@ import { Check, ChevronDown, ChevronLeft, ChevronRight, Maximize2 } from "lucide
 import { useEffect, useMemo, useState } from "react";
 import { ArtifactThumbs, useFreshArtifacts, useTaskArtifacts } from "@/components/bots/TaskArtifacts";
 import { PlanMeter, progressOf, Steps } from "@/components/chat/Plan";
-import { StateDot, threadState } from "@/components/shell/Threads";
+import { StateDot } from "@/components/shell/Threads";
 import { Button } from "@/components/ui/button";
 import { Reveal } from "@/components/ui/reveal";
 import { Tip } from "@/components/ui/tip";
+import { canMarkTaskDone, currentTaskReceipt, taskLabel, taskOutcomeDetail, taskStand } from "@/lib/botTasks";
 import { cn } from "@/lib/cn";
 import { agoWords } from "@/lib/format";
 import type { Plan, ThreadInfo } from "@/lib/types";
@@ -50,8 +51,8 @@ export function TaskHead({
   const t = at >= 0 ? tasks[at] : null;
   const prev = at > 0 ? tasks[at - 1] : null;
   const next = at >= 0 && at < tasks.length - 1 ? tasks[at + 1] : null;
-  const running = busy || (!!t && (t.state === "working" || t.state === "starting" || t.state === "waiting"));
-  const complete = !!t?.complete && !running;
+  const stand = t ? taskStand(t) : null;
+  const current = busy && stand !== "waiting" ? "working" : stand;
   const progress = progressOf(plan);
   const arts = useTaskArtifacts().get(id) || [];
   useFreshArtifacts(t?.updated || 0);
@@ -65,19 +66,8 @@ export function TaskHead({
     const text = brief?.trim() || "";
     return text && oneLine(text) !== oneLine(title) ? text : "";
   }, [brief, title]);
-  const working = !!t && (t.state === "working" || t.state === "starting");
-  // A finished task that nobody has marked is ready for review, as its row in the task list says.
-  const status = complete
-    ? "Complete"
-    : working
-      ? activityLine(t.doing)
-      : t?.state === "done"
-        ? "Ready for review"
-        : t
-          ? threadState(t.state)
-          : busy
-            ? activityLine(null)
-            : "";
+  const status = current === "working" ? activityLine(t?.doing) : t ? taskLabel(t) : "";
+  const outcomeDetail = t && !busy ? taskOutcomeDetail(t) : "";
 
   const go = (to: ThreadInfo | null) => to && swapChatTab(id, to.id, to.title);
 
@@ -148,8 +138,13 @@ export function TaskHead({
       </button>
       <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-[12.5px] text-text-2">
         <span className="flex min-w-0 max-w-full items-center gap-2">
-          {t && <StateDot state={complete ? "done" : t.state} />}
-          <span className={cn("min-w-0 truncate", (t?.state === "waiting" || complete) && "font-semibold text-text")}>
+          {current && <StateDot state={current} />}
+          <span
+            className={cn(
+              "min-w-0 truncate",
+              (current === "waiting" || current === "complete") && "font-semibold text-text",
+            )}
+          >
             {status}
           </span>
           {/* In a narrow panel the time gives way first, so what the task is doing stays readable. */}
@@ -160,6 +155,11 @@ export function TaskHead({
         {progress && <PlanMeter p={progress} className="ml-auto shrink-0" />}
       </div>
 
+      {outcomeDetail && (
+        <p className="m-0 mt-1 line-clamp-3 text-[12.5px] text-text-2 [overflow-wrap:anywhere]" title={outcomeDetail}>
+          {outcomeDetail}
+        </p>
+      )}
       <Reveal open={open}>
         <div className="flex flex-col gap-2.5 pt-2.5">
           {description && (
@@ -199,8 +199,7 @@ export function TaskHead({
   );
 }
 
-// Mark as done, above the task's message box: shown only while the task is ready for review (it finished and nobody
-// has marked it yet), and marks it complete.
+// Legacy manual resolution and review-only acceptance. Sign-off for further work is a reply to the task, not completion.
 export function TaskDone({
   id,
   chat,
@@ -215,10 +214,20 @@ export function TaskDone({
   const { tasks, again } = useSessionTasks(chat);
   const t = tasks.find((x) => x.id === id) || null;
   const [marking, setMarking] = useState(false);
-  if (busy || !t || t.complete || t.state !== "done") return null;
+  if (busy || !t) return null;
+  const receipt = currentTaskReceipt(t);
+  const outcome = receipt?.outcome;
+  if (taskStand(t) === "done" && outcome?.kind === "review" && outcome.requires_action) {
+    return (
+      <p className="m-0 border-t border-border px-3 pt-2 text-[12px] text-text-2">
+        Reply with your decision or requested changes. Further work is still required.
+      </p>
+    );
+  }
+  if (!canMarkTaskDone(t)) return null;
   const mark = () => {
     setMarking(true);
-    call("complete_task", { id, complete: true })
+    call("complete_task", { id, complete: true, ...(receipt ? { attempt_id: receipt.attempt_id } : {}) })
       .then(() => (again(), changed()))
       .catch((e) => toast(String(e)))
       .finally(() => setMarking(false));
@@ -227,7 +236,7 @@ export function TaskDone({
     <div className="flex shrink-0 justify-end border-t border-border px-3 pb-0.5 pt-2 font-ui">
       <Button size="sm" variant="outline" disabled={marking} onClick={mark}>
         <Check />
-        Mark as done
+        {outcome?.kind === "review" ? "Accept review" : "Mark as done"}
       </Button>
     </div>
   );

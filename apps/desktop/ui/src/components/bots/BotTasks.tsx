@@ -35,7 +35,7 @@ import { ArtifactThumbs, useFreshArtifacts, useTaskArtifacts } from "@/component
 import { Button } from "@/components/ui/button";
 import { Menu, MenuCheck, MenuContent, MenuItem, MenuTrigger } from "@/components/ui/menu";
 import { Tip } from "@/components/ui/tip";
-import { tasksByStand, taskStand, visibleTasks, type TaskStand } from "@/lib/botTasks";
+import { taskNeedsYou, taskOutcomeDetail, tasksByStand, taskStand, visibleTasks, type TaskStand } from "@/lib/botTasks";
 import { cn } from "@/lib/cn";
 import { agoWords } from "@/lib/format";
 import { usePersisted, type Kept } from "@/lib/persisted";
@@ -65,15 +65,23 @@ const VIEWS: { id: BotView; label: string }[] = [
 // Where a task stands: the word under its title, its icon and whether it's the one thing in color.
 // The ones waiting on the person are in the theme's one color; the rest stay grey.
 type Stand = { key: TaskStand; word: string; icon: typeof Circle; tone: string; ring: string; spin?: boolean };
+const BLOCKED_STAND: Stand = {
+  key: "blocked",
+  word: "Blocked",
+  icon: CircleDotDashed,
+  tone: "text-text-2",
+  ring: "text-text-2",
+};
 const STANDS: Stand[] = [
   { key: "working", word: "Working", icon: CircleDashed, tone: "text-text", ring: "text-text-2", spin: true },
   { key: "waiting", word: "Waiting on you", icon: CircleDot, tone: "text-unseen", ring: "text-unseen" },
   { key: "done", word: "Ready for review", icon: Circle, tone: "text-unseen", ring: "text-unseen" },
+  BLOCKED_STAND,
   { key: "failed", word: "Failed", icon: CircleX, tone: "text-text", ring: "text-text" },
   { key: "stopped", word: "Stopped", icon: CircleDotDashed, tone: "text-text-2", ring: "text-text-3" },
   { key: "complete", word: "Complete", icon: CircleCheck, tone: "text-text-2", ring: "text-text-3" },
 ];
-const standOf = (t: ThreadInfo): Stand => STANDS.find((s) => s.key === taskStand(t)) || STANDS[STANDS.length - 1];
+const standOf = (t: ThreadInfo): Stand => STANDS.find((s) => s.key === taskStand(t)) || BLOCKED_STAND;
 
 // Each bot remembers its preferred task layout in this window.
 const BOARD_BOTS: Kept<string[]> = {
@@ -102,10 +110,10 @@ export function BotTasks({ b }: { b: Bot }) {
   const q = query.trim().toLowerCase();
   const match = (title: string) => !q || title.toLowerCase().includes(q);
   const shown = visibleTasks(tasks, query, only);
-  const open = shown.filter((t) => !t.complete);
-  const resolved = shown.filter((t) => t.complete);
+  const open = shown.filter((t) => taskStand(t) !== "complete");
+  const resolved = shown.filter((t) => taskStand(t) === "complete");
   const ideas = (suggested || []).filter((r) => match(r.name));
-  const needYou = open.filter((t) => t.state === "waiting" || t.state === "done").length;
+  const needYou = open.filter(taskNeedsYou).length;
   const toggle = (key: TaskStand) => setOnly((o) => (o.includes(key) ? o.filter((k) => k !== key) : [...o, key]));
   return (
     <div className="scroll-hidden flex h-full flex-col overflow-y-auto pb-4" aria-live="polite">
@@ -650,9 +658,7 @@ const taskLine = (t: ThreadInfo) => {
     ? `Asks to run ${t.waiting.tool}: ${t.waiting.what}`
     : working
       ? activityLine(t.doing)
-      : t.last
-        ? oneLine(t.last)
-        : "";
+      : oneLine(taskOutcomeDetail(t) || t.last || "");
 };
 
 const oneLine = (text: string) =>

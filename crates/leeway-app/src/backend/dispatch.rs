@@ -462,9 +462,11 @@ impl Backend {
                 struct A {
                     id: String,
                     complete: bool,
+                    #[serde(default)]
+                    attempt_id: Option<String>,
                 }
                 let a: A = arg(&args)?;
-                out(self.complete_task(&a.id, a.complete)?)
+                out(self.complete_task(&a.id, a.complete, a.attempt_id.as_deref())?)
             }
             "chat_suggestions" => out(self.chat_suggestions(&arg::<Chat>(&args)?.chat)?),
             "bot_dismiss" => {

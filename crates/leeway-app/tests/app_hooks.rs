@@ -7,7 +7,7 @@
 use leeway_app::{Backend, BaseRegistry, PluginInfo, Sink};
 use leeway_core::plugin::Registry;
 use leeway_core::provider::Provider;
-use leeway_core::testing::{reply, ScriptedProvider};
+use leeway_core::testing::{call as tool_call, reply, ScriptedProvider};
 use serde_json::{json, Value};
 use std::path::Path;
 use std::process::Command;
@@ -86,7 +86,15 @@ fn the_git_panel_and_bot_tasks_run_their_hooks() {
         "TaskReadyForReview": on(&review), "TaskCompleted": on(&completed)}});
     std::fs::write(home.join("config.json"), config.to_string()).unwrap();
 
-    let model = ScriptedProvider::new(vec![reply("Hello."), reply("Checked the notes.")]);
+    let model = ScriptedProvider::new(vec![
+        reply("Hello."),
+        tool_call(
+            "review",
+            "task_outcome",
+            json!({"kind":"review","reason":"Review the notes","requires_action":false}),
+        ),
+        reply("Checked the notes."),
+    ]);
     let registry: BaseRegistry = Arc::new(move |config, cwd, _| {
         let mut r = Registry::core(config, cwd);
         if let Some(h) = leeway_market::hooks::config_hooks(config.hooks.as_ref()) {
@@ -145,9 +153,15 @@ fn the_git_panel_and_bot_tasks_run_their_hooks() {
     assert_eq!(made["bot"], "Scout");
     assert_eq!(made["task_description"], "Check the release notes.");
     assert_eq!(sent(d, "review")[0]["last_assistant_message"], "Checked the notes.");
-    let err = call("complete_task", json!({"id": task, "complete": true})).unwrap_err();
+    let row = &call("session_threads", json!({"id": chat})).unwrap()["threads"][0];
+    let attempt = row["attempt_id"].as_str().expect("task attempt").to_string();
+    let err = call("complete_task", json!({"id": task, "complete": true, "attempt_id": attempt})).unwrap_err();
     assert!(err.contains("A TaskCompleted hook kept the task open: the release notes need a link"), "{err}");
-    call("complete_task", json!({"id": task, "complete": true})).unwrap();
-    assert_eq!(sent(d, "completed").len(), 2);
-    assert_eq!(sent(d, "completed")[1]["source"], "person");
+    let retry = call("complete_task", json!({"id": task, "complete": true, "attempt_id": attempt})).unwrap_err();
+    assert!(retry.contains("the review is blocked; request a fresh review"), "{retry}");
+    assert_eq!(sent(d, "completed").len(), 1);
+    assert_eq!(sent(d, "completed")[0]["source"], "person");
+    let row = &call("session_threads", json!({"id": chat})).unwrap()["threads"][0];
+    assert_eq!(row["complete"], false);
+    assert!(row["outcome"]["completion_error"].as_str().unwrap().contains("release notes need a link"));
 }

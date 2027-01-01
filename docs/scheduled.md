@@ -18,6 +18,9 @@ what the agent did, and carry on talking to it.
 Times are on the computer's own clock, and follow it through daylight-saving changes.
 
 The schedules are kept in `~/.leeway/schedules.json`, with the last 100 runs of each.
+Older run rows rolling off this list do not delete the run's conversation or a routine task's outcome receipt. A
+verified completed routine task stays resolved independently of the schedule history; completing it does not stop
+future scheduled occurrences.
 
 A schedule can also belong to a bot, as one of its [routines](bots.md#routines): it runs in the bot, as a thread of
 its chat, and reports there.

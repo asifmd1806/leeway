@@ -88,13 +88,20 @@ mod tests {
                         base_prompt => Value::from(()),
                         resolve_legacy => false, interactive => false, thread_source => false,
                         asked_source => Value::from(()), agent_source => Value::from(()), bot => Value::from(()),
-                        channel_interaction => false,
+                        channel_interaction => false, coordinator => Value::from(()),
                         worktree => context! {
                             git_repository => false, tool_available => false, independent_session => false,
                             helper => false, has_worktree => false, owns_worktree => false,
                             parent_owns_worktree => false, branch => Value::from(()), checkout => Value::from(()),
                         }
                     },
+                );
+            }
+            // The included Coordinator partial also renders independently with its real structured context.
+            if name == "session/coordinator.md.jinja" {
+                ctx.insert(
+                    "prompt".into(),
+                    context! { coordinator => context! { name => "Example Space", objective => "Compare options." } },
                 );
             }
             let text = t.render(Value::from(ctx)).unwrap_or_else(|e| panic!("prompts/{name}: {e:#}"));

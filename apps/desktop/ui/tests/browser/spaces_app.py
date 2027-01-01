@@ -123,7 +123,9 @@ try:
         if out:
             page.screenshot(path=str(Path(out) / "spaces-only-rail.png"))
         page.get_by_role("button", name="Open legacy channels", exact=True).click()
-        expect(page.get_by_role("navigation", name="Channels", exact=True)).to_be_visible()
+        channels = page.get_by_role("navigation", name="Channels", exact=True)
+        expect(channels.get_by_role("button", name="Existing discussion", exact=True)).to_be_visible()
+        expect(page.get_by_text("Historical channel note", exact=True)).to_be_visible()
         rail.get_by_role("button", name="Spaces", exact=True).click()
         expect(page.get_by_role("heading", name="Spaces", exact=True)).to_be_visible()
         page.evaluate("fixtureShow('northstar')")

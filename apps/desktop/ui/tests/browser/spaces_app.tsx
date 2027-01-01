@@ -79,6 +79,15 @@ Object.assign(window, {
             return projects;
           case "list_bots":
             return [bot];
+          case "list_bot_channels":
+            return [
+              {
+                id: "legacy-discussion",
+                name: "Existing discussion",
+                participants: [],
+                messages: [{ id: "legacy-note", author: "person", text: "Historical channel note", t: 1 }],
+              },
+            ];
           case "list_sessions":
             return chats;
           case "list_sections":

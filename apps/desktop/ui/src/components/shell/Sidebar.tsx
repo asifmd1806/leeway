@@ -71,7 +71,6 @@ import {
 import { openBotTasks } from "@/store/workbench";
 import { useSessionTasks } from "@/store/sessionThreads";
 import { usePanelWidth } from "@/store/panelWidth";
-import { LIGHTS_PAD, useLightsBesideRail } from "./WindowButtons";
 import { ChatMenu, InlineName, StatusMark, useRowMenu } from "./SessionRow";
 
 // How many of a project's chats show before "Show more".
@@ -121,7 +120,6 @@ export function Sidebar() {
   const chats = useApp((s) => s.chats);
   const withArchived = useApp((s) => s.sidebarArchived);
   const [query, setQuery] = useState("");
-  const lights = useLightsBesideRail();
   const width = usePanelWidth((s) => s.widths.sessions);
   const [dragging, setDragging] = useState<Project | null>(null);
   const sensors = useSensors(useSensor(PointerSensor, { activationConstraint: { distance: 6 } }));
@@ -177,14 +175,8 @@ export function Sidebar() {
       style={width ? { width } : undefined}
     >
       <ResizeHandle panel="sessions" edge="right" label="Resize the conversations list" />
-      {/* The sidebar's piece of the window's title bar. On a Mac it starts past the traffic lights' corner. */}
-      <div
-        data-tauri-drag-region="deep"
-        className={cn(
-          "flex h-11 shrink-0 select-none items-center gap-1 border-b border-border pr-2",
-          lights ? LIGHTS_PAD : "pl-[18px]",
-        )}
-      >
+      {/* Local conversation-list controls, below the shared window header. */}
+      <div className="flex h-10 shrink-0 select-none items-center gap-1 border-b border-border pl-[18px] pr-2">
         <h2 className="m-0 flex-1 truncate text-[13.5px] font-semibold">Conversations</h2>
         <NewMenu />
         <ViewMenu />

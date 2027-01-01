@@ -1616,7 +1616,9 @@ impl Agent {
             let sid = self.hook_session();
             let info = self.hook_info();
             let wd = self.workdir.clone();
-            if !calls.is_empty() {
+            // The outcome declaration is only bookkeeping. It must not reset a review/stop hook's
+            // continuation budget, or repeated declarations could defeat the bounded veto loop.
+            if calls.iter().any(|(_, name, _)| name != task_lifecycle::TOOL) {
                 self.stop_continuations = 0;
             }
             let ev = TurnEvent {

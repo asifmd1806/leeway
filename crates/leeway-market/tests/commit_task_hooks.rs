@@ -235,6 +235,30 @@ fn task_ready_for_review_can_send_a_task_back() {
 }
 
 #[test]
+fn repeated_outcome_declarations_cannot_reset_review_veto_budget() {
+    let tmp = tempfile::tempdir().unwrap();
+    let stop = hook(tmp.path(), "review", "echo 'still needs changes' >&2; exit 2");
+    let mut script = Vec::new();
+    for n in 0..=leeway_core::agent::STOP_CONTINUATIONS_MAX {
+        script.push(call(
+            &format!("review-{n}"),
+            "task_outcome",
+            json!({"kind":"review","reason":"Review the notes","requires_action":false}),
+        ));
+        script.push(reply("Please review."));
+    }
+    let (mut agent, _, _) = task_run(tmp.path(), vec![on("TaskReadyForReview", None, &stop)], script);
+    agent.submit("Draft notes and ask for my review", vec![]).unwrap();
+    let hooks = sent(tmp.path(), "review");
+    assert_eq!(hooks.len(), leeway_core::agent::STOP_CONTINUATIONS_MAX as usize + 1);
+    assert_eq!(hooks[0]["stop_hook_active"], false);
+    assert!(hooks[1..].iter().all(|h| h["stop_hook_active"] == true));
+    assert!(!leeway_core::thread::is_complete(&agent.session, &agent.meta));
+    let receipt = leeway_core::thread::current_task_outcome(&agent.session).unwrap().unwrap();
+    assert!(matches!(receipt.outcome, leeway_core::thread::TaskOutcome::Blocked { .. }));
+}
+
+#[test]
 fn a_verified_task_does_not_require_a_review_hook() {
     let tmp = tempfile::tempdir().unwrap();
     let stop = hook(tmp.path(), "review", "echo 'not needed' >&2; exit 2");

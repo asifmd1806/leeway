@@ -13,6 +13,7 @@ import type {
   ForkParent,
   Plan,
   Project,
+  SpaceRow,
   Section,
   SessionRow,
   SpendReport,
@@ -74,8 +75,8 @@ export type BotView = "all" | "suggested" | "scheduled";
 export type Page =
   | { kind: "all" }
   | { kind: "project"; id: string }
+  | { kind: "space"; id: string }
   | { kind: "bots" }
-  | { kind: "channels" }
   | { kind: "bot"; id: string; tab?: "Settings" }
   | { kind: "bookmarks" }
   | { kind: "review" }
@@ -135,6 +136,7 @@ export interface AppState {
   worker: number; // id of the open session's thread; events from older ones are ignored
   sessionId: string | null;
   projectId: string | null;
+  spaceId: string | null;
   workdir: string | null;
   title: string | null;
   parent: ForkParent | null; // the session the open one was forked from
@@ -167,6 +169,7 @@ export interface AppState {
   sessions: SessionRow[];
   // projects, the sections the sidebar files them under, and the pages in the main column
   projects: Project[];
+  spaces: SpaceRow[];
   bots: Bot[]; // the bots, also in projects (kind "bot") so their chats find them
   sections: Section[];
   collapsed: Record<string, boolean>; // sidebar groups folded shut: "pinned", "loose", "s:<section id>", "p:<project id>"
@@ -188,7 +191,7 @@ export interface AppState {
   activity: Activity | null;
   spend: SpendReport | null; // the open session's cost against the spend limits (shown only while they're on)
   settings: SettingsPane | null;
-  projectDialog: { project: Project | null; section?: string | null } | null;
+  projectDialog: { project: Project | null; space: SpaceRow | null } | null;
   botDialog: boolean; // New bot is open
   sectionDialog: { project: string | null } | null; // naming a new section (and filing that project under it)
   palette: boolean;
@@ -200,6 +203,7 @@ export const useApp = create<AppState>(() => ({
   worker: 0,
   sessionId: null,
   projectId: null,
+  spaceId: null,
   workdir: null,
   title: null,
   parent: null,
@@ -230,6 +234,7 @@ export const useApp = create<AppState>(() => ({
   archivedOnly: false,
   sessions: [],
   projects: [],
+  spaces: [],
   bots: [],
   sections: [],
   collapsed: readCollapsed(),

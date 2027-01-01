@@ -19,15 +19,21 @@ import {
 
 export function SchedulesView() {
   const project = useApp((s) => s.projectId);
+  const space = useApp((s) => s.spaceId);
   const all = useSched((s) => s.list);
   const loaded = useSched((s) => s.loaded);
   useEffect(() => void refreshSchedules(), []);
-  const list = all.filter((s) => s.project === project);
+  const list = all.filter((s) => (space ? s.space === space : !!project && s.project === project && !s.space));
   return (
     <div className="flex h-full min-h-0 flex-col">
       <div className="flex items-center gap-2 border-b border-border px-3 py-2">
         <span className="flex-1 text-[12.5px] font-semibold text-text-2">Scheduled tasks</span>
-        <Button variant="outline" size="sm" disabled={!project} onClick={() => openScheduleDialog(null, project)}>
+        <Button
+          variant="outline"
+          size="sm"
+          disabled={!project && !space}
+          onClick={() => openScheduleDialog(null, project, null, space)}
+        >
           <Plus />
           New schedule
         </Button>
@@ -35,7 +41,7 @@ export function SchedulesView() {
       <div className="min-h-0 flex-1 overflow-y-auto">
         {!list.length ? (
           loaded && (
-            <p className="m-0 px-3 py-6 text-center text-[12.5px] text-text-3">No scheduled tasks in this project.</p>
+            <p className="m-0 px-3 py-6 text-center text-[12.5px] text-text-3">No scheduled tasks in this workspace.</p>
           )
         ) : (
           <ul className="m-0 list-none p-0 [&>li+li]:border-t [&>li+li]:border-border">

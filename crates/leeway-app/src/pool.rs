@@ -64,6 +64,7 @@ pub(crate) struct Open {
     pub workbenches: Vec<String>,
     /// The session's project, by id.
     pub project: Option<String>,
+    pub space: Option<String>,
     /// The settings the session started with, for its slash menu.
     pub config: Box<Config>,
 }
@@ -143,8 +144,6 @@ pub(crate) struct Pool {
     /// Kept so deleting the session can wait for them (see [`Pool::let_go`]); dropped once ended.
     closing: Mutex<Vec<Arc<Shared>>>,
     me: Weak<Pool>,
-    channel_inbox_started: AtomicBool,
-    channel_inbox_stopped: AtomicBool,
 }
 
 impl Pool {
@@ -168,35 +167,7 @@ impl Pool {
             picked: Mutex::new(HashMap::new()),
             closing: Mutex::new(Vec::new()),
             me: me.clone(),
-            channel_inbox_started: AtomicBool::new(false),
-            channel_inbox_stopped: AtomicBool::new(false),
         })
-    }
-
-    /// Keep the channel mailbox moving even if no channel page is open. The weak pool prevents
-    /// a background poller from keeping the application alive.
-    pub(crate) fn start_channel_inbox(&self) {
-        if self.channel_inbox_started.swap(true, Ordering::SeqCst) {
-            return;
-        }
-        let me = self.me.clone();
-        let _ = std::thread::Builder::new().name("leeway-channel-inbox".into()).spawn(move || {
-            while let Some(pool) = me.upgrade() {
-                if pool.channel_inbox_stopped.load(Ordering::SeqCst) {
-                    break;
-                }
-                crate::backend::bot_channels::pump_channel_inbox(&pool, None);
-                drop(pool);
-                std::thread::sleep(std::time::Duration::from_secs(2));
-            }
-        });
-    }
-
-    pub(crate) fn stop_channel_inbox(&self) {
-        self.channel_inbox_stopped.store(true, Ordering::SeqCst);
-    }
-    pub(crate) fn channel_inbox_stopped(&self) -> bool {
-        self.channel_inbox_stopped.load(Ordering::SeqCst)
     }
 
     /// State for a new worker, whose events reach the window tagged with its id.
@@ -250,7 +221,7 @@ impl Pool {
             let mut r = base(config, cwd, Use::Session)?;
             // The browser works in project chats, through the `browser` command its skill teaches: each project has
             // its own sign-ins (see leeway-browser).
-            if config.project.is_some() {
+            if config.project.is_some() || config.space.is_some() {
                 r.add_skill_source(Arc::new(leeway_browser::skill::BrowserSkill));
                 r.add_environment(Arc::new(leeway_browser::skill::Command));
             }
@@ -260,6 +231,13 @@ impl Pool {
                 let all =
                     leeway_core::project::Projects::load(&leeway_core::project::default_path()).unwrap_or_default();
                 if all.get(id).is_some_and(|p| p.generation && p.workbench.as_deref() != Some("studio")) {
+                    leeway_workbench_studio::media_for(&mut r, config);
+                }
+            }
+            #[cfg(feature = "studio")]
+            if let Some(id) = config.space.as_deref() {
+                let all = leeway_core::space::Spaces::load(&leeway_core::space::default_path()).unwrap_or_default();
+                if all.get(id).is_some_and(|s| s.generation && s.workbench.as_deref() != Some("studio")) {
                     leeway_workbench_studio::media_for(&mut r, config);
                 }
             }
@@ -441,6 +419,9 @@ impl Pool {
     /// Hand `cmd` to `session`, starting a background worker for it if none is live. A message for a session whose
     /// turn is running joins that turn. False when the session is running elsewhere (another window or the CLI).
     pub fn deliver(&self, session: &str, cmd: Cmd) -> anyhow::Result<bool> {
+        let found = Session::find_exact(&Session::root(), session).ok_or_else(|| anyhow::anyhow!("no session {session}"))?;
+        let meta = found.load_meta()?;
+        let _claim = meta.space.as_deref().map(|id| worker::space_claim(id, false)).transpose()?;
         // Held across the check and the send, so an idle background worker isn't let go in between.
         let views = self.views.lock().unwrap_or_else(|e| e.into_inner());
         let mut bg = self.bg.lock().unwrap_or_else(|e| e.into_inner());
@@ -468,8 +449,6 @@ impl Pool {
             }
             return Ok(true);
         }
-        let found =
-            Session::find_exact(&Session::root(), session).ok_or_else(|| anyhow::anyhow!("no session {session}"))?;
         if found.is_running() {
             return Ok(false);
         }
@@ -593,6 +572,7 @@ impl Pool {
             dirs: crate::worktrees::folders(&agent.config),
             workbenches: crate::workbenches::catalog().active(&agent.config),
             project: agent.meta.project.clone(),
+            space: agent.meta.space.clone(),
             config: Box::new(agent.config.clone()),
             tx: worker::spawn(Start::Resume(Box::new(agent)), shared.clone(), make),
             shared,
@@ -610,11 +590,10 @@ impl Pool {
             if let Some(o) = &gone {
                 self.closing(o.shared.clone());
             }
-            gone.map(|_| idle.unwrap_or_default())
+            gone.is_some()
         };
-        if let Some(session) = ended {
+        if ended {
             self.changed();
-            crate::backend::bot_channels::pump_channel_inbox(self, Some(&session));
         }
     }
 

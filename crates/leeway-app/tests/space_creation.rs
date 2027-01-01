@@ -1,4 +1,4 @@
-//! Creation-time resource inventory and project selection go through the same command handler as the window.
+//! Creation-time resource inventory and independent Space selection go through the same command handler as the window.
 #![allow(clippy::unwrap_used)]
 use leeway_app::{Backend, BaseRegistry, Sink};
 use leeway_core::plugin::Registry;
@@ -64,7 +64,7 @@ fn local_space_creation_scopes_and_validates_resources() {
     let draft = json!({"name": "Space", "workdir": folder(&work)});
     for rejected in [disabled.as_str(), global.as_str(), broken.as_str(), "missing"] {
         assert!(call("create_space_with_resources", json!({"draft": draft, "plugins": [rejected]})).is_err());
-        assert_eq!(call("list_projects", json!({})).unwrap(), json!([]));
+        assert_eq!(call("list_spaces", json!({})).unwrap(), json!([]));
     }
     assert!(call("create_space_with_resources", json!({"draft": {"name": "Remote", "workdir": ssh}, "plugins": []}))
         .is_err());
@@ -77,7 +77,12 @@ fn local_space_creation_scopes_and_validates_resources() {
         call("create_space_with_resources", json!({"draft": draft, "plugins": [eligible, eligible]})).unwrap();
     assert_eq!(created["plugins"], json!([eligible]));
     assert!(created["primary_session_id"].is_string());
-    let saved = call("list_projects", json!({})).unwrap();
+    let saved = call("list_spaces", json!({})).unwrap();
+    assert_eq!(call("list_projects", json!({})).unwrap(), json!([]));
+    assert!(
+        !home.join("projects.json").exists()
+            || !std::fs::read_to_string(home.join("projects.json")).unwrap().contains(created["id"].as_str().unwrap())
+    );
     assert_eq!(saved[0]["plugins"], json!([eligible]));
     assert!(!store.find_installed(&disabled).unwrap().enabled);
     assert!(!store.find_installed(&global).unwrap().project_only);

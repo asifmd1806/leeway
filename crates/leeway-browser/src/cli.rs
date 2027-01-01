@@ -172,15 +172,25 @@ impl Parsed {
     }
 }
 
-/// The profile the browser runs on: the chat's project's own, so each project keeps its own sign-ins, or one for
-/// everything outside a project. Never the person's own browser profile.
-fn profile_key() -> String {
-    let project = std::env::var_os("LEEWAY_SESSION")
-        .and_then(|d| leeway_core::session::Session::open(Path::new(&d)).and_then(|s| s.load_meta()).ok()?.project);
-    match project.filter(|p| !p.is_empty()) {
-        Some(p) => format!("p-{p}"),
-        None => "_shared".into(),
+/// Browser sign-ins are isolated by the chat's explicit owner, not by a shared path or inferred id.
+fn owner_profile(project: Option<&str>, space: Option<&str>) -> Result<String, String> {
+    use leeway_core::config::WorkspaceOwner;
+    let owner = WorkspaceOwner::checked(project, space).map_err(|e| e.to_string())?;
+    match owner {
+        WorkspaceOwner::Project(p) => Ok(format!("p-{p}")),
+        WorkspaceOwner::Space(s) => Ok(format!("s-{s}")),
+        WorkspaceOwner::Standalone => Ok("_shared".into()),
     }
+}
+
+fn profile_key() -> Result<String, String> {
+    let Some(path) = std::env::var_os("LEEWAY_SESSION") else {
+        return owner_profile(None, None);
+    };
+    let m = leeway_core::session::Session::open(Path::new(&path))
+        .and_then(|s| s.load_meta())
+        .map_err(|e| format!("cannot read the chat's browser ownership: {e}"))?;
+    owner_profile(m.project.as_deref(), m.space.as_deref())
 }
 
 /// Where the tab in use is kept between runs.
@@ -189,7 +199,7 @@ fn current_file(key: &str) -> PathBuf {
 }
 
 fn run(p: &Parsed, slot: &Mutex<Option<Arc<dyn Drive>>>) -> Result<String, String> {
-    let key = profile_key();
+    let key = profile_key()?;
     let drive: Arc<dyn Drive> = match crate::launch::connect(&key) {
         Some(d) => Arc::from(d),
         None if p.cmd == "open" => Arc::from(crate::launch::start(&key)?),
@@ -598,6 +608,15 @@ mod tests {
         assert_eq!(parse(&[]).cmd, "help");
         assert_eq!(parse(&["open", "x", "--timeout", "100000"]).timeout, Duration::from_secs(MAX_TIMEOUT));
         assert!(Parsed::from(vec!["wait".into(), "--seconds".into()]).is_err());
+    }
+
+    #[test]
+    fn space_profile_is_distinct_from_legacy_project_and_shared_profiles() {
+        assert_eq!(owner_profile(None, Some("space-local")).unwrap(), "s-space-local");
+        assert_eq!(owner_profile(Some("space-local"), None).unwrap(), "p-space-local");
+        assert_eq!(owner_profile(None, None).unwrap(), "_shared");
+        assert!(owner_profile(Some("p-bot"), Some("space-local")).is_err());
+        assert!(owner_profile(None, Some("p-bot")).is_err());
     }
 
     #[test]

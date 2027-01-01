@@ -1,3 +1,4 @@
+import { workspaceKey } from "@/lib/workspace";
 // The Research workbench's Experiments (view "experiments", the app's own; store/experiments.ts): every experiment of
 // the open session's project, with its status. Running ones come first and show their runs as a bar. Status chips
 // filter the list; a click opens the experiment in a tab of its own. New experiment makes an empty one; Plan one with
@@ -25,7 +26,7 @@ import { openExperimentTab } from "@/store/workbench";
 export function ExperimentsView() {
   const list = useXp((s) => s.list);
   const error = useXp((s) => s.error);
-  const project = useApp((s) => s.projectId);
+  const project = useApp(workspaceKey);
   const chat = useApp((s) => !!s.worker);
   const [filter, setFilter] = useState<XStatus | null>(null);
   const [making, setMaking] = useState(false);

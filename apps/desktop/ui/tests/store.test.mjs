@@ -1,7 +1,7 @@
 // The window's store as the backend's events drive it: the transcript, the activity line and whether a turn runs.
 import assert from "node:assert/strict";
 import { beforeEach, test } from "node:test";
-import { openSpacePrimary, resume, setPermission } from "../src/store/app/chat.ts";
+import { openSpacePrimary, newChatInSpace, newChatIn, resume, setPermission } from "../src/store/app/chat.ts";
 import { resetStream } from "../src/store/app/transcript.ts";
 import { railConversations, railPage } from "../src/store/app/layout.ts";
 import { onEvent, useApp } from "../src/store/app/index.ts";
@@ -15,7 +15,21 @@ beforeEach(() => {
   resetStream();
   backend.reset();
   backend.answer("list_sessions", []);
-  useApp.setState({ worker: 0, items: [], busy: false, waiting: null, plan: null, sessionId: null });
+  backend.answer("list_spaces", []);
+  backend.answer("list_projects", []);
+  backend.answer("list_bots", []);
+  backend.answer("list_sections", []);
+  useApp.setState({
+    worker: 0,
+    items: [],
+    busy: false,
+    waiting: null,
+    plan: null,
+    sessionId: null,
+    projectId: null,
+    spaceId: null,
+    spaces: [],
+  });
 });
 
 test("streamed text shows as it comes and the reply replaces it", async () => {
@@ -122,11 +136,12 @@ test("reopening an idle Space Primary keeps the chosen permission, worker and dr
     worker: 42,
     busy: false,
     sessionId: primary,
-    projectId: id,
-    projects: [{ id, primary_session_id: primary }],
+    projectId: null,
+    spaceId: id,
+    spaces: [{ id, primary_session_id: primary }],
     page: { kind: "all" },
     sidebarOpen: false,
-    collapsed: { [`p:${id}`]: true },
+    collapsed: { [`space:${id}`]: true },
     perm: "bypass",
     permOwn: false,
     draft: "my unsent message",
@@ -137,7 +152,7 @@ test("reopening an idle Space Primary keeps the chosen permission, worker and dr
   backend.answer("open_space_primary", {
     worker: 43,
     session_id: primary,
-    project: id,
+    space: id,
     workdir: "/tmp/space",
     provider: "fixture",
     model: "m",
@@ -152,7 +167,7 @@ test("reopening an idle Space Primary keeps the chosen permission, worker and dr
   assert.equal(state.draft, "my unsent message");
   assert.equal(state.page, null);
   assert.equal(state.sidebarOpen, true);
-  assert.equal(state.collapsed[`p:${id}`], undefined);
+  assert.equal(state.collapsed[`space:${id}`], undefined);
 
   // Different session (or not materialized) still takes the real opening path.
   useApp.setState({ sessionId: "ordinary" });
@@ -191,10 +206,11 @@ test("covering a retained Space chat with Bots and Scheduled does not replace it
   useApp.setState({
     worker: 42,
     sessionId: "space-primary",
-    projectId: "space-id",
+    projectId: null,
+    spaceId: "space-id",
     navigation: "spaces",
     page: null,
-    projects: [{ id: "space-id", kind: "space" }],
+    spaces: [{ id: "space-id" }],
     bots: [{ id: "bot-id" }],
     draft: "retained",
   });
@@ -209,4 +225,29 @@ test("covering a retained Space chat with Bots and Scheduled does not replace it
   assert.equal(useApp.getState().navigation, "spaces");
   assert.equal(useApp.getState().worker, 42);
   assert.equal(useApp.getState().draft, "retained");
+});
+
+test("new Space conversations send the distinct owner and do not adopt a legacy project", async () => {
+  const id = "same-id";
+  const opened = {
+    worker: 44,
+    session_id: "space-chat",
+    space: id,
+    workdir: "/tmp/space",
+    provider: "fixture",
+    model: "m",
+    permission: "ask",
+  };
+  useApp.setState({ spaces: [{ id }], projects: [{ id, kind: "bot" }], bots: [{ id }], page: { kind: "all" } });
+  backend.answer("new_session", opened);
+  await newChatInSpace(id);
+  assert.deepEqual(backend.sent("new_session"), [{ space: id }]);
+  assert.equal(useApp.getState().spaceId, id);
+  assert.equal(useApp.getState().projectId, null);
+  assert.equal(useApp.getState().navigation, "spaces");
+  backend.answer("new_session", { ...opened, session_id: "legacy-chat", space: null, project: id });
+  await newChatIn(id);
+  assert.deepEqual(backend.sent("new_session"), [{ space: id }, { project: id }]);
+  assert.equal(useApp.getState().spaceId, null);
+  assert.equal(useApp.getState().projectId, id);
 });

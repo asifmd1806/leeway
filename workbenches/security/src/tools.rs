@@ -26,7 +26,14 @@ pub fn all() -> Vec<Arc<dyn Tool>> {
 /// The session's project, or why a chat without one has none.
 fn project_of(session_dir: &Path) -> Result<String, String> {
     let meta = leeway_core::session::Session { dir: session_dir.to_path_buf() }.load_meta().ok();
-    meta.and_then(|m| m.project).filter(|p| !p.is_empty()).ok_or_else(|| "this chat has no project".to_string())
+    let meta = meta.ok_or("this chat has no workspace")?;
+    match leeway_core::config::WorkspaceOwner::checked(meta.project.as_deref(), meta.space.as_deref())
+        .map_err(|e| e.to_string())?
+    {
+        leeway_core::config::WorkspaceOwner::Space(id) => Ok(format!("space:{id}")),
+        leeway_core::config::WorkspaceOwner::Project(id) if !id.starts_with("space:") => Ok(id.into()),
+        _ => Err("this chat has no project".into()),
+    }
 }
 
 /// Who made a change: the chat's session id.
@@ -45,6 +52,13 @@ fn sources(ctx: &ToolContext<'_>) -> Sources {
     let Ok(project) = project_of(ctx.session_dir) else {
         return Sources::read(ctx.workdir, Some(engagement::read(ctx.workdir)).filter(|e| !e.is_empty()));
     };
+    if let Some(id) = project.strip_prefix("space:") {
+        return match engagement::space_dir(&home, id) {
+            Some(dir) => Sources::read(ctx.workdir, Some(engagement::read(&dir)).filter(|e| !e.is_empty()))
+                .with_space_chats(&home, id),
+            None => Sources::read(ctx.workdir, None),
+        };
+    }
     let dir = engagement::project_dir(&home, &project).unwrap_or_else(|| ctx.workdir.to_path_buf());
     engagement::migrate(&home, &project, &dir);
     let e = Some(engagement::read(&dir)).filter(|e| !e.is_empty());

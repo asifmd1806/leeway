@@ -126,6 +126,7 @@ pub struct Sources {
     pub findings: Vec<Finding>,
     /// Leeway's home and the project, to read the chats' actions from when an `activity` part needs them.
     pub chats: Option<(PathBuf, String)>,
+    pub space_chats: Option<(PathBuf, String)>,
     activity: std::cell::OnceCell<Vec<Action>>,
 }
 
@@ -142,6 +143,13 @@ impl Sources {
     /// With the actions of project `project`'s chats under Leeway's home `home`.
     pub fn with_chats(mut self, home: &Path, project: &str) -> Sources {
         self.chats = Some((home.to_path_buf(), project.to_string()));
+        self.space_chats = None;
+        self
+    }
+
+    pub fn with_space_chats(mut self, home: &Path, space: &str) -> Sources {
+        self.space_chats = Some((home.to_path_buf(), space.to_string()));
+        self.chats = None;
         self
     }
 
@@ -152,9 +160,10 @@ impl Sources {
     }
 
     fn activity(&self) -> &[Action] {
-        self.activity.get_or_init(|| match &self.chats {
-            Some((home, project)) => activity::of_project(home, project),
-            None => vec![],
+        self.activity.get_or_init(|| match (&self.chats, &self.space_chats) {
+            (Some((home, project)), None) => activity::of_project(home, project),
+            (None, Some((home, space))) => activity::of_space(home, space),
+            _ => vec![],
         })
     }
 }

@@ -4,7 +4,66 @@
 
 use super::*;
 use leeway_core::agents::{self, AgentDef};
+use leeway_core::config::WorkspaceOwner;
 use leeway_core::item::Item;
+use leeway_core::space::Space;
+
+#[derive(Clone, Copy)]
+enum PageScope<'a> {
+    Project(&'a Project),
+    Space(&'a Space),
+}
+
+impl<'a> PageScope<'a> {
+    fn owner(self) -> WorkspaceOwner<'a> {
+        match self {
+            Self::Project(p) => WorkspaceOwner::Project(&p.id),
+            Self::Space(s) => WorkspaceOwner::Space(&s.id),
+        }
+    }
+    fn workdir(self) -> &'a Folder {
+        match self {
+            Self::Project(p) => &p.workdir,
+            Self::Space(s) => &s.workdir,
+        }
+    }
+    fn workbench(self) -> Option<&'a str> {
+        match self {
+            Self::Project(p) => p.workbench.as_deref(),
+            Self::Space(s) => s.workbench.as_deref(),
+        }
+    }
+    fn model(self) -> Option<&'a str> {
+        match self {
+            Self::Project(p) => p.model.as_deref(),
+            Self::Space(s) => s.model.as_deref(),
+        }
+    }
+    fn plugins(self) -> &'a [String] {
+        match self {
+            Self::Project(p) => &p.plugins,
+            Self::Space(s) => &s.plugins,
+        }
+    }
+    #[cfg(feature = "studio")]
+    fn media(self) -> &'a serde_json::Map<String, Value> {
+        match self {
+            Self::Project(p) => &p.media,
+            Self::Space(s) => &s.media,
+        }
+    }
+    #[cfg(feature = "studio")]
+    fn makes_media(self) -> bool {
+        match self {
+            Self::Project(p) => p.makes_media(),
+            Self::Space(s) => s.makes_media(),
+        }
+    }
+}
+
+fn belongs(meta: &leeway_core::session::Meta, owner: WorkspaceOwner<'_>) -> bool {
+    WorkspaceOwner::checked(meta.project.as_deref(), meta.space.as_deref()).ok() == Some(owner)
+}
 
 /// The most runs one agents list carries, newest first.
 const MAX_RUNS: usize = 300;
@@ -14,9 +73,9 @@ const STEP_CHARS: usize = 4_000;
 /// The Media models card: `view`'s rows, whether the project's chats make media, and whether it is a Studio project
 /// (whose chats always do).
 #[cfg(feature = "studio")]
-fn media_page(p: &Project, mut view: Value) -> Value {
+fn media_page(p: PageScope<'_>, mut view: Value) -> Value {
     view["generation"] = json!(p.makes_media());
-    view["studio"] = json!(p.workbench.as_deref() == Some("studio"));
+    view["studio"] = json!(p.workbench() == Some("studio"));
     view
 }
 
@@ -47,24 +106,34 @@ impl Backend {
                 return Ok(out);
             }
         }
+        self.workspace_page(PageScope::Project(&p), action, args)
+    }
+
+    pub fn space_page(&self, action: &str, args: Value) -> Res<Value> {
+        let id = args.get("space").and_then(Value::as_str).ok_or("space_page needs space")?;
+        let space = self.load_space(id)?;
+        self.workspace_page(PageScope::Space(&space), action, args)
+    }
+
+    fn workspace_page(&self, p: PageScope<'_>, action: &str, args: Value) -> Res<Value> {
+        let s = |k: &str| -> Res<String> {
+            args.get(k).and_then(Value::as_str).map(str::to_string).ok_or_else(|| format!("{action} needs {k}"))
+        };
         if action == "usage" {
             let days = args.get("days").and_then(Value::as_u64).map(|n| n.clamp(1, 366) as u32);
-            let mine: Vec<_> = Session::list(&Session::root())
-                .into_iter()
-                .map(|(_, m)| m)
-                .filter(|m| m.project.as_ref() == Some(&p.id))
-                .collect();
+            let mine: Vec<_> =
+                Session::list(&Session::root()).into_iter().map(|(_, m)| m).filter(|m| belongs(m, p.owner())).collect();
             let today = leeway_core::meter::today();
             return Ok(json!(super::usage::usage(&mine, days, &today, &schedule_names())));
         }
         let dir =
-            p.workdir.local_path().map(Path::to_path_buf).ok_or("this project's folder is on another computer")?;
+            p.workdir().local_path().map(Path::to_path_buf).ok_or("this project's folder is on another computer")?;
         match action {
-            "agents" => self.page_agents(&p, &dir),
-            "run" => page_run(&p, &s("chat")?, &s("run")?),
-            "save_agent" => self.save_agent(&p, &dir, &args),
-            "improve" => self.improve_text(&p, &dir, &s("agent")?),
-            "skills" => self.page_skills(&p, &dir),
+            "agents" => self.page_agents(p, &dir),
+            "run" => page_run(p, &s("chat")?, &s("run")?),
+            "save_agent" => self.save_agent(p, &dir, &args),
+            "improve" => self.improve_text(p, &dir, &s("agent")?),
+            "skills" => self.page_skills(p, &dir),
             "plugins" => {
                 let store = leeway_market::Store::default();
                 // What its sessions get: the plugins on for every session and the project's own (as
@@ -73,18 +142,21 @@ impl Backend {
                     .installed()
                     .map_err(|e| format!("{e:#}"))?
                     .into_iter()
-                    .filter(|r| (r.enabled && !r.project_only) || p.plugins.contains(&r.id))
+                    .filter(|r| match p {
+                        PageScope::Space(_) => r.enabled && r.error.is_none() && p.plugins().contains(&r.id),
+                        PageScope::Project(_) => (r.enabled && !r.project_only) || p.plugins().contains(&r.id),
+                    })
                     .map(|r| {
-                        let own = p.plugins.contains(&r.id);
+                        let own = p.plugins().contains(&r.id);
                         let mut v = json!(r);
                         v["project"] = json!(own);
                         v
                     })
                     .collect();
-                Ok(json!({"plugins": rows, "workbench": p.workbench}))
+                Ok(json!({"plugins": rows, "workbench": p.workbench()}))
             }
             "memory" => {
-                let cfg = self.project_config(&p, &dir)?;
+                let cfg = self.project_config(p, &dir)?;
                 let folder = cfg.memory_folder();
                 Ok(json!({
                     "enabled": cfg.memory,
@@ -93,32 +165,46 @@ impl Backend {
                 }))
             }
             "memory_read" => {
-                let folder = self.project_config(&p, &dir)?.memory_folder().ok_or("memory is off for this project")?;
+                let folder = self.project_config(p, &dir)?.memory_folder().ok_or("memory is off for this project")?;
                 Ok(json!(leeway_core::activity::read_memory_file(&folder, &s("path")?)?))
             }
             "memory_save" => {
-                let folder = self.project_config(&p, &dir)?.memory_folder().ok_or("memory is off for this project")?;
+                let folder = self.project_config(p, &dir)?.memory_folder().ok_or("memory is off for this project")?;
                 let rel = s("path")?;
                 leeway_core::activity::save_memory_file(&folder, &rel, &s("text")?, true)?;
                 Ok(json!(leeway_core::activity::memory_files(&folder)))
             }
-            "context" => self.page_context(&p, &dir),
-            "save_instructions" => self.save_instructions(&p, &dir, &s("path")?, &s("text")?),
+            "context" => self.page_context(p, &dir),
+            "save_instructions" => self.save_instructions(p, &dir, &s("path")?, &s("text")?),
             #[cfg(feature = "studio")]
             "media" => {
                 // The project's own media models, picked from the providers in Settings > Providers, and whether its
                 // chats make media (a Studio project's always do).
                 let (cfg, probe) = self.probe_config()?;
                 let listed = self.added_providers(&cfg, &probe);
-                Ok(media_page(&p, leeway_workbench_studio::media::project_view(&cfg, &p.media, &listed)))
+                Ok(media_page(p, leeway_workbench_studio::media::project_view(&cfg, p.media(), &listed)))
             }
             #[cfg(feature = "studio")]
             "media_generation" => {
                 let on = args.get("on").and_then(Value::as_bool).ok_or("media_generation needs on")?;
-                let changed = self.with_projects(|all| all.set_generation(&p.id, on))?;
                 let (cfg, probe) = self.probe_config()?;
                 let listed = self.added_providers(&cfg, &probe);
-                Ok(media_page(&changed, leeway_workbench_studio::media::project_view(&cfg, &changed.media, &listed)))
+                match p {
+                    PageScope::Project(p) => {
+                        let changed = self.with_projects(|all| all.set_generation(&p.id, on))?;
+                        Ok(media_page(
+                            PageScope::Project(&changed),
+                            leeway_workbench_studio::media::project_view(&cfg, &changed.media, &listed),
+                        ))
+                    }
+                    PageScope::Space(s) => {
+                        let changed = self.with_spaces(|all| all.set_generation(&s.id, on))?;
+                        Ok(media_page(
+                            PageScope::Space(&changed),
+                            leeway_workbench_studio::media::project_view(&cfg, &changed.media, &listed),
+                        ))
+                    }
+                }
             }
             #[cfg(feature = "studio")]
             "media_pick" => {
@@ -127,23 +213,42 @@ impl Backend {
                 let (provider, model) = value.split_once('/').unwrap_or((value.as_str(), ""));
                 let (cfg, probe) = self.probe_config()?;
                 leeway_workbench_studio::media::check_pick(&cfg, &what, provider)?;
-                let changed = self.with_projects(|all| all.set_media(&p.id, &what, provider, model))?;
                 let listed = self.added_providers(&cfg, &probe);
-                Ok(media_page(&changed, leeway_workbench_studio::media::project_view(&cfg, &changed.media, &listed)))
+                match p {
+                    PageScope::Project(p) => {
+                        let changed = self.with_projects(|all| all.set_media(&p.id, &what, provider, model))?;
+                        Ok(media_page(
+                            PageScope::Project(&changed),
+                            leeway_workbench_studio::media::project_view(&cfg, &changed.media, &listed),
+                        ))
+                    }
+                    PageScope::Space(s) => {
+                        let changed = self.with_spaces(|all| all.set_media(&s.id, &what, provider, model))?;
+                        Ok(media_page(
+                            PageScope::Space(&changed),
+                            leeway_workbench_studio::media::project_view(&cfg, &changed.media, &listed),
+                        ))
+                    }
+                }
             }
             other => Err(format!("unknown project page action {other}")),
         }
     }
 
     /// The config a new chat in the project starts with.
-    fn project_config(&self, p: &Project, dir: &Path) -> Res<Config> {
-        self.new_project_config(&DesktopSettings::load(&home()), dir, Some(p)).map_err(err)
+    fn project_config(&self, p: PageScope<'_>, dir: &Path) -> Res<Config> {
+        match p {
+            PageScope::Project(p) => {
+                self.new_project_config(&DesktopSettings::load(&home()), dir, Some(p)).map_err(err)
+            }
+            PageScope::Space(s) => self.new_space_config(&DesktopSettings::load(&home()), dir, s).map_err(err),
+        }
     }
 
-    fn page_agents(&self, p: &Project, dir: &Path) -> Res<Value> {
+    fn page_agents(&self, p: PageScope<'_>, dir: &Path) -> Res<Value> {
         let cfg = self.project_config(p, dir)?;
         let defs = agents::load(dir, cfg.load_project_files);
-        let runs = runs_in(&Session::root(), &p.id);
+        let runs = runs_in(&Session::root(), p.owner());
         Ok(json!({
             "agents": defs,
             "runs": runs,
@@ -153,7 +258,7 @@ impl Backend {
     }
 
     /// Create an agent in the project's `.leeway/agents`, or change one the project's chats can use.
-    fn save_agent(&self, p: &Project, dir: &Path, args: &Value) -> Res<Value> {
+    fn save_agent(&self, p: PageScope<'_>, dir: &Path, args: &Value) -> Res<Value> {
         let get = |k: &str| args.get(k).and_then(Value::as_str).unwrap_or("").trim().to_string();
         let (name, description, instructions) = (get("name"), get("description"), get("instructions"));
         let model = Some(get("model")).filter(|t| !t.is_empty());
@@ -194,7 +299,7 @@ impl Backend {
 
     /// The message for a new chat that improves an agent's instructions from its runs in this project: where the
     /// agent's file is and where each run's session is kept, for the model to read.
-    fn improve_text(&self, p: &Project, dir: &Path, name: &str) -> Res<Value> {
+    fn improve_text(&self, p: PageScope<'_>, dir: &Path, name: &str) -> Res<Value> {
         let cfg = self.project_config(p, dir)?;
         let def = agents::load(dir, cfg.load_project_files)
             .into_iter()
@@ -202,14 +307,14 @@ impl Backend {
             .ok_or_else(|| format!("no agent {name}"))?;
         let root = Session::root();
         let runs: Vec<Run> =
-            runs_in(&root, &p.id).into_iter().filter(|r| r.agent.as_deref() == Some(name)).take(10).collect();
+            runs_in(&root, p.owner()).into_iter().filter(|r| r.agent.as_deref() == Some(name)).take(10).collect();
         if runs.is_empty() {
             return Err(format!("{name} has no runs in this project yet."));
         }
         Ok(json!({"text": improve_message(&def, &root, &runs)}))
     }
 
-    fn page_skills(&self, p: &Project, dir: &Path) -> Res<Value> {
+    fn page_skills(&self, p: PageScope<'_>, dir: &Path) -> Res<Value> {
         let cfg = self.project_config(p, dir)?;
         let probe = (self.registry)(&cfg, dir, Use::Probe).map_err(err)?;
         let skills: Vec<Value> = probe
@@ -239,7 +344,7 @@ impl Backend {
 
     /// What a new chat in the project starts with: its model, the models it could use instead, and the context it
     /// would send (instruction files, memory index, tools), as the activity panel reports it.
-    fn page_context(&self, p: &Project, dir: &Path) -> Res<Value> {
+    fn page_context(&self, p: PageScope<'_>, dir: &Path) -> Res<Value> {
         let cfg = self.project_config(p, dir)?;
         let s = DesktopSettings::load(&home());
         let base = self.new_config(&s, dir).map_err(err)?;
@@ -255,7 +360,7 @@ impl Backend {
         let memory_md = cfg.memory_folder().map(|f| f.join(leeway_core::memory::INDEX));
         Ok(json!({
             "model": format!("{}/{}", cfg.provider, cfg.model),
-            "project_model": p.model,
+            "project_model": p.model(),
             "settings_model": format!("{}/{}", base.provider, base.model),
             "models": self.configured_models(dir),
             "activity": activity,
@@ -267,7 +372,7 @@ impl Backend {
 
     /// Save one of the instruction files a new chat in the project is sent, or create the working folder's
     /// `AGENTS.md`. Nothing else may be written.
-    fn save_instructions(&self, p: &Project, dir: &Path, path: &str, text: &str) -> Res<Value> {
+    fn save_instructions(&self, p: PageScope<'_>, dir: &Path, path: &str, text: &str) -> Res<Value> {
         let cfg = self.project_config(p, dir)?;
         let activity = self.preview_activity(&cfg, dir).unwrap_or(Value::Null);
         let sent = activity["instructions"].as_array().into_iter().flatten().any(|f| f["path"].as_str() == Some(path));
@@ -333,10 +438,10 @@ fn schedule_names() -> BTreeMap<String, String> {
         .unwrap_or_default()
 }
 
-fn runs_in(root: &Path, project: &str) -> Vec<Run> {
+fn runs_in(root: &Path, owner: WorkspaceOwner<'_>) -> Vec<Run> {
     let mut out = vec![];
     for (s, m) in Session::list(root) {
-        if m.project.as_deref() != Some(project) {
+        if !belongs(&m, owner) {
             continue;
         }
         let title = m.title.clone().filter(|t| !t.trim().is_empty()).unwrap_or_else(|| m.session_id.clone());
@@ -366,13 +471,13 @@ fn runs_in(root: &Path, project: &str) -> Vec<Run> {
 }
 
 /// One run's trace: its task, what the model wrote and each tool call with its result, for the agents tab.
-fn page_run(p: &Project, chat: &str, run: &str) -> Res<Value> {
+fn page_run(p: PageScope<'_>, chat: &str, run: &str) -> Res<Value> {
     let plain = |s: &str| !s.is_empty() && s.chars().all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_');
     if !plain(chat) || !plain(run) {
         return Err("no such run".into());
     }
     let parent = Session::open(&Session::root().join(chat)).map_err(|_| "no such chat".to_string())?;
-    if parent.load_meta().map_err(err)?.project.as_deref() != Some(p.id.as_str()) {
+    if !belongs(&parent.load_meta().map_err(err)?, p.owner()) {
         return Err("that chat is not in this project".into());
     }
     let s = Session::open(&parent.dir.join("subagents").join(run)).map_err(|_| "no such run".to_string())?;
@@ -451,7 +556,7 @@ mod tests {
         let rm = Meta { agent: Some("reviewer".into()), ..run.load_meta().unwrap() };
         run.save_meta(&rm).unwrap();
 
-        let runs = runs_in(&root, "p-1");
+        let runs = runs_in(&root, WorkspaceOwner::Project("p-1"));
         assert_eq!(runs.len(), 1);
         assert_eq!(
             (runs[0].agent.as_deref(), runs[0].task.as_str(), runs[0].chat_title.as_str()),

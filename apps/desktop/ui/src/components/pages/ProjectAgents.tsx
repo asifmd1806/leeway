@@ -14,11 +14,11 @@ import { cn } from "@/lib/cn";
 import { ago, plural } from "@/lib/format";
 import { Markdown } from "@/lib/markdown";
 import { invoke } from "@/lib/transport";
-import type { ModelChoice, Project } from "@/lib/types";
+import type { ModelChoice, WorkspaceRow, WorkspaceScope } from "@/lib/types";
 import { effortName, effortOptions, levelsOf } from "@/components/settings/efforts";
 import { useModelList } from "@/components/settings/ModelPane";
-import { fillInput, newChatIn } from "@/store/app";
-import { GENERAL, projectPage, type AgentDef, type AgentRun, type Agents, type Trace } from "@/store/projectPage";
+import { fillInput, newChatIn, newChatInSpace } from "@/store/app";
+import { GENERAL, workspacePage, type AgentDef, type AgentRun, type Agents, type Trace } from "@/store/projectPage";
 import { toast } from "@/store/toast";
 
 // What an agent's tags say about the model it runs on: the model's name, and its effort when one is set.
@@ -28,13 +28,13 @@ const modelTags = (a?: AgentDef) =>
   );
 const money = (c?: number | null) => (c == null ? "" : c < 0.01 ? ` · $${c.toFixed(4)}` : ` · $${c.toFixed(2)}`);
 
-export function ProjectAgents({ p }: { p: Project }) {
+export function ProjectAgents({ p, scope }: { p: WorkspaceRow; scope: WorkspaceScope }) {
   const [data, setData] = useState<Agents | null>(null);
   const [error, setError] = useState("");
   const [open, setOpen] = useState<string | null>(null);
   const [editing, setEditing] = useState<AgentDef | "new" | null>(null);
   const load = () =>
-    projectPage<Agents>(p.id, "agents")
+    workspacePage<Agents>(scope, "agents")
       .then((d) => (setData(d), setError("")))
       .catch((e) => setError(String(e)));
   useEffect(() => {
@@ -54,6 +54,7 @@ export function ProjectAgents({ p }: { p: Project }) {
       {def ? (
         <AgentDetail
           p={p}
+          scope={scope}
           def={def}
           runs={runsOf(def.name)}
           onBack={() => setOpen(null)}
@@ -89,6 +90,7 @@ export function ProjectAgents({ p }: { p: Project }) {
       )}
       <AgentDialog
         p={p}
+        scope={scope}
         agent={editing}
         onClose={() => setEditing(null)}
         onSaved={(a) => {
@@ -139,12 +141,14 @@ function AgentLine({
 
 function AgentDetail({
   p,
+  scope,
   def,
   runs,
   onBack,
   onEdit,
 }: {
-  p: Project;
+  p: WorkspaceRow;
+  scope: WorkspaceScope;
   def?: AgentDef;
   runs: AgentRun[];
   onBack: () => void;
@@ -154,8 +158,8 @@ function AgentDetail({
   const improve = async () => {
     if (!def) return;
     try {
-      const { text } = await projectPage<{ text: string }>(p.id, "improve", { agent: def.name });
-      await newChatIn(p.id);
+      const { text } = await workspacePage<{ text: string }>(scope, "improve", { agent: def.name });
+      await (scope.space !== undefined ? newChatInSpace(scope.space) : newChatIn(scope.project));
       fillInput(text);
     } catch (e) {
       toast(String(e), 6000);
@@ -223,12 +227,22 @@ function AgentDetail({
       ) : (
         <p className="m-0 text-[13px] text-text-3">No runs in this project yet.</p>
       )}
-      <TraceDialog p={p} run={trace} onClose={() => setTrace(null)} />
+      <TraceDialog p={p} scope={scope} run={trace} onClose={() => setTrace(null)} />
     </>
   );
 }
 
-function TraceDialog({ p, run, onClose }: { p: Project; run: AgentRun | null; onClose: () => void }) {
+function TraceDialog({
+  p,
+  scope,
+  run,
+  onClose,
+}: {
+  p: WorkspaceRow;
+  scope: WorkspaceScope;
+  run: AgentRun | null;
+  onClose: () => void;
+}) {
   const [trace, setTrace] = useState<Trace | null>(null);
   const [error, setError] = useState("");
   useEffect(() => {
@@ -236,7 +250,7 @@ function TraceDialog({ p, run, onClose }: { p: Project; run: AgentRun | null; on
     let live = true;
     setTrace(null);
     setError("");
-    projectPage<Trace>(p.id, "run", { chat: run.chat, run: run.run })
+    workspacePage<Trace>(scope, "run", { chat: run.chat, run: run.run })
       .then((t) => live && setTrace(t))
       .catch((e) => live && setError(String(e)));
     return () => {
@@ -303,12 +317,13 @@ function Step({ label, children }: { label: string; children: ReactNode }) {
 
 // Make a new agent in the project's .leeway/agents, or edit one.
 function AgentDialog({
-  p,
+  scope,
   agent,
   onClose,
   onSaved,
 }: {
-  p: Project;
+  p: WorkspaceRow;
+  scope: WorkspaceScope;
   agent: AgentDef | "new" | null;
   onClose: () => void;
   onSaved: (a: AgentDef) => void;
@@ -339,7 +354,7 @@ function AgentDialog({
   const save = async () => {
     setSaving(true);
     try {
-      const a = await projectPage<AgentDef>(p.id, "save_agent", {
+      const a = await workspacePage<AgentDef>(scope, "save_agent", {
         name: name.trim(),
         description,
         model,

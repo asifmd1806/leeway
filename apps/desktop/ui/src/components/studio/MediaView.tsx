@@ -1,3 +1,4 @@
+import { workspaceKey } from "@/lib/workspace";
 // The Studio workbench's Media panel (docs/workbenches.md#media): the footage, sound and pictures in the project, as a
 // media bin. The project's folders are on the left, the files of the picked folder as thumbnails in the middle, and
 // the clicked file plays on the right with its details. Search and sort work on the shown folder. Add puts a file at
@@ -13,7 +14,7 @@ import { cn } from "@/lib/cn";
 import { bytes } from "@/lib/format";
 import { ALL, inPlace, order, SORTS, type SortBy, tree, UNUSED, USED } from "@/lib/mediabin";
 import { clock } from "@/lib/timeline";
-import { projectMediaUrl } from "@/lib/transport";
+import { projectMediaUrl, spaceMediaUrl } from "@/lib/transport";
 import { useApp } from "@/store/app";
 import { addToEdit, loadEdits, loadMedia, startCarry, useProjectHost, useStudio, type MediaRow } from "@/store/studio";
 import { openMediaTab } from "@/store/workbench";
@@ -24,7 +25,7 @@ import { MediaPlayer } from "./play";
 const WIDE = 820;
 
 export function MediaView() {
-  const projectId = useApp((s) => s.projectId);
+  const projectId = useApp(workspaceKey);
   const media = useStudio((s) => s.media);
   const edit = useStudio((s) => s.edit);
   const folder = useStudio((s) => s.folder);
@@ -349,7 +350,8 @@ const fps = (r: number) => String(Math.round(r * 1000) / 1000);
 
 // A small picture of the file: the picture itself, a movie's frame half a second in, or a note for sound.
 export function Thumb({ path, kind, className }: { path: string; kind: string; className?: string }) {
-  const project = useApp((s) => s.projectId) || "";
+  const project = useApp((s) => s.projectId);
+  const space = useApp((s) => s.spaceId);
   const [broken, setBroken] = useState(false);
   const box = cn(
     "flex h-9 w-16 shrink-0 items-center justify-center overflow-hidden rounded-[3px] bg-surface-2 text-text-3 [&_svg]:size-4",
@@ -367,7 +369,7 @@ export function Thumb({ path, kind, className }: { path: string; kind: string; c
         <ImageIcon />
       </span>
     );
-  const src = projectMediaUrl(project, path);
+  const src = space ? spaceMediaUrl(space, path) : project ? projectMediaUrl(project, path) : "";
   return (
     <span className={cn(box, "bg-black")}>
       {kind === "picture" ? (

@@ -2,7 +2,7 @@
 
 Geist is the new default for the interface and for unset chat-font choices. Previously persisted chat selections (including Inter), code, terminal and appearance preferences are preserved. Interface font is a new independently saved preference; no previous interface-font setting existed. Choosing System restores platform typography. Font picks preview live and save through the existing local UI settings.
 
-Modern hierarchy: 26px/650 page, 18px/650 section, 15px/650 card, 15px/400 channel message with 24px leading; metadata typically 12px. Existing chat size/spacing and code/terminal settings remain independent.
+Modern hierarchy: 26px/650 page, 18px/650 section, 15px/650 card, 15px/400 conversation message with 24px leading; metadata typically 12px. Existing chat size/spacing and code/terminal settings remain independent.
 
 The bundled fonts are locally served variable Latin WOFF2 files. Browser CSS loads fonts only when used. System fallback covers other scripts and installed font choices. Existing Inter and IBM Plex Sans are also available, with existing Source Serif and system-serif chat options.
 

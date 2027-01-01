@@ -98,7 +98,10 @@ impl Backend {
                 limit: Some(100_000),
                 ..SessionQuery::default()
             };
-            self.host_sessions(&q)
+            // A stored bookmark is an explicit reference, not a default roster entry.
+            // Resolve it on its known host even for a retained direct Project.
+            let projects = Projects::load(&project::default_path()).map_err(err)?;
+            self.host_sessions_for_projects(&q, Some(&projects.projects))
         } else {
             Vec::new()
         };
@@ -108,17 +111,17 @@ impl Backend {
             .into_iter()
             .zip(here)
             .map(|(b, meta)| {
-                let (exists, title, project, waiting_for) = match meta {
-                    Some(m) => (true, m.title, m.project, None),
+                let (exists, title, project, space, waiting_for) = match meta {
+                    Some(m) => (true, m.title, m.project, m.space, None),
                     None => match on_hosts.iter().find(|r| r.id == b.session_id) {
-                        Some(r) => (true, r.title.clone(), r.project.clone(), None),
+                        Some(r) => (true, r.title.clone(), r.project.clone(), r.space.clone(), None),
                         None => {
                             let offline = b.host.clone().filter(|k| !connected.iter().any(|(c, _)| c == k));
-                            (false, None, None, offline)
+                            (false, None, None, None, offline)
                         }
                     },
                 };
-                BookmarkRow { exists, title, project, waiting_for, bookmark: b }
+                BookmarkRow { exists, title, project, space, waiting_for, bookmark: b }
             })
             .collect();
         rows.sort_by(|a, b| b.bookmark.created.partial_cmp(&a.bookmark.created).unwrap_or(std::cmp::Ordering::Equal));

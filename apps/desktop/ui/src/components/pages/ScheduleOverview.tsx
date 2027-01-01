@@ -21,7 +21,7 @@ import { Switch } from "@/components/ui/switch";
 import { cn } from "@/lib/cn";
 import { plural, runTime } from "@/lib/format";
 import { agendaGroups, civilDate, civilLabel, dueClock, relativeDue, upcomingDue } from "@/lib/scheduleAgenda";
-import type { Bot, Project, Schedule, UpcomingWeek } from "@/lib/types";
+import type { Bot, Project, SpaceRow, Schedule, UpcomingWeek } from "@/lib/types";
 import { showPage, useApp } from "@/store/app";
 import {
   openScheduleDialog,
@@ -54,11 +54,23 @@ interface Owner {
   bot?: Bot;
   kind: "Routine" | "Schedule";
 }
-function owner(s: Schedule, bots: Map<string, Bot>, projects: Map<string, Project>): Owner {
+function owner(
+  s: Schedule,
+  bots: Map<string, Bot>,
+  projects: Map<string, Project>,
+  spaces: Map<string, SpaceRow>,
+): Owner {
   const bot = s.bot ? bots.get(s.bot) : undefined;
   return s.bot
     ? { name: bot?.name || "Removed bot", bot, kind: "Routine" }
-    : { name: (s.project && projects.get(s.project)?.name) || "Home folder", kind: "Schedule" };
+    : {
+        name: s.space
+          ? spaces.get(s.space)?.name || "Removed Space"
+          : s.project
+            ? projects.get(s.project)?.name || "Removed project"
+            : "Home folder",
+        kind: "Schedule",
+      };
 }
 
 function OwnerIcon({ o, large = false }: { o: Owner; large?: boolean }) {
@@ -598,6 +610,7 @@ function WeekCalendar({
 export function ScheduleOverview({ schedules }: { schedules: Schedule[] }) {
   const bots = useApp((s) => s.bots);
   const projects = useApp((s) => s.projects);
+  const spaces = useApp((s) => s.spaces);
   const timezone = useSched((s) => s.timezone) || undefined;
   const clockOffset = useSched((s) => s.clockOffset);
   const [tick, setTick] = useState(() => Date.now() / 1000);
@@ -612,8 +625,9 @@ export function ScheduleOverview({ schedules }: { schedules: Schedule[] }) {
   const owners = useMemo(() => {
     const byBot = new Map(bots.map((b) => [b.id, b]));
     const byProject = new Map(projects.map((p) => [p.id, p]));
-    return new Map(schedules.map((s) => [s.id, owner(s, byBot, byProject)]));
-  }, [schedules, bots, projects]);
+    const bySpace = new Map(spaces.map((p) => [p.id, p]));
+    return new Map(schedules.map((s) => [s.id, owner(s, byBot, byProject, bySpace)]));
+  }, [schedules, bots, projects, spaces]);
   const groups = agendaGroups(schedules, now, timezone || "", pausedBots);
   const [view, setView] = useState<"agenda" | "calendar">("agenda");
   const [choice, setChoice] = useState<{ id: string; due?: number } | null>(null);

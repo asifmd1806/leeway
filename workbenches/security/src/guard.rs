@@ -43,11 +43,9 @@ impl Guard {
         self.home.clone().unwrap_or_else(leeway_core::config::home)
     }
 
-    /// The project of session `id`.
-    fn project(&self, id: &str) -> Option<String> {
+    fn meta(&self, id: &str) -> Option<leeway_core::session::Meta> {
         let dir = self.home().join("sessions").join(id);
-        let meta = leeway_core::session::Session { dir }.load_meta().ok()?;
-        meta.project.filter(|p| !p.is_empty())
+        leeway_core::session::Session { dir }.load_meta().ok()
     }
 
     /// Why this call can't run, or None. `workdir` is where the engagement file is when the project list doesn't
@@ -59,7 +57,11 @@ impl Guard {
         let home = self.home();
         let dir = engagement::project_dir(&home, project).unwrap_or_else(|| workdir.to_path_buf());
         engagement::migrate(&home, project, &dir);
-        let e = engagement::read(&dir);
+        self.check_dir(&dir, args)
+    }
+
+    fn check_dir(&self, dir: &Path, args: &Value) -> Option<String> {
+        let e = engagement::read(dir);
         e.out_of_scope().next()?;
         let mut texts = vec![];
         strings(args, &mut texts);
@@ -81,8 +83,16 @@ impl Hook for Guard {
             return None;
         }
         // A chat outside a project has no engagement to check against.
-        let project = self.project(ev.session)?;
-        self.check(&project, ev.cwd, ev.tool, ev.args)
+        let meta = self.meta(ev.session)?;
+        match leeway_core::config::WorkspaceOwner::checked(meta.project.as_deref(), meta.space.as_deref()) {
+            Ok(leeway_core::config::WorkspaceOwner::Project(id)) => self.check(id, ev.cwd, ev.tool, ev.args),
+            Ok(leeway_core::config::WorkspaceOwner::Space(id)) => match engagement::space_dir(&self.home(), id) {
+                Some(dir) => self.check_dir(&dir, ev.args),
+                None => Some("Stopped: the Space's engagement folder is unavailable.".into()),
+            },
+            Ok(leeway_core::config::WorkspaceOwner::Standalone) => None,
+            Err(_) => Some("Stopped: invalid workspace owner for the engagement.".into()),
+        }
     }
 }
 

@@ -149,6 +149,7 @@ export function closeDeleted() {
     items: [],
     title: null,
     projectId: null,
+    spaceId: null,
     busy: false,
     waiting: null,
     activity: null,

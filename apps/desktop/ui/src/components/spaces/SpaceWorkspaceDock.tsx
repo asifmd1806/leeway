@@ -1,6 +1,6 @@
 import { ChevronRight, X } from "lucide-react";
 import { useEffect, useId, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
-import { openProjectSettings, useProjectSettings } from "@/components/dialogs/ProjectSettingsDialog";
+import { openSpaceSettings, useProjectSettings } from "@/components/dialogs/ProjectSettingsDialog";
 import { ProjectPlugins, ProjectSkills } from "@/components/pages/ProjectExtras";
 import { SearchBox } from "@/components/pages/common";
 import { ArtifactView, kindIcon, timeText } from "@/components/side/Artifacts";
@@ -11,10 +11,10 @@ import { Tip } from "@/components/ui/tip";
 import { cn } from "@/lib/cn";
 import { plural, tokens } from "@/lib/format";
 import { mediaUrl } from "@/lib/transport";
-import type { Project, ProjectArtifact } from "@/lib/types";
+import type { SpaceRow, ProjectArtifact } from "@/lib/types";
 import { useApp } from "@/store/app";
-import { KIND_NAME, projectArtifacts, sizeText, useArt } from "@/store/artifacts";
-import { projectMemoryFile, useProjectMemory } from "@/store/projectMemory";
+import { KIND_NAME, workspaceArtifacts, sizeText, useArt } from "@/store/artifacts";
+import { workspaceMemoryFile, useWorkspaceMemory } from "@/store/projectMemory";
 import { SpaceToolIcon, type SpaceToolIconName } from "./SpaceToolIcon";
 import "./space-workspace-dock.css";
 
@@ -36,7 +36,7 @@ const Note = ({ children }: { children: ReactNode }) => (
 // A floating utility dock in a human-owned project's chat. It does not start a session, change its workdir,
 // select resources, grant permission or replace the transcript. Switching chats/projects discards the panel's
 // selection and cancels obsolete requests; independent bots never mount it.
-export function SpaceWorkspaceDock({ project }: { project: Project }) {
+export function SpaceWorkspaceDock({ project }: { project: SpaceRow }) {
   const session = useApp((s) => s.sessionId);
   const worker = useApp((s) => s.worker);
   const activity = useApp((s) => s.activityOpen);
@@ -50,19 +50,25 @@ export function SpaceWorkspaceDock({ project }: { project: Project }) {
     if (!sameSavedChat && !newlySaved) revision += 1;
     setIdentity({ worker, session, revision });
   }
-  if (project.kind === "bot") return null;
   // Activity hides the dock, not its portalled editor: the window shortcut can run while a file is being edited.
-  return <WorkspaceTools key={JSON.stringify([project.id, revision])} project={project} hidden={activity} />;
+  const unavailable = project.workdir.kind !== "local" || !!project.offline;
+  return (
+    <WorkspaceTools
+      key={JSON.stringify([project.id, revision])}
+      project={unavailable ? { ...project, offline: true } : project}
+      hidden={activity}
+    />
+  );
 }
 
-function WorkspaceTools({ project, hidden }: { project: Project; hidden: boolean }) {
+function WorkspaceTools({ project, hidden }: { project: SpaceRow; hidden: boolean }) {
   const [open, setOpen] = useState<Tool | null>(null);
   const root = useRef<HTMLDivElement>(null);
   const panel = useRef<HTMLElement>(null);
   const triggers = useRef<Partial<Record<Tool, HTMLButtonElement | null>>>({});
   const titleId = useId();
   const panelId = useId();
-  const projectSettings = useProjectSettings((s) => s.id);
+  const projectSettings = useProjectSettings((s) => (s.owner === "space" ? s.id : null));
   const current = allTools.find((tool) => tool.id === open);
   const launchedSettings = useRef(false);
 
@@ -82,7 +88,7 @@ function WorkspaceTools({ project, hidden }: { project: Project; hidden: boolean
     if (tool === "settings") {
       launchedSettings.current = true;
       setOpen(null);
-      openProjectSettings(project.id, "space");
+      openSpaceSettings(project.id);
       return;
     }
     setOpen((previous) => (previous === tool ? null : tool));
@@ -217,7 +223,7 @@ const hubDescriptions: Record<ResourceTool, string> = {
 
 // The labeled hub is an alternate way of reaching exactly the same five dock views, not another navigation
 // rail. It performs no eager resource calls and presents no synthetic counts or approvals.
-function SpaceToolHub({ project, open }: { project: Project; open: (tool: ResourceTool) => void }) {
+function SpaceToolHub({ project, open }: { project: SpaceRow; open: (tool: ResourceTool) => void }) {
   return (
     <>
       <Note>
@@ -242,20 +248,20 @@ function SpaceToolHub({ project, open }: { project: Project; open: (tool: Resour
   );
 }
 
-function SpaceMemoryPanel({ project }: { project: Project }) {
-  const { data, error, reload } = useProjectMemory(project.id, !project.offline);
+function SpaceMemoryPanel({ project }: { project: SpaceRow }) {
+  const { data, error, reload } = useWorkspaceMemory({ space: project.id }, !project.offline);
   const [file, setFile] = useState<OpenFile | null>(null);
   const [naming, setNaming] = useState<string | null>(null);
   const opener = useRef<HTMLButtonElement | null>(null);
   const files = data?.files || [];
   const openFile = (path: string, editNow = false, facts?: string) => {
-    const next = projectMemoryFile(project.id, path, editNow, facts);
+    const next = workspaceMemoryFile({ space: project.id }, path, editNow, facts);
     const write = next.write;
     // A live host-status change must neither discard the editor nor silently save onto another machine.
     setFile({
       ...next,
       write: async (text) => {
-        if (useApp.getState().projects.find((p) => p.id === project.id)?.offline)
+        if (useApp.getState().spaces.find((p) => p.id === project.id)?.offline)
           throw new Error("This Space's machine is offline. Reconnect before saving your changes.");
         await write?.(text);
       },
@@ -362,7 +368,7 @@ function SpaceMemoryPanel({ project }: { project: Project }) {
 
 const artifactKey = (a: ProjectArtifact) => JSON.stringify([a.made_by.session, a.id]);
 
-function SpaceArtifactsPanel({ project, canvas }: { project: Project; canvas: boolean }) {
+function SpaceArtifactsPanel({ project, canvas }: { project: SpaceRow; canvas: boolean }) {
   const [list, setList] = useState<ProjectArtifact[] | null>(null);
   const [error, setError] = useState("");
   const [query, setQuery] = useState("");
@@ -382,7 +388,7 @@ function SpaceArtifactsPanel({ project, canvas }: { project: Project; canvas: bo
     const refresh = () => {
       const mine = ++request;
       const current = () => live && mine === request;
-      void projectArtifacts(project.id).then(
+      void workspaceArtifacts({ space: project.id }).then(
         (rows) => {
           if (!current()) return;
           setList(rows);
@@ -394,7 +400,7 @@ function SpaceArtifactsPanel({ project, canvas }: { project: Project; canvas: bo
     };
     // The existing artifact store receives new/changed artifacts and refreshed other-chat lists.
     const unsubscribe = useArt.subscribe((next, previous) => {
-      if (useApp.getState().projectId !== project.id) return;
+      if (useApp.getState().spaceId !== project.id) return;
       if (next.list !== previous.list || next.others !== previous.others || next.missing !== previous.missing)
         refresh();
     });
@@ -510,7 +516,7 @@ function SpaceArtifactCard({ a, onOpen }: { a: ProjectArtifact; onOpen: (trigger
   );
 }
 
-function SpaceSkillsPanel({ project }: { project: Project }) {
+function SpaceSkillsPanel({ project }: { project: SpaceRow }) {
   // Current backend's local inventory endpoints reject SSH projects. Do not present this machine's
   // resource list as if the Space used it. Remote inventory needs its own host-aware API.
   if (project.workdir.kind !== "local")
@@ -519,9 +525,9 @@ function SpaceSkillsPanel({ project }: { project: Project }) {
     <div className="flex min-w-0 flex-col gap-3">
       <Note>Resources used by this Space's chats. This view does not change permissions.</Note>
       <h3 className="m-0 text-[15px] font-semibold">Skills</h3>
-      <ProjectSkills p={project} />
+      <ProjectSkills p={project} scope={{ space: project.id }} />
       <h3 className="m-0 text-[15px] font-semibold">Plugins</h3>
-      <ProjectPlugins p={project} />
+      <ProjectPlugins p={project} scope={{ space: project.id }} />
     </div>
   );
 }

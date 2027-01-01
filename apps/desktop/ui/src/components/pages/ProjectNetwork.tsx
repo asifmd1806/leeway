@@ -2,8 +2,8 @@ import { useEffect, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Select } from "@/components/ui/select";
 import { invoke } from "@/lib/transport";
-import type { Project, ProjectNetwork, SandboxNetwork } from "@/lib/types";
-import { updateProject } from "@/store/app";
+import type { WorkspaceRow, WorkspaceScope, ProjectNetwork, SandboxNetwork } from "@/lib/types";
+import { updateWorkspace } from "@/store/app";
 import { toast } from "@/store/toast";
 
 // What the row's dropdown offers. "settings": the project has none of its own. With a workbench that keeps commands
@@ -17,12 +17,15 @@ export function loadProjectNetwork(id: string) {
 }
 
 // The project page's Network row: the network its commands get when the sandbox is on.
-export function NetworkRow({ p }: { p: Project }) {
+export function NetworkRow({ p, scope }: { p: WorkspaceRow; scope: WorkspaceScope }) {
   const [info, setInfo] = useState<ProjectNetwork | null>(null);
   const [sites, setSites] = useState("");
   const [busy, setBusy] = useState(false);
   const reload = () =>
-    loadProjectNetwork(p.id)
+    (scope.space !== undefined
+      ? invoke<ProjectNetwork>("space_network", { id: scope.space })
+      : loadProjectNetwork(p.id)
+    )
       .then((n) => {
         setInfo(n);
         setSites((n.project?.mode === "allowlist" ? n.project.allow : []).join("\n"));
@@ -41,7 +44,7 @@ export function NetworkRow({ p }: { p: Project }) {
   const save = async (network: SandboxNetwork | null) => {
     setBusy(true);
     try {
-      await updateProject(p, { network });
+      await updateWorkspace(scope, { network });
       await reload();
     } catch (e) {
       toast(String(e), 6000);

@@ -8,7 +8,7 @@ import { cn } from "@/lib/cn";
 import { logToApp } from "@/lib/applog";
 import { decodeStudioWav } from "@/lib/studioAudio";
 import { clock, US } from "@/lib/timeline";
-import { projectMediaUrl } from "@/lib/transport";
+import { projectMediaUrl, spaceMediaUrl } from "@/lib/transport";
 import { useApp } from "@/store/app";
 import { toast } from "@/store/toast";
 import { fileState, frameOf, soundOf, type EditState, type Source } from "@/store/studio";
@@ -336,8 +336,13 @@ export function MediaPlayer({
   className?: string;
   engine: string;
 }) {
-  const project = useApp((s) => s.projectId) || "";
-  const src = projectMediaUrl(project, path, String(modified ?? ""));
+  const project = useApp((s) => s.projectId);
+  const space = useApp((s) => s.spaceId);
+  const src = space
+    ? spaceMediaUrl(space, path, String(modified ?? ""))
+    : project
+      ? projectMediaUrl(project, path, String(modified ?? ""))
+      : "";
   const [engine, setEngine] = useState(false);
   useEffect(() => setEngine(false), [src]);
   const check = useVideoCheck(src, kind === "video" && !engine, () => setEngine(true));

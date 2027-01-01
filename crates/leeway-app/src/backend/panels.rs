@@ -42,17 +42,24 @@ impl Backend {
     /// The open session's folders for the Dev workbench's Files view (see [`crate::files`]): a project's own folders,
     /// on whichever computer they are, or the session's working folder and source folders.
     pub(super) fn file_roots(&self) -> Res<Vec<crate::files::Root>> {
-        let (workdir, project, sources) = {
+        let (workdir, project, space, sources) = {
             let open = self.pool.open();
             let open = open.as_ref().ok_or("no session is open")?;
             // A session in a worktree shows it first, then its other folders, the project's checkout among them.
             let sources = open.in_worktree().then(|| open.sources());
-            (open.workdir(), open.project.clone(), sources)
+            (open.workdir(), open.project.clone(), open.config.space.clone(), sources)
         };
         let mut folders: Vec<(project::Folder, &str)> = vec![];
         if let Some(sources) = sources {
             folders.push((project::Folder::local(workdir), "working"));
             folders.extend(sources.into_iter().map(|d| (project::Folder::local(d), "source")));
+        } else if let Some(id) = space {
+            let s = self.load_space(&id)?;
+            if !s.workdir.is_local() {
+                return Err("remote Space folders are not supported".into());
+            }
+            folders.push((s.workdir, "working"));
+            folders.extend(s.sources.into_iter().map(|f| (f, "source")));
         } else if let Some(p) = project.and_then(|id| Projects::load(&project::default_path()).ok()?.get(&id).cloned())
         {
             folders.push((p.workdir.clone(), "working"));
@@ -82,6 +89,29 @@ impl Backend {
         use leeway_workbench_research::library as lib;
         let home = home();
         let s = |k: &str| args.get(k).and_then(Value::as_str).unwrap_or("").trim().to_string();
+        let pin_owner = || -> Res<String> {
+            let project = s("project");
+            let space = s("space");
+            use leeway_core::config::WorkspaceOwner;
+            let owner = WorkspaceOwner::checked(
+                Some(project.as_str()).filter(|v| !v.is_empty()),
+                Some(space.as_str()).filter(|v| !v.is_empty()),
+            )
+            .map_err(err)?;
+            match owner {
+                WorkspaceOwner::Space(id) => {
+                    self.load_space(id)?;
+                    Ok(format!("space:{id}"))
+                }
+                WorkspaceOwner::Project(id) => {
+                    if id.starts_with("space:") {
+                        return Err("invalid Project pin owner".into());
+                    }
+                    Ok(id.into())
+                }
+                WorkspaceOwner::Standalone => Ok(String::new()),
+            }
+        };
         let id = s("id");
         let details = || lib::Details {
             title: s("title"),
@@ -115,7 +145,7 @@ impl Backend {
         };
         match action {
             "list" => {
-                let project = s("project");
+                let project = pin_owner()?;
                 let mut list = lib::papers(&home);
                 lib::sort(&mut list, Some(project.as_str()).filter(|p| !p.is_empty()));
                 let counts = lib::note_counts(&home);
@@ -149,7 +179,7 @@ impl Backend {
                 if pdf.is_none() && !d.arxiv.is_empty() {
                     pdf = lib::fetch_arxiv_pdf(&d.arxiv).ok();
                 }
-                let project = s("project");
+                let project = pin_owner()?;
                 let (p, fresh) =
                     lib::add(&home, d, source, pdf.as_deref(), Some(project.as_str()).filter(|p| !p.is_empty()))?;
                 Ok(json!({"paper": paper(&p), "added": fresh}))
@@ -158,7 +188,7 @@ impl Backend {
             "remove" => lib::remove(&home, &id).map(|()| Value::Null),
             "pin" => {
                 let on = args.get("pinned").and_then(Value::as_bool).unwrap_or(true);
-                Ok(paper(&lib::pin(&home, &id, &s("project"), on)?))
+                Ok(paper(&lib::pin(&home, &id, &pin_owner()?, on)?))
             }
             "set_pdf" => {
                 let data = bytes("data")?.ok_or("no PDF was chosen")?;
@@ -184,6 +214,25 @@ impl Backend {
         }
     }
 
+    fn panel_owner(&self, args: &Value) -> Res<(String, bool, PathBuf)> {
+        let field = |key: &str| args.get(key).and_then(Value::as_str).filter(|v| !v.is_empty());
+        use leeway_core::config::WorkspaceOwner;
+        match WorkspaceOwner::checked(field("project"), field("space")).map_err(err)? {
+            WorkspaceOwner::Space(id) => {
+                let s = self.load_space(id)?;
+                let dir = s.workdir.local_path().ok_or("remote Space resources are not supported")?.to_path_buf();
+                Ok((id.into(), true, dir))
+            }
+            WorkspaceOwner::Project(id) => {
+                let store = Projects::load(&project::default_path()).map_err(err)?;
+                let p = store.get(id).ok_or("no such project")?;
+                let dir = p.workdir.local_path().ok_or("remote bot resources are not supported")?.to_path_buf();
+                Ok((id.into(), false, dir))
+            }
+            WorkspaceOwner::Standalone => Err("this resource needs a workspace".into()),
+        }
+    }
+
     /// The Research workbench's experiments of one project (see `leeway_workbench_research::experiments`). Actions:
     /// `list {project}` (each without its blocks), `get {project, id}` (with its blocks, media filled in), `create
     /// {project, title, question?}`, `edit {project, id, title?, question?}`, `status {project, id, status, note?}` and
@@ -193,10 +242,19 @@ impl Backend {
         let home = home();
         let s = |k: &str| args.get(k).and_then(Value::as_str).unwrap_or("").trim().to_string();
         let opt = |k: &str| args.get(k).and_then(Value::as_str).map(str::to_string);
-        let project = s("project");
-        if project.is_empty() {
-            return Err("experiments belong to a project".into());
-        }
+        let field = |key: &str| args.get(key).and_then(Value::as_str).filter(|v| !v.is_empty());
+        let project =
+            match leeway_core::config::WorkspaceOwner::checked(field("project"), field("space")).map_err(err)? {
+                leeway_core::config::WorkspaceOwner::Space(id) => {
+                    let s = self.load_space(id)?;
+                    if !s.workdir.is_local() {
+                        return Err("remote Space experiments are not supported".into());
+                    }
+                    format!("space:{id}")
+                }
+                leeway_core::config::WorkspaceOwner::Project(id) if !id.starts_with("space:") => id.into(),
+                _ => return Err("experiments belong to a project or Space".into()),
+            };
         let id = s("id");
         let brief = |x: &xp::Experiment| {
             let mut v = serde_json::to_value(x).unwrap_or(Value::Null);
@@ -364,21 +422,11 @@ impl Backend {
         if action.starts_with("vuln") {
             return self.vulns(action, args);
         }
-        let project = args.get("project").and_then(Value::as_str).unwrap_or("").trim().to_string();
-        if project.is_empty() {
-            return Err("an engagement belongs to a project".into());
+        let (project, is_space, dir) = self.panel_owner(&args)?;
+        if !is_space {
+            eng::migrate(&home, &project, &dir);
         }
-        // The project's folder, where its engagement, assessments and reports are.
-        let folder = || -> Res<std::path::PathBuf> {
-            let p = Projects::load(&project::default_path())
-                .map_err(err)?
-                .get(&project)
-                .cloned()
-                .ok_or("there's no such project")?;
-            let dir = p.workdir.local_path().ok_or("a project on another computer can't be shown here yet")?;
-            eng::migrate(&home, &project, dir);
-            Ok(dir.to_path_buf())
-        };
+        let folder = || -> Res<PathBuf> { Ok(dir.clone()) };
         match action {
             "get" | "create" => {
                 let dir = folder()?;
@@ -422,7 +470,11 @@ impl Backend {
                 let dir = folder()?;
                 let dir = dir.as_path();
                 let e = Some(eng::read(dir)).filter(|e| !e.is_empty());
-                let src = rp::Sources::read(dir, e).with_chats(&home, &project);
+                let src = if is_space {
+                    rp::Sources::read(dir, e).with_space_chats(&home, &project)
+                } else {
+                    rp::Sources::read(dir, e).with_chats(&home, &project)
+                };
                 let shown = |r: &rp::Report, blocks: bool| {
                     let mut v = serde_json::to_value(r).unwrap_or(Value::Null);
                     v["file"] = r.file().into();
@@ -431,7 +483,11 @@ impl Backend {
                         if !blocks {
                             o.remove("blocks");
                         } else if let Some(b) = o.get_mut("blocks").and_then(Value::as_array_mut) {
-                            let all = leeway_core::artifact::in_project(&Session::root(), &project);
+                            let all = if is_space {
+                                leeway_core::artifact::in_space(&Session::root(), &project)
+                            } else {
+                                leeway_core::artifact::in_project(&Session::root(), &project)
+                            };
                             let mut lookup =
                                 |aid: &str| all.iter().find(|f| f.entry.id == aid).map(|f| (f.entry.clone(), f.path()));
                             leeway_core::canvas::fill_media(b, &mut lookup, TEXT_SHOW_MAX);
@@ -519,6 +575,9 @@ impl Backend {
     /// `leeway-media://localhost/file`; see [`crate::media::serve_file`]).
     pub fn serve_file(&self, path: &str, range: Option<&str>) -> crate::media::Reply {
         // A project's own files for the Studio panels, on this computer or its host: `/p/<project>/<path>`.
+        if let Some((space, enc)) = path.strip_prefix("/s/").and_then(|r| r.split_once('/')) {
+            return self.serve_space_file(space, enc.split(['?', '#']).next().unwrap_or(""), range);
+        }
         if let Some((project, enc)) = path.strip_prefix("/p/").and_then(|r| r.split_once('/')) {
             return self.serve_project_file(project, enc.split(['?', '#']).next().unwrap_or(""), range);
         }

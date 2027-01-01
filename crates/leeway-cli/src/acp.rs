@@ -884,7 +884,6 @@ impl Server {
         let s =
             Session::find_exact(&self.setup.root, sid).ok_or_else(|| invalid(format!("session not found: {sid:?}")))?;
         let meta = s.load_meta().map_err(internal)?;
-        super::ensure_visible_session(&meta).map_err(|e| invalid(e.to_string()))?;
         if let Some(cwd) = params["cwd"].as_str() {
             if !Path::new(cwd).is_absolute() {
                 return Err(invalid(format!("cwd must be an absolute path, got {cwd:?}")));
@@ -1042,13 +1041,15 @@ impl Server {
                 let sid = params["sessionId"].as_str().unwrap_or("");
                 match Session::find_exact(&self.setup.root, sid) {
                     Some(s) => {
-                        if s.load_meta().map(|m| m.channel_interaction).unwrap_or(true) {
-                            conn.fail(&id, INVALID_PARAMS, "This is an internal channel interaction.");
-                        } else if s.load_meta().is_ok_and(|m| m.is_space_primary())
-                            && leeway_core::project::Projects::load(&leeway_core::project::default_path())
-                                .map_or(true, |p| p.is_space_primary_id(sid))
+                        if s.load_meta().is_ok_and(|m| m.is_space_primary())
+                            && leeway_core::space::Spaces::load(&leeway_core::space::default_path())
+                                .map_or(true, |spaces| spaces.is_primary(sid))
                         {
-                            conn.fail(&id, INVALID_PARAMS, "The Space's Primary conversation cannot be deleted while the Space exists.");
+                            conn.fail(
+                                &id,
+                                INVALID_PARAMS,
+                                "The Space's Primary conversation cannot be deleted while the Space exists.",
+                            );
                         } else {
                             if let Some(live) = self.sessions.lock().expect("lock").remove(sid) {
                                 live.cancel.store(true, Ordering::SeqCst);
@@ -1099,7 +1100,7 @@ impl Server {
             Some(c) => c.parse().map_err(|_| invalid(format!("invalid cursor {c:?}")))?,
             None => 0,
         };
-        let all: Vec<(Session, leeway_core::session::Meta)> = Session::list_visible(&self.setup.root)
+        let all: Vec<(Session, leeway_core::session::Meta)> = Session::list(&self.setup.root)
             .into_iter()
             .filter(|(s, m)| s.transcript_path().is_file() && cwd.as_deref().is_none_or(|c| same_dir(c, &m.cwd)))
             .collect();
@@ -1785,23 +1786,32 @@ mod tests {
     }
 
     #[test]
-    fn editor_cannot_list_resume_fork_or_delete_internal_channel_interactions() {
+    fn editor_treats_retired_internal_interactions_as_unavailable() {
         let mut h = Harness::new(vec![], false);
         let root = h.tmp.path().join("sessions");
         let hidden = Session::create_with(&root, &h.work, &script_config(), true).unwrap();
-        let mut meta = hidden.load_meta().unwrap();
-        meta.channel_interaction = true;
-        hidden.save_meta(&meta).unwrap();
-        std::fs::write(hidden.transcript_path(), "").unwrap();
+        let meta = hidden.load_meta().unwrap();
+        let mut old = serde_json::to_value(&meta).unwrap();
+        old["channel_interaction"] = json!(true);
+        let raw = serde_json::to_vec(&old).unwrap();
+        std::fs::write(hidden.meta_path(), &raw).unwrap();
+        let transcript = br#"{"items":[{"type":"user","content":[{"type":"text","text":"Retired interaction"}]}]}"#;
+        std::fs::write(hidden.transcript_path(), transcript).unwrap();
         let sid = meta.session_id;
         let cwd = h.cwd();
         let r = h.call("session/list", json!({"cwd": cwd}));
         assert_eq!(r.last().unwrap()["result"]["sessions"], json!([]));
-        for method in ["session/resume", "session/load", "session/fork", "session/delete"] {
+        for method in ["session/resume", "session/load", "session/fork"] {
             let r = h.call(method, json!({"sessionId": sid, "cwd": cwd, "mcpServers": []}));
             assert_eq!(r.last().unwrap()["error"]["code"], INVALID_PARAMS, "{method}");
         }
-        assert!(hidden.dir.exists());
+        // ACP deletion is idempotent for an unavailable session, not a successful disk deletion.
+        let missing = h.call("session/delete", json!({"sessionId": "nonexistent"}));
+        let retired = h.call("session/delete", json!({"sessionId": sid}));
+        assert_eq!(missing.last().unwrap()["result"], json!({}));
+        assert_eq!(retired.last().unwrap()["result"], missing.last().unwrap()["result"]);
+        assert_eq!(std::fs::read(hidden.meta_path()).unwrap(), raw);
+        assert_eq!(std::fs::read(hidden.transcript_path()).unwrap(), transcript);
     }
 
     #[test]

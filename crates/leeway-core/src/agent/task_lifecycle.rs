@@ -140,7 +140,7 @@ impl Tool for TaskOutcomeTool {
 
 impl Agent {
     pub(super) fn task_eligible(&self) -> bool {
-        self.meta.thread_of.is_some() && !self.meta.channel_interaction && self.subagent.is_none()
+        self.meta.thread_of.is_some() && self.subagent.is_none()
     }
 
     /// The scheduler binds the run's immutable ID before submitting its task.

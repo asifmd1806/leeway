@@ -533,18 +533,25 @@ pub fn resume_config(session: &Session) -> anyhow::Result<(Config, PathBuf)> {
     let own = Config::read_layer(&session.config_path())?;
     let mut config = Config::layered(&[home, own])?;
     let meta = session.load_meta()?;
-    let store = leeway_core::project::Projects::load(&leeway_core::project::default_path()).unwrap_or_default();
-    let project = meta.project.as_deref().and_then(|id| store.get(id));
-    if let Some(p) = project {
-        p.apply(&mut config);
-    }
-    if meta.channel_interaction {
-        config.memory = false;
-        config.threads = false;
-    }
-    // A session left on a speech-to-speech model (the app closed while voice mode ran) opens on its text model.
+    use leeway_core::config::WorkspaceOwner;
+    let selected_model = match meta.workspace_owner()? {
+        WorkspaceOwner::Standalone => None,
+        WorkspaceOwner::Project(id) => {
+            let store = leeway_core::project::Projects::load(&leeway_core::project::default_path())?;
+            let p = store.get(id).ok_or_else(|| anyhow::anyhow!("the session's Project no longer exists"))?;
+            p.apply(&mut config);
+            p.model.clone()
+        }
+        WorkspaceOwner::Space(id) => {
+            let store = leeway_core::space::Spaces::load(&leeway_core::space::default_path())?;
+            let space = store.get(id).ok_or_else(|| anyhow::anyhow!("the session's Space no longer exists"))?;
+            space.apply(&mut config)?;
+            space.model.clone()
+        }
+    };
+    // A session left on a speech-to-speech model opens on its owner's text model.
     if leeway_voice::is_speech_model(&config.model) {
-        config = switched(&config, &text_model(project)?);
+        config = switched(&config, &text_model_value(selected_model.as_deref())?);
     }
     let workdir = config.workdir.clone().unwrap_or(meta.cwd);
     Ok((config, workdir))
@@ -552,16 +559,84 @@ pub fn resume_config(session: &Session) -> anyhow::Result<(Config, PathBuf)> {
 
 /// The model a chat in `project` uses for text: the project's own, else the one in the person's settings.
 pub fn text_model(project: Option<&leeway_core::project::Project>) -> anyhow::Result<Switch> {
+    text_model_value(project.and_then(|p| p.model.as_deref()))
+}
+
+pub(crate) fn text_model_value(model: Option<&str>) -> anyhow::Result<Switch> {
     let home = leeway_core::config::home();
     let settings = crate::settings::DesktopSettings::load(&home);
     let cfg = Config::layered(&[Config::read_layer(&home.join("config.json"))?, settings.layer()])?;
-    let own = project.and_then(|p| p.model.as_deref()).and_then(|v| v.split_once('/'));
+    let own = model.and_then(|v| v.split_once('/'));
     if let Some((provider, model)) = own.map(|(p, m)| (p.trim(), m.trim())) {
         if !provider.is_empty() && !model.is_empty() && !leeway_voice::is_speech_model(model) {
             return Ok(Switch::for_model(&cfg, provider, model));
         }
     }
     Ok(Switch::for_model(&cfg, &cfg.provider, &cfg.model))
+}
+
+/// Whether a session belongs to a live Space, a Bot, or is genuinely standalone.
+pub(crate) fn active_owner(
+    m: &leeway_core::session::Meta,
+    projects: &leeway_core::project::Projects,
+    spaces: &leeway_core::space::Spaces,
+) -> bool {
+    use leeway_core::config::WorkspaceOwner;
+    match m.workspace_owner() {
+        Ok(WorkspaceOwner::Standalone) => true,
+        Ok(WorkspaceOwner::Project(id)) => projects.get(id).is_some_and(|p| p.is_bot()),
+        Ok(WorkspaceOwner::Space(id)) => spaces.get(id).is_some_and(|s| s.workdir.is_local()),
+        Err(_) => false,
+    }
+}
+
+pub(crate) fn require_active_owner(m: &leeway_core::session::Meta) -> anyhow::Result<()> {
+    use leeway_core::config::WorkspaceOwner;
+    match m.workspace_owner()? {
+        WorkspaceOwner::Standalone => Ok(()),
+        WorkspaceOwner::Project(id) => {
+            let store = leeway_core::project::Projects::load(&leeway_core::project::default_path())?;
+            anyhow::ensure!(store.get(id).is_some(), "the session's Project no longer exists");
+            Ok(())
+        }
+        WorkspaceOwner::Space(id) => {
+            let store = leeway_core::space::Spaces::load(&leeway_core::space::default_path())?;
+            anyhow::ensure!(store.get(id).is_some_and(|s| s.workdir.is_local()), "the session's Space is missing or belongs to another computer");
+            Ok(())
+        }
+    }
+}
+
+/// A retained worker and Space removal share a cross-process claim. Check
+/// ownership *after* acquiring it: a remove racing a queued turn either wins
+/// before any work starts, or is refused while that turn owns a shared claim.
+pub(crate) fn space_claim(id: &str, removing: bool) -> anyhow::Result<std::fs::File> {
+    space_claim_at(&leeway_core::config::home(), id, removing)
+}
+
+fn space_claim_at(home: &std::path::Path, id: &str, removing: bool) -> anyhow::Result<std::fs::File> {
+    anyhow::ensure!(leeway_core::space::Space::valid_id(id), "invalid Space owner");
+    let exists = || -> anyhow::Result<()> {
+        let store = leeway_core::space::Spaces::load(&home.join("spaces.json"))?;
+        anyhow::ensure!(store.get(id).is_some_and(|s| s.workdir.is_local()), "the Space no longer exists or is on another computer");
+        Ok(())
+    };
+    exists()?;
+    let dir = home.join(".space-execution");
+    std::fs::create_dir_all(&dir)?;
+    anyhow::ensure!(std::fs::symlink_metadata(&dir)?.is_dir(), "invalid Space execution directory");
+    let path = dir.join(format!("{id}.lock"));
+    if let Ok(meta) = std::fs::symlink_metadata(&path) {
+        anyhow::ensure!(meta.is_file(), "invalid Space execution lock");
+    }
+    let lock = std::fs::OpenOptions::new().read(true).write(true).create(true).truncate(false).open(path)?;
+    if removing {
+        lock.try_lock().map_err(|_| anyhow::anyhow!("Finish or stop this Space's active conversations before removing it."))?;
+    } else {
+        lock.try_lock_shared().map_err(|_| anyhow::anyhow!("The Space is being removed; try again if it remains available."))?;
+    }
+    exists()?;
+    Ok(lock)
 }
 
 /// Start the agent of a session the window already shows (see [`Start::Open`]): the window hears of a history the
@@ -602,6 +677,7 @@ pub fn publish_activity(agent: &Agent, shared: &Shared) {
         saved.then_some(agent.session.dir.as_path()),
         saved.then_some(agent.meta.created),
         agent.meta.project.as_deref(),
+        agent.meta.space.as_deref(),
         agent.meta.forked_from.as_deref(),
     );
     *shared.activity.lock().unwrap_or_else(|e| e.into_inner()) = Some(activity.clone());
@@ -616,6 +692,7 @@ pub fn add_session_info(
     dir: Option<&std::path::Path>,
     created: Option<f64>,
     project: Option<&str>,
+    space: Option<&str>,
     forked_from: Option<&str>,
 ) {
     let Some(obj) = activity.as_object_mut() else { return };
@@ -623,6 +700,11 @@ pub fn add_session_info(
         let name = leeway_core::project::Projects::load(&leeway_core::project::default_path())
             .ok()
             .and_then(|ps| ps.find(id).ok().map(|p| p.name.clone()));
+        serde_json::json!({"id": id, "name": name})
+    });
+    let space = space.map(|id| {
+        let name = leeway_core::space::Spaces::load(&leeway_core::space::default_path())
+            .ok().and_then(|all| all.get(id).map(|s| s.name.clone()));
         serde_json::json!({"id": id, "name": name})
     });
     obj.insert(
@@ -633,6 +715,7 @@ pub fn add_session_info(
             "created": created,
             "forked_from": forked_from,
             "project": project,
+            "space": space,
         }),
     );
 }
@@ -682,6 +765,26 @@ fn run(start: Start, rx: Receiver<Cmd>, shared: Arc<Shared>, make_registry: Regi
         std::thread::Builder::new().name("leeway-session-tools".into()).spawn(move || make(&config, &workdir))
     });
     for cmd in rx {
+        // Keep the shared claim alive through the entire command, including queued
+        // follow-up turns and post-turn model calls, not just the initial check.
+        let owner = agent.as_ref().and_then(|a| a.meta.space.clone())
+            .or_else(|| pending.as_ref().and_then(|(config, _, _)| config.space.clone()));
+        let owner = match (owner, &reopen) {
+            (None, Some((session, _))) => match session.load_meta() {
+                Ok(meta) => Ok(meta.space),
+                Err(e) => Err(e),
+            },
+            (owner, _) => Ok(owner),
+        };
+        let _space_claim = match owner.and_then(|id| id.as_deref().map(|id| space_claim(id, false)).transpose()) {
+            Ok(claim) => claim,
+            Err(e) => {
+                emit(UiEvent::Error { message: format!("{e:#}") });
+                shared.busy.store(false, Ordering::SeqCst);
+                after(&shared);
+                continue;
+            }
+        };
         if agent.is_none() {
             if let Some((session, shown)) = reopen.take() {
                 agent = open_shown(&session, shown, &shared, &make_registry);
@@ -825,6 +928,10 @@ fn run(start: Start, rx: Receiver<Cmd>, shared: Arc<Shared>, make_registry: Regi
         if agent.is_none() {
             let Some((config, workdir, project)) = pending.as_ref() else { break };
             let made = (|| {
+                if let Some(id) = config.space.as_deref() {
+                    let store = leeway_core::space::Spaces::load(&leeway_core::space::default_path())?;
+                    anyhow::ensure!(store.get(id).is_some_and(|s| s.workdir.is_local()), "the Space no longer exists");
+                }
                 let session = Session::create_with(&Session::root(), workdir, config, true)?;
                 if project.is_some() {
                     let meta = session.load_meta()?;
@@ -971,9 +1078,6 @@ fn ended(a: &mut Agent, shared: &Shared, status: leeway_core::RunStatus, summary
     shared.busy.store(false, Ordering::SeqCst);
     (shared.emit)(UiEvent::TurnEnd { status: status.as_str().into(), ok: status.ok(), summary, meter });
     publish_activity(a, shared);
-    if a.meta.channel_interaction {
-        return;
-    }
     if status.ok() && shared.titles.load(Ordering::SeqCst) {
         name(a, shared);
     }
@@ -986,9 +1090,6 @@ fn ended(a: &mut Agent, shared: &Shared, status: leeway_core::RunStatus, summary
 /// Messages added to a turn just as it ended (by the person, or by the session that started a thread) start the
 /// next turn, and reports that came in since wake the session, so nothing sent is left waiting.
 fn follow_up(a: &mut Agent, shared: &Shared) {
-    if a.meta.channel_interaction {
-        return;
-    }
     for _ in 0..20 {
         // One message per turn, each as it was sent: the rest are taken in before that turn's first model call.
         let ran = if let Some(text) = a.next_sent() {

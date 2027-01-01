@@ -1,15 +1,14 @@
 import "../../src/styles/index.css";
-import type { Project, ProjectArtifact } from "../../src/lib/types";
+import type { SpaceRow, ProjectArtifact } from "../../src/lib/types";
 
-const project = (id: string): Project => ({
+const project = (id: string): SpaceRow => ({
   id,
   name: id === "A" ? "Project Northstar" : id === "B" ? "Second Space" : id,
-  ...(id === "bot" ? { kind: "bot" as const } : {}),
   workdir:
     id === "remote" || id === "offline"
       ? { kind: "ssh", host: "build", path: "/demo" }
       : { kind: "local", path: `/demo/${id}` },
-  offline: id === "offline",
+  offline: id === "offline" || id === "remote",
   sources: [],
   workbench: "dev",
   pinned: false,
@@ -66,8 +65,8 @@ Object.assign(window, {
         const outer = (command === "call" ? payload.args || {} : payload) as Record<string, unknown>;
         const args = (outer.args || {}) as Record<string, unknown>;
         calls.push({ cmd: cmd || "", action: typeof outer.action === "string" ? outer.action : undefined, args });
-        if (cmd === "project_page") {
-          const id = String(args.project);
+        if (cmd === "space_page") {
+          const id = String(args.space);
           if (outer.action === "memory") {
             if (hold === id)
               return new Promise((resolve) => {
@@ -115,7 +114,7 @@ Object.assign(window, {
             };
         }
         if (cmd === "artifacts") {
-          if (outer.action === "project")
+          if (outer.action === "space")
             return {
               artifacts: [
                 { ...artifact("canvas1", "Experiment outline", "canvas"), hash: `canvas-${artifactRevision}` },
@@ -159,22 +158,27 @@ const { useArt } = await import("../../src/store/artifacts");
 const { applyUi, useUi, setUi } = await import("../../src/store/ui");
 applyUi();
 useApp.setState({
-  projectId: "A",
+  projectId: null,
+  spaceId: "A",
   sessionId: "A-session",
-  projects: ["A", "B", "remote", "offline", "bot"].map(project),
+  spaces: ["A", "B", "remote", "offline"].map(project),
 });
 
 function Fixture() {
   const [id, setID] = useState("A");
-  const selected = useApp((s) => s.projects.find((p) => p.id === id));
+  const selected = useApp((s) => s.spaces.find((p) => p.id === id));
   Object.assign(window, {
     fixtureSwitch: (id: string) => {
-      useApp.setState({ projectId: id, sessionId: `${id}-session` });
+      useApp.setState({
+        spaceId: id === "bot" ? null : id,
+        projectId: id === "bot" ? id : null,
+        sessionId: `${id}-session`,
+      });
       setID(id);
     },
     fixtureConnectivity: (id: string, offline: boolean) =>
       useApp.setState((s) => ({
-        projects: s.projects.map((p) => (p.id === id ? { ...p, offline } : p)),
+        spaces: s.spaces.map((p) => (p.id === id ? { ...p, offline } : p)),
       })),
     fixtureArtifactRevision: (revision: number) => {
       artifactRevision = revision;
@@ -204,7 +208,7 @@ function Fixture() {
                 className="mt-auto rounded-full border border-border bg-bg px-4 py-3"
               />
             </article>
-            <SpaceWorkspaceDock project={selected || project(id)} />
+            {selected && <SpaceWorkspaceDock project={selected} />}
           </div>
         </section>
       </main>

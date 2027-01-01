@@ -39,6 +39,7 @@ fn a_schedule_runs_in_a_session_that_follows_its_permission_mode() {
         reply("Checked the folder."),
         call("c4", "bash", json!({"command": "rm keep.txt", "description": "Remove keep.txt"})),
         reply("Removed it."),
+        reply("Space run complete."),
     ]);
     let m = model.clone();
     let registry: BaseRegistry = Arc::new(move |config, cwd, _| {
@@ -184,4 +185,42 @@ fn a_schedule_runs_in_a_session_that_follows_its_permission_mode() {
         .unwrap()
         .iter()
         .any(|r| r["id"] == session.as_str()));
+
+    let mut spaces = leeway_core::space::Spaces::default();
+    let space_work = tmp.path().join("space-work");
+    std::fs::create_dir_all(&space_work).unwrap();
+    let space = spaces
+        .create(leeway_core::space::Draft {
+            name: "Fresh Space".into(),
+            workdir: Some(leeway_core::project::Folder::local(&space_work)),
+            ..Default::default()
+        })
+        .unwrap();
+    spaces.save(&home.join("spaces.json")).unwrap();
+    let make = |owner: &str| json!({"name":"Space run","instructions":"Work here","space":owner,"when":{"every":"daily","times":["09:00"]},"permissions":{"mode":"bypass"}});
+    assert!(s("create", json!({"draft":make("space-missing")})).is_err());
+    let made = s("create", json!({"draft":make(&space.id)})).unwrap();
+    assert_eq!(made["space"], space.id.as_str());
+    assert!(made["project"].is_null());
+    let id = made["id"].as_str().unwrap();
+    s("run_now", json!({"key":id})).unwrap();
+    let deadline = Instant::now() + Duration::from_secs(30);
+    let run = loop {
+        let r = s("list", json!({})).unwrap()["schedules"][0]["runs"].as_array().unwrap().last().unwrap().clone();
+        if r["status"] != "running" {
+            break r;
+        }
+        assert!(Instant::now() < deadline, "{r}");
+        let _ = rx.recv_timeout(Duration::from_millis(200));
+    };
+    assert_eq!(run["status"], "done", "{run}");
+    let session = leeway_core::session::Session::find_exact(
+        &leeway_core::session::Session::root(),
+        run["session"].as_str().unwrap(),
+    )
+    .unwrap();
+    let meta = session.load_meta().unwrap();
+    assert_eq!(meta.space.as_deref(), Some(space.id.as_str()));
+    assert!(meta.project.is_none());
+    assert_eq!(meta.cwd, space_work.canonicalize().unwrap());
 }

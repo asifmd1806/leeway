@@ -25,7 +25,7 @@
 //! waits, recorded on the run in `schedules.json`, until the person allows or declines it in the
 //! app (any window, whichever program runs it); then the run carries on.
 
-use crate::backend::{apply_new_project_context, session_config, BaseRegistry, Sink, Use};
+use crate::backend::{apply_new_project_context, apply_new_space_context, session_config, BaseRegistry, Sink, Use};
 use crate::host_runs::{HostRun, HostRuns};
 use crate::schedules::{self, local_label, Run, Runner, Schedule, Schedules, Waiting};
 use crate::settings::{DesktopSettings, KeyStore};
@@ -431,6 +431,13 @@ impl Scheduler {
     /// Run a claimed run to its end and record how it ended.
     fn execute(&self, c: Claim) {
         let sched = c.schedule.id.clone();
+        let _claim = match c.schedule.space.as_deref().map(|id| crate::worker::space_claim(id, false)).transpose() {
+            Ok(claim) => claim,
+            Err(e) => {
+                self.finish(&sched, &c.run, "failed", Some(format!("It couldn't start: {e:#}")), None);
+                return;
+            }
+        };
         if let Some(p) = project_on_host(&c.schedule) {
             return self.execute_on_host(c, &p);
         }
@@ -592,6 +599,7 @@ impl Scheduler {
             let title = format!("{} · {}", s.name, local_label(c.due, &s.tz()));
             session.save_meta(&Meta {
                 project: s.project.clone(),
+                space: s.space.clone(),
                 schedule: Some(s.id.clone()),
                 title: Some(title.clone()),
                 title_by: TitleSource::Person,
@@ -776,6 +784,9 @@ fn bot_chat(bot: &str) -> Option<(PathBuf, Meta)> {
 
 /// The project of `s`, when its working folder is on an SSH host.
 fn project_on_host(s: &Schedule) -> Option<Project> {
+    if s.space.is_some() {
+        return None;
+    }
     let id = s.project.as_deref()?;
     let p = Projects::load(&project::default_path()).ok()?.find(id).ok()?.clone();
     p.workdir.machine().is_some().then_some(p)
@@ -785,11 +796,44 @@ fn project_on_host(s: &Schedule) -> Option<Project> {
 /// Settings), in its project (working folder, source folders, workbenches) or the person's home folder, on its
 /// model. API keys saved in the app are handed to the providers first.
 pub fn run_config(registry: &BaseRegistry, s: &Schedule) -> anyhow::Result<(Config, PathBuf)> {
-    let project = match &s.project {
-        Some(id) => Some(Projects::load(&project::default_path())?.find(id)?.clone()),
-        None => None,
-    };
-    project_config(registry, project.as_ref(), s.model.as_deref())
+    use leeway_core::config::WorkspaceOwner;
+    match WorkspaceOwner::checked(s.project.as_deref(), s.space.as_deref())? {
+        WorkspaceOwner::Space(id) => {
+            anyhow::ensure!(s.bot.is_none(), "a bot routine cannot belong to a Space");
+            let store = leeway_core::space::Spaces::load(&leeway_core::space::default_path())?;
+            let space = store.get(id).ok_or_else(|| anyhow::anyhow!("no such Space"))?;
+            let dir = space
+                .workdir
+                .local_path()
+                .ok_or_else(|| anyhow::anyhow!("remote Space schedules are not supported"))?
+                .to_path_buf();
+            anyhow::ensure!(dir.is_dir(), "its folder {} is not there", dir.display());
+            let home = leeway_core::config::home();
+            KeyStore::load(&home).apply();
+            let settings = DesktopSettings::load(&home).normalized();
+            let mut config = session_config(registry, &settings, &dir)?;
+            if let Some((provider, model)) =
+                s.model.as_deref().or(space.model.as_deref()).and_then(|m| m.split_once('/'))
+            {
+                config = crate::worker::switched(
+                    &config,
+                    &crate::worker::Switch::for_model(&config, provider.trim(), model.trim()),
+                );
+            }
+            apply_new_space_context(&mut config, space)?;
+            Ok((config, dir))
+        }
+        WorkspaceOwner::Project(id) => {
+            let store = Projects::load(&project::default_path())?;
+            let p = store.get(id).ok_or_else(|| anyhow::anyhow!("no such project"))?;
+            anyhow::ensure!(s.bot.as_deref().is_none_or(|bot| bot == id), "schedule bot owner does not match");
+            project_config(registry, Some(p), s.model.as_deref())
+        }
+        WorkspaceOwner::Standalone => {
+            anyhow::ensure!(s.bot.is_none(), "a bot routine has no owner");
+            project_config(registry, None, s.model.as_deref())
+        }
+    }
 }
 
 /// The settings and folder a session started by the app (not the person) gets in `project`, or in the person's home
@@ -1003,6 +1047,7 @@ mod tests {
             description: String::new(),
             instructions: "Sort the issues.".into(),
             project: None,
+            space: None,
             bot: None,
             model: None,
             when: Recurrence::Daily { times: vec!["09:00".into()] },

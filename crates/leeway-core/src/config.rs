@@ -6,6 +6,33 @@ use serde_json::{Map, Value};
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
+/// The explicitly typed owner of a session. A Space never borrows a Project or Bot identity.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum WorkspaceOwner<'a> {
+    Standalone,
+    Project(&'a str),
+    Space(&'a str),
+}
+
+impl<'a> WorkspaceOwner<'a> {
+    /// Validate the owner fields shared by persisted session metadata and its live configuration.
+    /// Both set is invalid, and a malformed Space id cannot become a standalone session.
+    pub fn checked(project: Option<&'a str>, space: Option<&'a str>) -> anyhow::Result<Self> {
+        match (project, space) {
+            (None, None) => Ok(Self::Standalone),
+            (Some(id), None) => {
+                anyhow::ensure!(!id.trim().is_empty(), "empty project owner");
+                Ok(Self::Project(id))
+            }
+            (None, Some(id)) => {
+                anyhow::ensure!(crate::space::Space::valid_id(id), "invalid Space owner");
+                Ok(Self::Space(id))
+            }
+            (Some(_), Some(_)) => anyhow::bail!("a session cannot have both a Project and a Space owner"),
+        }
+    }
+}
+
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Config {
@@ -123,6 +150,10 @@ pub struct Config {
     /// saved with the session.
     #[serde(skip)]
     pub project: Option<String>,
+    /// The Space's ID, mutually exclusive from the project/bot identity. Resolved from session metadata
+    /// against spaces.json; never accepted from or saved in config.json.
+    #[serde(skip)]
+    pub space: Option<String>,
     /// The project's own network for commands in the sandbox, set like `project_mcp_servers`; None: the one in
     /// Settings. Read afresh from the projects file before each command when it's there (see
     /// [`crate::sandbox::effective`]). Never saved with the session.
@@ -226,6 +257,7 @@ impl Default for Config {
             project_mcp_servers: Map::new(),
             project_plugins: Vec::new(),
             project: None,
+            space: None,
             project_network: None,
             bot: None,
             mcp_mode: "tools".into(),
@@ -250,6 +282,10 @@ impl Default for Config {
 }
 
 impl Config {
+    pub fn workspace_owner(&self) -> anyhow::Result<WorkspaceOwner<'_>> {
+        WorkspaceOwner::checked(self.project.as_deref(), self.space.as_deref())
+    }
+
     /// The MCP servers the session uses from its settings: `mcp_servers`, with its project's servers over them.
     pub fn session_mcp_servers(&self) -> Map<String, Value> {
         let mut all = self.mcp_servers.clone();
@@ -403,6 +439,66 @@ mod tests {
         assert_eq!(commands, ["home.sh", "project.sh"]);
         assert_eq!(hooks["post_turn"], json!(["./project.sh"]), "Leeway's own keys: the later layer wins");
         assert_eq!(hooks["PreToolUse"][0]["hooks"][0]["command"], "check.sh");
+    }
+
+    #[test]
+    fn workspace_owner_is_explicit_and_not_a_config_file_setting() {
+        let mut c = Config::default();
+        assert_eq!(c.workspace_owner().unwrap(), WorkspaceOwner::Standalone);
+        c.project = Some("p-bot".into());
+        assert_eq!(c.workspace_owner().unwrap(), WorkspaceOwner::Project("p-bot"));
+        c.space = Some("space-test".into());
+        assert!(c.workspace_owner().is_err());
+        c.project = None;
+        assert_eq!(c.workspace_owner().unwrap(), WorkspaceOwner::Space("space-test"));
+        let value = serde_json::to_value(&c).unwrap();
+        assert!(value.get("project").is_none() && value.get("space").is_none());
+        let loaded = Config::layered(&[json!({"space": "space-test", "project": "p-bot"})]).unwrap();
+        assert_eq!(loaded.workspace_owner().unwrap(), WorkspaceOwner::Standalone);
+        c.space = Some("p-bot".into());
+        assert!(c.workspace_owner().is_err());
+    }
+
+    #[test]
+    fn space_and_project_apply_replace_the_live_owner_context() {
+        use crate::{project, space};
+        let t = tempfile::tempdir().unwrap();
+        let mut spaces = space::Spaces::default();
+        let mut s = spaces.create(space::Draft {
+            name: "Space".into(),
+            workdir: Some(project::Folder::local(t.path())),
+            ..Default::default()
+        }).unwrap();
+        s.plugins = vec!["space@market".into()];
+        s.mcp_servers.insert("space-tool".into(), json!({"command": "space-tool"}));
+        let mut projects = project::Projects::default();
+        let mut p = projects.create(project::Draft {
+            name: "Project".into(),
+            workdir: Some(project::Folder::local(t.path())),
+            ..Default::default()
+        }).unwrap();
+        p.plugins = vec!["project@market".into()];
+        p.mcp_servers.insert("project-tool".into(), json!({"command": "project-tool"}));
+        let mut c = Config::default();
+        p.apply(&mut c);
+        s.apply(&mut c).unwrap();
+        assert_eq!(c.workspace_owner().unwrap(), WorkspaceOwner::Space(&s.id));
+        assert_eq!(c.memory_dir, s.memory_dir());
+        assert_eq!(c.project_plugins, s.plugins);
+        assert_eq!(c.project_mcp_servers, s.mcp_servers);
+        assert!(c.bot.is_none() && c.project.is_none());
+
+        let mut invalid = s.clone();
+        invalid.id = "../project".into();
+        assert!(invalid.apply(&mut c).is_err());
+        assert_eq!(c.workspace_owner().unwrap(), WorkspaceOwner::Space(&s.id));
+
+        p.apply(&mut c);
+        assert_eq!(c.workspace_owner().unwrap(), WorkspaceOwner::Project(&p.id));
+        assert_eq!(c.memory_dir, p.memory_dir());
+        assert_eq!(c.project_plugins, p.plugins);
+        assert_eq!(c.project_mcp_servers, p.mcp_servers);
+        assert!(c.space.is_none());
     }
 
     #[test]

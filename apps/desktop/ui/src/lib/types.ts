@@ -404,30 +404,47 @@ export interface Folder {
   host?: string;
 }
 
-export interface Project {
+// Settings shared structurally by workspace-bearing records, not an ownership identity.
+export interface WorkspaceFields {
   id: string;
   name: string;
-  kind?: "bot"; // a bot (listed apart from projects); left out: a project
-  /** Stable primary conversation ID, reserved for a supported human-owned Space. */
-  primary_session_id?: string | null;
-  description?: string; // left out when empty
+  description?: string;
   workdir: Folder;
   sources: Folder[];
   pinned: boolean;
   archived: boolean;
+  workbench?: string | null;
+  model?: string | null;
+  mcp_servers?: Record<string, McpEntry>;
+  plugins?: string[];
+  network?: SandboxNetwork | null;
+  media?: Record<string, { provider: string; model: string }>;
+  generation?: boolean;
+  created?: number;
+  updated?: number;
+}
+
+export interface WorkspaceRow extends WorkspaceFields {
   chats: number;
   archived_chats: number;
   last_active: number;
-  offline?: boolean; // its folder is on an SSH host that isn't connected: no chats to list or open
-  workbench?: string | null; // the installed workbench its sessions use; none when left out
-  section?: string | null;
-  model?: string | null; // "provider/model" its new chats start on; none: the one in Settings
-  mcp_servers?: Record<string, McpEntry>; // the MCP servers its sessions connect to; left out when none
-  plugins?: string[]; // plugins installed for it (name@marketplace); left out when none
-  network?: SandboxNetwork | null; // the network its commands get in the sandbox; none: the one in Settings
-  media?: Record<string, { provider: string; model: string }>; // the project's own media models, by what is made
-  generation?: boolean; // whether its chats make media (a Studio project's always do)
+  offline?: boolean;
 }
+
+// Legacy projects and Bot-owned workspaces remain separate from new human Spaces.
+export interface Project extends WorkspaceRow {
+  kind?: "bot";
+  section?: string | null;
+}
+
+export type Space = WorkspaceFields;
+
+export interface SpaceRow extends Space, WorkspaceRow {
+  primary_session_id?: string | null;
+}
+
+// Explicit route ownership; never infer it from an ID or folder.
+export type WorkspaceScope = { space: string; project?: never } | { project: string; space?: never };
 
 // A bot's picture: its first letter on one of the tones, or an image (a data URL).
 export type BotPictureValue =
@@ -489,6 +506,7 @@ export interface SessionRow {
   turns: number;
   cost?: number | null;
   status: string;
+  space?: string | null;
   project?: string | null;
   pinned?: boolean;
   archived?: boolean;
@@ -551,6 +569,7 @@ export interface Schedule {
   description: string;
   instructions: string;
   /** Its project; without one its runs start in your home folder. */
+  space?: string | null;
   project?: string | null;
   /** A routine: the bot it belongs to (also its project). Its runs are threads of the bot's chat. */
   bot?: string | null;
@@ -670,6 +689,7 @@ export interface Opened {
   worker: number;
   session_id?: string | null;
   workdir: string;
+  space?: string | null;
   project?: string | null;
   title?: string | null;
   pinned?: boolean;
@@ -799,6 +819,7 @@ export interface Mention {
 }
 
 export interface Bookmark {
+  space?: string | null;
   id: string;
   session_id: string;
   reply_key: string;
@@ -947,6 +968,7 @@ export interface Catalog {
 
 // A terminal the backend runs (see crates/leeway-app/src/terminals.rs).
 export interface TerminalInfo {
+  space?: string | null;
   id: number;
   title: string;
   folder: string;

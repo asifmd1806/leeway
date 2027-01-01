@@ -59,11 +59,11 @@ async function offerGuide(info: AppInfo, previouslyKept: boolean) {
     info.providers.some((p) => !!p.added || !!p.key_command || (!!p.key && p.key !== "missing"));
   if (guideWasKept() || existingSettings || hasProvider) return;
   try {
-    const [projects, sessions, bots, channels] = await Promise.all([
+    const [projects, spaces, sessions, bots] = await Promise.all([
       invoke<unknown[]>("list_projects"),
+      invoke<unknown[]>("list_spaces"),
       invoke<unknown[]>("list_sessions", { include_archived: true, limit: 1 }),
       invoke<unknown[]>("list_bots"),
-      invoke<unknown[]>("list_bot_channels"),
     ]);
     if (
       shouldOfferGuide({
@@ -71,9 +71,9 @@ async function offerGuide(info: AppInfo, previouslyKept: boolean) {
         existingSettings,
         hasProvider,
         projects: projects.length,
+        spaces: spaces.length,
         sessions: sessions.length,
         bots: bots.length,
-        channels: channels.length,
       })
     ) {
       const state = useApp.getState();

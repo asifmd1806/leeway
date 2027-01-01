@@ -130,6 +130,12 @@ pub fn project_dir(home: &Path, project: &str) -> Option<PathBuf> {
     ps.get(project)?.workdir.local_path().map(Path::to_path_buf)
 }
 
+/// The authoritative local working folder for a Space, without any legacy migration.
+pub fn space_dir(home: &Path, space: &str) -> Option<PathBuf> {
+    let spaces = leeway_core::space::Spaces::load(&home.join("spaces.json")).ok()?;
+    spaces.get(space)?.workdir.local_path().map(Path::to_path_buf)
+}
+
 /// A project id Leeway makes: letters, digits, `-` and `_`.
 fn plain(id: &str) -> bool {
     !id.is_empty() && id.len() <= 128 && id.chars().all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_')

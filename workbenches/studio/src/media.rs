@@ -324,12 +324,26 @@ fn project_picks(config: &Config) -> HashMap<Slot, Pick> {
 }
 
 fn project_picks_checked(config: &Config) -> Result<HashMap<Slot, Pick>, String> {
-    let Some(id) = config.project.as_deref() else { return Ok(HashMap::new()) };
-    let all = leeway_core::project::Projects::load(&leeway_core::project::default_path())
-        .map_err(|e| format!("cannot read the project's model selection: {e}"))?;
-    let p = all.get(id).ok_or("the selected project no longer exists")?;
+    use leeway_core::config::WorkspaceOwner;
+    let media = match config.workspace_owner().map_err(|e| e.to_string())? {
+        WorkspaceOwner::Standalone => return Ok(HashMap::new()),
+        WorkspaceOwner::Project(id) => {
+            let all = leeway_core::project::Projects::load(&leeway_core::project::default_path())
+                .map_err(|e| format!("cannot read the project's model selection: {e}"))?;
+            all.get(id).ok_or("the selected project no longer exists")?.media.clone()
+        }
+        WorkspaceOwner::Space(id) => {
+            let all = leeway_core::space::Spaces::load(&leeway_core::space::default_path())
+                .map_err(|e| format!("cannot read the Space's model selection: {e}"))?;
+            let space = all.get(id).ok_or("the selected Space no longer exists")?;
+            if !space.workdir.is_local() {
+                return Err("the Space is on another computer".into());
+            }
+            space.media.clone()
+        }
+    };
     let mut k = Map::new();
-    k.insert("media".into(), Value::Object(p.media.clone()));
+    k.insert("media".into(), Value::Object(media));
     Ok(picks_in(&k))
 }
 
@@ -480,7 +494,7 @@ pub fn use_for(config: &Config, kind: Kind) -> Result<Use, String> {
 pub fn use_named(config: &Config, kind: Kind) -> Result<(String, Use), String> {
     let slot = Slot::of(kind);
     let studio = picks_in(&kept()).remove(&slot);
-    let own = project_picks(config).remove(&slot);
+    let own = if config.space.is_some() { project_picks_checked(config)? } else { project_picks(config) }.remove(&slot);
     let place = if own.is_some() { "on the project's page" } else { "in Settings > Studio" };
     // The project's pick speaks in Studio's voice when it is the same provider's.
     let picked = match (own, studio) {

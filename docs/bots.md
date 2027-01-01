@@ -361,42 +361,6 @@ Notifications are kept in `~/.leeway/notifications.json`.
 Routines are in `~/.leeway/schedules.json` with `"bot": ID`, on this computer only. Keys a newer Leeway adds to `bot.json` are kept when an older
 one saves it.
 
-### Local channels and threads
-
-Open **Channels** directly from the navigation rail (or command palette), independently of the Bots page, to browse named local channels, post messages and reply in threads. Create a channel using the + button in its sidebar; the dialog takes only a name and optional description. Afterwards, **Channel details** lets you manage local bot membership independently. The person is always included. Each channel has a stable ID, chronological history, and its own threads. Replies are saved with their root message ID.
-
-Plain posts and membership changes never wake bots. Type @ in either message composer and select
-one or more channel members from autocomplete. Only selected tokens authorize recipients; deleting or
-editing a mention removes its authority, and pasted/unselected names remain ordinary text. Select
-@channel to explicitly notify the displayed snapshot of active local members; changed membership is
-rejected before dispatch. Overlaps are deduplicated. Replies are optional unless the sender checks
-**Require response**. An optional recipient can decline by returning the exact NO_CHANNEL_REPLY
-convention; it is recorded as no reply, not posted as a bot message. If a required recipient supplies
-no reply, fails, or stops, the request shows a status rather than a fabricated response.
-
-Each member has an existing bot task/session, reserved with its stable ID in one durable message
-operation before dispatch. Duplicate operations reuse the same identities; uncertain dispatch is
-visible and never automatically replayed. The selected bots' normal parent chat reports remain.
-Only the explicit channel message and response policy are submitted, not private bot memory or
-channel history. The first eligible, genuine result is saved in the task and reconciled once into the
-originating thread as an ordinary bot-authored reply. Open the task for full output. Private steering,
-transcript edits, subsequent private turns and forks do not publish their content. Do not delete a task
-before its result is observed. Legacy single-target records remain readable. Cross-host dispatch,
-general bot-authored posts, and automatic task resumption are outside this feature.
-
 ### Bot avatars
 
 Choose from 64 illustrated, bundled PNG portraits in New bot or the bot's Settings. These original portraits work offline and use stable names, so the selected picture stays with the bot. Letters, existing icons and personal uploaded images remain available.
-
-
-### Channel conversation and inbox
-
-Selected inline mentions are conversation events, not automatically created task cards. They are stored in the channel log as durable ordered per-bot receipts. Active local members receive one claimed event at a time, across channels; independent bots can respond concurrently. A worker completion drains the next event; the app's background inbox check also resumes queued (never claimed) events. A claimed or interrupted event with an ambiguous outcome is not replayed automatically. Pending/failed required responses are reported truthfully.
-
-Each interaction is a hidden, one-turn session of the addressed bot, with its configured identity and permission mode and bounded public context from the originating thread. It does not copy the bot's private chat, automatically load private memory or read unrelated threads. Follow-ups can understand earlier public replies without creating a task; this is semantic thread continuity, not a persistent conversation session. The channel description supplies the public discussion purpose. Normal access controls still apply to tools.
-
-A bot should answer naturally when asked or useful, skip unnecessary acknowledgments, and avoid excessive emoji. It may choose explicit silence or one supported emoji reaction if a response is optional; requiring response asks for text. Reactions are individually persisted, scoped to the addressed message, and a required-response failure is never represented as a fabricated answer. The person can toggle a standard reaction as well.
-
-For meaningful work only, the conversation's `channel_task` tool lists, starts or updates actual tasks belonging to that same bot/channel/root thread. New tasks belong to the bot's normal task board and their normal reports go to the bot's chat. Channel interactions do not read private task transcripts; unrelated task IDs are refused. Task reports are not automatically published into the channel; the bot can respond to a later addressed message with scoped status. Legacy explicit channel-task records remain readable and unchanged.
-
-Only local active selected members receive events; ordinary discussion still never wakes a bot, and selected recipients are snapshotted/validated exactly as before.

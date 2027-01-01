@@ -205,22 +205,22 @@ export function BotOverview() {
 }
 
 export function SpaceOverview() {
-  const projects = useApp((s) => s.projects);
+  const allSpaces = useApp((s) => s.spaces);
   const chats = useApp((s) => s.chats);
   const waiting = useThreads((s) => s.waiting);
   const { result } = useOverviewSessions();
-  const spaces = projects.filter((p) => p.kind !== "bot" && !p.archived);
+  const spaces = allSpaces.filter((p) => !p.archived);
   const map = new Map(spaces.map((p) => [p.id, p]));
   const rows = result ?? chats;
   const schedules = useSched((s) => s.list);
   const owner = (w: WaitingItem) =>
-    map.get(rows.find((r) => r.id === w.session || r.id === w.thread_of?.id)?.project || "") ||
+    map.get(rows.find((r) => r.id === w.session || r.id === w.thread_of?.id)?.space || "") ||
     spaces.find(
       (p) => !!p.primary_session_id && (p.primary_session_id === w.thread_of?.id || p.primary_session_id === w.session),
     ) ||
-    map.get(schedules.find((s) => s.id === w.schedule_id)?.project || "");
+    map.get(schedules.find((s) => s.id === w.schedule_id)?.space || "");
   const recent = chats
-    .filter((r) => !!r.project && map.has(r.project) && !r.archived && !r.schedule && !map.get(r.project)?.offline)
+    .filter((r) => !!r.space && map.has(r.space) && !r.archived && !r.schedule && !map.get(r.space)?.offline)
     .sort((a, b) => b.updated - a.updated)
     .slice(0, 8);
   return (
@@ -237,7 +237,7 @@ export function SpaceOverview() {
         {recent.length ? (
           <div className="overflow-hidden rounded-md border border-border bg-surface">
             {recent.map((r) => {
-              const p = map.get(r.project!)!;
+              const p = map.get(r.space!)!;
               const primary = r.id === p.primary_session_id;
               return (
                 <Row

@@ -88,7 +88,7 @@ mod tests {
                         base_prompt => Value::from(()),
                         resolve_legacy => false, interactive => false, thread_source => false,
                         asked_source => Value::from(()), agent_source => Value::from(()), bot => Value::from(()),
-                        channel_interaction => false, coordinator => Value::from(()),
+                        coordinator => Value::from(()),
                         worktree => context! {
                             git_repository => false, tool_available => false, independent_session => false,
                             helper => false, has_worktree => false, owns_worktree => false,

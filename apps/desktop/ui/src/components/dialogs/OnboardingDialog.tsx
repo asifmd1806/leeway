@@ -1,20 +1,12 @@
-import { ArrowLeft, ArrowRight, Bot, FolderKanban, Hash, Palette, Settings2 } from "lucide-react";
+import { ArrowLeft, ArrowRight, Bot, FolderKanban, MessagesSquare, Palette, Settings2 } from "lucide-react";
 import { useEffect, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Dialog } from "@/components/ui/dialog";
-import { GUIDE_STEPS, TEAM_TEMPLATES, validMembers } from "@/lib/onboarding";
+import { GUIDE_STEPS, TEAM_TEMPLATES } from "@/lib/onboarding";
 import { openBotDialog } from "@/components/pages/BotsPage";
-import { openProjectDialog } from "@/components/pages/ProjectMenu";
-import { openSettings, showPage, useApp } from "@/store/app";
-import {
-  finishGuide,
-  hideGuide,
-  moveGuide,
-  openGuide,
-  stageChannel,
-  suspendGuide,
-  useOnboarding,
-} from "@/store/onboarding";
+import { openSpaceDialog } from "@/components/pages/ProjectMenu";
+import { openSettings, useApp } from "@/store/app";
+import { finishGuide, hideGuide, moveGuide, openGuide, suspendGuide, useOnboarding } from "@/store/onboarding";
 
 export function OnboardingDialog() {
   const { open, progress, waiting } = useOnboarding();
@@ -24,15 +16,11 @@ export function OnboardingDialog() {
   const info = useApp((s) => s.info);
   const bots = useApp((s) => s.bots);
   const [template, setTemplate] = useState(0);
-  const [description, setDescription] = useState<string>(TEAM_TEMPLATES[0].description);
-  const [name, setName] = useState<string>(TEAM_TEMPLATES[0].name);
-  const [members, setMembers] = useState<string[]>([]);
   const [role, setRole] = useState(0);
   const [roleDrafts, setRoleDrafts] = useState<Record<string, string>>({});
   const selected = TEAM_TEMPLATES[template] ?? TEAM_TEMPLATES[0];
   const roleKey = `${selected.id}:${role}`;
   const purpose = roleDrafts[roleKey] ?? selected.roles[role]?.[1] ?? "";
-  const locals = bots.filter((b) => b.workdir.kind !== "ssh" && !b.archived);
   const providerReady =
     info?.chatgpt?.signed_in ||
     info?.providers.some((p) => !p.media_only && ((p.key && p.key !== "missing") || !!p.key_command || p.added));
@@ -57,21 +45,7 @@ export function OnboardingDialog() {
     const next = TEAM_TEMPLATES[i];
     if (!next) return;
     setTemplate(i);
-    setName(next.name);
-    setDescription(next.description);
     setRole(0);
-  };
-  const toChannel = () => {
-    if (!name.trim()) return;
-    stageChannel({
-      name: name.trim(),
-      description: description.trim(),
-      members: validMembers(
-        members,
-        locals.map((b) => b.id),
-      ),
-    });
-    showPage({ kind: "channels" });
   };
   return (
     <Dialog
@@ -154,16 +128,16 @@ export function OnboardingDialog() {
             <h2 className="m-0 text-page-title">Three ways to work</h2>
             <div className="grid gap-2">
               {[
-                [FolderKanban, "Projects", "A workspace for related sessions, files, tools and instructions."],
+                [FolderKanban, "Spaces", "A workspace for related sessions, files, tools and instructions."],
                 [
                   Bot,
                   "Bots",
                   "Standing assistants with a purpose, their own conversation, memory and background tasks.",
                 ],
                 [
-                  Hash,
-                  "Channels",
-                  "A shared conversation where you can involve selected bots. Mentions can assign work; membership alone does not start it.",
+                  MessagesSquare,
+                  "Conversations",
+                  "Ask questions, explore ideas and continue a conversation directly with the assistant.",
                 ],
               ].map(([Icon, title, text]) => {
                 const Glyph = Icon as typeof Bot;
@@ -182,11 +156,11 @@ export function OnboardingDialog() {
               variant="outline"
               className="justify-self-start"
               onClick={() => {
-                openProjectDialog(null);
+                openSpaceDialog(null);
                 suspendGuide("project");
               }}
             >
-              Create a project (optional)
+              Create a Space (optional)
             </Button>
           </section>
         )}
@@ -218,7 +192,7 @@ export function OnboardingDialog() {
         )}
         {step === 4 && (
           <section className="grid gap-3">
-            <h2 className="m-0 text-page-title">Build a team (optional)</h2>
+            <h2 className="m-0 text-page-title">Explore bot roles (optional)</h2>
             <p className="m-0 text-sm text-text-2">
               Use a template as inspiration. Roles are suggestions, not bot identities or permissions. Create missing
               bots individually in the wizard and review their purposes.
@@ -271,49 +245,6 @@ export function OnboardingDialog() {
                 Create a missing bot
               </Button>
             </div>
-            <label className="grid gap-1 text-sm font-medium">
-              Channel name
-              <input
-                className="control-field px-3 py-2"
-                maxLength={80}
-                value={name}
-                onChange={(e) => setName(e.target.value)}
-              />
-            </label>
-            <label className="grid gap-1 text-sm font-medium">
-              Channel purpose (editable)
-              <textarea
-                className="control-field px-3 py-2"
-                maxLength={500}
-                rows={3}
-                value={description}
-                onChange={(e) => setDescription(e.target.value)}
-              />
-            </label>
-            {locals.length > 0 && (
-              <fieldset className="grid gap-2 rounded-md border border-border p-3">
-                <legend className="px-1 text-sm font-medium">Existing bot members (optional)</legend>
-                {locals.map((b) => (
-                  <label key={b.id} className="flex items-center gap-2 text-sm">
-                    <input
-                      type="checkbox"
-                      checked={members.includes(b.id)}
-                      onChange={(e) =>
-                        setMembers((prev) => (e.target.checked ? [...prev, b.id] : prev.filter((id) => id !== b.id)))
-                      }
-                    />
-                    <span>{b.name}</span>
-                  </label>
-                ))}
-              </fieldset>
-            )}
-            <p className="m-0 text-xs text-text-3">
-              Review the channel in the usual creation form and save its members separately. This guide does not create
-              bots, send messages, schedule routines or grant permissions.
-            </p>
-            <Button variant="outline" className="justify-self-start" disabled={!name.trim()} onClick={toChannel}>
-              Review channel draft <ArrowRight />
-            </Button>
           </section>
         )}
       </div>

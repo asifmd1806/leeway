@@ -1,3 +1,4 @@
+import { workspaceKey } from "@/lib/workspace";
 // The Research workbench's Library (view "library", the app's own; store/library.ts): every paper the person or the
 // agent added, one library for all projects. Papers pinned in this project come first, then the rest, newest first.
 // A click opens the paper in a tab of its own; the pin pins it here; + adds one.
@@ -26,7 +27,7 @@ import { openPaperTab } from "@/store/workbench";
 export function LibraryView() {
   const papers = useLib((s) => s.papers);
   const error = useLib((s) => s.error);
-  const project = useApp((s) => s.projectId);
+  const project = useApp(workspaceKey);
   const [query, setQuery] = useState("");
   const [adding, setAdding] = useState(false);
 
@@ -99,7 +100,7 @@ export function LibraryView() {
 }
 
 function Row({ p, pinned }: { p: Paper; pinned: boolean }) {
-  const project = useApp((s) => s.projectId);
+  const project = useApp(workspaceKey);
   return (
     <li className="group flex items-start gap-2 border-b border-border last:border-b-0">
       <button

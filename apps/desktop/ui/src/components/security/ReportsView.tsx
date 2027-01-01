@@ -1,3 +1,4 @@
+import { workspaceKey } from "@/lib/workspace";
 // The Security workbench's Reports (view "reports", the app's own; store/security.ts): a flat list of the project's
 // reports beside the one that is open, or, in a narrow panel, the list until a report is picked. A report is a page of
 // canvas blocks written freely; its live parts (severity counts, findings and assessments tables, one finding, the
@@ -22,7 +23,7 @@ import { Dot, Severity, Verified } from "./AssessmentsView";
 export function ReportsView() {
   const list = useRep((s) => s.list);
   const error = useRep((s) => s.error);
-  const project = useApp((s) => s.projectId);
+  const project = useApp(workspaceKey);
   const chat = useApp((s) => !!s.worker);
   const [sel, setSel] = useState<string | null>(null);
 

@@ -18,7 +18,12 @@ fn home() -> PathBuf {
 
 /// The project of the session in `session_dir`, if it has one.
 fn project(session_dir: &Path) -> Option<String> {
-    leeway_core::session::Session { dir: session_dir.to_path_buf() }.load_meta().ok()?.project.filter(|p| !p.is_empty())
+    let m = leeway_core::session::Session { dir: session_dir.to_path_buf() }.load_meta().ok()?;
+    match leeway_core::config::WorkspaceOwner::checked(m.project.as_deref(), m.space.as_deref()).ok()? {
+        leeway_core::config::WorkspaceOwner::Space(id) => Some(format!("space:{id}")),
+        leeway_core::config::WorkspaceOwner::Project(id) if !id.starts_with("space:") => Some(id.into()),
+        _ => None,
+    }
 }
 
 fn s<'a>(args: &'a Value, k: &str) -> &'a str {

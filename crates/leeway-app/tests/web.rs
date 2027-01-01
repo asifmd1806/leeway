@@ -130,6 +130,40 @@ fn serve_a_session_over_http() {
     assert_eq!(st, 400);
     assert!(e.contains("unknown command"));
 
+    // Retired routes are absent at the actual HTTP dispatch boundary. Existing storage is not
+    // read or rewritten, even if it happens to be invalid JSON, and hidden lanes cannot be opened.
+    let home = tmp.path().join("home");
+    let old_channels = home.join("bot-channels.json");
+    let old_bytes = b"retired discussion data";
+    std::fs::write(&old_channels, old_bytes).unwrap();
+    let hidden =
+        leeway_core::session::Session::create(&home.join("sessions"), &work, &leeway_core::Config::default()).unwrap();
+    let mut meta = serde_json::to_value(hidden.load_meta().unwrap()).unwrap();
+    let id = meta["session_id"].as_str().unwrap().to_owned();
+    meta["channel_interaction"] = json!(true);
+    let old_meta = serde_json::to_vec(&meta).unwrap();
+    std::fs::write(hidden.meta_path(), &old_meta).unwrap();
+    for cmd in [
+        "list_bot_channels",
+        "create_bot_channel",
+        "update_bot_channel_participants",
+        "post_bot_channel_note",
+        "toggle_bot_channel_reaction",
+    ] {
+        let (status, error) = fetch(addr, "POST", &format!("/api/{cmd}"), &ok, "{}");
+        assert_eq!(status, 400, "{cmd}: {error}");
+        assert!(error.contains("unknown command"), "{cmd}: {error}");
+    }
+    let (status, listed) = fetch(addr, "POST", "/api/list_sessions", &ok, "{}");
+    assert_eq!(status, 200, "{listed}");
+    assert!(!listed.contains(&id), "{listed}");
+    for cmd in ["read_session", "resume_session", "delete_session"] {
+        let (status, _) = fetch(addr, "POST", &format!("/api/{cmd}"), &ok, &json!({"id": id}).to_string());
+        assert_eq!(status, 400, "{cmd}");
+    }
+    assert_eq!(std::fs::read(&old_channels).unwrap(), old_bytes);
+    assert_eq!(std::fs::read(hidden.meta_path()).unwrap(), old_meta);
+
     // Listen to the events before starting the session.
     let events = request(addr, "POST", "/api/events", &ok, "");
     let mut events = BufReader::new(events);

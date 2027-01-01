@@ -975,9 +975,16 @@ impl Agent {
     /// Run a turn for the reports the session's threads sent (see [`crate::thread`]): they become its next message.
     /// None when no report is waiting (a turn already took them in).
     pub fn wake(&mut self) -> anyhow::Result<Option<(RunStatus, String)>> {
+        self.wake_with(|| {})
+    }
+
+    /// Like [`Self::wake`], but let the caller mark the session busy only after the inbox check finds work.
+    /// A probe of an empty inbox (including waiting for its lock) is not a running turn.
+    pub fn wake_with(&mut self, before_work: impl FnOnce()) -> anyhow::Result<Option<(RunStatus, String)>> {
         if self.items.is_empty() || self.meta.thread_of.is_some() || !crate::thread::has_reports(&self.session.dir) {
             return Ok(None);
         }
+        before_work();
         self.cancel.store(false, Ordering::SeqCst);
         self.hook_stats = HookStats::default();
         self.load_transcript_if_edited("between turns");

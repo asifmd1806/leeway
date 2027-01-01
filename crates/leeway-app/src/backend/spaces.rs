@@ -133,7 +133,7 @@ impl Backend {
     pub fn remove_space(&self, id: &str) -> Res<()> {
         // Do not silently detach an active execution from its owner or grant it
         // standalone permissions. A user can finish or stop work before removing.
-        self.load_space(id)?;
+        let _claim = worker::space_claim(id, true).map_err(err)?;
         if Session::list(&Session::root()).into_iter().any(|(session, meta)| {
             meta.space.as_deref() == Some(id) && (session.is_running() || session.waiting().is_some())
         }) {

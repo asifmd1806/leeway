@@ -607,6 +607,38 @@ pub(crate) fn require_active_owner(m: &leeway_core::session::Meta) -> anyhow::Re
     }
 }
 
+/// A retained worker and Space removal share a cross-process claim. Check
+/// ownership *after* acquiring it: a remove racing a queued turn either wins
+/// before any work starts, or is refused while that turn owns a shared claim.
+pub(crate) fn space_claim(id: &str, removing: bool) -> anyhow::Result<std::fs::File> {
+    space_claim_at(&leeway_core::config::home(), id, removing)
+}
+
+fn space_claim_at(home: &std::path::Path, id: &str, removing: bool) -> anyhow::Result<std::fs::File> {
+    anyhow::ensure!(leeway_core::space::Space::valid_id(id), "invalid Space owner");
+    let exists = || -> anyhow::Result<()> {
+        let store = leeway_core::space::Spaces::load(&home.join("spaces.json"))?;
+        anyhow::ensure!(store.get(id).is_some_and(|s| s.workdir.is_local()), "the Space no longer exists or is on another computer");
+        Ok(())
+    };
+    exists()?;
+    let dir = home.join(".space-execution");
+    std::fs::create_dir_all(&dir)?;
+    anyhow::ensure!(std::fs::symlink_metadata(&dir)?.is_dir(), "invalid Space execution directory");
+    let path = dir.join(format!("{id}.lock"));
+    if let Ok(meta) = std::fs::symlink_metadata(&path) {
+        anyhow::ensure!(meta.is_file(), "invalid Space execution lock");
+    }
+    let lock = std::fs::OpenOptions::new().read(true).write(true).create(true).truncate(false).open(path)?;
+    if removing {
+        lock.try_lock().map_err(|_| anyhow::anyhow!("Finish or stop this Space's active conversations before removing it."))?;
+    } else {
+        lock.try_lock_shared().map_err(|_| anyhow::anyhow!("The Space is being removed; try again if it remains available."))?;
+    }
+    exists()?;
+    Ok(lock)
+}
+
 /// Start the agent of a session the window already shows (see [`Start::Open`]): the window hears of a history the
 /// start changed, and of a start that failed. The session is kept for another try when the next message comes.
 fn open_shown(session: &Session, shown: usize, shared: &Arc<Shared>, make_registry: &RegistryFn) -> Option<Agent> {
@@ -733,6 +765,26 @@ fn run(start: Start, rx: Receiver<Cmd>, shared: Arc<Shared>, make_registry: Regi
         std::thread::Builder::new().name("leeway-session-tools".into()).spawn(move || make(&config, &workdir))
     });
     for cmd in rx {
+        // Keep the shared claim alive through the entire command, including queued
+        // follow-up turns and post-turn model calls, not just the initial check.
+        let owner = agent.as_ref().and_then(|a| a.meta.space.clone())
+            .or_else(|| pending.as_ref().and_then(|(config, _, _)| config.space.clone()));
+        let owner = match (owner, &reopen) {
+            (None, Some((session, _))) => match session.load_meta() {
+                Ok(meta) => Ok(meta.space),
+                Err(e) => Err(e),
+            },
+            (owner, _) => Ok(owner),
+        };
+        let _space_claim = match owner.and_then(|id| id.as_deref().map(|id| space_claim(id, false)).transpose()) {
+            Ok(claim) => claim,
+            Err(e) => {
+                emit(UiEvent::Error { message: format!("{e:#}") });
+                shared.busy.store(false, Ordering::SeqCst);
+                after(&shared);
+                continue;
+            }
+        };
         if agent.is_none() {
             if let Some((session, shown)) = reopen.take() {
                 agent = open_shown(&session, shown, &shared, &make_registry);

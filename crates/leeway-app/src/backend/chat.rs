@@ -427,6 +427,7 @@ impl Backend {
     pub(super) fn command(&self, cmd: Cmd) -> Res<()> {
         let open = self.pool.open();
         let open = open.as_ref().ok_or("no session is open")?;
+        let _claim = open.space.as_deref().map(|id| worker::space_claim(id, false)).transpose().map_err(err)?;
         if open.shared.busy.swap(true, Ordering::SeqCst) {
             return Err("a turn is still running; wait for it or press Stop".into());
         }
@@ -450,6 +451,7 @@ impl Backend {
         {
             let open = self.pool.open();
             let open = open.as_ref().ok_or("no session is open")?;
+            let _claim = open.space.as_deref().map(|id| worker::space_claim(id, false)).transpose().map_err(err)?;
             // Voice mode runs in this chat: the model answers out loud.
             if let Some(sid) = open.session_id() {
                 if self.voice_typed(&sid, text, false) {

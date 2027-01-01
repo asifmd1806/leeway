@@ -431,6 +431,13 @@ impl Scheduler {
     /// Run a claimed run to its end and record how it ended.
     fn execute(&self, c: Claim) {
         let sched = c.schedule.id.clone();
+        let _claim = match c.schedule.space.as_deref().map(|id| crate::worker::space_claim(id, false)).transpose() {
+            Ok(claim) => claim,
+            Err(e) => {
+                self.finish(&sched, &c.run, "failed", Some(format!("It couldn't start: {e:#}")), None);
+                return;
+            }
+        };
         if let Some(p) = project_on_host(&c.schedule) {
             return self.execute_on_host(c, &p);
         }

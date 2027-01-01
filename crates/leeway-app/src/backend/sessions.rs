@@ -619,7 +619,9 @@ impl Backend {
             return Err("the message is empty".into());
         }
         let session = Session::find(&Session::root(), id.trim()).map_err(err)?;
-        let sid = session.load_meta().map_err(err)?.session_id;
+        let meta = session.load_meta().map_err(err)?;
+        let _claim = meta.space.as_deref().map(|id| worker::space_claim(id, false)).transpose().map_err(err)?;
+        let sid = meta.session_id;
         if self.voice_typed(&sid, text, true) {
             return Ok(());
         }

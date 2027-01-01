@@ -419,6 +419,9 @@ impl Pool {
     /// Hand `cmd` to `session`, starting a background worker for it if none is live. A message for a session whose
     /// turn is running joins that turn. False when the session is running elsewhere (another window or the CLI).
     pub fn deliver(&self, session: &str, cmd: Cmd) -> anyhow::Result<bool> {
+        let found = Session::find_exact(&Session::root(), session).ok_or_else(|| anyhow::anyhow!("no session {session}"))?;
+        let meta = found.load_meta()?;
+        let _claim = meta.space.as_deref().map(|id| worker::space_claim(id, false)).transpose()?;
         // Held across the check and the send, so an idle background worker isn't let go in between.
         let views = self.views.lock().unwrap_or_else(|e| e.into_inner());
         let mut bg = self.bg.lock().unwrap_or_else(|e| e.into_inner());
@@ -446,8 +449,6 @@ impl Pool {
             }
             return Ok(true);
         }
-        let found =
-            Session::find_exact(&Session::root(), session).ok_or_else(|| anyhow::anyhow!("no session {session}"))?;
         if found.is_running() {
             return Ok(false);
         }

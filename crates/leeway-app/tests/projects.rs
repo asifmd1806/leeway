@@ -248,7 +248,20 @@ fn independent_spaces_hold_sessions() {
     let running = ordinary.mark_running().expect("synthetic running claim");
     assert!(call("remove_space", json!({"id":id})).unwrap_err().contains("active conversations"));
     drop(running);
+    // Simulate a second process holding the actual execution claim before its
+    // session running mark is published: the owner cannot be removed in this gap.
+    let lock = std::fs::OpenOptions::new().read(true).write(true)
+        .open(home.join(".space-execution").join(format!("{id}.lock"))).unwrap();
+    lock.lock_shared().unwrap();
+    assert!(call("remove_space", json!({"id":id})).unwrap_err().contains("active conversations"));
+    drop(lock);
+    let before_removed = model.requests().len();
     call("remove_space", json!({"id": id})).unwrap();
+    // The backend still retains the Primary worker in the old window. Neither
+    // direct delivery nor sending through that retained view may schedule a new turn.
+    assert!(call("send_message", json!({"text":"should not run"})).unwrap_err().contains("Space no longer exists"));
+    assert!(call("send_to_session", json!({"id":primary_id,"text":"should not run"})).unwrap_err().contains("Space no longer exists"));
+    assert_eq!(model.requests().len(), before_removed);
     assert_eq!(call("list_spaces", json!({})).unwrap().as_array().unwrap().len(), 1);
     let retained = call("list_sessions", json!({})).unwrap();
     assert!(!retained.as_array().unwrap().iter().any(|s| s["id"] == session_id));

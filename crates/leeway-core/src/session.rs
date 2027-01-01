@@ -495,14 +495,17 @@ impl Session {
 
     pub fn load_meta(&self) -> anyhow::Result<Meta> {
         let raw = std::fs::read_to_string(self.meta_path())?;
-        let value: serde_json::Value = serde_json::from_str(&raw)?;
         // Retired private interaction sessions must never become ordinary conversations.
-        // Reject their old persisted marker without loading their contents or modifying their directory.
-        anyhow::ensure!(
-            value.get("channel_interaction").is_none_or(|v| v.as_bool() == Some(false)),
-            "retired internal interaction is not an available session"
-        );
-        Ok(serde_json::from_value(value)?)
+        // Check only the persisted marker before admitting metadata. Typed decoding rejects
+        // malformed or duplicate marker values and preserves Meta's existing validation.
+        #[derive(Deserialize)]
+        struct RetiredInteractionGuard {
+            #[serde(default, rename = "channel_interaction")]
+            retired: bool,
+        }
+        let guard: RetiredInteractionGuard = serde_json::from_str(&raw)?;
+        anyhow::ensure!(!guard.retired, "retired internal interaction is not an available session");
+        Ok(serde_json::from_str(&raw)?)
     }
 
     pub fn save_meta(&self, meta: &Meta) -> anyhow::Result<()> {
@@ -960,5 +963,20 @@ mod tests {
         assert!(hidden.fork_at(root.path(), 0).is_err());
         assert_eq!(std::fs::read(hidden.meta_path()).unwrap(), raw);
         assert_eq!(std::fs::read_dir(root.path()).unwrap().count(), 2);
+
+        // A duplicate or malformed old marker must not be interpreted as an available session.
+        let duplicate = format!(
+            "{{\"channel_interaction\":false,{}",
+            String::from_utf8(raw.clone()).unwrap().trim_start_matches('{')
+        );
+        std::fs::write(hidden.meta_path(), duplicate.as_bytes()).unwrap();
+        assert!(Session::open(&hidden.dir).is_err());
+        assert_eq!(std::fs::read(hidden.meta_path()).unwrap(), duplicate.as_bytes());
+        old["channel_interaction"] = json!("false");
+        std::fs::write(hidden.meta_path(), serde_json::to_vec(&old).unwrap()).unwrap();
+        assert!(Session::open(&hidden.dir).is_err());
+        old["channel_interaction"] = json!(false);
+        std::fs::write(hidden.meta_path(), serde_json::to_vec(&old).unwrap()).unwrap();
+        assert!(Session::open(&hidden.dir).is_ok());
     }
 }

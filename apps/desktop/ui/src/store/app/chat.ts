@@ -11,7 +11,7 @@ import type { Opened } from "../../lib/types";
 import { openBot } from "./bots";
 import { call, ask, removeWorktree } from "./helpers";
 import { showPage, refreshActivity } from "./layout";
-import { byId, refreshProjects } from "./projects";
+import { byId, refreshProjects, toggleCollapsed } from "./projects";
 import { forkCopy } from "./replies";
 import { markSeen, refreshSessions, closeDeleted } from "./sessions";
 import { refreshSpend } from "./settings";
@@ -133,6 +133,14 @@ export async function resume(id: string) {
   const o = await call<Opened>("resume_session", { id });
   set({ workdirInput: o.workdir });
   showOpened(o);
+}
+
+/** Open the Space's designated Coordinator conversation, creating its durable session only if needed. */
+export async function openSpacePrimary(id: string) {
+  const o = await call<Opened>("open_space_primary", { id });
+  set({ workdirInput: o.workdir, sidebarOpen: true });
+  showOpened(o);
+  if (get().collapsed[`p:${id}`]) toggleCollapsed(`p:${id}`, true);
 }
 
 export async function newChatIn(id: string) {

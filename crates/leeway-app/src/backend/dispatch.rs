@@ -400,6 +400,25 @@ impl Backend {
             "stop_session" => out(self.stop_session(&arg::<Id>(&args)?.id)?),
             "list_projects" => out(self.list_projects()?),
             "create_project" => out(self.create_project(arg(&args)?)?),
+            "space_primary" => out(self.space_primary(&arg::<Id>(&args)?.id)?),
+            "open_space_primary" => out(self.open_space_primary(&arg::<Id>(&args)?.id)?),
+            "space_creation_resources" => {
+                #[derive(Deserialize)]
+                struct A {
+                    workdir: Folder,
+                }
+                self.space_creation_resources(arg::<A>(&args)?.workdir)
+            }
+            "create_space_with_resources" => {
+                #[derive(Deserialize)]
+                struct A {
+                    draft: Draft,
+                    #[serde(default)]
+                    plugins: Vec<String>,
+                }
+                let a: A = arg(&args)?;
+                out(self.create_space_with_resources(a.draft, a.plugins)?)
+            }
             "project_at" => {
                 #[derive(Deserialize)]
                 struct A {

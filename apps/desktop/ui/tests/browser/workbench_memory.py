@@ -138,9 +138,40 @@ try:
         expect(page.get_by_role("option", name="fallback-name", exact=True)).to_be_visible()
         expect(page.get_by_role("option", name="Not Installed", exact=True)).to_have_count(0)
         page.get_by_role("option", name="fallback-name", exact=True).click()
-        dialog.get_by_role("button", name="Create project", exact=True).click()
-        page.wait_for_function("fixtureCreated().some(c => c.cmd === 'create_project' && c.args.workbench === 'fallback-name')")
+        dialog.get_by_role("button", name="Next", exact=True).click()
+        expect(dialog.get_by_text("Review this Space’s resources")).to_be_visible()
+        expect(dialog.get_by_text("workspace-skill")).to_be_visible()
+        assert page.evaluate("fixtureInventoryCalls().every(c => c.workdir.kind === 'local' && c.workdir.path === '/demo/new')")
+        expect(dialog.get_by_role("checkbox", name="Select Scoped plugin")).to_be_visible()
+        expect(dialog.get_by_role("checkbox", name="Select Disabled plugin")).to_have_count(0)
+        expect(dialog.get_by_role("checkbox", name="Select Global plugin")).to_have_count(0)
+        expect(dialog.get_by_role("checkbox", name="Select Broken plugin")).to_have_count(0)
+        dialog.get_by_role("checkbox", name="Select Scoped plugin").check()
+        dialog.get_by_role("button", name="Create Space", exact=True).click()
+        page.wait_for_function("fixtureCreated().some(c => c.cmd === 'create_space_with_resources' && c.args.draft.workbench === 'fallback-name')")
+        assert page.evaluate("fixtureCreated().find(c => c.cmd === 'create_space_with_resources').args.plugins.join(',')") == "scoped@local"
+        page.wait_for_function("fixtureCreated().some(c => c.cmd === 'open_space_primary' && c.args.id === 'created')")
         expect(dialog).to_have_count(0)
+        assert page.evaluate("fixtureCreated().filter(c => c.cmd === 'create_space_with_resources').length") == 1
+
+        # On a remote draft, the local inventory is never consulted or substituted. The primary is explicitly unavailable.
+        before_inventory = page.evaluate("fixtureInventoryCalls().length")
+        page.evaluate("fixtureProjectDialog(null)")
+        dialog.get_by_placeholder("Billing").fill("Remote Space")
+        dialog.get_by_role("button", name="Next", exact=True).click()
+        dialog.get_by_role("combobox", name="Computer").click()
+        page.get_by_role("option", name="research-node", exact=False).click()
+        dialog.get_by_role("textbox", name="Working folder").fill("/srv/research")
+        dialog.get_by_role("button", name="Next", exact=True).click()
+        expect(dialog.get_by_text("No local workbench will be substituted.", exact=False)).to_be_visible()
+        expect(dialog.get_by_role("combobox", name="Workbench")).to_have_count(0)
+        dialog.get_by_role("button", name="Next", exact=True).click()
+        expect(dialog.get_by_text("Primary Coordinator is not available on remote hosts yet.", exact=False)).to_be_visible()
+        assert page.evaluate("fixtureInventoryCalls().length") == before_inventory
+        dialog.get_by_role("button", name="Create Space", exact=True).click()
+        page.wait_for_function("fixtureCreated().some(c => c.cmd === 'create_project' && c.args.workdir.host === 'research-node' && c.args.workbench === null)")
+        expect(dialog).to_have_count(0)
+        assert page.evaluate("fixtureCreated().filter(c => c.cmd === 'open_space_primary').length") == 1
 
         # Actual bot wizard shows loading, then the same installed choices and sends the selected value.
         page.evaluate("fixtureCatalogMode('defer'); fixtureBotDialog()")

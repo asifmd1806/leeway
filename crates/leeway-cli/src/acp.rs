@@ -1031,7 +1031,7 @@ impl Server {
                     // Editors often open a session and close it unused; don't keep an empty one.
                     if !live.prompted.load(Ordering::SeqCst) && !live.busy.load(Ordering::SeqCst) {
                         let agent = live.agent.lock().expect("lock");
-                        if agent.items.is_empty() {
+                        if agent.items.is_empty() && !agent.meta.is_space_primary() {
                             let _ = std::fs::remove_dir_all(&agent.session.dir);
                         }
                     }
@@ -1040,21 +1040,31 @@ impl Server {
             }
             "session/delete" => {
                 let sid = params["sessionId"].as_str().unwrap_or("");
-                if let Some(live) = self.sessions.lock().expect("lock").remove(sid) {
-                    live.cancel.store(true, Ordering::SeqCst);
-                }
                 match Session::find_exact(&self.setup.root, sid) {
                     Some(s) => {
                         if s.load_meta().map(|m| m.channel_interaction).unwrap_or(true) {
                             conn.fail(&id, INVALID_PARAMS, "This is an internal channel interaction.");
+                        } else if s.load_meta().is_ok_and(|m| m.is_space_primary())
+                            && leeway_core::project::Projects::load(&leeway_core::project::default_path())
+                                .map_or(true, |p| p.is_space_primary_id(sid))
+                        {
+                            conn.fail(&id, INVALID_PARAMS, "The Space's Primary conversation cannot be deleted while the Space exists.");
                         } else {
+                            if let Some(live) = self.sessions.lock().expect("lock").remove(sid) {
+                                live.cancel.store(true, Ordering::SeqCst);
+                            }
                             match std::fs::remove_dir_all(&s.dir) {
                                 Ok(()) => conn.respond(&id, json!({})),
                                 Err(e) => conn.fail(&id, INTERNAL, &format!("could not delete session {sid}: {e}")),
                             }
                         }
                     }
-                    None => conn.respond(&id, json!({})),
+                    None => {
+                        if let Some(live) = self.sessions.lock().expect("lock").remove(sid) {
+                            live.cancel.store(true, Ordering::SeqCst);
+                        }
+                        conn.respond(&id, json!({}));
+                    }
                 }
             }
             "session/set_config_option" => conn.answer(&id, self.set_option(&params)),

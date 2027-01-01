@@ -26,28 +26,30 @@ import { cn } from "@/lib/cn";
 import { folderLabel } from "@/lib/format";
 import { invoke, WEB } from "@/lib/transport";
 import type { Folder as FolderSpec, Project } from "@/lib/types";
-import { call, refreshProjects, showPage, useApp } from "@/store/app";
+import { call, openSpacePrimary, refreshProjects, showPage, useApp } from "@/store/app";
 import { toast } from "@/store/toast";
 import { FormSelect } from "@/components/ui/select";
 import { useKept } from "@/lib/kept";
 import { useInstalledWorkbenchChoices } from "@/lib/workbenchChoices";
 import { refreshHosts, useHosts, type HostStatus } from "@/store/hosts";
 import { chooseFolder } from "./FolderBrowser";
+import { SpaceResources } from "./SpaceResources";
 
 // A project: a name and a few words on it, the computer it lives on (this one or an SSH host, picked when it is
 // created), the working folder its sessions start in and the source folders the agent is told about (all on that
 // computer, in the order given; drag to reorder), then the one workbench its new sessions get, or none, and its section.
-// The workbench is picked when the project is created and stays: editing shows it and doesn't send it. A new project is
-// made in steps; editing shows every field at once.
+// A Space keeps its machine and workbench. Creation now has four steps; editing keeps the existing fields.
+// Additional installed resources can be selected for this Space without modifying machine defaults.
 
 const schema = z.object({
-  name: z.string().trim().min(1, "Give the project a name."),
+  name: z.string().trim().min(1, "Give the Space a name."),
   description: z.string(),
   computer: z.string(),
   workdir: z.string().trim().min(1, "Choose the working folder."),
   sources: z.array(z.object({ path: z.string() })),
   workbench: z.string(),
   section: z.string(),
+  plugins: z.array(z.string()),
 });
 type Form = z.infer<typeof schema>;
 
@@ -84,34 +86,50 @@ export function hostState(s: HostStatus | undefined) {
 type Taken = { here?: Project; there?: { name: string; description?: string; workbench?: string | null } };
 
 // A new project's steps, and the fields each one checks before the next.
-const STEPS = ["Project", "Location", "Details"] as const;
+const STEPS = ["Space", "Location", "Workbench", "Resources"] as const;
 const STEP_FIELDS: (keyof Form)[][] = [
   ["name", "description"],
   ["computer", "workdir", "sources"],
   ["workbench", "section"],
+  ["plugins"],
 ];
 const LAST = STEPS.length - 1;
 
 export function ProjectDialog() {
   const live = useApp((s) => s.projectDialog);
   const dlg = useKept(live);
-  const close = () => useApp.setState({ projectDialog: null });
   const p = dlg?.project || null;
   const [step, setStep] = useState(0);
+  const [submitting, setSubmitting] = useState(false);
+  const done = () => useApp.setState({ projectDialog: null });
+  const close = () => {
+    if (!submitting) done();
+  };
   useEffect(() => {
-    if (live) setStep(0);
+    if (live) {
+      setStep(0);
+      setSubmitting(false);
+    }
   }, [live]);
   return (
     <Dialog
       open={!!live}
       onClose={close}
-      title={p ? `Edit ${p.name}` : "New project"}
+      title={p ? `Edit ${p.name}` : "Create a Space"}
+      className={p ? undefined : "w-[min(760px,calc(100vw-32px))]"}
+      preventOutsideDismiss={submitting}
       footer={
         <>
-          <Button onClick={close}>Cancel</Button>
-          {!p && step > 0 && <Button onClick={() => setStep(step - 1)}>Back</Button>}
-          <Button variant="primary" type="submit" form="project-form">
-            {p ? "Save" : step < LAST ? "Next" : "Create project"}
+          <Button disabled={submitting} onClick={close}>
+            Cancel
+          </Button>
+          {!p && step > 0 && (
+            <Button disabled={submitting} onClick={() => setStep(step - 1)}>
+              Back
+            </Button>
+          )}
+          <Button disabled={submitting} variant="primary" type="submit" form="project-form">
+            {submitting ? "Working…" : p ? "Save" : step < LAST ? "Next" : "Create Space"}
           </Button>
         </>
       }
@@ -123,7 +141,8 @@ export function ProjectDialog() {
           section={dlg.section || null}
           step={p ? null : step}
           onStep={setStep}
-          onDone={close}
+          onDone={done}
+          onBusy={setSubmitting}
         />
       )}
     </Dialog>
@@ -181,6 +200,7 @@ function ProjectForm({
   step,
   onStep,
   onDone,
+  onBusy,
 }: {
   project: Project | null;
   section: string | null;
@@ -188,6 +208,7 @@ function ProjectForm({
   step: number | null;
   onStep: (n: number) => void;
   onDone: () => void;
+  onBusy: (busy: boolean) => void;
 }) {
   const s = useApp.getState();
   const sections = useApp((st) => st.sections);
@@ -202,6 +223,7 @@ function ProjectForm({
       sources: (p ? p.sources : []).map((f) => ({ path: shownIn(f, computer0) })),
       workbench: p?.workbench || "",
       section: (p ? p.section : section) || "",
+      plugins: [],
     },
   });
   const { register, handleSubmit, control, setValue, getValues, formState } = form;
@@ -209,7 +231,15 @@ function ProjectForm({
   // The project already in the chosen working folder: this computer's, or one only its host has.
   const [taken, setTaken] = useState<Taken | null>(null);
   const [where, folder] = [form.watch("computer"), form.watch("workdir")];
-  useEffect(() => setTaken(null), [where, folder]);
+  const pending = useRef(false);
+  const location = useRef({ where, folder });
+  useEffect(() => {
+    setTaken(null);
+    if (p) return;
+    if (location.current.where !== where) setValue("workbench", "");
+    if (location.current.where !== where || location.current.folder !== folder) setValue("plugins", []);
+    location.current = { where, folder };
+  }, [where, folder, setValue, p]);
   const firstError = formState.errors.name?.message || formState.errors.workdir?.message;
   const shows = (n: number) => step === null || step === n;
 
@@ -227,16 +257,25 @@ function ProjectForm({
     const section = f.section || null;
     try {
       const description = f.description.trim();
+      const draft = { name: f.name, description, workdir, sources, workbench, section };
       const row = p
         ? await invoke<Project>("update_project", {
             id: p.id,
             edit: { name: f.name, description, workdir, sources, section },
           })
-        : await invoke<Project>("create_project", { name: f.name, description, workdir, sources, workbench, section });
+        : f.computer
+          ? await invoke<Project>("create_project", { ...draft, workbench: null })
+          : await invoke<Project>("create_space_with_resources", { draft, plugins: f.plugins });
       onDone();
       toast(p ? `Saved ${row.name}.` : `Created ${row.name}.`);
-      await refreshProjects();
+      // Creation has committed. Navigation failure must not retry creation or leave the wizard open.
       showPage({ kind: "project", id: row.id });
+      await refreshProjects().catch(() => undefined);
+      if (!p && row.primary_session_id && !row.offline) {
+        await openSpacePrimary(row.id).catch(() => {
+          toast("Space created. Open its Primary conversation when ready.");
+        });
+      }
     } catch (e) {
       setError(String(e));
     }
@@ -244,18 +283,27 @@ function ProjectForm({
 
   // Next checks this step's fields, and that the working folder has no project yet; the last step (or editing) saves.
   const submit = async () => {
-    if (step !== null && step < LAST) {
-      setError(null);
-      setTaken(null);
-      if (!(await form.trigger(STEP_FIELDS[step]))) return;
-      if (step === 1) {
-        const found = await invoke<Taken | null>("project_at", { workdir: workdirOf(getValues()) }).catch(() => null);
-        if (found) return setTaken(found);
+    if (pending.current) return;
+    pending.current = true;
+    onBusy(true);
+    try {
+      if (step !== null && step < LAST) {
+        setError(null);
+        setTaken(null);
+        if (!(await form.trigger(STEP_FIELDS[step]))) return;
+        if (step === 1) {
+          // The duplicate check is useful, but the backend performs the authoritative folder validation.
+          const found = await invoke<Taken | null>("project_at", { workdir: workdirOf(getValues()) }).catch(() => null);
+          if (found) return setTaken(found);
+        }
+        onStep(step + 1);
+        return;
       }
-      onStep(step + 1);
-      return;
+      await save();
+    } finally {
+      pending.current = false;
+      onBusy(false);
     }
-    await save();
   };
 
   // Open the project already in the folder. One only the host has becomes this computer's too, as the host has it.
@@ -313,7 +361,29 @@ function ProjectForm({
       }}
       className="flex flex-col gap-4"
     >
-      {step !== null && <Steps step={step} onStep={onStep} />}
+      {step !== null && (
+        <>
+          <Steps step={step} onStep={onStep} />
+          <header className="flex flex-col gap-1 border-b border-border pb-3">
+            <span className="text-[17px] font-semibold">
+              {[
+                "What are you working on?",
+                "Where does this Space live?",
+                "Choose an installed workbench",
+                "Review this Space’s resources",
+              ][step]}
+            </span>
+            <span className="text-[12.5px] text-text-3">
+              {[
+                "Give your work a clear name and describe what you want to achieve.",
+                "Choose one machine and its working folder. The machine stays with this Space.",
+                "The selected workbench stays with this Space and adds its tools, skills and panels.",
+                "Review host resources and choose any additional installed Space-scoped plugins.",
+              ][step]}
+            </span>
+          </header>
+        </>
+      )}
       {shows(0) && (
         <>
           <label className="flex flex-col gap-1.5">
@@ -329,12 +399,12 @@ function ProjectForm({
             />
           </label>
           <label className="flex flex-col gap-1.5">
-            <span className="font-semibold">Description</span>
+            <span className="font-semibold">{p ? "Description" : "Objective or nature of work"}</span>
             <textarea
               className="field min-h-[72px] resize-y"
               maxLength={500}
               rows={3}
-              placeholder="Optional"
+              placeholder={p ? "Optional" : "What should this Space help you accomplish?"}
               {...register("description")}
             />
           </label>
@@ -365,7 +435,18 @@ function ProjectForm({
       )}
       {shows(2) && (
         <>
-          <WorkbenchChoice form={form} control={control} locked={!!p} />
+          {where ? (
+            <div className="flex flex-col gap-1.5 rounded-md border border-border px-3 py-2.5">
+              <span className="font-semibold">Workbench</span>
+              <span className="text-[13px]">{p ? p.workbench || "None" : "None selected"}</span>
+              <span className="text-[12px] text-text-3">
+                Workbench inventory for this host is not available here.{" "}
+                {p ? "The existing choice is retained." : "No local workbench will be substituted."}
+              </span>
+            </div>
+          ) : (
+            <WorkbenchChoice form={form} control={control} locked={!!p} />
+          )}
           {!!sections.length && (
             <label className="flex flex-col gap-1.5">
               <span className="font-semibold">Section</span>
@@ -379,10 +460,19 @@ function ProjectForm({
           )}
         </>
       )}
+      {step === LAST && !p && (
+        <SpaceResources
+          computer={where}
+          folder={folder.trim()}
+          workbench={form.watch("workbench")}
+          selected={form.watch("plugins")}
+          onChange={(plugins) => setValue("plugins", plugins)}
+        />
+      )}
       {taken && (
         <div className="flex items-center gap-3 rounded-sm border border-border-strong px-2.5 py-2 text-[12.5px]">
           <span className="min-w-0 flex-1">
-            This folder already has a project,{" "}
+            This folder already has a Space,{" "}
             <span className="font-semibold">{taken.here?.name || taken.there?.name}</span>.
           </span>
           <Button size="sm" onClick={() => void openTaken()}>

@@ -125,6 +125,7 @@ impl Backend {
             &names,
             config.bot.as_ref().map(|b| BotContext::new(b, false)),
             false,
+            None,
             WorktreeContext::new(git_repository, tool_available, independent, config.worktree.as_ref(), "", None),
         );
         let meter = leeway_core::meter::Meter::default();
@@ -248,6 +249,11 @@ impl Backend {
             return self.resume_on_host(&key, id.trim()).map_err(|e| on_host::not_reached(&key, e));
         }
         let session = self.find_here(id)?;
+        self.resume_local_session(session)
+    }
+
+    /// Open an already resolved local session without another host lookup.
+    pub(super) fn resume_local_session(&self, session: Session) -> Res<Opened> {
         if let Some(schedule) = session.load_meta().ok().and_then(|m| m.schedule) {
             let file = Schedules::load(&sched::default_path()).unwrap_or_default();
             let sid = session.load_meta().map(|m| m.session_id).unwrap_or_default();

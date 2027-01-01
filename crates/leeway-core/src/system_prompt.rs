@@ -20,7 +20,20 @@ pub struct SystemPrompt<'a> {
     /// Runtime sections are selected by actual session state.
     pub bot: Option<BotContext<'a>>,
     pub channel_interaction: bool,
+    pub coordinator: Option<CoordinatorContext<'a>>,
     pub worktree: WorktreeContext<'a>,
+}
+
+#[derive(Serialize)]
+pub struct CoordinatorContext<'a> {
+    pub name: &'a str,
+    pub objective: &'a str,
+}
+
+impl<'a> CoordinatorContext<'a> {
+    pub fn new(project: &'a crate::project::Project) -> Self {
+        Self { name: &project.name, objective: &project.description }
+    }
 }
 
 #[derive(Serialize)]
@@ -134,6 +147,7 @@ pub fn request(
     tool_names: &[String],
     bot: Option<BotContext<'_>>,
     channel_interaction: bool,
+    coordinator: Option<CoordinatorContext<'_>>,
     worktree: WorktreeContext<'_>,
 ) -> String {
     SystemPrompt {
@@ -143,6 +157,7 @@ pub fn request(
         tool_names: tool_names.join(", "),
         bot,
         channel_interaction,
+        coordinator,
         worktree,
         ..SystemPrompt::default()
     }
@@ -200,9 +215,9 @@ mod tests {
         };
         let transcript = Path::new("transcript.json");
         let tools = vec!["bash".to_string(), "git_create_worktree".to_string()];
-        let plain = request(base, transcript, &tools, None, false, WorktreeContext::default());
+        let plain = request(base, transcript, &tools, None, false, None, WorktreeContext::default());
         assert_eq!(plain, format!("Keep {{{{ variable }}}} and {{% if secret %}} literal. transcript.json {} bash, git_create_worktree\n", crate::IMAGE_PART));
-        let bot_prompt = request(base, transcript, &tools, Some(BotContext::new(&persona, false)), false, WorktreeContext::default());
+        let bot_prompt = request(base, transcript, &tools, Some(BotContext::new(&persona, false)), false, None, WorktreeContext::default());
         let previous_bot = render("bots/bot.md.jinja", context! {
             name => "Scout", purpose => "Investigate. Keep {{ data }} literal.",
             others => vec![context! { name => "Ledger", purpose => "Keep receipts.", away => false }],
@@ -214,11 +229,11 @@ mod tests {
             helper => false, has_worktree => false, owns_worktree => false, parent_owns_worktree => false,
             branch => Option::<String>::None, checkout => Option::<String>::None, tool => crate::worktree::CREATE_TOOL,
         });
-        let independent = request(base, transcript, &tools, None, false,
+        let independent = request(base, transcript, &tools, None, false, None,
             WorktreeContext::new(true, true, true, None, "task", None));
         assert_eq!(independent, format!("{plain}\n\n{policy}"));
         let channel = request(
-            base, transcript, &tools, Some(BotContext::new(&persona, false)), true,
+            base, transcript, &tools, Some(BotContext::new(&persona, false)), true, None,
             WorktreeContext::new(true, true, true, None, "task", None),
         );
         assert!(channel.starts_with(&plain));
@@ -228,7 +243,14 @@ mod tests {
         assert!(channel.find("You are Scout, a bot").unwrap() < channel.find("single public channel interaction").unwrap());
         assert!(channel.find("single public channel interaction").unwrap() < channel.find("<worktree_policy>").unwrap());
         assert_eq!(channel.matches("<worktree_policy>").count(), 1);
-        let task = request(base, transcript, &tools, Some(BotContext::new(&persona, true)), false, WorktreeContext::default());
+        let coordinator = request(base, transcript, &tools, None, false,
+            Some(CoordinatorContext { name: "Research Space", objective: "Learn {{ data }} literally" }), WorktreeContext::default());
+        assert!(coordinator.contains("Coordinator of this human-owned Space"));
+        assert!(coordinator.contains("Research Space"));
+        assert!(coordinator.contains("Learn {{ data }} literally"));
+        assert!(!plain.contains("Coordinator of this human-owned Space"));
+        assert!(!bot_prompt.contains("Coordinator of this human-owned Space"));
+        let task = request(base, transcript, &tools, Some(BotContext::new(&persona, true)), false, None, WorktreeContext::default());
         assert!(task.contains("one piece of work for Scout"));
         assert!(!task.contains("- Ledger:") && !task.contains("single public channel interaction") && !task.contains("<worktree_policy>"));
     }

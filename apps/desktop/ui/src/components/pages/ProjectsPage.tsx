@@ -5,7 +5,7 @@ import { Segmented, Tag } from "@/components/ui/misc";
 import { cn } from "@/lib/cn";
 import { ago, folderLabel, plural } from "@/lib/format";
 import type { Project, SessionRow } from "@/lib/types";
-import { plainProjects, resume, showPage, useApp } from "@/store/app";
+import { openSpacePrimary, plainProjects, resume, showPage, useApp } from "@/store/app";
 import { PageHead, PageWrap, SearchBox } from "./common";
 import { openProjectDialog, ProjectMenu } from "./ProjectMenu";
 
@@ -41,20 +41,20 @@ export function ProjectsPage() {
   return (
     <PageWrap>
       <PageHead
-        title="Projects"
+        title="Spaces"
         sub={
-          <p className="m-0 text-[12.5px] text-text-3">{`${plural(projects.length, "project", "projects")}, ${archived} archived`}</p>
+          <p className="m-0 text-[12.5px] text-text-3">{`${plural(projects.length, "Space", "Spaces")}, ${archived} archived`}</p>
         }
       >
         <Button variant="primary" onClick={() => openProjectDialog(null)}>
           <Plus />
-          New project
+          New Space
         </Button>
       </PageHead>
       <div className="flex flex-wrap items-center gap-2.5">
-        <SearchBox value={query} onChange={setQuery} label="Search projects and chats" />
+        <SearchBox value={query} onChange={setQuery} label="Search Spaces and chats" />
         <Segmented<Filter>
-          label="Which projects"
+          label="Which Spaces"
           value={filter}
           onChange={(v) => useApp.setState({ projectFilter: v })}
           options={[
@@ -73,7 +73,7 @@ export function ProjectsPage() {
         </div>
       ) : (
         <p className="m-0 p-1.5 text-text-3">
-          {projects.length ? "No projects match." : "No projects yet. Make one with New project."}
+          {projects.length ? "No Spaces match." : "No Spaces yet. Make one with New Space."}
         </p>
       )}
     </PageWrap>
@@ -81,7 +81,11 @@ export function ProjectsPage() {
 }
 
 function ProjectCard({ p, hits }: { p: Project; hits: SessionRow[] | null }) {
-  const open = () => showPage({ kind: "project", id: p.id });
+  const open = () => {
+    if (p.primary_session_id && !p.offline) {
+      void openSpacePrimary(p.id).catch(() => showPage({ kind: "project", id: p.id }));
+    } else showPage({ kind: "project", id: p.id });
+  };
   const bits = [plural(p.sources.length, "source folder", "source folders")];
   if (p.offline) bits.push(`${p.workdir.host} offline`);
   else {

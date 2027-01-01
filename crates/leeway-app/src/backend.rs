@@ -65,6 +65,7 @@ mod providers;
 mod review_comments;
 mod schedules;
 mod sessions;
+mod space_creation;
 mod studio;
 mod terminals;
 mod usage;
@@ -393,6 +394,9 @@ pub struct WaitingItem {
 /// A project as the window lists it: the project, and how many sessions it has.
 #[derive(Serialize)]
 pub struct ProjectRow {
+    /// Stable reserved id for a local, human-owned Space (even before first open).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub primary_session_id: Option<String>,
     #[serde(flatten)]
     pub project: Project,
     /// Sessions in the project that are not archived.

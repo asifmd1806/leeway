@@ -52,15 +52,15 @@ export function ProjectMenu({ p, outlined, inSidebar }: { p: Project; outlined?:
         </MenuTrigger>
       </Tip>
       <MenuContent>
-        {inSidebar && (
+        {(inSidebar || p.primary_session_id) && (
           <MenuItem onSelect={() => showPage({ kind: "project", id: p.id })}>
             <FolderOpen />
-            Open project
+            Space details
           </MenuItem>
         )}
         <MenuItem onSelect={() => void newChatIn(p.id)}>
           <Plus />
-          New chat
+          New conversation
         </MenuItem>
         <MenuItem onSelect={() => openProjectDialog(p)}>
           <Pencil />

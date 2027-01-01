@@ -10,7 +10,7 @@ import { toast } from "@/store/toast";
 import { cn } from "@/lib/cn";
 import { ago, folderLabel, plural } from "@/lib/format";
 import type { Catalog, Project, SessionRow } from "@/lib/types";
-import { archiveChats, deleteChats, newChatIn, renameRow, resume, showPage, useApp, useChatStatus } from "@/store/app";
+import { archiveChats, deleteChats, newChatIn, openSpacePrimary, renameRow, resume, showPage, useApp, useChatStatus } from "@/store/app";
 import { BackButton } from "./common";
 import { ProjectAgents } from "./ProjectAgents";
 import { ProjectArtifacts } from "./ProjectArtifacts";
@@ -43,7 +43,7 @@ export function ProjectPage({ p }: { p: Project }) {
   useEffect(() => void refreshSchedules(), []);
 
   const q = query.trim().toLowerCase();
-  const mine = chats.filter((c) => c.project === p.id);
+  const mine = chats.filter((c) => c.project === p.id && c.id !== p.primary_session_id);
   const archivedCount = mine.filter((c) => c.archived).length;
   const rows = mine
     .filter((c) => (which === "all" ? true : which === "archived" ? c.archived : !c.archived))
@@ -79,7 +79,7 @@ export function ProjectPage({ p }: { p: Project }) {
   return (
     <div className="flex-1 overflow-y-auto px-8 pb-10 pt-7 max-[700px]:px-4" aria-live="polite">
       <div className="mx-auto flex max-w-[1080px] flex-col gap-[18px]">
-        <BackButton onClick={() => showPage({ kind: "all" })}>All projects</BackButton>
+        <BackButton onClick={() => showPage({ kind: "all" })}>All Spaces</BackButton>
         <header className="flex flex-wrap items-center gap-2">
           <div className="flex min-w-0 flex-col gap-1">
             <h1 className="m-0 flex flex-wrap items-center gap-2 text-page-title [overflow-wrap:anywhere]">
@@ -104,6 +104,7 @@ export function ProjectPage({ p }: { p: Project }) {
             </p>
           </div>
           <span className="flex-1" />
+          {p.primary_session_id && <Button variant="outline" disabled={p.offline} onClick={() => void openSpacePrimary(p.id).catch(() => {})}>Primary conversation</Button>}
           <Button variant="primary" disabled={p.offline} onClick={() => void newChatIn(p.id)}>
             <Plus />
             New chat

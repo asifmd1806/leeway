@@ -1845,6 +1845,31 @@ html.island #root {
   background-position: center;
   background-repeat: no-repeat;
 }
+/* Native macOS Glass: remove every opaque backing above the transparent
+   WebView. Opacity applies only to the selected wallpaper, never to the UI.
+   Browser and other desktop builds keep their original opaque wallpaper. */
+:root[data-appearance="glass"][data-desktop-glass="true"],
+:root[data-appearance="glass"][data-desktop-glass="true"] body,
+:root[data-appearance="glass"][data-desktop-glass="true"] #root {
+  background: transparent;
+}
+:root[data-appearance="glass"][data-desktop-glass="true"] .appearance-shell {
+  position: relative;
+  isolation: isolate;
+  background: transparent;
+}
+:root[data-appearance="glass"][data-desktop-glass="true"] .appearance-shell::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  pointer-events: none;
+  background-image: var(--wallpaper);
+  background-size: cover;
+  background-position: center;
+  background-repeat: no-repeat;
+  opacity: var(--glass-wallpaper-alpha, 0.8);
+}
 :root[data-appearance="glass"] .appearance-pane,
 [data-appearance="glass"].appearance-preview-shell .appearance-preview-pane {
   background-color: var(--side);
@@ -1868,6 +1893,12 @@ html.island #root {
   :root[data-appearance="glass"] .appearance-shell,
   [data-appearance="glass"].appearance-preview-shell {
     background: Canvas;
+  }
+  :root[data-appearance="glass"][data-desktop-glass="true"] .appearance-shell {
+    background: Canvas;
+  }
+  :root[data-appearance="glass"][data-desktop-glass="true"] .appearance-shell::before {
+    display: none;
   }
   :root[data-appearance="glass"] .appearance-pane,
   [data-appearance="glass"].appearance-preview-shell .appearance-preview-pane {

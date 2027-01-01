@@ -4,6 +4,7 @@
 import { useSyncExternalStore } from "react";
 import type { Appearance, Detail, GlassSchemePrefs, Motion, ViewPrefs } from "./types";
 import { cleanGlassColor, cleanGlassImage } from "./glassWallpaper";
+import { IS_MAC, WEB } from "./transport";
 
 const UI_SANS = 'system-ui, -apple-system, "Segoe UI", Roboto, Ubuntu, Cantarell, "Noto Sans", sans-serif';
 const UI_SERIF = 'Charter, "Iowan Old Style", "Palatino Linotype", Georgia, "Times New Roman", serif';
@@ -252,7 +253,7 @@ const within = (v: unknown, lo: number, hi: number, fallback: number) => {
 };
 const font = (v: unknown, fallback: string) => cleanFontName(v) || fallback;
 
-/** Wallpaper visibility, bounded to keep text readable in both palettes. */
+/** Glass transparency, bounded to keep text readable in both palettes. */
 export function glassTransparency(value: unknown): number {
   return typeof value === "number" && Number.isFinite(value)
     ? Math.round(Math.min(100, Math.max(0, value)))
@@ -262,6 +263,7 @@ export function glassTransparency(value: unknown): number {
 export function glassFrostVariables(value: unknown) {
   const amount = glassTransparency(value) / 100;
   return {
+    "--glass-wallpaper-alpha": (1 - amount).toFixed(3),
     "--frost-alpha-light": (0.96 - amount * 0.22).toFixed(3),
     "--frost-alpha-dark": (0.97 - amount * 0.32).toFixed(3),
   };
@@ -354,6 +356,14 @@ export function appearanceStyle(
   };
 }
 
+// Only the macOS main window is configured for native alpha compositing. Browsers
+// and other desktop builds retain the existing in-app wallpaper treatment.
+export const DESKTOP_GLASS_SUPPORTED = !WEB && IS_MAC;
+
+export function desktopGlassActive(style: ReturnType<typeof appearanceStyle>, supported = DESKTOP_GLASS_SUPPORTED) {
+  return supported && style["data-appearance"] === "glass";
+}
+
 // Whether glass is actually active, including OS accessibility preferences, not just the saved choice.
 export function useGlassAppearance() {
   return useSyncExternalStore(onAppearance, () => appearanceStyle(current)["data-appearance"] === "glass");
@@ -371,6 +381,8 @@ export function applyAppearance(look?: Partial<Appearance> | null) {
   const style = appearanceStyle(a);
   root.dataset.appearance = style["data-appearance"];
   root.dataset.background = style["data-background"];
+  if (desktopGlassActive(style)) root.dataset.desktopGlass = "true";
+  else delete root.dataset.desktopGlass;
   for (const [key, value] of Object.entries(glassStyleVariables(a, scheme))) root.style.setProperty(key, value);
   root.dataset.palette = paletteOf(scheme, a);
   root.dataset.accent = oneOf(a.accent, ACCENTS, "mono");

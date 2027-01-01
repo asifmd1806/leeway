@@ -95,7 +95,7 @@ def shared_header(page, width=52, glass=True, lights=True):
             if button.is_visible():
                 assert button.bounding_box()["x"] >= 96, button.bounding_box()
     nav = page.get_by_role("navigation", name="Leeway")
-    waiting = nav.get_by_role("button", name="Nothing waits on you", exact=True)
+    waiting = nav.get_by_role("button", name="1 waiting on you", exact=True)
     notifications = nav.get_by_role("button", name="Notifications", exact=True)
     conversations = nav.get_by_role("button", name="Conversations", exact=True)
     scheduled = nav.get_by_role("button", name="Scheduled", exact=True)
@@ -137,11 +137,11 @@ try:
         assert page.get_by_role("button", name="Close", exact=True).count() == 0
         # Top priority utilities retain their existing popovers and keyboard dismissal.
         nav = page.get_by_role("navigation", name="Leeway")
-        waiting = nav.get_by_role("button", name="Nothing waits on you", exact=True)
+        waiting = nav.get_by_role("button", name="1 waiting on you", exact=True)
         notifications = nav.get_by_role("button", name="Notifications", exact=True)
         expand = nav.get_by_role("button", name="Expand", exact=True)
         waiting.click()
-        expect(page.get_by_role("menu").get_by_text("Nothing waits on you.", exact=True)).to_be_visible()
+        expect(page.get_by_role("menu").get_by_text("bash Review", exact=True)).to_be_visible()
         page.keyboard.press("Escape")
         notifications.click()
         expect(page.get_by_role("menu").get_by_text("No notifications.", exact=True)).to_be_visible()
@@ -152,7 +152,7 @@ try:
         expect(waiting).to_contain_text("Waiting on you")
         expect(notifications).to_contain_text("Notifications")
         waiting.click()
-        expect(page.get_by_role("menu").get_by_text("Nothing waits on you.", exact=True)).to_be_visible()
+        expect(page.get_by_role("menu").get_by_text("bash Review", exact=True)).to_be_visible()
         page.keyboard.press("Escape")
         notifications.click()
         expect(page.get_by_role("menu").get_by_text("No notifications.", exact=True)).to_be_visible()

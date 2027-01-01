@@ -158,7 +158,7 @@ fn the_git_panel_and_bot_tasks_run_their_hooks() {
     let err = call("complete_task", json!({"id": task, "complete": true, "attempt_id": attempt})).unwrap_err();
     assert!(err.contains("A TaskCompleted hook kept the task open: the release notes need a link"), "{err}");
     let retry = call("complete_task", json!({"id": task, "complete": true, "attempt_id": attempt})).unwrap_err();
-    assert!(retry.contains("already reserved"), "{retry}");
+    assert!(retry.contains("the review is blocked; request a fresh review"), "{retry}");
     assert_eq!(sent(d, "completed").len(), 1);
     assert_eq!(sent(d, "completed")[0]["source"], "person");
     let row = &call("session_threads", json!({"id": chat})).unwrap()["threads"][0];

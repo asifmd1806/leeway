@@ -44,7 +44,9 @@ export function App() {
   // A maximised side panel takes the chat's place (the bar over the chat goes with it).
   const maximized = useApp((s) => s.panelMaximized) && showRight;
   const page = useApp((s) => s.page);
-  const workspace = useApp((s) => s.worker && !s.page ? s.projects.find((p) => p.id === s.projectId && p.kind !== "bot") : undefined);
+  const workspace = useApp((s) =>
+    s.worker && !s.page ? s.projects.find((p) => p.id === s.projectId && p.kind !== "bot") : undefined,
+  );
   const reduce = useMotionReduced();
   const empty = useEmptyChat();
   useShortcuts();

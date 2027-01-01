@@ -66,7 +66,9 @@ export function SpaceToolIcon({ name, className }: { name: SpaceToolIconName; cl
       strokeLinejoin="round"
       className={cn("space-tool-icon", `space-tool-icon--${name}`, className)}
     >
-      {icon.paths.map((path) => <path key={path} d={path} />)}
+      {icon.paths.map((path) => (
+        <path key={path} d={path} />
+      ))}
     </svg>
   );
 }

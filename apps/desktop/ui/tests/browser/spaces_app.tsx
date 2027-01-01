@@ -3,22 +3,68 @@ import "../../src/styles/index.css";
 import type { Bot, Opened, Project, SessionRow } from "../../src/lib/types";
 
 const project = (id: string, name: string): Project => ({
-  id, name, primary_session_id: `primary-${id}`, workdir: { kind: "local", path: `/demo/${id}` },
-  sources: [], pinned: false, archived: false, chats: 1, archived_chats: 0, last_active: 1,
+  id,
+  name,
+  primary_session_id: `primary-${id}`,
+  workdir: { kind: "local", path: `/demo/${id}` },
+  sources: [],
+  pinned: false,
+  archived: false,
+  chats: 1,
+  archived_chats: 0,
+  last_active: 1,
 });
 const a = project("northstar", "Project Northstar");
 const b = project("notebook", "Research notebook");
-const remote: Project = { ...project("remote", "Remote Space"), primary_session_id: undefined, workdir: { kind: "ssh", host: "remote", path: "/remote" } };
-const bot: Bot = { ...project("bot", "Atlas"), primary_session_id: undefined, kind: "bot",
-  picture: { kind: "letter", tone: 0 }, purpose: "Independent bot", permissions: "allow_safe", paused: false, dismissed: [], chat: "bot-chat" };
+const remote: Project = {
+  ...project("remote", "Remote Space"),
+  primary_session_id: undefined,
+  workdir: { kind: "ssh", host: "remote", path: "/remote" },
+};
+const bot: Bot = {
+  ...project("bot", "Atlas"),
+  primary_session_id: undefined,
+  kind: "bot",
+  picture: { kind: "letter", tone: 0 },
+  purpose: "Independent bot",
+  permissions: "allow_safe",
+  paused: false,
+  dismissed: [],
+  chat: "bot-chat",
+};
 const projects = [a, b, remote, bot];
-const ordinary: SessionRow = { id: "ordinary", title: "Dataset experiment", project: a.id, cwd: a.workdir.path, updated: 1, turns: 1, status: "idle" };
-const primary: SessionRow = { id: a.primary_session_id!, title: "Primary conversation", project: a.id, cwd: a.workdir.path, updated: 2, turns: 2, status: "idle", threads: 2 };
+const ordinary: SessionRow = {
+  id: "ordinary",
+  title: "Dataset experiment",
+  project: a.id,
+  cwd: a.workdir.path,
+  updated: 1,
+  turns: 1,
+  status: "idle",
+};
+const primary: SessionRow = {
+  id: a.primary_session_id!,
+  title: "Primary conversation",
+  project: a.id,
+  cwd: a.workdir.path,
+  updated: 2,
+  turns: 2,
+  status: "idle",
+  threads: 2,
+};
 let chats = [ordinary, primary];
 const calls: { cmd: string; args: Record<string, unknown> }[] = [];
 const opened = (id: string, proj: Project | null, title: string): Opened => ({
-  worker: calls.length + 1, session_id: id, workdir: proj?.workdir.path || "/demo",
-  project: proj?.id, title, provider: "fixture", model: "fixture-model", history: [], workbenches: [], permission: "ask",
+  worker: calls.length + 1,
+  session_id: id,
+  workdir: proj?.workdir.path || "/demo",
+  project: proj?.id,
+  title,
+  provider: "fixture",
+  model: "fixture-model",
+  history: [],
+  workbenches: [],
+  permission: "ask",
 });
 Object.assign(window, {
   fixtureCalls: () => calls,
@@ -26,41 +72,92 @@ Object.assign(window, {
     core: {
       invoke: async (command: string, payload: { cmd?: string; args?: Record<string, unknown> }) => {
         const cmd = command === "call" ? payload.cmd : command;
-        const args = command === "call" ? payload.args || {} : payload as Record<string, unknown>;
+        const args = command === "call" ? payload.args || {} : (payload as Record<string, unknown>);
         calls.push({ cmd: cmd || "", args });
         switch (cmd) {
-          case "list_projects": return projects;
-          case "list_bots": return [bot];
-          case "list_sessions": return chats;
-          case "list_sections": return [];
+          case "list_projects":
+            return projects;
+          case "list_bots":
+            return [bot];
+          case "list_sessions":
+            return chats;
+          case "list_sections":
+            return [];
           case "open_space_primary": {
             const p = projects.find((x) => x.id === args.id);
             if (!p?.primary_session_id) throw Error("Coordinator unavailable on remote host");
-            if (!chats.some((c) => c.id === p.primary_session_id)) chats = [...chats, { ...primary, id: p.primary_session_id, project: p.id }];
+            if (!chats.some((c) => c.id === p.primary_session_id))
+              chats = [...chats, { ...primary, id: p.primary_session_id, project: p.id }];
             return opened(p.primary_session_id, p, "Primary conversation");
           }
-          case "resume_session": return opened(String(args.id), args.id === "bot-chat" ? bot : a, ordinary.title!);
-          case "session_threads": return { parent: null, threads: args.id === primary.id ? [
-            { id: "task-1", title: "Dataset documentation", state: "done", complete: true, started: 1, updated: 1, unread: 0 },
-            { id: "task-2", title: "Quality comparison", state: "working", started: 1, updated: 2, unread: 0 },
-          ] : [] };
+          case "resume_session":
+            return opened(String(args.id), args.id === "bot-chat" ? bot : a, ordinary.title!);
+          case "session_threads":
+            return {
+              parent: null,
+              threads:
+                args.id === primary.id
+                  ? [
+                      {
+                        id: "task-1",
+                        title: "Dataset documentation",
+                        state: "done",
+                        complete: true,
+                        started: 1,
+                        updated: 1,
+                        unread: 0,
+                      },
+                      {
+                        id: "task-2",
+                        title: "Quality comparison",
+                        state: "working",
+                        started: 1,
+                        updated: 2,
+                        unread: 0,
+                      },
+                    ]
+                  : [],
+            };
           case "project_page": {
             const scoped = args.args as { project: string; path?: string };
-            if (args.action === "memory") return { enabled: true, dir: `/memory/${scoped.project}`, files: [
-              { path: "experiment-constraints.md", bytes: 50, tokens: 12 },
-              { path: "dataset-decisions.md", bytes: 40, tokens: 10 },
-            ] };
+            if (args.action === "memory")
+              return {
+                enabled: true,
+                dir: `/memory/${scoped.project}`,
+                files: [
+                  { path: "experiment-constraints.md", bytes: 50, tokens: 12 },
+                  { path: "dataset-decisions.md", bytes: 40, tokens: 10 },
+                ],
+              };
             if (args.action === "memory_read") return `Fixed token budget for ${scoped.project}`;
+            if (args.action === "context")
+              return {
+                model: "fixture-model",
+                project_model: "",
+                settings_model: "fixture-model",
+                models: [],
+                agents_md: { path: "/demo/AGENTS.md", exists: false, words: 0, tokens: 0, text: "" },
+                claude_md: null,
+                memory_md: null,
+              };
             return null;
           }
-          case "notifications": return { items: [], unread: 0 };
-          case "session_spend": return null;
-          case "artifacts": return { artifacts: [] };
-          case "get_app_info": return { version: "fixture", settings: {}, effective: {}, providers: [] };
-          case "schedules": return { schedules: [], runs: [] };
-          case "hosts": return { hosts: [], importable: [], passwords: false };
-          case "session_activity": return null;
-          default: return [];
+          case "notifications":
+            return { items: [], unread: 0 };
+          case "session_spend":
+            return null;
+          case "artifacts":
+            return { artifacts: [] };
+          case "get_app_info":
+            return { version: "fixture", settings: {}, effective: {}, providers: [] };
+          case "schedules":
+            return { schedules: [], runs: [] };
+          case "hosts":
+            return { hosts: [], importable: [], passwords: false };
+          case "session_activity":
+            return null;
+          default:
+            return [];
         }
       },
     },
@@ -73,14 +170,27 @@ const { App } = await import("../../src/App");
 const { useApp } = await import("../../src/store/app");
 const { applyUi, setUi, useUi } = await import("../../src/store/ui");
 applyUi();
-const show = (p: Project | null, sessionId: string, title: string) => useApp.setState({
-  page: null, worker: 1, projectId: p?.id || null, sessionId, title, workdir: p?.workdir.path || "/demo",
-  sidebarOpen: true, activityOpen: false, right: null,
-  items: [
-    { id: 1, kind: "user", text: "Plan a small training run and compare two datasets.", level: "normal" },
-    { id: 2, kind: "assistant", text: "I’ll compare the dataset documentation and evaluation constraints.", level: "normal" },
-  ],
-});
+const show = (p: Project | null, sessionId: string, title: string) =>
+  useApp.setState({
+    page: null,
+    worker: 1,
+    projectId: p?.id || null,
+    sessionId,
+    title,
+    workdir: p?.workdir.path || "/demo",
+    sidebarOpen: true,
+    activityOpen: false,
+    right: null,
+    items: [
+      { id: 1, kind: "user", text: "Plan a small training run and compare two datasets.", level: "normal" },
+      {
+        id: 2,
+        kind: "assistant",
+        text: "I’ll compare the dataset documentation and evaluation constraints.",
+        level: "normal",
+      },
+    ],
+  });
 useApp.setState({ projects, chats, bots: [bot], sections: [], model: { provider: "fixture", model: "fixture-model" } });
 show(a, primary.id, "Primary conversation");
 Object.assign(window, {
@@ -92,6 +202,11 @@ Object.assign(window, {
     else if (id === "page") useApp.setState({ page: { kind: "all" } });
     else show(a, ordinary.id, ordinary.title!);
   },
-  fixtureAppearance: (appearance: "classic" | "glass") => setUi({ look: { ...useUi.getState().look, style: appearance } }),
+  fixtureAppearance: (appearance: "classic" | "glass") =>
+    setUi({ look: { ...useUi.getState().look, style: appearance } }),
 });
-createRoot(document.getElementById("root")!).render(<StrictMode><App /></StrictMode>);
+createRoot(document.getElementById("root")!).render(
+  <StrictMode>
+    <App />
+  </StrictMode>,
+);

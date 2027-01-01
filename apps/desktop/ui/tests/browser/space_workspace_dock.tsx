@@ -5,7 +5,10 @@ const project = (id: string): Project => ({
   id,
   name: id === "A" ? "Project Northstar" : id === "B" ? "Second Space" : id,
   ...(id === "bot" ? { kind: "bot" as const } : {}),
-  workdir: id === "remote" || id === "offline" ? { kind: "ssh", host: "build", path: "/demo" } : { kind: "local", path: `/demo/${id}` },
+  workdir:
+    id === "remote" || id === "offline"
+      ? { kind: "ssh", host: "build", path: "/demo" }
+      : { kind: "local", path: `/demo/${id}` },
   offline: id === "offline",
   sources: [],
   workbench: "dev",
@@ -16,7 +19,10 @@ const project = (id: string): Project => ({
   last_active: 0,
 });
 const contents = new Map<string, string>([
-  ["A/experiment-constraints.md", "- Same architecture and tokenizer\n- Fixed token budget\n- Held-out evaluation\n- Do not scale compute yet"],
+  [
+    "A/experiment-constraints.md",
+    "- Same architecture and tokenizer\n- Fixed token budget\n- Held-out evaluation\n- Do not scale compute yet",
+  ],
   ["A/dataset-decisions.md", "A dataset decision."],
   ["A/research-context.md", "Research context."],
   ["B/notes.md", "Second Space only."],
@@ -25,17 +31,30 @@ const calls: { cmd: string; action?: string; args: Record<string, unknown> }[] =
 const pending = new Map<string, ((value: unknown) => void)[]>();
 let hold: string | null = null;
 const artifact = (id: string, title: string, kind: ProjectArtifact["kind"]): ProjectArtifact => ({
-  id, kind, title, source: `/demo/${title}`, mime: kind === "canvas" ? "application/json" : "text/plain",
-  size: 120, created: 1760000000, made_by: { session: "A-session" }, chat: "Primary conversation",
-  turn: 1, how: "saved", hash: id, gone: false,
+  id,
+  kind,
+  title,
+  source: `/demo/${title}`,
+  mime: kind === "canvas" ? "application/json" : "text/plain",
+  size: 120,
+  created: 1760000000,
+  made_by: { session: "A-session" },
+  chat: "Primary conversation",
+  turn: 1,
+  how: "saved",
+  hash: id,
+  gone: false,
 });
 
 Object.assign(window, {
   fixtureCalls: () => calls,
-  fixtureHold: (id: string | null) => { hold = id; },
+  fixtureHold: (id: string | null) => {
+    hold = id;
+  },
   fixturePending: (id: string) => pending.get(id)?.length || 0,
   fixtureResolve: (id: string) => {
-    for (const resolve of pending.get(id) || []) resolve({ enabled: true, files: [{ path: "stale.md", bytes: 5, tokens: 2 }] });
+    for (const resolve of pending.get(id) || [])
+      resolve({ enabled: true, files: [{ path: "stale.md", bytes: 5, tokens: 2 }] });
     pending.delete(id);
   },
   __TAURI__: {
@@ -48,10 +67,15 @@ Object.assign(window, {
         if (cmd === "project_page") {
           const id = String(args.project);
           if (outer.action === "memory") {
-            if (hold === id) return new Promise((resolve) => { pending.set(id, [...(pending.get(id) || []), resolve]); });
+            if (hold === id)
+              return new Promise((resolve) => {
+                pending.set(id, [...(pending.get(id) || []), resolve]);
+              });
             return {
               enabled: true,
-              files: [...contents.keys()].filter((k) => k.startsWith(`${id}/`)).map((k) => ({ path: k.slice(id.length + 1), bytes: 120, tokens: 24 })),
+              files: [...contents.keys()]
+                .filter((k) => k.startsWith(`${id}/`))
+                .map((k) => ({ path: k.slice(id.length + 1), bytes: 120, tokens: 24 })),
             };
           }
           if (outer.action === "memory_read") return contents.get(`${id}/${args.path}`) || "";
@@ -59,13 +83,53 @@ Object.assign(window, {
             contents.set(`${id}/${args.path}`, String(args.text));
             return [];
           }
-          if (outer.action === "skills") return { skills: [{ name: "Local skill", description: "Inventory from A", kind: "project", role: "skill", path: "/demo/a/SKILL.md", from: "project", model_invocation: true }] };
-          if (outer.action === "plugins") return { plugins: [{ id: "test", name: "Space plugin", marketplace: "Local", enabled: true, project: true }] };
-          if (outer.action === "context") return { model: "model", project_model: "", settings_model: "model", models: [], agents_md: { path: "/demo/AGENTS.md", exists: true, words: 1, tokens: 2, text: "Rules." }, claude_md: null, memory_md: null };
+          if (outer.action === "skills")
+            return {
+              skills: [
+                {
+                  name: "Local skill",
+                  description: "Inventory from A",
+                  kind: "project",
+                  role: "skill",
+                  path: "/demo/a/SKILL.md",
+                  from: "project",
+                  model_invocation: true,
+                },
+              ],
+            };
+          if (outer.action === "plugins")
+            return {
+              plugins: [{ id: "test", name: "Space plugin", marketplace: "Local", enabled: true, project: true }],
+            };
+          if (outer.action === "context")
+            return {
+              model: "model",
+              project_model: "",
+              settings_model: "model",
+              models: [],
+              agents_md: { path: "/demo/AGENTS.md", exists: true, words: 1, tokens: 2, text: "Rules." },
+              claude_md: null,
+              memory_md: null,
+            };
         }
         if (cmd === "artifacts") {
-          if (outer.action === "project") return { artifacts: [artifact("canvas1", "Experiment outline", "canvas"), artifact("file1", "Dataset notes", "file")] };
-          if (outer.action === "canvas") return { id: "canvas1", title: "Experiment outline", kind: "plan", version: 1, created: 1760000000, updated: 1760000000, blocks: [{ id: "b1", type: "markdown", v: 1, text: "Canvas plan content." }] };
+          if (outer.action === "project")
+            return {
+              artifacts: [
+                artifact("canvas1", "Experiment outline", "canvas"),
+                artifact("file1", "Dataset notes", "file"),
+              ],
+            };
+          if (outer.action === "canvas")
+            return {
+              id: "canvas1",
+              title: "Experiment outline",
+              kind: "plan",
+              version: 1,
+              created: 1760000000,
+              updated: 1760000000,
+              blocks: [{ id: "b1", type: "markdown", v: 1, text: "Canvas plan content." }],
+            };
           if (outer.action === "text") return { text: "Artifact file content.", cut: false };
         }
         return [];
@@ -78,11 +142,16 @@ Object.assign(window, {
 const { createRoot } = await import("react-dom/client");
 const { StrictMode, useState } = await import("react");
 const { SpaceWorkspaceDock } = await import("../../src/components/spaces/SpaceWorkspaceDock");
+const { ProjectSettingsDialog } = await import("../../src/components/dialogs/ProjectSettingsDialog");
 const { TipProvider } = await import("../../src/components/ui/tip");
 const { useApp } = await import("../../src/store/app");
 const { applyUi, useUi, setUi } = await import("../../src/store/ui");
 applyUi();
-useApp.setState({ projectId: "A", sessionId: "A-session", projects: ["A", "B", "remote", "offline", "bot"].map(project) });
+useApp.setState({
+  projectId: "A",
+  sessionId: "A-session",
+  projects: ["A", "B", "remote", "offline", "bot"].map(project),
+});
 
 function Fixture() {
   const [id, setID] = useState("A");
@@ -107,13 +176,21 @@ function Fixture() {
               <p>Plan a small training run and compare datasets.</p>
               <p>I'll compare the documentation and run a baseline check.</p>
               <div className="rounded-xl border border-border bg-surface p-4">Training experiment plan</div>
-              <textarea aria-label="Chat composer" className="mt-auto rounded-full border border-border bg-bg px-4 py-3" />
+              <textarea
+                aria-label="Chat composer"
+                className="mt-auto rounded-full border border-border bg-bg px-4 py-3"
+              />
             </article>
             <SpaceWorkspaceDock project={project(id)} />
           </div>
         </section>
       </main>
+      <ProjectSettingsDialog />
     </TipProvider>
   );
 }
-createRoot(document.getElementById("root")!).render(<StrictMode><Fixture /></StrictMode>);
+createRoot(document.getElementById("root")!).render(
+  <StrictMode>
+    <Fixture />
+  </StrictMode>,
+);

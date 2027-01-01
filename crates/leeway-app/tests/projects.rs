@@ -139,7 +139,28 @@ fn projects_hold_sessions() {
     // The reserved primary opens without a model request, keeps its own identity and
     // remains distinct from ordinary sessions and from copies of that conversation.
     let before_primary = model.requests().len();
+    call("update_project", json!({"id": id, "edit": {"model": "not-configured/unavailable"}})).unwrap();
+    let refused = call("open_space_primary", json!({"id": id})).unwrap_err();
+    assert!(refused.contains("not-configured/unavailable") && refused.contains("Space Settings"), "{refused}");
+    assert!(!leeway_core::session::Session::root().join(&primary_id).exists());
+    assert_eq!(model.requests().len(), before_primary);
+
+    // Legacy persisted overrides may predate edit validation. Reject a malformed
+    // value without creating a primary or contacting any replacement model.
+    let projects_path = home.join("projects.json");
+    let mut saved: Value = serde_json::from_str(&std::fs::read_to_string(&projects_path).unwrap()).unwrap();
+    let saved_project = saved["projects"].as_array_mut().unwrap().iter_mut().find(|p| p["id"] == id).unwrap();
+    saved_project["model"] = json!("not-provider-model");
+    std::fs::write(&projects_path, serde_json::to_vec(&saved).unwrap()).unwrap();
+    let refused = call("open_space_primary", json!({"id": id})).unwrap_err();
+    assert!(refused.contains("Invalid Space model override"), "{refused}");
+    assert!(!leeway_core::session::Session::root().join(&primary_id).exists());
+    assert_eq!(model.requests().len(), before_primary);
+
+    call("update_project", json!({"id": id, "edit": {"model": null}})).unwrap();
     let primary = call("open_space_primary", json!({"id": id})).unwrap();
+    assert_eq!(primary["provider"], "scripted");
+    assert_eq!(primary["model"], "m");
     assert_eq!(primary["session_id"], primary_id.as_str());
     assert_eq!(primary["project"], id.as_str());
     assert_eq!(primary["title"], "Primary conversation");
@@ -151,7 +172,13 @@ fn projects_hold_sessions() {
         if ev["kind"] == "turn_end" { break; }
     }
     assert!(model.last_system.lock().unwrap().contains("Coordinator of this human-owned Space"));
-    assert_eq!(call("open_space_primary", json!({"id": id})).unwrap()["session_id"], primary_id.as_str());
+    // A changed project override is for new sessions; the stable primary keeps its saved model.
+    call("update_project", json!({"id": id, "edit": {"model": "not-configured/unavailable"}})).unwrap();
+    let reopened = call("open_space_primary", json!({"id": id})).unwrap();
+    assert_eq!(reopened["session_id"], primary_id.as_str());
+    assert_eq!(reopened["provider"], "scripted");
+    assert_eq!(reopened["model"], "m");
+    call("update_project", json!({"id": id, "edit": {"model": null}})).unwrap();
     let rows = call("list_sessions", json!({"project": id})).unwrap();
     assert_eq!(rows.as_array().unwrap().len(), 2);
     assert!(rows.as_array().unwrap().iter().any(|s| s["id"] == session_id));
@@ -184,4 +211,12 @@ fn projects_hold_sessions() {
     assert!(call("new_session", json!({"project": id})).unwrap_err().contains("no project"));
     let saved: Value = serde_json::from_str(&std::fs::read_to_string(home.join("projects.json")).unwrap()).unwrap();
     assert_eq!(saved["projects"].as_array().unwrap().len(), 1);
+
+    // A valid explicit model on a new primary is used as selected, without a paid request.
+    call("update_project", json!({"id": other["id"], "edit": {"model": "scripted/selected"}})).unwrap();
+    let before = model.requests().len();
+    let selected = call("open_space_primary", json!({"id": other["id"]})).unwrap();
+    assert_eq!(selected["provider"], "scripted");
+    assert_eq!(selected["model"], "selected");
+    assert_eq!(model.requests().len(), before);
 }

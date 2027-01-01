@@ -132,7 +132,7 @@ export function Sidebar() {
   const isRun = (c: SessionRow) => !!c.schedule && scheduled.has(c.schedule);
   const all = chats.filter((c) => withArchived || !c.archived);
   const shown = all.filter((c) => !isRun(c) || c.pinned);
-  const primaries = new Set(projects.flatMap((p) => p.primary_session_id ? [p.primary_session_id] : []));
+  const primaries = new Set(projects.flatMap((p) => (p.primary_session_id ? [p.primary_session_id] : [])));
   const pinned = shown.filter((c) => c.pinned && !primaries.has(c.id) && (!q || has(c.title || c.id, q)));
   // A project's chats (pinned ones are listed under Pinned instead); with a search, those that match, or all of them
   // when the project's own name matches.
@@ -681,9 +681,18 @@ function SpacePrimaryRow({ p, visible }: { p: Project; visible: boolean }) {
     }
   };
   const taskStatus = (state: string, complete?: boolean) =>
-    complete ? "Completed" : ({
-      starting: "Starting", working: "Running", waiting: "Blocked", done: "Ready for review", stopped: "Stopped", failed: "Failed",
-    } as Record<string, string>)[state] || state;
+    complete
+      ? "Completed"
+      : (
+          {
+            starting: "Starting",
+            working: "Running",
+            waiting: "Blocked",
+            done: "Ready for review",
+            stopped: "Stopped",
+            failed: "Failed",
+          } as Record<string, string>
+        )[state] || state;
   return (
     <div className="ml-5 flex min-w-0 flex-col border-l border-border pl-1">
       <div className={cn("flex min-w-0 items-center gap-1 rounded-sm pr-1", selected && "bg-surface-2")}>
@@ -702,7 +711,11 @@ function SpacePrimaryRow({ p, visible }: { p: Project; visible: boolean }) {
           aria-current={selected || undefined}
           aria-label={`Open primary conversation in ${p.name}`}
           disabled={unavailable || opening}
-          title={unavailable ? "Coordinator is unavailable on this host. Ordinary conversations are unchanged." : "Open the stable Coordinator conversation"}
+          title={
+            unavailable
+              ? "Coordinator is unavailable on this host. Ordinary conversations are unchanged."
+              : "Open the stable Coordinator conversation"
+          }
           onClick={() => void open()}
           className="flex min-w-0 flex-1 items-center gap-1.5 rounded-sm py-1.5 text-left text-[12px] text-text-2 hover:text-text disabled:opacity-60"
         >

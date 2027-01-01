@@ -274,6 +274,30 @@ try:
         expect(page.get_by_role("complementary", name="Conversations list")).to_be_visible()
         assert page.evaluate("fixtureCalls().filter(c => c.cmd === 'new_session').every(c => c.args.space === 'northstar' && !c.args.project)")
         assert page.evaluate("fixtureCalls().filter(c => c.cmd === 'project_page').every(c => c.args.args.project !== 'northstar' && c.args.args.project !== 'notebook')")
+        # Real App creation path through the production four-step modal.
+        rail.get_by_role("button", name="Spaces", exact=True).click()
+        space_list = page.get_by_role("complementary",name="Spaces list",exact=True)
+        space_list.get_by_role("button", name="New Space", exact=True).click()
+        wizard = page.get_by_role("dialog",name="Create a Space",exact=True)
+        wizard.get_by_placeholder("Billing").fill("Independent research workspace")
+        wizard.get_by_placeholder("What should this Space help you accomplish?").fill("Compare model recipes and retain workspace-specific findings.")
+        if out:
+            page.screenshot(path=str(Path(out) / "independent-space-create-step1.png"))
+        wizard.get_by_role("button",name="Next",exact=True).click()
+        wizard.get_by_role("textbox",name="Working folder").fill("/demo/independent")
+        wizard.get_by_role("button",name="Next",exact=True).click()
+        wizard.get_by_role("button",name="Next",exact=True).click()
+        expect(wizard.get_by_text("Review this Space’s resources",exact=True)).to_be_visible()
+        if out:
+            page.screenshot(path=str(Path(out) / "independent-space-create-resources.png"))
+        wizard.get_by_role("button",name="Create Space",exact=True).click()
+        page.wait_for_function("fixtureOwner().space==='created-space' && fixtureOwner().project===null")
+        assert not errors, errors
+        expect(space_list.get_by_role("button",name="Open Independent research workspace",exact=True)).to_be_visible()
+        expect(dock).to_be_visible()
+        assert page.evaluate("fixtureCalls().some(c=>c.cmd==='create_space_with_resources' && c.args.draft.name==='Independent research workspace' && !('section' in c.args.draft) && !('kind' in c.args.draft))")
+        if out:
+            page.screenshot(path=str(Path(out) / "independent-space-created.png"))
         assert not errors, errors
         browser.close()
         print("PASS: actual App Space/Bot rosters, overview state, stable main chats, direct dock tools, drafts, Space memory scope, and standalone/Classic navigation.")

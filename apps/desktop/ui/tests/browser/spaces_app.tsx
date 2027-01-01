@@ -247,6 +247,7 @@ Object.assign(window, {
                 ],
               };
             if (args.action === "memory_read") return `Fixed token budget for ${owner}`;
+            if (args.action === "media") return { slots: [], generation: false, studio: false };
             if (args.action === "skills") return { skills: [] };
             if (args.action === "plugins") return { plugins: [] };
             if (args.action === "usage")
@@ -270,6 +271,14 @@ Object.assign(window, {
               };
             return null;
           }
+          case "space_network":
+            return {
+              sandbox: true,
+              app: { mode: "all", allow: [] },
+              project: null,
+              limit: null,
+              effective: { mode: "all", allow: [] },
+            };
           case "space_at":
             return null;
           case "space_creation_resources":

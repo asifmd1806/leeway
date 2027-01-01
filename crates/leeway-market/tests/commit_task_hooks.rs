@@ -208,17 +208,48 @@ fn task_ready_for_review_can_send_a_task_back() {
     let (mut agent, model, _) = task_run(
         tmp.path(),
         vec![on("TaskReadyForReview", None, &back)],
-        vec![reply("All done."), reply("Fixed the build.")],
+        vec![
+            call(
+                "review-1",
+                "task_outcome",
+                json!({"kind":"review","reason":"Review the release notes","requires_action":false}),
+            ),
+            reply("All done."),
+            call(
+                "review-2",
+                "task_outcome",
+                json!({"kind":"review","reason":"Review the fixed build","requires_action":false}),
+            ),
+            reply("Fixed the build."),
+        ],
     );
-    let (_, summary) = agent.submit("Check the release notes", vec![]).unwrap();
+    let (_, summary) = agent.submit("Check the release notes and ask me to review", vec![]).unwrap();
     assert_eq!(summary, "Fixed the build.");
-    assert_eq!(model.requests().len(), 2);
-    let second = format!("{:?}", model.requests()[1]);
-    assert!(second.contains("TaskReadyForReview hook feedback:\\nthe build fails"), "{second}");
+    assert_eq!(model.requests().len(), 4);
+    let after_veto = format!("{:?}", model.requests()[2]);
+    assert!(after_veto.contains("TaskReadyForReview hook feedback:\\nthe build fails"), "{after_veto}");
     let runs = sent(tmp.path(), "review");
     assert_eq!(runs.len(), 2);
     assert_eq!(runs[0]["last_assistant_message"], "All done.");
     assert_eq!(runs[1]["stop_hook_active"], true);
+}
+
+#[test]
+fn a_verified_task_does_not_require_a_review_hook() {
+    let tmp = tempfile::tempdir().unwrap();
+    let stop = hook(tmp.path(), "review", "echo 'not needed' >&2; exit 2");
+    let (mut agent, _, _) = task_run(
+        tmp.path(),
+        vec![on("TaskReadyForReview", None, &stop)],
+        vec![
+            call("done", "task_outcome", json!({"kind":"verified","summary":"Delivered notes","evidence":["reply"]})),
+            reply("The notes are ready."),
+        ],
+    );
+    let (_, summary) = agent.submit("Check the release notes", vec![]).unwrap();
+    assert_eq!(summary, "The notes are ready.");
+    assert!(sent(tmp.path(), "review").is_empty());
+    assert!(leeway_core::thread::is_complete(&agent.session, &agent.meta));
 }
 
 #[test]

@@ -8,6 +8,7 @@ use super::{complete_path, durable_write, thread_session, Links, State};
 use crate::session::{Meta, Session};
 use crate::util::{new_session_id, now};
 use serde::{Deserialize, Serialize};
+use std::collections::BTreeSet;
 use std::io::Read;
 use std::path::{Path, PathBuf};
 
@@ -52,12 +53,13 @@ impl TaskOutcome {
         match self {
             Self::Verified { summary, evidence } => {
                 bounded(summary, 1000, "verification summary")?;
-                anyhow::ensure!(
-                    !evidence.is_empty() && evidence.len() <= 32,
-                    "verified evidence is required and bounded"
-                );
+                // Runtime declarations are bounded by the distinct successful outputs actually
+                // recorded for this attempt, not an arbitrary fixed number of tool calls.
+                anyhow::ensure!(!evidence.is_empty(), "verified evidence is required");
+                let mut seen = BTreeSet::new();
                 for e in evidence {
                     bounded(&e.reference, 512, "evidence reference")?;
+                    anyhow::ensure!(seen.insert(&e.reference), "duplicate evidence reference");
                 }
             }
             Self::Review { reason, .. } | Self::Input { reason } | Self::Blocked { reason } => {

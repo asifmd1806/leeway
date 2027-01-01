@@ -639,13 +639,14 @@ export function startWorkbenches() {
     const fresh = o.session_id !== get().opened?.session_id;
     void opened(o);
     // A bot's chat, however it was opened, shows the bot's tasks on the right.
-    if (fresh && o.session_id && isBotChat(o.session_id, o.project)) showBotTab();
+    if (fresh && useApp.getState().navigation !== "bots" && o.session_id && isBotChat(o.session_id, o.project))
+      showBotTab();
   });
   // The bots arrive after the chat opened (the app just started, or a bot was made): its tasks show.
   useApp.subscribe((s, prev) => {
     if (s.bots === prev.bots || !s.sessionId) return;
     const was = prev.bots.some((b) => b.chat === s.sessionId || b.id === s.projectId);
-    if (!was && isBotChat(s.sessionId, s.projectId)) showBotTab();
+    if (!was && s.navigation !== "bots" && isBotChat(s.sessionId, s.projectId)) showBotTab();
   });
   onSessionActivity((kind) => {
     if (!panelShown()) return;

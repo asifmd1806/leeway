@@ -2,7 +2,7 @@
 use super::*;
 use crate::thread::{TaskAttempt, TaskEvidence, TaskEvidenceKind, TaskOutcome};
 use crate::tool::Tool;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 pub(crate) const TOOL: &str = "task_outcome";
 
@@ -98,11 +98,14 @@ impl Tool for TaskOutcomeTool {
                 let refs = args
                     .get("evidence")
                     .and_then(Value::as_array)
-                    .filter(|a| !a.is_empty() && a.len() <= 32)
+                    .filter(|a| !a.is_empty() && a.len() <= state.calls.len().saturating_add(1))
                     .ok_or("Provide one or more actual evidence references.")?
                     .iter()
                     .map(|v| v.as_str().map(str::to_string).ok_or("Evidence references must be strings."))
                     .collect::<Result<Vec<_>, _>>()?;
+                if refs.iter().collect::<BTreeSet<_>>().len() != refs.len() {
+                    return Err("Each evidence reference must be distinct.".into());
+                }
                 if state.failed || state.pending_call {
                     return Err("This attempt has a failed, denied, or unconfirmed tool call. Record the unresolved blocker, not verified success.".into());
                 }

@@ -347,6 +347,21 @@ fn explicit_task_outcomes_require_actual_attempt_evidence_and_preserve_pending_d
     );
     assert!(done, "{outcome:?}");
     assert!(matches!(outcome, TaskOutcome::Verified { .. }));
+    // More than 32 actual successful calls must remain verifiable, with all distinct
+    // outputs retained in the durable receipt. There is no arbitrary fixed call cap.
+    let mut many = Vec::new();
+    let mut refs = Vec::new();
+    for i in 1..=40 {
+        many.push(shell(&format!("call-{i}"), &format!("printf item-{i}")));
+        refs.push(format!("t{i:03}_c1.txt"));
+    }
+    many.push(verified(refs.iter().map(String::as_str).collect()));
+    many.push(reply("Verified all 40 results."));
+    let (_, session, outcome, done) = run("Confirm 40 items", many);
+    assert!(done, "{outcome:?}");
+    assert!(matches!(outcome, TaskOutcome::Verified { evidence, .. } if evidence.len() == 40));
+    assert!(is_complete(&session, &session.load_meta().unwrap()));
+
     let (_, _, outcome, done) =
         run("Run a command", vec![shell("c1", "exit 2"), verified(vec!["reply"]), reply("Done.")]);
     assert!(!done);

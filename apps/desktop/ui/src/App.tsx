@@ -16,6 +16,8 @@ import { Pages } from "@/components/pages/Pages";
 import { SettingsDialog } from "@/components/settings/SettingsDialog";
 import { Rail } from "@/components/shell/Rail";
 import { Sidebar } from "@/components/shell/Sidebar";
+import { RosterSidebar } from "@/components/shell/RosterSidebar";
+import { BotWorkspaceDock } from "@/components/bots/BotWorkspaceDock";
 import { SpaceWorkspaceDock } from "@/components/spaces/SpaceWorkspaceDock";
 import { TitleBar } from "@/components/shell/TitleBar";
 import { Toast } from "@/components/shell/Toast";
@@ -42,8 +44,22 @@ export function App() {
   // A maximised side panel takes the chat's place, but the shared window header stays visible.
   const maximized = useApp((s) => s.panelMaximized) && showRight;
   const page = useApp((s) => s.page);
+  const navigation = useApp((s) => s.navigation);
+  const roster =
+    page?.kind === "all" || page?.kind === "project"
+      ? "spaces"
+      : page?.kind === "bots" || page?.kind === "bot"
+        ? "bots"
+        : !page && navigation !== "conversations"
+          ? navigation
+          : null;
   const workspace = useApp((s) =>
     s.worker && !s.page ? s.projects.find((p) => p.id === s.projectId && p.kind !== "bot") : undefined,
+  );
+  const mainBot = useApp((s) =>
+    s.worker && !s.page && !s.threadOf && s.sessionId
+      ? s.bots.find((b) => b.chat === s.sessionId && b.id === s.projectId)
+      : undefined,
   );
   const reduce = useMotionReduced();
   const empty = useEmptyChat();
@@ -58,7 +74,7 @@ export function App() {
           <div className="relative flex min-h-0 min-w-0 flex-1 overflow-hidden gap-[inherit]">
             <Rail />
             <AnimatePresence initial={false}>
-              {sidebarOpen && !page && (
+              {sidebarOpen && (!page || roster) && (
                 <motion.div
                   key="sidebar"
                   className="shrink-0 overflow-hidden"
@@ -66,7 +82,7 @@ export function App() {
                   animate={{ width: "auto" }}
                   exit={{ width: 0 }}
                 >
-                  <Sidebar />
+                  {roster ? <RosterSidebar key={roster} kind={roster} /> : <Sidebar />}
                 </motion.div>
               )}
             </AnimatePresence>
@@ -89,6 +105,7 @@ export function App() {
                     </div>
                     <ActivityDrawer />
                     {workspace && <SpaceWorkspaceDock key={workspace.id} project={workspace} />}
+                    {mainBot && <BotWorkspaceDock key={mainBot.id} bot={mainBot} />}
                   </div>
                 )}
               </main>
@@ -146,7 +163,8 @@ function useShortcuts() {
         s.projectDialog ||
         s.sectionDialog ||
         s.confirm ||
-        useProjectSettings.getState().id
+        useProjectSettings.getState().id ||
+        document.querySelector('.modal[role="dialog"][data-state="open"]')
       );
       const view = panelShortcut(e, IS_MAC);
       if (view === "terminal" || (view && !dialog)) {
@@ -157,7 +175,7 @@ function useShortcuts() {
       }
       if (e.target instanceof Element && e.target.closest(".xterm")) return;
       const key = e.key.toLowerCase();
-      if (!e.shiftKey && !e.altKey && key === "k") {
+      if (!e.shiftKey && !e.altKey && key === "k" && !dialog) {
         e.preventDefault();
         useApp.setState({ palette: !s.palette });
       } else if (key === "," && !dialog) {

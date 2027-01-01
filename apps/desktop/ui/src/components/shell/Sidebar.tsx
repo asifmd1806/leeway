@@ -651,7 +651,7 @@ function ProjectGroup({ p, chats, search }: { p: Project; chats: SessionRow[]; s
 
 // The reserved primary is a distinct row, not a Bot or an ordinary conversation. The
 // backend supplies its ID; no session is created or polled simply for displaying a Space.
-function SpacePrimaryRow({ p, visible }: { p: Project; visible: boolean }) {
+export function SpacePrimaryRow({ p, visible }: { p: Project; visible: boolean }) {
   const row = useApp((s) => s.chats.find((c) => c.id === p.primary_session_id));
   const selected = useApp((s) => !s.page && !!p.primary_session_id && s.sessionId === p.primary_session_id);
   const active = useApp((s) => !s.page && s.projectId === p.id);
@@ -906,7 +906,7 @@ const runLabel = (c: SessionRow, s: Schedule, tz: string) => {
 
 // One chat: its name (or the label given) and its status mark; on hover the ⋯ menu takes the mark's place, to
 // rename, pin, archive or delete it (a right-click on the row opens that menu too). A fork listed under its chat (`depth` > 0) sits further in, marked with a fork.
-function ChatRow({
+export function ChatRow({
   row,
   indent,
   label,

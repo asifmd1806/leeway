@@ -872,13 +872,16 @@ impl Agent {
         self.hook_stats = HookStats::default();
         let pre_running = if self.task_eligible() {
             let running = self.session.mark_running();
-            self.start_task_outcome(false, running.is_some())?;
+            anyhow::ensure!(running.is_some(), "task running lock unavailable");
             running
         } else {
             None
         };
         if !self.items.is_empty() {
             self.load_transcript_if_edited("between turns");
+        }
+        if self.task_eligible() {
+            self.start_task_outcome(false, pre_running.is_some())?;
         }
         if self.items.is_empty() {
             self.start_hooks();

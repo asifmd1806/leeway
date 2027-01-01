@@ -12,6 +12,16 @@ struct CallEvidence {
     /// A call that can change something outside the task's own bookkeeping.
     consequential: bool,
     substantive: bool,
+    identity: OutputIdentity,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+struct OutputIdentity {
+    size: u64,
+    digest: Option<String>,
+    // Large outputs are not hashed in the turn loop. Their metadata must still match, and a
+    // separate small substantive verification result is required for a verified tool outcome.
+    modified: Option<std::time::SystemTime>,
 }
 
 #[derive(Clone, Debug)]
@@ -45,7 +55,7 @@ impl Tool for TaskOutcomeTool {
     fn spec(&self) -> ToolSpec {
         ToolSpec {
             name: TOOL.into(),
-            description: "Declare the status of the requested task's outcome, before your final report. This records an outcome, never executes an action or grants permission. Verified is the default when the requested result is delivered, verified, and no required step remains. The harness checks the cited evidence and runtime constraints; you must assess the actual requested outcome. Cite actual successful tool outputs by their exact tNNN_cK.txt filenames from this attempt, every consequential action, and/or reply when your final delivered answer is the requested result. A draft alone is not verified publication. Review only for explicit requested review or necessary human sign-off; set requires_action if additional requested work follows that decision. An unread or optional follow-up does not require review or input. Input requires a concrete missing answer; blocked covers unavailable dependencies or unknown effects. Do not declare success for denied, failed, or unknown outcomes; never retry an uncertain submission without reconciliation. Make this call after all work, then reply to report the result. Any further work invalidates the declaration.".into(),
+            description: "Declare the status of the requested task's outcome, before your final report. This records an outcome, never executes an action or grants permission. Verified is the default when the requested result is delivered, verified, and no required step remains. The harness checks the cited evidence and runtime constraints; you must assess the actual requested outcome. Cite actual successful tool outputs by their exact tNNN_cK.txt filenames from this attempt, every consequential action, and/or reply when your final delivered answer is the requested result. For large or silent output, cite a small substantive confirmation/readback as well. A draft alone is not verified publication. Review only for explicit requested review or necessary human sign-off; set requires_action if additional requested work follows that decision. An unread or optional follow-up does not require review or input. Input requires a concrete missing answer; blocked covers unavailable dependencies or unknown effects. Do not declare success for denied, failed, or unknown outcomes; never retry an uncertain submission without reconciliation. Make this call after all work, then reply to report the result. Any further work invalidates the declaration.".into(),
             parameters: json!({
                 "type":"object",
                 "properties":{
@@ -185,18 +195,21 @@ impl Agent {
             return;
         }
         t.pending_call = false;
-        if !ok || !durable_output(path) {
+        let Some(identity) = ok.then(|| output_identity(path, &self.session.dir)).flatten() else {
             t.failed = true;
             return;
-        }
+        };
         if let Some(base) = path.file_name().and_then(|n| n.to_str()) {
             // Bash always includes an exit-status line even for silent writes. It is
             // a valid execution receipt, not substantive confirmation of effects.
-            let substantive = output.lines().any(|line| {
-                let line = line.trim();
-                !line.is_empty() && !(name == "bash" && (line.starts_with("[exit ") || line.starts_with("[sandbox]")))
-            });
-            t.calls.insert(base.into(), CallEvidence { path: path.to_path_buf(), consequential, substantive });
+            let substantive = identity.digest.is_some()
+                && output.lines().any(|line| {
+                    let line = line.trim();
+                    !line.is_empty()
+                        && !(name == "bash" && (line.starts_with("[exit ") || line.starts_with("[sandbox]")))
+                });
+            t.calls
+                .insert(base.into(), CallEvidence { path: path.to_path_buf(), consequential, substantive, identity });
         } else {
             t.failed = true;
         }
@@ -232,7 +245,8 @@ impl Agent {
     /// Only an explicitly declared review (or a legacy, non-contract turn) runs review hooks.
     pub(super) fn task_review_required(&self) -> bool {
         let t = self.task_turn.lock().unwrap_or_else(|e| e.into_inner());
-        t.attempt.is_none() || matches!(t.declaration.as_ref(), Some(Declaration::Review { .. }))
+        t.attempt.is_none()
+            || (!t.failed && !t.pending_call && matches!(t.declaration.as_ref(), Some(Declaration::Review { .. })))
     }
 
     /// A prompt hook can refuse the new instruction before the model receives it. Its new attempt already
@@ -254,6 +268,25 @@ impl Agent {
             return;
         };
         if !status.ok() {
+            // Preserve uncertainty independently of the execution status if a task stopped/failed
+            // after an unresolved call. Ordinary cancellations are still ordinary stops.
+            let explicit = match &turn.declaration {
+                Some(Declaration::Blocked { reason }) => Some(reason.clone()),
+                _ => None,
+            };
+            if status != RunStatus::HandedOver && (turn.failed || turn.pending_call || explicit.is_some()) {
+                let outcome = TaskOutcome::Blocked {
+                    reason: explicit.unwrap_or_else(|| "The task stopped before a failed, declined, or unconfirmed tool result was resolved. Inspect its effect before retrying.".into()),
+                };
+                self.session.journal(
+                    "task_outcome_verification",
+                    json!({"attempt_id": attempt.id, "turn": self.meta.meter.turn, "outcome": outcome}),
+                );
+                if let Err(e) = crate::thread::record_task_outcome(&self.session, &attempt.id, outcome) {
+                    self.session
+                        .journal("task_outcome_error", json!({"attempt_id": attempt.id, "error": format!("{e:#}")}));
+                }
+            }
             return;
         }
         let unfinished = || TaskOutcome::Blocked {
@@ -301,7 +334,7 @@ impl Agent {
                                 })
                             } else {
                                 let call = turn.calls.get(r)?;
-                                if !durable_output(&call.path) {
+                                if output_identity(&call.path, &self.session.dir).as_ref() != Some(&call.identity) {
                                     return None;
                                 }
                                 let relative = call.path.strip_prefix(&self.session.dir).ok()?;
@@ -314,7 +347,7 @@ impl Agent {
                         .collect::<Option<Vec<_>>>();
                     match evidence {
                         Some(evidence) if !evidence.is_empty() => TaskOutcome::Verified { summary, evidence },
-                        _ => unfinished(),
+                        _ => TaskOutcome::Blocked { reason: "A cited result changed or became unavailable after its tool returned. Inspect before relying on it.".into() },
                     }
                 }
                 Some(Declaration::Review { reason, requires_action }) => {
@@ -380,6 +413,29 @@ impl Agent {
     }
 }
 
-fn durable_output(path: &Path) -> bool {
-    std::fs::symlink_metadata(path).is_ok_and(|m| m.is_file())
+fn output_identity(path: &Path, root: &Path) -> Option<OutputIdentity> {
+    use std::io::Read;
+    const LIMIT: u64 = 1024 * 1024;
+    if !std::fs::symlink_metadata(path).ok()?.is_file() {
+        return None;
+    }
+    let canonical = path.canonicalize().ok()?;
+    if !canonical.starts_with(root.canonicalize().ok()?) {
+        return None;
+    }
+    let mut file = std::fs::File::open(canonical).ok()?;
+    let meta = file.metadata().ok()?;
+    if !meta.is_file() {
+        return None;
+    }
+    let size = meta.len();
+    if size > LIMIT {
+        return Some(OutputIdentity { size, digest: None, modified: Some(meta.modified().ok()?) });
+    }
+    let mut bytes = Vec::new();
+    file.by_ref().take(LIMIT + 1).read_to_end(&mut bytes).ok()?;
+    if bytes.len() as u64 != size {
+        return None;
+    }
+    Some(OutputIdentity { size, digest: Some(crate::util::sha256_hex(&bytes)), modified: None })
 }

@@ -4,7 +4,7 @@ use leeway_core::config::Config;
 use leeway_core::item::Item;
 use leeway_core::plugin::Registry;
 use leeway_core::session::Session;
-use leeway_core::testing::{call, reply, ScriptedProvider};
+use leeway_core::testing::{ScriptedProvider, call, reply};
 use leeway_core::thread::{self, ThreadHost};
 use leeway_core::{Agent, RunStatus};
 use serde_json::json;
@@ -292,9 +292,9 @@ fn a_channel_result_is_only_the_first_explicit_submission_and_preserves_parent_r
 
 #[test]
 fn explicit_task_outcomes_require_actual_attempt_evidence_and_preserve_pending_decisions() {
-    use leeway_core::provider::ProviderError;
-    use leeway_core::thread::{current_task_outcome, is_complete, TaskOutcome};
     use leeway_core::Response;
+    use leeway_core::provider::ProviderError;
+    use leeway_core::thread::{TaskOutcome, current_task_outcome, is_complete};
     let tmp = tempfile::tempdir().unwrap();
     let root = tmp.path().join("sessions");
     let cfg = Config::layered(&[json!({"provider":"main","model":"big","status_line":false,
@@ -321,10 +321,14 @@ fn explicit_task_outcomes_require_actual_attempt_evidence_and_preserve_pending_d
         )
     };
     let shell = |id: &str, command: &str| call(id, "bash", json!({"command":command}));
-    let (_, _, outcome, done) =
+    let (mut a, session, outcome, done) =
         run("Give a simple answer", vec![verified(vec!["reply"]), reply("Four. Want another example?")]);
     assert!(done);
     assert!(matches!(outcome, TaskOutcome::Verified { .. }));
+    assert!(a.undo().unwrap().is_some());
+    assert!(!is_complete(&session, &session.load_meta().unwrap()));
+    assert_eq!(thread::task_receipts(&session).unwrap().len(), 1, "undo keeps evidence history");
+
     let (_, _, outcome, done) = run("Do the work", vec![reply("Done.")]);
     assert!(!done);
     assert!(matches!(outcome, TaskOutcome::Blocked { .. }));
@@ -360,4 +364,19 @@ fn explicit_task_outcomes_require_actual_attempt_evidence_and_preserve_pending_d
     );
     assert!(!done);
     assert!(matches!(outcome, TaskOutcome::Review { requires_action: true, .. }));
+    let (_, _, outcome, done) = run(
+        "Check a result",
+        vec![
+            shell("c1", "printf original"),
+            shell("c2", "printf changed > \"$LEEWAY_SESSION/log/outputs/t001_c1.txt\"; printf another"),
+            verified(vec!["t001_c1.txt", "t002_c1.txt"]),
+            reply("Verified."),
+        ],
+    );
+    assert!(!done);
+    assert!(matches!(outcome, TaskOutcome::Blocked { reason } if reason.contains("changed or became unavailable")));
+    let (_, session, outcome, done) = run("Run and finish", vec![shell("c1", "exit 2"), Err(ProviderError::Cancelled)]);
+    assert!(!done);
+    assert_eq!(session.load_meta().unwrap().status, "interrupted");
+    assert!(matches!(outcome, TaskOutcome::Blocked { .. }));
 }

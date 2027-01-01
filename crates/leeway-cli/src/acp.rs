@@ -1786,7 +1786,7 @@ mod tests {
     }
 
     #[test]
-    fn editor_cannot_list_resume_fork_or_delete_internal_channel_interactions() {
+    fn editor_treats_retired_internal_interactions_as_unavailable() {
         let mut h = Harness::new(vec![], false);
         let root = h.tmp.path().join("sessions");
         let hidden = Session::create_with(&root, &h.work, &script_config(), true).unwrap();
@@ -1795,16 +1795,23 @@ mod tests {
         old["channel_interaction"] = json!(true);
         let raw = serde_json::to_vec(&old).unwrap();
         std::fs::write(hidden.meta_path(), &raw).unwrap();
-        std::fs::write(hidden.transcript_path(), "").unwrap();
+        let transcript = br#"{"items":[{"type":"user","content":[{"type":"text","text":"Retired interaction"}]}]}"#;
+        std::fs::write(hidden.transcript_path(), transcript).unwrap();
         let sid = meta.session_id;
         let cwd = h.cwd();
         let r = h.call("session/list", json!({"cwd": cwd}));
         assert_eq!(r.last().unwrap()["result"]["sessions"], json!([]));
-        for method in ["session/resume", "session/load", "session/fork", "session/delete"] {
+        for method in ["session/resume", "session/load", "session/fork"] {
             let r = h.call(method, json!({"sessionId": sid, "cwd": cwd, "mcpServers": []}));
             assert_eq!(r.last().unwrap()["error"]["code"], INVALID_PARAMS, "{method}");
         }
+        // ACP deletion is idempotent for an unavailable session, not a successful disk deletion.
+        let missing = h.call("session/delete", json!({"sessionId": "nonexistent"}));
+        let retired = h.call("session/delete", json!({"sessionId": sid}));
+        assert_eq!(missing.last().unwrap()["result"], json!({}));
+        assert_eq!(retired.last().unwrap()["result"], missing.last().unwrap()["result"]);
         assert_eq!(std::fs::read(hidden.meta_path()).unwrap(), raw);
+        assert_eq!(std::fs::read(hidden.transcript_path()).unwrap(), transcript);
     }
 
     #[test]

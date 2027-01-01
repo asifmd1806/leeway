@@ -176,11 +176,12 @@ test("reopening an idle Space Primary keeps the chosen permission, worker and dr
   assert.equal(useApp.getState().worker, 43);
 });
 
-test("roster rail entries open their overview and ordinary Conversations returns without losing the worker or draft", () => {
+test("roster rail entries open their overview and ordinary Chats returns without losing the worker or draft", () => {
   useApp.setState({
     worker: 31,
     sessionId: null,
     projectId: null,
+    spaceId: null,
     page: null,
     navigation: "conversations",
     sidebarOpen: false,
@@ -250,4 +251,23 @@ test("new Space conversations send the distinct owner and do not adopt a legacy 
   assert.deepEqual(backend.sent("new_session"), [{ space: id }, { project: id }]);
   assert.equal(useApp.getState().spaceId, null);
   assert.equal(useApp.getState().projectId, id);
+});
+
+test("Chats opens a standalone landing while preserving the retained workspace worker and draft", () => {
+  useApp.setState({
+    worker: 55,
+    sessionId: "bot-chat",
+    projectId: "bot",
+    spaceId: null,
+    bots: [{ id: "bot", chat: "bot-chat" }],
+    navigation: "bots",
+    page: null,
+    draft: "unsent",
+  });
+  railConversations();
+  assert.deepEqual(useApp.getState().page, { kind: "chats" });
+  assert.equal(useApp.getState().worker, 55);
+  assert.equal(useApp.getState().draft, "unsent");
+  railPage("bots");
+  assert.deepEqual(useApp.getState().page, { kind: "bots" });
 });

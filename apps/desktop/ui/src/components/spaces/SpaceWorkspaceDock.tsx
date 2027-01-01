@@ -123,7 +123,7 @@ function WorkspaceTools({ project, hidden }: { project: SpaceRow; hidden: boolea
         <Tip label="Space tools" side="left" delay={250}>
           <button
             type="button"
-            className="space-workspace-dock-button space-workspace-dock-label"
+            className="space-workspace-dock-button"
             ref={(el) => {
               triggers.current.workspace = el;
             }}
@@ -133,11 +133,6 @@ function WorkspaceTools({ project, hidden }: { project: SpaceRow; hidden: boolea
             onClick={() => openTool(hub.id)}
           >
             <SpaceToolIcon name="workspace" />
-            <span>
-              Space
-              <br />
-              tools
-            </span>
           </button>
         </Tip>
         <div className="space-workspace-dock-divider" />

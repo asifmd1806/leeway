@@ -86,10 +86,10 @@ export function Rail() {
         <NotificationsRailButton expanded={expanded} />
         {/* Like the other icons, it is lit while what it shows is on screen: the chat with its list of conversations. */}
         <RailButton
-          name="Conversations"
-          tip={railTip("Conversations", shortcutLabel("sessions", IS_MAC))}
+          name="Chats"
+          tip={railTip("Chats", shortcutLabel("sessions", IS_MAC))}
           expanded={expanded}
-          active={onChat && sidebarOpen && navigation === "conversations"}
+          active={sidebarOpen && (page === "chats" || (onChat && navigation === "conversations"))}
           onClick={railConversations}
         >
           <MessagesSquare />

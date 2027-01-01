@@ -226,6 +226,10 @@ try:
         expect(roster).to_be_visible()
         botdock = page.get_by_role("group", name="Atlas tools", exact=True)
         expect(botdock).to_be_visible()
+        bounds = botdock.bounding_box()
+        frame = page.locator(".space-workspace-tools").bounding_box()
+        assert abs((bounds["y"] + bounds["height"]/2) - (frame["y"] + frame["height"]/2)) < 3
+        assert not botdock.inner_text().strip()
         expect(dock).to_have_count(0)
         expect(page.get_by_role("button", name="Tasks", exact=True)).to_be_visible()
         if out:
@@ -269,9 +273,19 @@ try:
         expect(roster).to_be_visible()
         expect(page.get_by_role("group", name="Lumen tools")).to_be_visible()
         expect(botdock).to_have_count(0)
-        rail.get_by_role("button", name="Conversations", exact=True).click()
+        rail.get_by_role("button", name="Chats", exact=True).click()
         expect(roster).to_have_count(0)
-        expect(page.get_by_role("complementary", name="Conversations list")).to_be_visible()
+        standalone_list = page.get_by_role("complementary", name="Chats list")
+        expect(standalone_list).to_be_visible()
+        expect(standalone_list.get_by_text("Standalone learning notes", exact=True)).to_be_visible()
+        for owned in ("Atlas", "Lumen", "Project Northstar", "Research notebook", "Existing legacy conversation", "Dataset experiment"):
+            expect(standalone_list.get_by_text(owned, exact=True)).to_have_count(0)
+        expect(page.get_by_role("group", name="Lumen tools")).to_have_count(0)
+        if out:
+            page.screenshot(path=str(Path(out) / "standalone-chats-list.png"))
+        standalone_list.get_by_text("Standalone learning notes", exact=True).click()
+        page.wait_for_function("fixtureCurrent() === 'standalone'")
+        assert page.evaluate("fixtureOwner().project === null && fixtureOwner().space === null")
         assert page.evaluate("fixtureCalls().filter(c => c.cmd === 'new_session').every(c => c.args.space === 'northstar' && !c.args.project)")
         assert page.evaluate("fixtureCalls().filter(c => c.cmd === 'project_page').every(c => c.args.args.project !== 'northstar' && c.args.args.project !== 'notebook')")
         # Real App creation path through the production four-step modal.

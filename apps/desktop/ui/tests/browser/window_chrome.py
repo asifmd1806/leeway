@@ -80,7 +80,7 @@ def shared_header(page, width=52, glass=True, lights=True):
     near(hb["width"], 1428 if glass else 1440)
     near(rb["y"], hb["y"] + hb["height"] + (6 if glass else 0))
     # The conversation/sidebar and workbench toolbars are below the sole window description, not competing titlebars.
-    for panel in page.get_by_role("complementary", name="Conversations list").all() + page.get_by_role("complementary", name="Spaces list").all() + page.get_by_role("complementary", name="Side panel", exact=True).all():
+    for panel in page.get_by_role("complementary", name="Chats list").all() + page.get_by_role("complementary", name="Spaces list").all() + page.get_by_role("complementary", name="Side panel", exact=True).all():
         if panel.is_visible():
             assert panel.bounding_box()["y"] >= rb["y"] - 1
             assert panel.locator(":scope > [data-tauri-drag-region=deep]").count() == 0
@@ -97,7 +97,7 @@ def shared_header(page, width=52, glass=True, lights=True):
     nav = page.get_by_role("navigation", name="Leeway")
     waiting = nav.get_by_role("button", name="1 waiting on you", exact=True)
     notifications = nav.get_by_role("button", name="Notifications", exact=True)
-    conversations = nav.get_by_role("button", name="Conversations", exact=True)
+    conversations = nav.get_by_role("button", name="Chats", exact=True)
     scheduled = nav.get_by_role("button", name="Scheduled", exact=True)
     expand = nav.get_by_role("button", name="Collapse" if width == 184 else "Expand", exact=True)
     ys = [button.bounding_box()["y"] for button in (waiting, notifications, conversations, scheduled, expand)]
@@ -167,7 +167,7 @@ try:
         expect(title).to_have_css("padding-left", "96px")
         shared_header(page)
         page.evaluate("fixtureChromePanels(false, false)")
-        expect(page.get_by_role("complementary", name="Conversations list")).to_have_count(0)
+        expect(page.get_by_role("complementary", name="Chats list")).to_have_count(0)
         expect(page.get_by_role("complementary", name="Spaces list")).to_have_count(0)
         shared_header(page)
         # Maximising the workbench must not hide the one shared window header or add another.

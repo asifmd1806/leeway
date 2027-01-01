@@ -143,7 +143,7 @@ function PageName() {
   const scheduleName = useSched((s) => s.list.find((item) => item.id === scheduleId)?.name);
   const name = useApp((s) => {
     const p = s.page;
-    if (!p) return "Conversations";
+    if (!p) return "Chats";
     if (p.kind === "project") return s.projects.find((x) => x.id === p.id)?.name || "Project";
     if (p.kind === "space") return s.spaces.find((x) => x.id === p.id)?.name || "Space";
     if (p.kind === "bot") return s.bots.find((x) => x.id === p.id)?.name || "Bot";
@@ -151,6 +151,7 @@ function PageName() {
     return (
       (
         {
+          chats: "Chats",
           all: "Spaces",
           bots: "Bots",
           bookmarks: "Bookmarks",

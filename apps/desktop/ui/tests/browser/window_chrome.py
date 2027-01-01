@@ -94,7 +94,15 @@ def shared_header(page, width=52, glass=True, lights=True):
         for button in title.get_by_role("button").all():
             if button.is_visible():
                 assert button.bounding_box()["x"] >= 96, button.bounding_box()
-    assert page.get_by_role("button", name="Conversations", exact=True).bounding_box()["y"] >= rb["y"]
+    nav = page.get_by_role("navigation", name="Leeway")
+    waiting = nav.get_by_role("button", name="Nothing waits on you", exact=True)
+    notifications = nav.get_by_role("button", name="Notifications", exact=True)
+    conversations = nav.get_by_role("button", name="Conversations", exact=True)
+    scheduled = nav.get_by_role("button", name="Scheduled", exact=True)
+    expand = nav.get_by_role("button", name="Collapse" if width == 184 else "Expand", exact=True)
+    ys = [button.bounding_box()["y"] for button in (waiting, notifications, conversations, scheduled, expand)]
+    assert rb["y"] <= ys[0] < ys[1] < ys[2] < ys[3] < ys[4], ys
+    near(ys[0], rb["y"] + 8)
     print(f"Shared header {hb}, rail {rb}, native footprint reserved={lights}")
     return rail, title
 
@@ -127,14 +135,11 @@ try:
         expect(title.get_by_role("heading", name="Primary conversation")).to_be_visible()
         assert page.get_by_role("button", name="Minimise", exact=True).count() == 0
         assert page.get_by_role("button", name="Close", exact=True).count() == 0
-        # Existing lower utility order, popovers and navigation.
+        # Top priority utilities retain their existing popovers and keyboard dismissal.
         nav = page.get_by_role("navigation", name="Leeway")
-        scheduled = nav.get_by_role("button", name="Scheduled", exact=True)
         waiting = nav.get_by_role("button", name="Nothing waits on you", exact=True)
         notifications = nav.get_by_role("button", name="Notifications", exact=True)
         expand = nav.get_by_role("button", name="Expand", exact=True)
-        ys = [button.bounding_box()["y"] for button in (scheduled, waiting, notifications, expand)]
-        assert ys[0] < ys[1] < ys[2] < ys[3] and ys[1] > 450, ys
         waiting.click()
         expect(page.get_by_role("menu").get_by_text("Nothing waits on you.", exact=True)).to_be_visible()
         page.keyboard.press("Escape")
@@ -144,6 +149,14 @@ try:
         screenshot(page, "mac-glass-shared-header-browser-simulation.png")
         expand.click()
         shared_header(page, 184)
+        expect(waiting).to_contain_text("Waiting on you")
+        expect(notifications).to_contain_text("Notifications")
+        waiting.click()
+        expect(page.get_by_role("menu").get_by_text("Nothing waits on you.", exact=True)).to_be_visible()
+        page.keyboard.press("Escape")
+        notifications.click()
+        expect(page.get_by_role("menu").get_by_text("No notifications.", exact=True)).to_be_visible()
+        page.keyboard.press("Escape")
         screenshot(page, "mac-glass-expanded-browser-simulation.png")
         page.get_by_role("button", name="Collapse", exact=True).click()
         shared_header(page)

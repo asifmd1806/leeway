@@ -81,6 +81,8 @@ export function Rail() {
           expanded ? "items-stretch px-2" : "items-center",
         )}
       >
+        <WaitingRailButton expanded={expanded} />
+        <NotificationsRailButton expanded={expanded} />
         {/* Like the other icons, it is lit while what it shows is on screen: the chat with its list of conversations. */}
         <RailButton
           name="Conversations"
@@ -116,8 +118,6 @@ export function Rail() {
           <CalendarClock />
         </RailButton>
         <div className="flex-1" />
-        <WaitingRailButton expanded={expanded} />
-        <NotificationsRailButton expanded={expanded} />
         <RailButton name={expanded ? "Collapse" : "Expand"} expanded={expanded} onClick={() => setExpanded((e) => !e)}>
           {expanded ? <PanelLeftClose /> : <PanelLeftOpen />}
         </RailButton>

@@ -54,14 +54,23 @@ const bot: Bot = {
   ...project("bot", "Atlas"),
   primary_session_id: undefined,
   kind: "bot",
-  picture: { kind: "letter", tone: 0 },
-  purpose: "Independent bot",
+  picture: { kind: "icon", name: "avatar-atlas" },
+  purpose: "Software engineering",
   permissions: "allow_safe",
   paused: false,
   dismissed: [],
   chat: "bot-chat",
 };
-const projects = [a, b, remote, bot];
+const secondBot: Bot = {
+  ...bot,
+  id: "bot-lumen",
+  name: "Lumen",
+  purpose: "Research and analysis",
+  chat: "bot-lumen-chat",
+  picture: { kind: "icon", name: "avatar-lumen" },
+  workdir: { kind: "local", path: "/demo/lumen" },
+};
+const projects = [a, b, remote, bot, secondBot];
 const ordinary: SessionRow = {
   id: "ordinary",
   title: "Dataset experiment",
@@ -81,7 +90,36 @@ const primary: SessionRow = {
   status: "idle",
   threads: 2,
 };
-let chats = [ordinary, primary];
+const botRow = { ...ordinary, id: "bot-chat", title: "Atlas", project: bot.id, threads: 1 };
+const botTask = { ...ordinary, id: "bot-working", title: "Review integration tests", project: bot.id, running: true };
+const routine = {
+  id: "routine-1",
+  name: "Repository status review",
+  bot: bot.id,
+  project: bot.id,
+  next_run: 1800000000,
+  paused: false,
+  ended: false,
+  description: "Review",
+  instructions: "Review repository",
+  when: { every: "daily", times: ["09:00"] },
+  permissions: { mode: "auto" },
+  created: 1,
+  updated: 1,
+  runs: [],
+  describe: "Daily",
+  allows: "Ask",
+} as const;
+const attention = {
+  kind: "approval",
+  session: "bot-chat",
+  title: "Approve deployment review",
+  thread_of: { id: "bot-chat", title: "Atlas", exists: true },
+  tool: "bash",
+  what: "Review",
+  since: 1,
+} as const;
+let chats = [ordinary, primary, botRow];
 const calls: { cmd: string; args: Record<string, unknown> }[] = [];
 let workerSerial = 0;
 const opened = (id: string | null, proj: Project | null, title: string): Opened => ({
@@ -108,7 +146,7 @@ Object.assign(window, {
           case "list_projects":
             return projects;
           case "list_bots":
-            return [bot];
+            return [bot, secondBot];
           case "list_bot_channels":
             return [
               {
@@ -119,7 +157,9 @@ Object.assign(window, {
               },
             ];
           case "list_sessions":
-            return chats;
+            return args.include_threads ? [...chats, botTask] : chats;
+          case "bot_chat":
+            return args.id === "bot-lumen" ? "bot-lumen-chat" : "bot-chat";
           case "list_sections":
             return [];
           case "open_space_primary": {
@@ -132,7 +172,11 @@ Object.assign(window, {
           case "new_session":
             return opened(null, projects.find((p) => p.id === args.project) || null, "New session");
           case "resume_session":
-            return opened(String(args.id), args.id === "bot-chat" ? bot : a, ordinary.title!);
+            return opened(
+              String(args.id),
+              args.id === "bot-chat" || args.id === "bot-working" ? bot : args.id === "bot-lumen-chat" ? secondBot : a,
+              String(args.id),
+            );
           case "session_threads":
             return {
               parent: null,
@@ -171,6 +215,15 @@ Object.assign(window, {
                 ],
               };
             if (args.action === "memory_read") return `Fixed token budget for ${scoped.project}`;
+            if (args.action === "usage")
+              return {
+                total: 2.12,
+                chats: { sessions: 3, usd: 1.48 },
+                schedules: [],
+                bars: [],
+                models: [],
+                unpriced: false,
+              };
             if (args.action === "context")
               return {
                 model: "fixture-model",
@@ -183,6 +236,8 @@ Object.assign(window, {
               };
             return null;
           }
+          case "waiting_on_you":
+            return [attention];
           case "notifications":
             return { items: [], unread: 0 };
           case "session_spend":
@@ -192,7 +247,7 @@ Object.assign(window, {
           case "get_app_info":
             return { version: "fixture", settings: {}, effective: {}, providers: [] };
           case "schedules":
-            return { schedules: [], runs: [] };
+            return { schedules: [routine], runners: [], timezone: "UTC" };
           case "hosts":
             return { hosts: [], importable: [], passwords: false };
           case "session_activity":
@@ -211,6 +266,8 @@ const { StrictMode } = await import("react");
 const { App } = await import("../../src/App");
 const { useApp, newChatIn, onEvent, showPage } = await import("../../src/store/app");
 const { applyUi, setUi, useUi } = await import("../../src/store/ui");
+const { useSched } = await import("../../src/store/schedules");
+const { useThreads } = await import("../../src/store/threads");
 applyUi();
 if (chromePlatform) setUi({ look: { ...useUi.getState().look, style: "glass", theme: "dark" } });
 const show = (p: Project | null, sessionId: string, title: string) =>
@@ -234,11 +291,25 @@ const show = (p: Project | null, sessionId: string, title: string) =>
       },
     ],
   });
-useApp.setState({ projects, chats, bots: [bot], sections: [], model: { provider: "fixture", model: "fixture-model" } });
+useApp.setState({
+  projects,
+  chats,
+  bots: [bot, secondBot],
+  sections: [],
+  model: { provider: "fixture", model: "fixture-model" },
+});
 show(a, primary.id, "Primary conversation");
+useSched.setState({
+  list: [routine as unknown as import("../../src/lib/types").Schedule],
+  loaded: true,
+  timezone: "UTC",
+});
+useThreads.setState({ waiting: [attention] });
 Object.assign(window, {
   fixtureCurrent: () => useApp.getState().sessionId,
   fixtureWorker: () => useApp.getState().worker,
+  fixtureBotOverview: () => showPage({ kind: "bots" }),
+  fixturePaletteOpen: () => useApp.getState().palette,
   fixtureOpenLegacyChannels: () => showPage({ kind: "channels" }),
   fixtureNewChat: () => newChatIn(a.id),
   fixturePersist: () =>

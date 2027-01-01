@@ -11,13 +11,34 @@ import type { Bot } from "@/lib/types";
 import { projectPage, type ProjectMemory } from "@/store/projectPage";
 import { toast } from "@/store/toast";
 
-export function BotMemory({ b }: { b: Bot }) {
+// Keep only unsaved edits in this window's memory, keyed by the bot's own
+// project and file. Navigation or a host reconnect must not discard an edit.
+type MemoryEdit = { path: string; text: string };
+const edits = new Map<string, MemoryEdit>();
+type Props = { b: Bot; onEditingChange?: (editing: boolean) => void };
+
+export function BotMemory(props: Props) {
+  return <MemoryEditor key={props.b.id} {...props} />;
+}
+
+function MemoryEditor({ b, onEditingChange }: Props) {
   const [mem, setMem] = useState<ProjectMemory | null>(null);
   const [error, setError] = useState("");
-  const [path, setPath] = useState<string | null>(null);
+  const [path, setPath] = useState<string | null>(() => edits.get(b.id)?.path ?? null);
   const [text, setText] = useState<string | null>(null);
-  const [draft, setDraft] = useState<string | null>(null);
+  const [edit, setEdit] = useState<MemoryEdit | null>(() => edits.get(b.id) ?? null);
+  const draft = edit?.text ?? null;
+  const changeEdit = (next: MemoryEdit | null) => {
+    if (next) edits.set(b.id, next);
+    else edits.delete(b.id);
+    setEdit(next);
+  };
   const [saving, setSaving] = useState(false);
+  const editing = edit !== null;
+  useEffect(() => {
+    onEditingChange?.(editing);
+    return () => onEditingChange?.(false);
+  }, [editing, onEditingChange]);
 
   const load = useCallback(
     () =>
@@ -28,16 +49,15 @@ export function BotMemory({ b }: { b: Bot }) {
   );
   useEffect(() => {
     setMem(null);
-    setPath(null);
     void load();
   }, [load]);
 
   const files = mem?.files || [];
-  const current = path && files.some((f) => f.path === path) ? path : files[0]?.path || null;
+  const current = edit?.path ?? (path && files.some((f) => f.path === path) ? path : files[0]?.path || null);
+  const present = !!current && files.some((f) => f.path === current);
   useEffect(() => {
     setText(null);
-    setDraft(null);
-    if (!current) return;
+    if (!current || !present) return;
     let live = true;
     projectPage<string>(b.id, "memory_read", { path: current })
       .then((t) => live && setText(t))
@@ -45,21 +65,31 @@ export function BotMemory({ b }: { b: Bot }) {
     return () => {
       live = false;
     };
-  }, [b.id, current]);
+  }, [b.id, current, present]);
 
   const save = () => {
-    if (!current || draft === null) return;
+    if (!current || !edit || !present) return;
+    if (b.offline) {
+      toast("Reconnect the bot's machine before saving your edit.");
+      return;
+    }
     setSaving(true);
-    projectPage(b.id, "memory_save", { path: current, text: draft })
-      .then(() => (setText(draft), setDraft(null), void load()))
+    const submitted = edit;
+    projectPage(b.id, "memory_save", { path: current, text: submitted.text })
+      .then(() => {
+        setText(submitted.text);
+        if (edits.get(b.id) === submitted) edits.delete(b.id);
+        setEdit((previous) => (previous === submitted ? null : previous));
+        void load();
+      })
       .catch((e) => toast(String(e)))
       .finally(() => setSaving(false));
   };
 
   if (error) return <p className="m-0 text-text-3">{error}</p>;
   if (!mem) return null;
-  if (!mem.enabled) return <p className="m-0 text-text-3">Memory is off in Settings.</p>;
-  if (!files.length)
+  if (!mem.enabled && !edit) return <p className="m-0 text-text-3">Memory is off in Settings.</p>;
+  if (!files.length && !edit)
     return (
       <p className="m-0 rounded-md border border-dashed border-border-strong px-4 py-5 text-text-3">
         Nothing kept yet. Rules you give {b.name} in its chat are kept here.
@@ -77,7 +107,13 @@ export function BotMemory({ b }: { b: Bot }) {
             <button
               type="button"
               aria-current={f.path === current}
-              onClick={() => setPath(f.path)}
+              onClick={() => {
+                if (edit) {
+                  toast("Save or cancel the memory edit first.");
+                  return;
+                }
+                setPath(f.path);
+              }}
               className={cn(
                 "flex w-full items-center gap-2 rounded-sm px-2 py-1.5 text-left hover:bg-side",
                 f.path === current && "bg-side font-medium",
@@ -94,28 +130,37 @@ export function BotMemory({ b }: { b: Bot }) {
         <div className="flex items-center gap-2">
           <span className="min-w-0 flex-1 truncate font-code text-[12.5px] text-text-3">{current}</span>
           {draft === null ? (
-            <Button disabled={text === null} onClick={() => setDraft(text || "")}>
+            <Button
+              disabled={text === null || !current}
+              onClick={() => current && changeEdit({ path: current, text: text || "" })}
+            >
               <Pencil />
               Edit
             </Button>
           ) : (
             <>
-              <Button variant="ghost" onClick={() => setDraft(null)}>
+              <Button variant="ghost" disabled={saving} onClick={() => changeEdit(null)}>
                 Cancel
               </Button>
-              <Button variant="primary" disabled={saving} onClick={save}>
+              <Button variant="primary" disabled={saving || !mem.enabled || !present} onClick={save}>
                 Save
               </Button>
             </>
           )}
         </div>
+        {edit && (!mem.enabled || !present) && (
+          <p className="m-0 text-[12px] text-text-3">
+            This memory file is unavailable. Your unsaved text is kept so you can copy it; saving is disabled.
+          </p>
+        )}
         {draft !== null ? (
           <textarea
             autoFocus
             aria-label={`Edit ${current}`}
             value={draft}
             spellCheck={false}
-            onChange={(e) => setDraft(e.target.value)}
+            disabled={saving}
+            onChange={(e) => edit && changeEdit({ ...edit, text: e.target.value })}
             className="min-h-[360px] flex-1 resize-y rounded-sm border border-border-strong bg-bg p-3 font-code text-[12.5px] leading-[1.55] text-text outline-none focus:border-text"
           />
         ) : text !== null && /\.(md|markdown)$/i.test(current || "") ? (

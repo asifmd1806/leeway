@@ -10,7 +10,7 @@ import { activityLine, toolActivity } from "../../lib/activity";
 import type { Opened } from "../../lib/types";
 import { openBot } from "./bots";
 import { call, ask, removeWorktree } from "./helpers";
-import { showPage, refreshActivity } from "./layout";
+import { showPage, refreshActivity, navigationForProject } from "./layout";
 import { byId, refreshProjects, toggleCollapsed } from "./projects";
 import { forkCopy } from "./replies";
 import { markSeen, refreshSessions, closeDeleted } from "./sessions";
@@ -30,6 +30,7 @@ export function showOpened(o: Opened) {
   set((s) => ({
     ...(same ? {} : { draft: "" }),
     page: null,
+    navigation: navigationForProject(s, o.project, true),
     suggestion: null,
     worker: o.worker,
     sessionId: o.session_id || null,
@@ -129,7 +130,10 @@ export async function resume(id: string) {
   // The open session, seen from a page: go back to it. (Opening another session leaves a running turn running, in the
   // background.)
   const s = get();
-  if (id === s.sessionId && s.worker) return showPage(null);
+  if (id === s.sessionId && s.worker) {
+    set({ navigation: navigationForProject(s, s.projectId, true) });
+    return showPage(null);
+  }
   const o = await call<Opened>("resume_session", { id });
   set({ workdirInput: o.workdir });
   showOpened(o);
@@ -142,11 +146,11 @@ export async function openSpacePrimary(id: string) {
   // Like resume(), navigating back to the open conversation must preserve its live
   // worker, especially the person's session-only permission mode and unsent draft.
   if (primary && primary === s.sessionId && s.worker) {
-    set({ sidebarOpen: true });
+    set({ sidebarOpen: true, navigation: "spaces" });
     showPage(null);
   } else {
     const o = await call<Opened>("open_space_primary", { id });
-    set({ workdirInput: o.workdir, sidebarOpen: true });
+    set({ workdirInput: o.workdir, sidebarOpen: true, navigation: "spaces" });
     showOpened(o);
   }
   if (get().collapsed[`p:${id}`]) toggleCollapsed(`p:${id}`, true);

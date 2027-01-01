@@ -1,49 +1,30 @@
-import {
-  CalendarClock,
-  Ellipsis,
-  LoaderCircle,
-  Pause,
-  Pencil,
-  Play,
-  Plus,
-  Sparkles,
-  Square,
-  Trash2,
-} from "lucide-react";
+import { CalendarClock, LoaderCircle, Pencil, Plus, Sparkles } from "lucide-react";
 import { useEffect, useState, type ReactNode } from "react";
 import { Button } from "@/components/ui/button";
-import { Menu, MenuContent, MenuItem, MenuSep, MenuTrigger } from "@/components/ui/menu";
 import { Caption, Tag } from "@/components/ui/misc";
-import { Tip } from "@/components/ui/tip";
 import { cn } from "@/lib/cn";
 import { plural, runTime } from "@/lib/format";
-import type { Schedule, ScheduleRun } from "@/lib/types";
-import { resume, showPage, useApp } from "@/store/app";
+import type { Schedule } from "@/lib/types";
+import { showPage, useApp } from "@/store/app";
 import { openBotTasks } from "@/store/workbench";
 import {
-  answerRun,
   describeWhen,
   nextLabel,
   openScheduleDialog,
   recommendSchedule,
   refreshSchedules,
-  removeSchedule,
   repeatsLabel,
-  runNow,
-  setPaused,
   stateWord,
-  statusWord,
-  stopRun,
   useSched,
   waitingRun,
 } from "@/store/schedules";
 import { BackButton, PageHead } from "./common";
 import { ScheduleOverview } from "./ScheduleOverview";
+import { ScheduleMore, ScheduleRunActions } from "./ScheduleControls";
+import { RunList } from "./ScheduleRuns";
 
 // Scheduled sessions: every schedule, with when it runs next and how its last run went; and one schedule's page, with
 // its runs (each a session) and its settings.
-
-const running = (s: Schedule) => s.runs.find((r) => r.status === "running");
 
 // Where schedules run now, in words.
 function RunnerNote() {
@@ -86,7 +67,7 @@ export function SchedulesPage() {
         </PageHead>
         <RunnerNote />
         {list.length ? (
-          <ScheduleOverview schedules={list} actions={(s) => <ScheduleActions s={s} />} />
+          <ScheduleOverview schedules={list} />
         ) : (
           loaded && (
             <div className="flex flex-col items-start gap-2 rounded-md border border-dashed border-border-strong px-5 py-6">
@@ -122,95 +103,6 @@ function RecommendButton() {
   );
 }
 
-function StatusTag({ r }: { r: ScheduleRun }) {
-  return (
-    <Tag
-      className={cn(
-        r.status === "running" && "border-text text-text",
-        r.status === "failed" && "border-text-2 text-text",
-      )}
-    >
-      {statusWord(r)}
-    </Tag>
-  );
-}
-
-// Run now (or Stop), Pause or Resume (not once it has ended), and a menu with Edit and Delete.
-function ScheduleActions({ s, compact }: { s: Schedule; compact?: boolean }) {
-  const now = running(s);
-  const quiet = compact ? "opacity-0 focus-visible:opacity-100 group-hover:opacity-100" : "";
-  return (
-    <>
-      {now ? (
-        <Tip label="Stop this run">
-          <Button
-            variant={compact ? "ghost" : "outline"}
-            size={compact ? "icon" : "md"}
-            aria-label={`Stop ${s.name}'s run`}
-            className={cn(compact && "p-[5px]")}
-            onClick={() => void stopRun(s, now.id)}
-          >
-            <Square />
-            {!compact && "Stop"}
-          </Button>
-        </Tip>
-      ) : (
-        <Tip label="Run it now">
-          <Button
-            variant={compact ? "ghost" : "primary"}
-            size={compact ? "icon" : "md"}
-            aria-label={`Run ${s.name} now`}
-            className={cn(compact && "p-[5px]", quiet)}
-            onClick={() => void runNow(s)}
-          >
-            <Play />
-            {!compact && "Run now"}
-          </Button>
-        </Tip>
-      )}
-      {!s.ended && (
-        <Tip label={s.paused ? "Resume" : "Pause"}>
-          <Button
-            variant={compact ? "ghost" : "outline"}
-            size={compact ? "icon" : "md"}
-            aria-label={s.paused ? `Resume ${s.name}` : `Pause ${s.name}`}
-            className={cn(compact && "p-[5px]", compact && !s.paused && quiet)}
-            onClick={() => void setPaused(s, !s.paused)}
-          >
-            {s.paused ? <Play /> : <Pause />}
-            {!compact && (s.paused ? "Resume" : "Pause")}
-          </Button>
-        </Tip>
-      )}
-      <Menu>
-        <MenuTrigger asChild>
-          <Button
-            variant={compact ? "ghost" : "outline"}
-            size="icon"
-            aria-label={`More for ${s.name}`}
-            className={cn(compact && "p-[5px]")}
-          >
-            <Ellipsis />
-          </Button>
-        </MenuTrigger>
-        <MenuContent>
-          <MenuItem onSelect={() => openScheduleDialog(s)}>
-            <Pencil />
-            Edit
-          </MenuItem>
-          <MenuSep />
-          <MenuItem danger onSelect={() => void removeSchedule(s)}>
-            <Trash2 />
-            Delete
-          </MenuItem>
-        </MenuContent>
-      </Menu>
-    </>
-  );
-}
-
-const TRIGGER_WORDS: Record<string, string> = { manual: "run now" };
-
 export function SchedulePage({ s }: { s: Schedule }) {
   const next = nextLabel(s);
   const bot = useApp((st) => (s.bot ? st.bots.find((b) => b.id === s.bot) : undefined));
@@ -238,7 +130,8 @@ export function SchedulePage({ s }: { s: Schedule }) {
             )
           }
         >
-          <ScheduleActions s={s} />
+          <ScheduleRunActions s={s} />
+          <ScheduleMore s={s} />
         </PageHead>
         {s.bot ? (
           <RoutineBody s={s} />
@@ -266,27 +159,6 @@ const RunCount = ({ s }: { s: Schedule }) => (
       : ""}
   </span>
 );
-
-function RunList({ s }: { s: Schedule }) {
-  const next = nextLabel(s);
-  const runs = [...s.runs].reverse();
-  return (
-    <ul className="m-0 list-none overflow-hidden rounded-md border border-border p-0 [&>li+li]:border-t [&>li+li]:border-border">
-      {!runs.length && (
-        <li className="px-3.5 py-6 text-center text-text-3">
-          {s.ended
-            ? "No runs. It has ended."
-            : s.paused
-              ? "No runs yet. It's paused."
-              : `No runs yet. ${next ? `The first is ${next}.` : ""}`}
-        </li>
-      )}
-      {runs.map((r) => (
-        <RunLine key={r.id || r.started} s={s} r={r} />
-      ))}
-    </ul>
-  );
-}
 
 // A bot's routine: its instructions and its runs, each on a tab, with when it runs on the side.
 const ROUTINE_TABS = ["Instructions", "Runs"] as const;
@@ -344,67 +216,6 @@ function RoutineBody({ s }: { s: Schedule }) {
         <Detail label="Next">{s.ended ? "None" : s.paused ? "Paused" : next || "Not set"}</Detail>
       </aside>
     </div>
-  );
-}
-
-function RunLine({ s, r }: { s: Schedule; r: ScheduleRun }) {
-  const tz = useSched((st) => st.timezone);
-  const openable = !!r.session && r.status !== "running";
-  const go = () => {
-    if (openable) void resume(r.session!);
-  };
-  const bits = [runTime(r.started, tz || undefined)];
-  if (TRIGGER_WORDS[r.trigger]) bits.push(TRIGGER_WORDS[r.trigger]);
-  if (r.finished && r.status !== "missed" && r.status !== "skipped")
-    bits.push(`took ${Math.max(1, Math.round((r.finished - r.started) / 60))} min`);
-  if (r.cost != null) bits.push(`$${r.cost.toFixed(2)}`);
-  return (
-    <li
-      role={openable ? "link" : undefined}
-      tabIndex={openable ? 0 : undefined}
-      title={openable ? "Open this run's session" : undefined}
-      onClick={go}
-      onKeyDown={(e) => {
-        if (e.key === "Enter" && e.target === e.currentTarget) go();
-      }}
-      className={cn("flex items-start gap-3 px-3.5 py-2.5", openable && "cursor-pointer hover:bg-side")}
-    >
-      <StatusTag r={r} />
-      <div className="flex min-w-0 flex-1 flex-col gap-0.5">
-        <span className="text-[12px] text-text-3">{bits.join(" · ")}</span>
-        {r.summary && <span className="line-clamp-3 whitespace-pre-wrap text-[13px] text-text-2">{r.summary}</span>}
-        {r.status === "running" && !r.waiting && (
-          <span className="text-[12.5px] text-text-2">
-            {r.stop ? "Stopping…" : "Under way. Its session opens once it finishes."}
-          </span>
-        )}
-        {r.status === "running" && r.waiting && !r.stop && (
-          <div className="mt-1 flex flex-col gap-2 rounded-sm border border-border-strong bg-surface px-3 py-2.5">
-            <span className="text-[13px]">
-              <span className="font-semibold">It wants to run {r.waiting.tool}</span>
-              {r.waiting.what ? <span className="font-code text-[12px] text-text-2"> {r.waiting.what}</span> : null}
-            </span>
-            {r.waiting.reason && (
-              <span className="text-[12.5px] text-text-2">Auto-approve's check asks you: {r.waiting.reason}</span>
-            )}
-            <span className="flex gap-1.5">
-              <Button size="sm" onClick={() => void answerRun(s, r.id, false)}>
-                Decline
-              </Button>
-              <Button size="sm" variant="primary" onClick={() => void answerRun(s, r.id, true)}>
-                Allow
-              </Button>
-            </span>
-          </div>
-        )}
-      </div>
-      {r.status === "running" && !r.stop && (
-        <Button size="sm" onClick={() => void stopRun(s, r.id)}>
-          <Square className="size-[13px]" />
-          Stop
-        </Button>
-      )}
-    </li>
   );
 }
 

@@ -4,6 +4,7 @@ import { Button } from "@/components/ui/button";
 import { Menu, MenuContent, MenuHeading, MenuTrigger } from "@/components/ui/menu";
 import { Tip } from "@/components/ui/tip";
 import { PlanMeter } from "@/components/chat/Plan";
+import { taskLabel, taskNeedsYou, taskOutcomeDetail, taskStand } from "@/lib/botTasks";
 import { cn } from "@/lib/cn";
 import { ago } from "@/lib/format";
 import type { ThreadInfo, WaitingItem } from "@/lib/types";
@@ -68,7 +69,9 @@ export function ThreadsButton() {
   const bot = useInBot();
   // A bot's chat lists its tasks in the side panel's Tasks tab instead.
   if (!threads.length || bot) return null;
-  const waiting = threads.filter((t) => t.state === "waiting").length;
+  const waiting = threads.filter((t) =>
+    t.lifecycle_known || t.attempt_id || t.outcome ? taskNeedsYou(t) : t.state === "waiting",
+  ).length;
   const working = threads.filter((t) => t.state === "working" || t.state === "starting").length;
   const label = `${bot ? "Tasks" : "Threads"} (${threads.length}${working ? `, ${working} working` : ""}${waiting ? `, ${waiting} waiting on you` : ""})`;
   return (
@@ -94,20 +97,19 @@ export function ThreadsButton() {
 function ThreadRow({ t, word }: { t: ThreadInfo; word: string }) {
   const live = t.state === "working" || t.state === "starting" || t.state === "waiting";
   const working = t.state === "working" || t.state === "starting";
+  const stand = taskStand(t);
   const line = t.waiting
     ? `Asks to run ${t.waiting.tool}: ${t.waiting.what}`
     : working
       ? activityLine(t.doing)
-      : t.last
-        ? oneLine(t.last)
-        : "";
+      : oneLine(taskOutcomeDetail(t) || t.last || "");
   return (
     <DropdownMenu.Item
       onSelect={() => openChatTab(t.id, t.title)}
       className="group/t flex cursor-pointer select-none items-start gap-2.5 rounded-sm px-2.5 py-[7px] outline-none data-[highlighted]:bg-surface-2"
     >
       <span className="mt-[6px]">
-        <StateDot state={t.state} />
+        <StateDot state={stand} />
       </span>
       <span className="flex min-w-0 flex-1 flex-col gap-0.5">
         <span className="flex items-baseline gap-2">
@@ -115,10 +117,10 @@ function ThreadRow({ t, word }: { t: ThreadInfo; word: string }) {
           <span
             className={cn(
               "ml-auto shrink-0 text-[11.5px] text-text-3",
-              t.state === "waiting" && "font-semibold text-text",
+              stand === "waiting" && "font-semibold text-text",
             )}
           >
-            {t.complete ? "Complete" : threadState(t.state)}
+            {t.lifecycle_known || t.attempt_id || t.outcome || t.complete ? taskLabel(t) : threadState(t.state)}
           </span>
         </span>
         {line && <span className="line-clamp-2 text-[12px] leading-snug text-text-2">{line}</span>}

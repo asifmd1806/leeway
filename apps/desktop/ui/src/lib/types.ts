@@ -722,6 +722,24 @@ export interface PlanProgress {
 
 // A thread a session started (Backend::session_threads).
 export type ThreadState = "starting" | "working" | "waiting" | "done" | "stopped" | "failed";
+export interface TaskEvidence {
+  kind: "reply" | "tool_output";
+  reference: string;
+}
+export type TaskOutcome =
+  | { kind: "verified"; summary: string; evidence: TaskEvidence[] }
+  | { kind: "review"; reason: string; requires_action: boolean }
+  | { kind: "input" | "blocked"; reason: string };
+export interface TaskOutcomeReceipt {
+  task_id: string;
+  attempt_id: string;
+  at: number;
+  run_id?: string | null;
+  outcome: TaskOutcome;
+  accepted_at?: number | null;
+  replied_at?: number | null;
+  completion_error?: string | null; // completion hook veto for this attempt
+}
 export interface ThreadInfo {
   id: string;
   title: string;
@@ -734,7 +752,10 @@ export interface ThreadInfo {
   doing?: Doing | null; // what it is doing now, while it runs
   cost?: number | null;
   plan?: PlanProgress | null;
-  complete?: boolean; // the person marked it complete, and it hasn't run since
+  complete?: boolean; // authoritative resolution of the current attempt (manual or verified)
+  attempt_id?: string | null; // current lifecycle-instrumented attempt, even before a receipt is persisted
+  lifecycle_known?: boolean; // true also when a lifecycle ledger is unavailable, corrupt, or reopened
+  outcome?: TaskOutcomeReceipt | null; // absent for legacy or not-yet-verified threads
 }
 export interface SessionThreads {
   parent?: ForkParent | null;

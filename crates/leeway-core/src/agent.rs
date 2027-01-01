@@ -30,6 +30,7 @@ mod hook_runs;
 mod permissions;
 mod rewind;
 mod spending;
+mod task_lifecycle;
 mod tool_calls;
 mod voice;
 
@@ -261,6 +262,8 @@ pub struct Agent {
     subagent: Option<SubagentOf>,
     /// Why a hook ended the turn, for `Interrupt` hooks (`permission_denied`, or `other` when unset).
     stop_cause: Option<&'static str>,
+    task_turn: task_lifecycle::TaskTurnHandle,
+    task_run_id: Option<String>,
 }
 
 /// A tool call on its way to the person (see [`Agent::ask_person`]).
@@ -334,6 +337,10 @@ impl Agent {
         let pricing = model_details(&mut config);
         install_subagent(&mut registry, &config, &workdir);
         crate::thread::install(&mut registry, &config, &meta);
+        let task_turn = Arc::new(Mutex::new(task_lifecycle::TaskTurn::default()));
+        if meta.thread_of.is_some() && !meta.channel_interaction {
+            registry.try_add_tools(vec![Arc::new(task_lifecycle::TaskOutcomeTool(task_turn.clone()))])?;
+        }
         crate::plan::install(&mut registry, &config);
         crate::artifact::install(&mut registry, &config, &session.dir);
         let isolated = meta.requires_worktree && crate::review::in_git_repo(&workdir);
@@ -396,6 +403,8 @@ impl Agent {
             stop_continuations: 0,
             subagent: None,
             stop_cause: None,
+            task_turn,
+            task_run_id: None,
         };
         agent.refresh_system_prompt();
         agent.load_transcript()?;
@@ -587,7 +596,8 @@ impl Agent {
         } else {
             None
         };
-        let coordinator = spaces.as_ref()
+        let coordinator = spaces
+            .as_ref()
             .and_then(|all| self.meta.project.as_deref().and_then(|id| all.get(id)))
             .filter(|p| p.primary_session_id().as_deref() == Some(self.meta.session_id.as_str()))
             .map(crate::system_prompt::CoordinatorContext::new);
@@ -729,6 +739,7 @@ impl Agent {
         if raw == self.saved {
             return;
         }
+        self.task_transcript_changed();
         let tail: Vec<Item> = self.items[self.saved_len.min(self.items.len())..].to_vec();
         match parse_transcript(&raw) {
             Err(e) => {
@@ -812,6 +823,13 @@ impl Agent {
     /// resumed session continues where it stopped (with `task` added as a message when it is not empty).
     pub fn run(&mut self, task: &str) -> anyhow::Result<(RunStatus, String)> {
         self.hook_stats = HookStats::default();
+        let pre_running = if self.task_eligible() {
+            let running = self.session.mark_running();
+            self.start_task_outcome(false, running.is_some())?;
+            running
+        } else {
+            None
+        };
         if self.items.is_empty() {
             self.start_hooks();
         }
@@ -819,7 +837,7 @@ impl Agent {
             true => vec![],
             false => match self.prompt_hooks(task) {
                 Ok(c) => c,
-                Err(why) => return Ok((RunStatus::StoppedByHook, why)),
+                Err(why) => return self.refused_task_instruction(why),
             },
         };
         if self.items.is_empty() {
@@ -831,11 +849,12 @@ impl Agent {
         }
         self.notes.extend(context);
         self.meta.status = "running".into();
-        let _running = self.session.mark_running();
+        let _running = pre_running.or_else(|| self.session.mark_running());
         let (status, summary) = self.run_turn(false)?;
         self.log_hook_stats(task);
         let evals = self.evaluate(task, status, &summary);
         self.finish(status, &summary, &evals)?;
+        self.finish_task_outcome(status, &summary);
         Ok((status, summary))
     }
 
@@ -851,6 +870,13 @@ impl Agent {
         let text = expanded.as_deref().unwrap_or(text);
         self.cancel.store(false, Ordering::SeqCst);
         self.hook_stats = HookStats::default();
+        let pre_running = if self.task_eligible() {
+            let running = self.session.mark_running();
+            self.start_task_outcome(false, running.is_some())?;
+            running
+        } else {
+            None
+        };
         if !self.items.is_empty() {
             self.load_transcript_if_edited("between turns");
         }
@@ -865,13 +891,13 @@ impl Agent {
         // A hook can drop the message before the model or the transcript sees it.
         let mut context = match self.prompt_hooks(typed) {
             Ok(c) => c,
-            Err(why) => return Ok((RunStatus::StoppedByHook, why)),
+            Err(why) => return self.refused_task_instruction(why),
         };
         context.extend(task_context);
         if expanded.is_some() {
             match self.expansion_hooks(typed) {
                 Ok(c) => context.extend(c),
-                Err(why) => return Ok((RunStatus::StoppedByHook, why)),
+                Err(why) => return self.refused_task_instruction(why),
             }
         }
         self.checkpoint(text);
@@ -897,7 +923,7 @@ impl Agent {
             self.save_transcript(true)?;
         }
         self.notes.extend(context);
-        self.interactive_turn(text, first_submission)
+        self.interactive_turn(text, first_submission, false, pre_running)
     }
 
     // In voice mode a speech-to-speech model hears the person and answers out loud itself, over its own live
@@ -912,7 +938,7 @@ impl Agent {
         self.cancel.store(false, Ordering::SeqCst);
         self.hook_stats = HookStats::default();
         self.begin(&crate::bot::intro(), vec![])?;
-        self.interactive_turn(&crate::bot::intro(), false).map(Some)
+        self.interactive_turn(&crate::bot::intro(), false, false, None).map(Some)
     }
 
     /// Carry on a turn that stopped in the middle because the program running it ended (the computer restarted, or
@@ -936,7 +962,7 @@ impl Agent {
         }
         self.notes.push(carry_on_note());
         self.session.journal("carry_on", json!({}));
-        self.interactive_turn("carry on", false).map(Some)
+        self.interactive_turn("carry on", false, true, None).map(Some)
     }
 
     /// Run a turn for the reports the session's threads sent (see [`crate::thread`]): they become its next message.
@@ -969,14 +995,24 @@ impl Agent {
             "Continue from the thread reports already in the transcript.".to_string()
         };
         self.save_transcript(true)?;
-        self.interactive_turn(&first, false).map(Some)
+        self.interactive_turn(&first, false, false, None).map(Some)
     }
 
     /// Run the turn after a message (the person's, or reports) was added, and record how it ended.
-    fn interactive_turn(&mut self, text: &str, first_submission: bool) -> anyhow::Result<(RunStatus, String)> {
+    fn interactive_turn(
+        &mut self,
+        text: &str,
+        first_submission: bool,
+        continue_attempt: bool,
+        pre_running: Option<crate::session::Running>,
+    ) -> anyhow::Result<(RunStatus, String)> {
         self.channel_output_private = false;
         self.meta.status = "running".into();
-        let _running = self.session.mark_running();
+        let already_started = pre_running.is_some();
+        let _running = pre_running.or_else(|| self.session.mark_running());
+        if !already_started {
+            self.start_task_outcome(continue_attempt, _running.is_some())?;
+        }
         let (status, summary) = self.run_turn(true)?;
         if status == RunStatus::HandedOver {
             // Still running, in the program that carries it on.
@@ -984,7 +1020,7 @@ impl Agent {
             return Ok((status, summary));
         }
         self.meta.status = if status.ok() { "idle".into() } else { status.as_str().into() };
-        if status == RunStatus::Replied {
+        if status == RunStatus::Replied && !self.task_eligible() {
             self.notify("idle_prompt", "Leeway", "Leeway is waiting for your input");
         }
         if status != RunStatus::Interrupted {
@@ -1039,6 +1075,7 @@ impl Agent {
             None
         };
         self.save_meta();
+        self.finish_task_outcome(status, &summary);
         drop(_running);
         if let (Some(parent), Some(host)) = (woke, self.registry.thread_host()) {
             host.wake(&parent);
@@ -1609,7 +1646,8 @@ impl Agent {
                 continue;
             }
             // A task waits for the person's review once it stops; its hooks can keep it working, as Stop's can.
-            let review = self.task_review_hooks(&reply);
+            let review =
+                if self.task_review_required() { self.task_review_hooks(&reply) } else { HookResponse::default() };
             let stop = if review.block.is_some() || !review.additional_context.is_empty() {
                 "TaskReadyForReview"
             } else {
@@ -1620,6 +1658,7 @@ impl Agent {
             let keep_going = said.stop_turn.is_none() && (said.block.is_some() || !said.additional_context.is_empty());
             if keep_going && self.stop_continuations < STOP_CONTINUATIONS_MAX {
                 self.stop_continuations += 1;
+                self.invalidate_task_outcome();
                 self.notes.push(render(
                     "session/hook-continue.md.jinja",
                     context! { event => stop, feedback => &said.block, contexts => &said.additional_context },
@@ -1632,6 +1671,9 @@ impl Agent {
                 format!("{stop} hooks kept the agent going {STOP_CONTINUATIONS_MAX} times in a row, so it stopped.")
             });
             self.hooks_said(stop, &said, capped);
+            if keep_going || said.stop_turn.is_some() {
+                self.invalidate_task_outcome();
+            }
             // `"continue": false` on Stop only ends the turn, which is happening anyway.
             self.hook_stop = None;
             return Ok((if interactive { RunStatus::Replied } else { RunStatus::Done }, reply));
@@ -1662,6 +1704,7 @@ impl Agent {
             return Ok(());
         }
         self.channel_output_private = true;
+        self.invalidate_task_outcome();
         self.notes.push(steered_note());
         self.flush_notes();
         for text in queued {

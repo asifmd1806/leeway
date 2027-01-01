@@ -29,6 +29,7 @@ log/result.md        how the last headless run ended: status, summary and evalua
                      (when a turn last ended, other than a stop you asked for) it decides the sidebar's green dot
 .state/waiting       the tool call a turn waits on you to approve, while it waits (the apps' "waiting on you" count)
 .state/threads.json  the threads the session started, and how far it has read each (see Threads)
+.state/task-outcome.json  the active task attempt and its independent outcome/evidence receipts (new task turns)
 .state/inbox.jsonl   reports and notes from its threads that the session hasn't taken in yet
 .state/plan.json     the steps the agent keeps with update_plan (see Plans)
 .state/attach.json   images artifact_read showed the model, until the next call takes them

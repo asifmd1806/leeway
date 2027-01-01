@@ -289,3 +289,75 @@ fn a_channel_result_is_only_the_first_explicit_submission_and_preserves_parent_r
         assert_eq!(report.state, expected);
     }
 }
+
+#[test]
+fn explicit_task_outcomes_require_actual_attempt_evidence_and_preserve_pending_decisions() {
+    use leeway_core::provider::ProviderError;
+    use leeway_core::thread::{current_task_outcome, is_complete, TaskOutcome};
+    use leeway_core::Response;
+    let tmp = tempfile::tempdir().unwrap();
+    let root = tmp.path().join("sessions");
+    let cfg = Config::layered(&[json!({"provider":"main","model":"big","status_line":false,
+        "threads":false,"undo_files":false,"sandbox":{"enabled":false}})])
+    .unwrap();
+    let parent = Session::create(&root, tmp.path(), &cfg).unwrap();
+    let pm = parent.load_meta().unwrap();
+    let run = |ask: &str, script: Vec<Result<Response, ProviderError>>| {
+        let session = Session::create(&root, tmp.path(), &cfg).unwrap();
+        thread::adopt(&parent.dir, &pm, &session, "Task", leeway_core::title::TitleSource::Person).unwrap();
+        let reg = Registry::core(&cfg, tmp.path());
+        let mut a =
+            Agent::with_provider(cfg.clone(), session.clone(), reg, Box::new(ScriptedProvider::new(script))).unwrap();
+        a.submit(ask, vec![]).unwrap();
+        let receipt = current_task_outcome(&session).unwrap().expect("explicit attempt stamped");
+        let done = is_complete(&session, &session.load_meta().unwrap());
+        (a, session, receipt.outcome, done)
+    };
+    let verified = |refs: Vec<&str>| {
+        call(
+            "outcome",
+            "task_outcome",
+            json!({"kind":"verified","summary":"Verified requested result","evidence":refs}),
+        )
+    };
+    let shell = |id: &str, command: &str| call(id, "bash", json!({"command":command}));
+    let (_, _, outcome, done) =
+        run("Give a simple answer", vec![verified(vec!["reply"]), reply("Four. Want another example?")]);
+    assert!(done);
+    assert!(matches!(outcome, TaskOutcome::Verified { .. }));
+    let (_, _, outcome, done) = run("Do the work", vec![reply("Done.")]);
+    assert!(!done);
+    assert!(matches!(outcome, TaskOutcome::Blocked { .. }));
+    let (_, _, outcome, done) =
+        run("Write a file", vec![shell("c1", "printf x > created.txt"), verified(vec!["reply"]), reply("Wrote it.")]);
+    assert!(!done);
+    assert!(matches!(outcome, TaskOutcome::Blocked { .. }));
+    let (_, _, outcome, done) = run(
+        "Write and read back a file",
+        vec![
+            shell("c1", "printf x > verified.txt"),
+            shell("c2", "cat verified.txt"),
+            verified(vec!["t001_c1.txt", "t002_c1.txt"]),
+            reply("Wrote it and read back x."),
+        ],
+    );
+    assert!(done, "{outcome:?}");
+    assert!(matches!(outcome, TaskOutcome::Verified { .. }));
+    let (_, _, outcome, done) =
+        run("Run a command", vec![shell("c1", "exit 2"), verified(vec!["reply"]), reply("Done.")]);
+    assert!(!done);
+    assert!(matches!(outcome, TaskOutcome::Blocked { .. }));
+    let (_, _, outcome, done) = run(
+        "Draft the note and wait for my approval to publish",
+        vec![
+            call(
+                "r",
+                "task_outcome",
+                json!({"kind":"review","reason":"Approve draft before sending","requires_action":true}),
+            ),
+            reply("Draft for approval."),
+        ],
+    );
+    assert!(!done);
+    assert!(matches!(outcome, TaskOutcome::Review { requires_action: true, .. }));
+}

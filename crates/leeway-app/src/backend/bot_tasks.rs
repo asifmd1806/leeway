@@ -15,15 +15,20 @@ pub(super) enum TaskIdentity<'a> {
 }
 
 pub(super) fn prepare_local_task(
-    registry: &BaseRegistry, project: &Project, root: &Path, identity: TaskIdentity<'_>,
+    registry: &BaseRegistry,
+    project: &Project,
+    root: &Path,
+    identity: TaskIdentity<'_>,
 ) -> Res<Session> {
-    let (mut config, dir) = crate::scheduler::project_config(registry, Some(project), project.model.as_deref()).map_err(err)?;
+    let (mut config, dir) =
+        crate::scheduler::project_config(registry, Some(project), project.model.as_deref()).map_err(err)?;
     config.threads = false;
     config.workdir = Some(dir.clone());
     match identity {
         TaskIdentity::New => Session::create_with(root, &dir, &config, true),
         TaskIdentity::Reserved(id) => Session::create_as(root, id, &dir, &config, true),
-    }.map_err(err)
+    }
+    .map_err(err)
 }
 
 impl Backend {
@@ -73,27 +78,28 @@ impl Backend {
     }
 
     /// Mark the task `id` (a thread of a chat) complete, or open it again. It opens again by itself when it next runs.
-    pub fn complete_task(&self, id: &str, complete: bool) -> Res<()> {
+    pub fn complete_task(&self, id: &str, complete: bool, attempt_id: Option<&str>) -> Res<()> {
         if let Some(key) = self.session_on_host(id) {
-            return on_host::typed(self.host_call(&key, "complete_task", json!({"id": id, "complete": complete})));
+            return on_host::typed(self.host_call(
+                &key,
+                "complete_task",
+                json!({"id": id, "complete": complete, "attempt_id": attempt_id}),
+            ));
         }
         let task = Session::find_exact(&Session::root(), id.trim()).ok_or_else(|| format!("no task {id:?}"))?;
-        let meta = task.load_meta().map_err(err)?;
-        if meta.thread_of.is_none() {
-            return Err("only a task can be marked complete".into());
-        }
-        if complete && !task.is_running() && !thread::is_complete(&task, &meta) {
-            // A TaskCompleted hook can keep the task open.
-            let (config, workdir) = crate::worker::resume_config(&task).map_err(err)?;
+        thread::set_complete_with_hook(&task, complete, attempt_id, |meta| {
+            // The exact review version (or a legacy task) has been validated under the task lock.
+            let (config, workdir) = crate::worker::resume_config(&task)?;
             if let Some(h) = crate::app_hooks::AppHooks::new(&self.registry, &config, &workdir, Some(task.clone())) {
-                let (source, fields) = thread::hook_fields(&task, &meta);
+                let (source, fields) = thread::hook_fields(&task, meta);
                 let r = h.fire("TaskCompleted", &source, &fields);
                 if let Some(why) = r.block.or(r.stop_turn) {
-                    return Err(format!("A TaskCompleted hook kept the task open: {why}"));
+                    anyhow::bail!("A TaskCompleted hook kept the task open: {why}");
                 }
             }
-        }
-        thread::set_complete(&task, complete).map_err(err)
+            Ok(())
+        })
+        .map_err(err)
     }
 
     /// The routines the bot whose chat is `chat` suggested there, newest first, each once. The window leaves out the

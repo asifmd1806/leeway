@@ -39,6 +39,7 @@ import { Menu, MenuCheck, MenuContent, MenuItem, MenuSep, MenuTrigger } from "@/
 import { ResizeHandle } from "@/components/ui/resize-handle";
 import { Tip } from "@/components/ui/tip";
 import { Reveal } from "@/components/ui/reveal";
+import { taskLabel, taskOutcomeDetail } from "@/lib/botTasks";
 import { cn } from "@/lib/cn";
 import { runTime } from "@/lib/format";
 import type { Bot as BotRowType, Project, Schedule, Section, SessionRow } from "@/lib/types";
@@ -680,19 +681,6 @@ function SpacePrimaryRow({ p, visible }: { p: Project; visible: boolean }) {
       setOpening(false);
     }
   };
-  const taskStatus = (state: string, complete?: boolean) =>
-    complete
-      ? "Completed"
-      : (
-          {
-            starting: "Starting",
-            working: "Running",
-            waiting: "Blocked",
-            done: "Ready for review",
-            stopped: "Stopped",
-            failed: "Failed",
-          } as Record<string, string>
-        )[state] || state;
   return (
     <div className="ml-5 flex min-w-0 flex-col border-l border-border pl-1">
       <div className={cn("flex min-w-0 items-center gap-1 rounded-sm pr-1", selected && "bg-surface-2")}>
@@ -732,13 +720,13 @@ function SpacePrimaryRow({ p, visible }: { p: Project; visible: boolean }) {
             <button
               key={task.id}
               type="button"
-              title={task.last || task.title}
+              title={taskOutcomeDetail(task) || task.last || task.title}
               className="flex min-w-0 items-center gap-1 rounded-sm px-1 py-1.5 text-left hover:bg-surface-2"
               onClick={() => void resume(task.id).catch(() => {})}
             >
               <span className="min-w-0 flex-1 truncate text-[11px] text-text-2">{task.title}</span>
               <span className="shrink-0 rounded-md border border-border px-1 text-[9px] text-text-3">
-                {taskStatus(task.state, task.complete)}
+                {taskLabel(task)}
               </span>
             </button>
           ))}

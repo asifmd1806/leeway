@@ -11,7 +11,9 @@ impl Agent {
         self.trace.set("leeway.turn", self.meta.meter.turn);
         let args: String = crate::trace::redact(arguments).chars().take(crate::trace::ARGS_MAX).collect();
         self.trace.set("gen_ai.tool.call.arguments", args);
+        self.task_call_started(name);
         let out = self.run_tool_steps(k, call_id, name, arguments);
+        self.task_call_finished(name);
         // A tracked worktree move takes effect as soon as its tool finishes. A following tool in this
         // response batch uses the recorded checkout too; no inspection/classification of its command.
         self.take_move();
@@ -53,14 +55,8 @@ impl Agent {
         let wd = self.workdir.clone();
         let mut info = self.hook_info();
         info.mcp_tool = tool.mcp_identity();
-        let ev = ToolEvent {
-            session: &sid,
-            cwd: &wd,
-            tool: name,
-            args: &args,
-            tool_use_id: Some(call_id),
-            info: &info,
-        };
+        let ev =
+            ToolEvent { session: &sid, cwd: &wd, tool: name, args: &args, tool_use_id: Some(call_id), info: &info };
         let said = self.run_hooks("pre_tool", |h| h.before_tool(&ev));
         self.hooks_said("PreToolUse", &said, None);
         let mut context: Vec<String> =
@@ -219,14 +215,8 @@ impl Agent {
         let wd = self.workdir.clone();
         let mut info = self.hook_info();
         info.mcp_tool = tool.mcp_identity();
-        let ev = ToolEvent {
-            session: &sid,
-            cwd: &wd,
-            tool: name,
-            args: &args,
-            tool_use_id: Some(call_id),
-            info: &info,
-        };
+        let ev =
+            ToolEvent { session: &sid, cwd: &wd, tool: name, args: &args, tool_use_id: Some(call_id), info: &info };
         let outcome = ToolOutcome { ok, output: &output, duration_s: dur };
         let after = self.run_hooks("post_tool", |h| h.after_tool(&ev, &outcome));
         self.hooks_said(if ok { "PostToolUse" } else { "PostToolUseFailure" }, &after, None);
@@ -250,6 +240,15 @@ impl Agent {
                 output.lines().filter(|l| l.starts_with(crate::sandbox::sb::report::BLOCKED)).collect();
             self.session.journal("sandbox_blocked", json!({"tool": name, "notes": lines}));
         }
+        self.task_call_result(
+            name,
+            ok && after.block.is_none()
+                && after.stop_turn.is_none()
+                && !output.contains(crate::sandbox::sb::report::BLOCKED),
+            &output_path,
+            !tool.harmless(&args),
+            &output,
+        );
         self.observe(Event::ToolEnd { name: name.into(), ok, output: output.clone() });
         // The model's copy starts with where the full output is kept, so the path survives any later shortening.
         let header = crate::util::output_header(&output_path);

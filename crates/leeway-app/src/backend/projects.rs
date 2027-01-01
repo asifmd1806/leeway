@@ -17,14 +17,14 @@ impl Backend {
         let sessions = Session::list(&Session::root());
         // The sessions of projects on connected hosts are the hosts' own; asked for once, all hosts at once.
         let on_hosts = if projects.iter().any(|p| !p.workdir.is_local()) {
-            self.host_sessions(&SessionQuery {
+            self.host_sessions_for_projects(&SessionQuery {
                 workdir: None,
                 project: None,
                 space: None,
                 include_archived: true,
                 include_threads: false,
                 limit: Some(5000),
-            })
+            }, Some(&projects))
         } else {
             Vec::new()
         };

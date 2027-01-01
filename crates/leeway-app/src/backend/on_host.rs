@@ -371,6 +371,12 @@ impl Backend {
     /// The sessions of projects on connected hosts, as `q` asks, made the window's. Each host is asked at once; one
     /// that doesn't answer in time is left out. Only sessions in one of this computer's projects are listed.
     pub(super) fn host_sessions(&self, q: &SessionQuery) -> Vec<SessionRow> {
+        self.host_sessions_for_projects(q, None)
+    }
+
+    /// Explicit legacy Project rows still need their host counts; the default
+    /// conversation roster never fetches those records as standalone chats.
+    pub(super) fn host_sessions_for_projects(&self, q: &SessionQuery, requested: Option<&[Project]>) -> Vec<SessionRow> {
         if q.space.is_some() || q.workdir.as_ref().is_some_and(|w| !w.trim().is_empty()) {
             return Vec::new();
         }
@@ -383,7 +389,9 @@ impl Backend {
                         let Ok(relay) = self.relay_of(&key) else { return Vec::new() };
                         let mut rows = Vec::new();
                         for p in &projects {
-                            if q.project.is_none() && !p.is_bot() { continue; }
+                            if let Some(requested) = requested {
+                                if !requested.iter().any(|r| r.id == p.id) { continue; }
+                            } else if q.project.is_none() && !p.is_bot() { continue; }
                             let Ok(theirs) = self.their_project(&key, &relay, p) else { continue };
                             let args = json!({"project": theirs, "include_archived": q.include_archived, "include_threads": q.include_threads, "limit": q.limit});
                             let Ok(v) = self.host_call_with(&key, "list_sessions", args, LIST_WAIT) else { continue };

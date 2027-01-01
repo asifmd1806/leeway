@@ -4,15 +4,18 @@
 
 import { AudioLines } from "lucide-react";
 import { useEffect } from "react";
+import { createPortal } from "react-dom";
 import { BotPicture } from "@/components/bots/BotPicture";
 import { Tip } from "@/components/ui/tip";
 import { WEB } from "@/lib/transport";
+import { useGlassAppearance } from "@/lib/appearance";
 import { useApp } from "@/store/app";
 import { pickBot, startTalking, stopTalking, useTalkPhase, useVoiceReady } from "@/store/talk";
 import { TalkBody } from "./TalkBody";
 
 export function TalkPanel() {
   const ready = useVoiceReady();
+  const glass = useGlassAppearance();
   const bots = useApp((s) => s.bots);
   const phase = useTalkPhase();
   const primary = pickBot(bots);
@@ -26,9 +29,9 @@ export function TalkPanel() {
     return () => window.removeEventListener("keydown", key);
   }, [phase]);
 
-  // Idle it stays under dialogs; talking, over them.
-  const box =
-    "fixed left-1/2 top-[52px] -translate-x-1/2 border border-border bg-bg text-text shadow-[0_4px_16px_rgba(0,0,0,0.10)]";
+  // The idle launcher belongs to the window header's flexible centre, not a fixed overlay
+  // over the session toolbar. The active native conversation still lives in Island.tsx.
+  const surface = "border border-border bg-bg text-text shadow-[0_4px_16px_rgba(0,0,0,0.10)]";
   if (phase === "off") {
     if (!ready || !primary) return null;
     return (
@@ -37,7 +40,7 @@ export function TalkPanel() {
           type="button"
           onClick={() => void startTalking()}
           aria-label={`Talk to ${primary.name}`}
-          className={`${box} z-20 flex h-6 items-center gap-1.5 rounded-full pl-[3px] pr-2 transition-colors hover:bg-surface`}
+          className={`${surface} flex h-6 shrink-0 items-center gap-1.5 rounded-full pl-[3px] pr-2 transition-colors hover:bg-surface`}
         >
           <BotPicture name={primary.name} picture={primary.picture} size="sm" />
           <AudioLines className="size-3 text-text-2" />
@@ -46,13 +49,15 @@ export function TalkPanel() {
     );
   }
   if (!WEB) return null;
-  return (
+  // Portal past the frosted titlebar's stacking/containing block. Start below the two chrome rows.
+  return createPortal(
     <div
       role="dialog"
       aria-label="Talking"
-      className={`${box} pointer-events-auto z-[45] w-[344px] rounded-[14px] p-2 max-w-[calc(100vw-24px)]`}
+      className={`${surface} fixed left-1/2 ${glass ? "top-[84px]" : "top-[76px]"} -translate-x-1/2 pointer-events-auto z-[45] w-[344px] rounded-[14px] p-2 max-w-[calc(100vw-24px)]`}
     >
       <TalkBody tone="window" />
-    </div>
+    </div>,
+    document.body,
   );
 }

@@ -27,6 +27,7 @@ import { ThreadOf, ThreadsButton, WaitingPill } from "@/components/shell/Threads
 import { usePanelShown } from "@/components/side/SidePanel";
 import { Button } from "@/components/ui/button";
 import { VoiceCallButton } from "@/components/talk/VoiceCallButton";
+import { TalkPanel } from "@/components/talk/TalkPanel";
 import { Menu, MenuCheck, MenuContent, MenuHeading, MenuItem, MenuSep, MenuTrigger } from "@/components/ui/menu";
 import { Tip } from "@/components/ui/tip";
 import { DETAILS } from "@/lib/appearance";
@@ -53,9 +54,38 @@ import {
 } from "@/store/app";
 import { showBotTab, showBotView, usePanelTabs } from "@/store/workbench";
 
-// The single shared window header: native controls, current page or session context and its actions.
-// The entire application body starts below it, including the navigation rail and the maximised workbench.
-export function TitleBar({ maximized = false }: { maximized?: boolean }) {
+// The window owns native chrome and app-wide attention only. Session actions live on their own pane.
+export function WindowTitleBar() {
+  const lights = useMacLights();
+  return (
+    <header
+      aria-label="Window controls"
+      data-tauri-drag-region="deep"
+      className={cn(
+        // Glass lets the wallpaper through the strip; its actual controls retain readable surfaces.
+        "appearance-chrome flex h-8 min-w-0 shrink-0 select-none items-center gap-2 bg-side pr-1.5",
+        lights ? "pl-[96px]" : "pl-3",
+      )}
+    >
+      <div data-window-brand className="appearance-pane flex h-7 shrink-0 items-center gap-2 rounded-md px-2">
+        <Mark />
+        <span className="text-xs font-medium text-text-2">Leeway</span>
+      </div>
+      <div className="flex min-w-0 flex-1 items-center justify-center">
+        <TalkPanel />
+      </div>
+      <WaitingPill />
+      {ownWindowButtons() ? (
+        <div className="appearance-pane flex h-8 shrink-0 items-center rounded-md pr-1">
+          <WindowButtons />
+        </div>
+      ) : null}
+    </header>
+  );
+}
+
+// The title, task/voice/spend controls and drawer belong to the currently visible main pane.
+export function TitleBar() {
   const worker = useApp((s) => s.worker);
   const title = useApp((s) => s.title);
   const pinned = useApp((s) => s.pinned);
@@ -70,18 +100,12 @@ export function TitleBar({ maximized = false }: { maximized?: boolean }) {
       ? s.bots.find((b) => b.chat === s.sessionId && b.workdir.kind === "local")?.id
       : undefined,
   );
-  // Native controls occupy x=16..78 on macOS. The whole row reserves that corner, never the rail.
-  const lights = useMacLights();
   return (
     <header
-      data-tauri-drag-region="deep"
-      className={cn(
-        "appearance-pane appearance-chrome flex h-9 min-w-0 shrink-0 select-none items-center gap-2 border-b border-border bg-side pr-1.5",
-        lights ? "pl-[96px]" : "pl-3",
-      )}
+      aria-label="Session toolbar"
+      className="appearance-chrome flex min-h-9 min-w-0 shrink-0 select-none flex-wrap items-center gap-x-2 border-b border-border bg-side px-3"
     >
-      <Mark />
-      <div className="flex min-w-0 flex-1 items-center gap-1">
+      <div className="flex min-h-[35px] min-w-0 flex-[1_1_12rem] items-center gap-1">
         {session ? (
           <>
             {space && (
@@ -127,12 +151,14 @@ export function TitleBar({ maximized = false }: { maximized?: boolean }) {
           <PageName />
         )}
       </div>
-      {voiceBot && !maximized && <VoiceCallButton bot={voiceBot} />}
-      <WaitingPill />
-      {session && !maximized ? <BotViewButtons /> : null}
-      {session && !maximized ? <SpendMeter /> : null}
-      {session && !maximized ? <PanelButtons /> : null}
-      {ownWindowButtons() ? <WindowButtons /> : null}
+      {session && (
+        <div className="flex min-h-[35px] max-w-full shrink-0 flex-wrap items-center gap-1">
+          {voiceBot && <VoiceCallButton bot={voiceBot} />}
+          <BotViewButtons />
+          <SpendMeter />
+          <PanelButtons />
+        </div>
+      )}
     </header>
   );
 }
@@ -374,7 +400,7 @@ function TitleEdit({ initial }: { initial: string }) {
       maxLength={80}
       aria-label="Session title"
       spellCheck={false}
-      className="field -my-[3px] w-[min(520px,50vw)] px-1.5 py-0.5 text-[13.5px] font-semibold"
+      className="field -my-[3px] w-full min-w-0 max-w-[520px] px-1.5 py-0.5 text-[13.5px] font-semibold"
       onKeyDown={(e) => {
         if (e.key === "Enter") finish(true);
         else if (e.key === "Escape") finish(false);

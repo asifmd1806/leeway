@@ -36,7 +36,7 @@ try:
         page.goto(url, wait_until="domcontentloaded", timeout=150000)
         dock = page.get_by_role("group", name="Space tools")
         expect(dock).to_be_visible(timeout=90000)
-        header = page.locator("header.appearance-chrome")
+        header = page.locator("header[aria-label='Session toolbar']")
         assert dock.bounding_box()["y"] >= header.bounding_box()["y"] + header.bounding_box()["height"]
         expect(page.get_by_text("Quality comparison", exact=True)).to_be_visible()
         memory = dock.get_by_role("button", name="Memory", exact=True)

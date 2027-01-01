@@ -119,6 +119,23 @@ const routine = {
   describe: "Daily",
   allows: "Ask",
 } as const;
+const toolbarSpend = {
+  enabled: true,
+  session_usd: 0.42,
+  session_cap: 5,
+  warn_percent: 90,
+  warning: false,
+  reached: false,
+  reported_usd: 0.42,
+  reported_calls: 3,
+  unpriced_calls: 0,
+  parts: { turns: 0.42 },
+  input_tokens: 12400,
+  cached_tokens: 2400,
+  cache_write_tokens: 0,
+  output_tokens: 800,
+  models: [],
+};
 const attention = {
   kind: "approval",
   session: "bot-chat",
@@ -310,8 +327,10 @@ Object.assign(window, {
             return [attention];
           case "notifications":
             return { items: [], unread: 0 };
+          case "voice_status":
+            return { listen: !!chromePlatform, models: [], voice: null, voices: [] };
           case "session_spend":
-            return null;
+            return chromePlatform ? toolbarSpend : null;
           case "artifacts":
             return { artifacts: [] };
           case "get_app_info":
@@ -379,6 +398,10 @@ useSched.setState({
 });
 useThreads.setState({ waiting: [attention] });
 Object.assign(window, {
+  fixtureShowToolbarBot: () => {
+    show(bot, "bot-chat", "Atlas", "project");
+    useApp.setState({ spend: toolbarSpend, navigation: "bots" });
+  },
   fixtureCurrent: () => useApp.getState().sessionId,
   fixtureOwner: () => ({ space: useApp.getState().spaceId, project: useApp.getState().projectId }),
   fixtureWorker: () => useApp.getState().worker,
@@ -408,6 +431,7 @@ Object.assign(window, {
     : {}),
   fixtureAppearance: (appearance: "classic" | "glass") =>
     setUi({ look: { ...useUi.getState().look, style: appearance } }),
+  fixtureTheme: (theme: "light" | "dark") => setUi({ look: { ...useUi.getState().look, theme } }),
 });
 createRoot(document.getElementById("root")!).render(
   <StrictMode>

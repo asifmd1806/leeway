@@ -102,7 +102,7 @@ fn a_reopened_chat_shows_its_worktree_and_the_project_folder() {
             assert!(ev["branch"].as_str().unwrap().starts_with("leeway/"), "{ev}");
         }
         if ev["kind"] == "turn_end" {
-            break b.call("list_sessions", json!({})).unwrap()[0]["id"].as_str().unwrap().to_string();
+            break b.call("list_sessions", json!({"project":p["id"]})).unwrap()[0]["id"].as_str().unwrap().to_string();
         }
     };
     let branch = format!("leeway/{id}");

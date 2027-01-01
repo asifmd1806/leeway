@@ -238,6 +238,10 @@ export function projectMediaUrl(project: string, path: string, v?: string): stri
   return fileMediaUrl(`p/${project}`, path, v);
 }
 
+export function spaceMediaUrl(space: string, path: string, v?: string): string {
+  return fileMediaUrl(`s/${encodeURIComponent(space)}`, path, v);
+}
+
 export function fileMediaUrl(root: number | string, path: string, v?: string): string {
   const tail = `file/${root}/${encodeURIComponent(path)}${v ? `?v=${encodeURIComponent(v)}` : ""}`;
   if (WEB) return `/media/${tail}${v ? "&" : "?"}view=${tabView()}`;

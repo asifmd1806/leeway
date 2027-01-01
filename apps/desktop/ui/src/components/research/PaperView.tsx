@@ -1,3 +1,4 @@
+import { workspaceKey } from "@/lib/workspace";
 // A paper from the Library, in a tab of its own: its PDF in the viewer, with the person's notes and highlights, or its
 // details and a way to add the PDF when it has none. The ⋯ menu edits its details, replaces its PDF or takes it out of
 // the library.
@@ -33,7 +34,7 @@ import { DetailsFields, toDetails, type Form } from "./LibraryView";
 
 export function PaperView({ paper: p }: { paper: Paper }) {
   const list = useLib((s) => s.notes[p.id]);
-  const project = useApp((s) => s.projectId);
+  const project = useApp(workspaceKey);
   const chat = useApp((s) => !!s.worker);
   const [editing, setEditing] = useState(false);
   const [version, setVersion] = useState(0); // a new PDF draws afresh

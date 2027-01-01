@@ -1,10 +1,11 @@
+import { workspaceScope, workspaceKey } from "@/lib/workspace";
 // The Security workbench's engagement (the backend's `security` command; docs/workbenches.md#security): the open
 // session's project's engagement.md, which the person and the agent both write, and the targets read from it. Read
 // when the Engagement view shows.
 import { create } from "zustand";
 import { invoke } from "@/lib/transport";
 import type { CanvasBlock } from "@/components/side/Canvas";
-import { useApp } from "@/store/app";
+import { useApp } from "@/store/app/state";
 
 export const KIND_LABEL: Record<string, string> = {
   web: "Web app",
@@ -35,10 +36,10 @@ interface Sec {
 
 export const useSec = create<Sec>(() => ({ engagement: null, project: "", error: null }));
 
-const project = () => useApp.getState().projectId || "";
+const project = () => workspaceKey(useApp.getState());
 
 const sec = <T>(action: string, args: Record<string, unknown> = {}) =>
-  invoke<T>("security", { action, args: { project: project(), ...args } });
+  invoke<T>("security", { action, args: { ...args, ...(workspaceScope(useApp.getState()) ?? {}) } });
 
 let gen = 0;
 export async function loadEngagement() {
@@ -56,9 +57,12 @@ export async function loadEngagement() {
 
 // Starts engagement.md from the template, and returns it.
 export async function createEngagement() {
+  const owner = project();
   const r = await sec<Engagement>("create");
-  gen++;
-  useSec.setState({ engagement: r, project: project(), error: null });
+  if (project() === owner) {
+    gen++;
+    useSec.setState({ engagement: r, project: owner, error: null });
+  }
   return r;
 }
 
@@ -356,3 +360,16 @@ export async function updateVulns() {
   const r = await sec<{ status: VulnStatus }>("vulns_update");
   useVul.setState({ status: r.status });
 }
+
+// Vulnerability catalog is intentionally machine-wide, but engagement, reports
+// and assessments are owned by the active Space or legacy Project.
+useApp.subscribe((next, previous) => {
+  const owner = workspaceKey(next);
+  if (owner === workspaceKey(previous)) return;
+  gen++;
+  agen++;
+  rgen++;
+  useSec.setState({ project: owner, engagement: null, error: null });
+  useAsm.setState({ project: owner, work: null, error: null });
+  useRep.setState({ project: owner, list: null, pages: {}, error: null });
+});

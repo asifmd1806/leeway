@@ -30,7 +30,7 @@ import {
   Undo2,
 } from "lucide-react";
 import { useEffect, type ReactNode } from "react";
-import { openProjectDialog } from "@/components/pages/ProjectMenu";
+import { openSpaceDialog } from "@/components/pages/ProjectMenu";
 import { openScheduleDialog } from "@/store/schedules";
 import { ago, cap } from "@/lib/format";
 import { DETAILS } from "@/lib/appearance";
@@ -38,7 +38,7 @@ import {
   chooseDetail,
   forkCopy,
   interrupt,
-  newChatIn,
+  newChatInSpace,
   newSession,
   openBookmark,
   openSettings,
@@ -119,7 +119,7 @@ function Palette({ close }: { close: () => void }) {
   };
   useEffect(() => void refreshProjects(), []);
   const sessions = s.sessions.slice(0, 30);
-  const projects = s.projects.filter((p) => !p.archived && p.kind !== "bot");
+  const projects = s.spaces.filter((p) => !p.archived);
   return (
     <Command label="Commands" loop className="flex max-h-[min(70vh,520px)] flex-col">
       <div className="flex items-center gap-2.5 border-b border-border px-3.5">
@@ -241,7 +241,7 @@ function Palette({ close }: { close: () => void }) {
             value="New Space"
             keywords={["new project"]}
             icon={<Plus />}
-            onSelect={run(() => openProjectDialog(null))}
+            onSelect={run(() => openSpaceDialog(null))}
           >
             New Space
           </Item>
@@ -301,7 +301,7 @@ function Palette({ close }: { close: () => void }) {
                 value={`project ${p.id} ${p.name}`}
                 keywords={[p.name]}
                 icon={<Folder />}
-                onSelect={run(() => showPage({ kind: "project", id: p.id }))}
+                onSelect={run(() => showPage({ kind: "space", id: p.id }))}
               >
                 {p.name}
               </Item>
@@ -312,7 +312,7 @@ function Palette({ close }: { close: () => void }) {
                 value={`new chat ${p.id} ${p.name}`}
                 keywords={["new chat", p.name]}
                 icon={<Plus />}
-                onSelect={run(() => newChatIn(p.id))}
+                onSelect={run(() => newChatInSpace(p.id))}
               >
                 New chat in {p.name}
               </Item>
@@ -325,7 +325,14 @@ function Palette({ close }: { close: () => void }) {
               <Item
                 key={r.id}
                 value={`session ${r.id} ${r.title || ""}`}
-                keywords={[r.title || r.id, r.project ? projectName(r.project) : ""]}
+                keywords={[
+                  r.title || r.id,
+                  r.space
+                    ? s.spaces.find((space) => space.id === r.space)?.name || ""
+                    : r.project
+                      ? projectName(r.project)
+                      : "",
+                ]}
                 icon={r.archived ? <Archive /> : <MessageSquare />}
                 hint={ago(r.updated)}
                 onSelect={run(() => resume(r.id))}

@@ -117,7 +117,7 @@ fn a_host_chat_forks_on_the_host() {
     // The original is as it was, and the sidebar lists the fork as the project's.
     let back = call("resume_session", json!({"id": sid})).unwrap();
     assert!(said(&back).contains(&"Second.".into()) && !said(&back).contains(&"three".into()));
-    let rows = call("list_sessions", json!({})).unwrap();
+    let rows = call("list_sessions", json!({"project":shop["id"]})).unwrap();
     let row =
         rows.as_array().unwrap().iter().find(|r| r["id"] == fork.as_str()).cloned().unwrap_or_else(|| panic!("{rows}"));
     assert_eq!(row["project"], shop["id"]);

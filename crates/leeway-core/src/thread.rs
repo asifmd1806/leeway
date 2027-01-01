@@ -247,143 +247,6 @@ impl Links {
     }
 }
 
-pub const CHANNEL_REACTIONS: &[&str] = &["👍", "👎", "✅", "❤️", "🎉", "👀"];
-
-/// A dedicated channel task's immutable origin. The channel owns the operation and task identity;
-/// the bot's ordinary parent thread still owns its lifecycle. Never infer a channel from a transcript.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub struct ChannelOrigin {
-    pub channel: String,
-    pub root_message: String,
-    pub request_message: String,
-    pub bot: String,
-    pub task: String,
-    pub submitted_text: String,
-    #[serde(default)]
-    pub response_required: Option<bool>,
-}
-
-#[derive(Clone, Debug, Serialize, Deserialize)]
-pub struct ChannelReport {
-    pub origin: ChannelOrigin,
-    pub t: f64,
-    pub state: String,
-    pub text: String,
-    #[serde(default = "publish_by_default")]
-    pub publish: bool,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub reaction: Option<String>,
-}
-
-fn publish_by_default() -> bool {
-    true
-}
-
-fn channel_origin_path(s: &Session) -> PathBuf {
-    s.state_dir().join("channel-origin.json")
-}
-
-fn channel_report_path(s: &Session) -> PathBuf {
-    s.state_dir().join("channel-report.json")
-}
-
-/// Install before submitting the dedicated task. An existing origin is never changed.
-pub fn set_channel_origin(s: &Session, origin: &ChannelOrigin) -> anyhow::Result<()> {
-    let meta = s.load_meta()?;
-    if meta.session_id != origin.task
-        || meta.project.as_deref() != Some(origin.bot.as_str())
-        || (meta.thread_of.is_none() && !meta.channel_interaction)
-    {
-        anyhow::bail!("invalid channel task origin");
-    }
-    let path = channel_origin_path(s);
-    if path.exists() {
-        anyhow::bail!("channel origin already exists");
-    }
-    durable_write(&path, &serde_json::to_vec(origin)?)
-}
-
-pub fn channel_origin(s: &Session) -> anyhow::Result<Option<ChannelOrigin>> {
-    match std::fs::read(channel_origin_path(s)) {
-        Ok(raw) => Ok(Some(serde_json::from_slice(&raw)?)),
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
-        Err(e) => Err(e.into()),
-    }
-}
-
-pub fn channel_report(s: &Session) -> anyhow::Result<Option<ChannelReport>> {
-    match std::fs::read(channel_report_path(s)) {
-        Ok(raw) => Ok(Some(serde_json::from_slice(&raw)?)),
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
-        Err(e) => Err(e.into()),
-    }
-}
-
-/// Save only the first terminal channel-directed turn. Later private turns and forks don't publish.
-/// A failed/stopped turn exposes no raw tool error or private transcript; open the task for details.
-pub(crate) fn record_channel_report(
-    s: &Session,
-    meta: &Meta,
-    input: &str,
-    state: State,
-    reply: &str,
-    private: bool,
-) -> anyhow::Result<()> {
-    let Some(origin) = channel_origin(s)? else { return Ok(()) };
-    if meta.session_id != origin.task
-        || meta.project.as_deref() != Some(origin.bot.as_str())
-        || (meta.thread_of.is_none() && !meta.channel_interaction)
-        || input != origin.submitted_text
-        || channel_report(s)?.is_some()
-    {
-        return Ok(());
-    }
-    let mut outcome = state.as_str().to_string();
-    // A scoped sentinel is an explicit choice not to post, never a human-visible bot reply.
-    let reaction =
-        if meta.channel_interaction && !private && state == State::Done && origin.response_required == Some(false) {
-            reply
-                .trim()
-                .strip_prefix("CHANNEL_REACTION:")
-                .map(str::trim)
-                .or_else(|| CHANNEL_REACTIONS.contains(&reply.trim()).then_some(reply.trim()))
-                .filter(|emoji| CHANNEL_REACTIONS.contains(emoji))
-                .map(str::to_string)
-        } else {
-            None
-        };
-    let reaction_attempt = meta.channel_interaction
-        && (reply.trim().starts_with("CHANNEL_REACTION:") || CHANNEL_REACTIONS.contains(&reply.trim()));
-    let no_reply = reply.trim().is_empty() || reply.trim() == "NO_CHANNEL_REPLY" || reaction_attempt;
-    let publish = !private && state == State::Done && !no_reply;
-    if private {
-        outcome = "result withheld · private input".into();
-    } else if reaction.is_some() {
-        outcome = "reacted".into();
-    } else if state == State::Done && no_reply {
-        outcome = if origin.response_required == Some(false) {
-            "no reply".into()
-        } else {
-            "required response missing".into()
-        };
-    }
-    let text = if publish {
-        let mut text: String = reply.chars().take(4000).collect();
-        if reply.chars().count() > 4000 {
-            text.push_str(if meta.channel_interaction {
-                "\n… (Channel reply truncated.)"
-            } else {
-                "\n… (Open task for the full response.)"
-            });
-        }
-        text
-    } else {
-        String::new()
-    };
-    let report = ChannelReport { origin, t: now(), state: outcome, text, publish, reaction };
-    durable_write(&channel_report_path(s), &serde_json::to_vec(&report)?)
-}
-
 /// Something a thread sent its parent (`.state/inbox.jsonl`).
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Delivery {
@@ -628,12 +491,17 @@ pub fn hook_fields(s: &Session, m: &Meta) -> (String, Value) {
         let store = crate::project::Projects::load(&crate::project::default_path()).ok()?;
         store.get(id).map(|p| (p.name.clone(), p.is_bot()))
     });
+    let space = m.space.as_deref().and_then(|id| {
+        let store = crate::space::Spaces::load(&crate::space::default_path()).ok()?;
+        store.get(id).map(|s| s.name.clone())
+    });
     let fields = json!({
         "task_id": m.session_id,
         "task_subject": m.title,
         "task_description": description,
         "source": source,
         "project": project.as_ref().map(|(name, _)| name),
+        "space": space,
         "bot": project.as_ref().filter(|(_, bot)| *bot).map(|(name, _)| name),
         "asked_by": m.asked_by.as_ref().map(|a| a.from.clone()),
         "parent_session_id": m.thread_of,
@@ -889,120 +757,6 @@ pub fn thread_meters(parent: &Path, skip: Option<&str>) -> Vec<Meter> {
         .collect()
 }
 
-// Channel conversations can start or update actual work for the addressed bot. Only tasks
-// created from the same public discussion are visible to this scoped tool. The normal bot chat
-// owns the work and receives the normal task reports; a hidden interaction does not become a task.
-const CHANNEL_TASK_TOOL: &str = "channel_task";
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-struct ChannelTaskScope {
-    channel: String,
-    root_message: String,
-    bot: String,
-}
-fn channel_task_scope(s: &Session) -> Option<ChannelTaskScope> {
-    serde_json::from_slice(&std::fs::read(s.state_dir().join("channel-work.json")).ok()?).ok()
-}
-struct ChannelTaskTool(Arc<dyn ThreadHost>);
-impl Tool for ChannelTaskTool {
-    fn harmless(&self, _: &Value) -> bool {
-        true
-    }
-    fn spec(&self) -> ToolSpec {
-        ToolSpec { name: CHANNEL_TASK_TOOL.into(), description: "Manage real background work for this bot in this specific channel discussion. List existing work first when a follow-up could refer to it. Start only meaningful work, not a question or ordinary conversation. Update a same-thread task when appropriate. Normal bot task lifecycle and approvals apply.".into(),
-            parameters: json!({"type":"object","properties":{
-                "operation":{"type":"string","enum":["list","start","update"]},
-                "title":{"type":"string","description":"Brief task title for start"},
-                "message":{"type":"string","description":"Complete task or additional instruction, with relevant public context"},
-                "task":{"type":"string","description":"Same-thread task ID from list, for update"}
-            },"required":["operation"]}) }
-    }
-    fn call(&self, args: &Value, ctx: &ToolContext<'_>) -> Result<String, String> {
-        let current = Session::open(ctx.session_dir).map_err(|e| e.to_string())?;
-        let meta = current.load_meta().map_err(|e| e.to_string())?;
-        if !meta.channel_interaction {
-            return Err("Not an addressed channel conversation.".into());
-        }
-        let origin = channel_origin(&current).map_err(|e| e.to_string())?.ok_or("Missing channel origin")?;
-        let scope = ChannelTaskScope { channel: origin.channel, root_message: origin.root_message, bot: origin.bot };
-        if meta.project.as_deref() != Some(scope.bot.as_str()) {
-            return Err("Wrong channel bot.".into());
-        }
-        let store = crate::project::Projects::load(&crate::project::default_path()).map_err(|e| e.to_string())?;
-        let project = store.find(&scope.bot).map_err(|e| e.to_string())?;
-        if !project.is_bot() || !project.workdir.is_local() {
-            return Err("Channel tasks are local only.".into());
-        }
-        let bot = crate::bot::Bot::load(project).map_err(|e| e.to_string())?;
-        if bot.paused {
-            return Err("The bot is paused.".into());
-        }
-        let root = root_of(ctx.session_dir);
-        let parent = bot.chat.and_then(|id| Session::find_exact(&root, &id)).ok_or("The bot's chat is unavailable")?;
-        let pm = parent.load_meta().map_err(|e| e.to_string())?;
-        if pm.project.as_deref() != Some(scope.bot.as_str()) || pm.thread_of.is_some() || pm.channel_interaction {
-            return Err("Invalid bot chat.".into());
-        }
-        let links = Links::load(&parent.dir);
-        let scoped = |id: &str| -> Option<Session> {
-            links.find(id)?;
-            let task = Session::find_exact(&root, id)?;
-            let m = task.load_meta().ok()?;
-            (m.thread_of.as_deref() == Some(pm.session_id.as_str())
-                && m.project.as_deref() == Some(scope.bot.as_str())
-                && channel_task_scope(&task).as_ref() == Some(&scope))
-            .then_some(task)
-        };
-        match arg(args, "operation") {
-            "list" => {
-                let rows: Vec<_> = links
-                    .threads
-                    .iter()
-                    .filter_map(|l| {
-                        let task = scoped(&l.id)?;
-                        let m = task.load_meta().ok()?;
-                        Some(json!({"task":l.id,"title":l.title,"state":State::of(&task,&m).as_str()}))
-                    })
-                    .collect();
-                Ok(json!(rows).to_string())
-            }
-            "start" => {
-                let message = arg(args, "message");
-                if message.is_empty() {
-                    return Err("A task needs instructions.".into());
-                }
-                let config = thread_config(ctx.config, None, ctx.workdir);
-                let task = Session::create_with(&root, ctx.workdir, &config, true).map_err(|e| e.to_string())?;
-                let title = crate::title::tidy(arg(args, "title")).unwrap_or_else(|| "Channel work".into());
-                durable_write(
-                    &task.state_dir().join("channel-work.json"),
-                    &serde_json::to_vec(&scope).map_err(|e| e.to_string())?,
-                )
-                .map_err(|e| e.to_string())?;
-                adopt(&parent.dir, &pm, &task, &title, crate::title::TitleSource::Model).map_err(|e| e.to_string())?;
-                let id = task.load_meta().map_err(|e| e.to_string())?.session_id;
-                self.0
-                    .send(&id, &format!("{FROM_PARENT}\n{message}"))
-                    .map_err(|e| format!("Task {id} created; handoff uncertain: {e}"))?;
-                Ok(format!(
-                    "Started task {id} on the bot's task board. It reports to the bot's chat. Do not claim its result until verified."
-                ))
-            }
-            "update" => {
-                let id = arg(args, "task");
-                let message = arg(args, "message");
-                if message.is_empty() || scoped(id).is_none() {
-                    return Err("Choose existing work from this channel thread and provide instructions.".into());
-                }
-                self.0
-                    .send(id, &format!("{FROM_PARENT}\n{message}"))
-                    .map_err(|e| format!("Task update uncertain: {e}"))?;
-                Ok(format!("Sent additional instructions to task {id}."))
-            }
-            _ => Err("Choose list, start, or update.".into()),
-        }
-    }
-}
-
 /// Give the parent the thread tools when `threads` is on, the program hosts threads and the session isn't a thread
 /// itself; take them away otherwise.
 pub fn install(registry: &mut Registry, config: &crate::Config, meta: &Meta) {
@@ -1010,10 +764,6 @@ pub fn install(registry: &mut Registry, config: &crate::Config, meta: &Meta) {
         registry.remove_tool(name);
     }
     let Some(host) = registry.thread_host() else { return };
-    if meta.channel_interaction {
-        registry.add_tool(Arc::new(ChannelTaskTool(host)));
-        return;
-    }
     if !config.threads || meta.thread_of.is_some() {
         return;
     }
@@ -1095,6 +845,10 @@ pub fn adopt(
     if parent.thread_of.is_some() {
         anyhow::bail!("a thread can't have threads");
     }
+    let meta = s.load_meta()?;
+    if parent.space.is_some() || meta.space.is_some() {
+        anyhow::ensure!(meta.workspace_owner()? == parent.workspace_owner()?, "a Space task must belong to its parent Space");
+    }
     let prompt = std::fs::read_to_string(s.prompt_path()).unwrap_or_default();
     let note = thread_note();
     if !prompt.ends_with(&note) {
@@ -1106,7 +860,6 @@ pub fn adopt(
         .render();
         std::fs::write(s.prompt_path(), prompt)?;
     }
-    let meta = s.load_meta()?;
     let source = match title_by {
         crate::title::TitleSource::Task => SOURCE_PERSON,
         crate::title::TitleSource::Model => SOURCE_CHAT,
@@ -1118,6 +871,7 @@ pub fn adopt(
     s.save_meta(&Meta {
         thread_of: Some(parent.session_id.clone()),
         project: parent.project.clone(),
+        space: parent.space.clone(),
         title: Some(title.to_string()),
         title_by,
         ..meta
@@ -1416,41 +1170,6 @@ mod tests {
         assert_eq!(question_of("Is this right? Done, 4 files changed.\n"), None);
         assert_eq!(question_of("All done."), None);
         assert_eq!(question_of(""), None);
-    }
-
-    #[test]
-    fn hidden_channel_reaction_is_scoped_and_not_a_required_text_reply() {
-        let dir = tempfile::tempdir().unwrap();
-        for (id, required, reply, private, expected, reaction) in [
-            ("optional-lane-1", false, "CHANNEL_REACTION:👍", false, "reacted", Some("👍")),
-            ("required-lane-1", true, "👍", false, "required response missing", None),
-            ("private-lane-1", false, "CHANNEL_REACTION:✅", true, "result withheld · private input", None),
-        ] {
-            let s = Session::create_as(dir.path(), id, dir.path(), &crate::Config::default(), true).unwrap();
-            let mut m = s.load_meta().unwrap();
-            m.channel_interaction = true;
-            m.project = Some("bot-id".into());
-            s.save_meta(&m).unwrap();
-            let origin = ChannelOrigin {
-                channel: "c".into(),
-                root_message: "r".into(),
-                request_message: "q".into(),
-                bot: "bot-id".into(),
-                task: id.into(),
-                submitted_text: "addressed".into(),
-                response_required: Some(required),
-            };
-            set_channel_origin(&s, &origin).unwrap();
-            record_channel_report(&s, &m, "other input", State::Done, reply, private).unwrap();
-            assert!(channel_report(&s).unwrap().is_none());
-            record_channel_report(&s, &m, "addressed", State::Done, reply, private).unwrap();
-            let report = channel_report(&s).unwrap().unwrap();
-            assert_eq!(report.state, expected);
-            assert_eq!(report.reaction.as_deref(), reaction);
-            assert!(!report.publish);
-            record_channel_report(&s, &m, "addressed", State::Done, "Later private reply", false).unwrap();
-            assert_eq!(channel_report(&s).unwrap().unwrap().state, expected);
-        }
     }
 
     #[test]

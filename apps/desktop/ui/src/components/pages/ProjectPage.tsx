@@ -9,11 +9,12 @@ import { CAN_OPEN_FOLDERS, invoke } from "@/lib/transport";
 import { toast } from "@/store/toast";
 import { cn } from "@/lib/cn";
 import { ago, folderLabel, plural } from "@/lib/format";
-import type { Catalog, Project, SessionRow } from "@/lib/types";
+import type { Catalog, Project, SpaceRow, WorkspaceRow, WorkspaceScope, SessionRow } from "@/lib/types";
 import {
   archiveChats,
   deleteChats,
   newChatIn,
+  newChatInSpace,
   openSpacePrimary,
   renameRow,
   resume,
@@ -25,7 +26,7 @@ import { BackButton } from "./common";
 import { ProjectAgents } from "./ProjectAgents";
 import { ProjectArtifacts } from "./ProjectArtifacts";
 import { ContextCard, MediaCard, ProjectMemoryTab, ProjectPlugins, ProjectSkills } from "./ProjectExtras";
-import { openProjectDialog, ProjectMenu } from "./ProjectMenu";
+import { openProjectDialog, openSpaceDialog, ProjectMenu, SpaceMenu } from "./ProjectMenu";
 import { McpServers } from "@/components/dialogs/ProjectSettingsDialog";
 import { NetworkRow } from "./ProjectNetwork";
 import { ProjectUsage, usd } from "./ProjectUsage";
@@ -40,6 +41,41 @@ const has = (text: string | null | undefined, q: string) => (text || "").toLower
 // One project: its chats as a list (search, select, archive, delete) or the files they kept (Artifacts), and its
 // folders in a details panel beside them.
 export function ProjectPage({ p }: { p: Project }) {
+  return (
+    <WorkspacePage
+      p={p}
+      scope={{ project: p.id }}
+      menu={<ProjectMenu p={p} outlined />}
+      edit={() => openProjectDialog(p)}
+    />
+  );
+}
+export function SpacePage({ p }: { p: SpaceRow }) {
+  return (
+    <WorkspacePage
+      p={p}
+      scope={{ space: p.id }}
+      primaryId={p.primary_session_id}
+      menu={<SpaceMenu p={p} outlined />}
+      edit={() => openSpaceDialog(p)}
+    />
+  );
+}
+
+function WorkspacePage({
+  p,
+  scope,
+  primaryId,
+  menu,
+  edit,
+}: {
+  p: WorkspaceRow;
+  scope: WorkspaceScope;
+  primaryId?: string | null;
+  menu: ReactNode;
+  edit: () => void;
+}) {
+  const isSpace = scope.space !== undefined;
   const [show, setShow] = useState<Show>("chats");
   const chats = useApp((s) => s.chats);
   const [query, setQuery] = useState("");
@@ -53,7 +89,7 @@ export function ProjectPage({ p }: { p: Project }) {
   useEffect(() => void refreshSchedules(), []);
 
   const q = query.trim().toLowerCase();
-  const mine = chats.filter((c) => c.project === p.id && c.id !== p.primary_session_id);
+  const mine = chats.filter((c) => (isSpace ? c.space === p.id : c.project === p.id) && c.id !== primaryId);
   const archivedCount = mine.filter((c) => c.archived).length;
   const rows = mine
     .filter((c) => (which === "all" ? true : which === "archived" ? c.archived : !c.archived))
@@ -89,7 +125,9 @@ export function ProjectPage({ p }: { p: Project }) {
   return (
     <div className="flex-1 overflow-y-auto px-8 pb-10 pt-7 max-[700px]:px-4" aria-live="polite">
       <div className="mx-auto flex max-w-[1080px] flex-col gap-[18px]">
-        <BackButton onClick={() => showPage({ kind: "all" })}>All Spaces</BackButton>
+        <BackButton onClick={() => showPage(isSpace ? { kind: "all" } : null)}>
+          {isSpace ? "All Spaces" : "Back to conversations"}
+        </BackButton>
         <header className="flex flex-wrap items-center gap-2">
           <div className="flex min-w-0 flex-col gap-1">
             <h1 className="m-0 flex flex-wrap items-center gap-2 text-page-title [overflow-wrap:anywhere]">
@@ -114,16 +152,20 @@ export function ProjectPage({ p }: { p: Project }) {
             </p>
           </div>
           <span className="flex-1" />
-          {p.primary_session_id && (
+          {primaryId && (
             <Button variant="outline" disabled={p.offline} onClick={() => void openSpacePrimary(p.id).catch(() => {})}>
               Primary conversation
             </Button>
           )}
-          <Button variant="primary" disabled={p.offline} onClick={() => void newChatIn(p.id)}>
+          <Button
+            variant="primary"
+            disabled={p.offline}
+            onClick={() => void (isSpace ? newChatInSpace(p.id) : newChatIn(p.id))}
+          >
             <Plus />
             New chat
           </Button>
-          <ProjectMenu p={p} outlined />
+          {menu}
         </header>
 
         <Segmented<Show>
@@ -144,23 +186,23 @@ export function ProjectPage({ p }: { p: Project }) {
 
         <div className="grid grid-cols-[minmax(0,1fr)_280px] items-start gap-6 max-[900px]:grid-cols-1">
           {show === "artifacts" ? (
-            <ProjectArtifacts p={p} />
+            <ProjectArtifacts p={p} scope={scope} />
           ) : show !== "chats" && p.offline ? (
             <p className="m-0 text-[13px] text-text-3">{`Shows when ${p.workdir.kind === "ssh" ? p.workdir.host : "its computer"} connects.`}</p>
           ) : show === "agents" ? (
-            <ProjectAgents p={p} />
+            <ProjectAgents p={p} scope={scope} />
           ) : show === "skills" ? (
-            <ProjectSkills p={p} />
+            <ProjectSkills p={p} scope={scope} />
           ) : show === "mcp" ? (
             <section aria-label="MCP servers" className="flex min-w-0 flex-col gap-2.5">
-              <McpServers projectId={p.id} />
+              <McpServers scope={scope} />
             </section>
           ) : show === "plugins" ? (
-            <ProjectPlugins p={p} />
+            <ProjectPlugins p={p} scope={scope} />
           ) : show === "memory" ? (
-            <ProjectMemoryTab p={p} />
+            <ProjectMemoryTab p={p} scope={scope} />
           ) : show === "usage" ? (
-            <ProjectUsage project={p.id} who="project" />
+            <ProjectUsage project={p.id} who={isSpace ? "space" : "project"} />
           ) : (
             <section aria-label="Chats" className="flex min-w-0 flex-col gap-2.5">
               <div className="flex flex-wrap items-center gap-2">
@@ -312,9 +354,9 @@ export function ProjectPage({ p }: { p: Project }) {
           )}
 
           <div className="flex min-w-0 flex-col gap-4 max-[900px]:order-first">
-            <Details p={p} />
-            {p.workdir.kind !== "ssh" && <ContextCard p={p} />}
-            {p.workdir.kind !== "ssh" && <MediaCard p={p} />}
+            <Details p={p} scope={scope} edit={edit} />
+            {p.workdir.kind !== "ssh" && <ContextCard p={p} scope={scope} />}
+            {p.workdir.kind !== "ssh" && <MediaCard p={p} scope={scope} />}
           </div>
         </div>
       </div>
@@ -442,7 +484,7 @@ function ChatLine({
 }
 
 // The details panel: where the project's sessions start, where its code lives, and the rest of its settings.
-function Details({ p }: { p: Project }) {
+function Details({ p, scope, edit }: { p: WorkspaceRow; scope: WorkspaceScope; edit: () => void }) {
   const wd = folderLabel(p.workdir);
   return (
     <aside
@@ -452,20 +494,20 @@ function Details({ p }: { p: Project }) {
       <div className="flex items-center">
         <Caption>Details</Caption>
         <span className="flex-1" />
-        <Button variant="ghost" size="sm" onClick={() => openProjectDialog(p)}>
+        <Button variant="ghost" size="sm" onClick={edit}>
           <Pencil className="size-[13px]" />
           Edit
         </Button>
       </div>
       <Detail label="Working folder">
-        <FolderLine project={p.id} path={wd} />
+        <FolderLine scope={scope} path={wd} />
       </Detail>
       <Detail label={`Source folders${p.sources.length ? ` (${p.sources.length})` : ""}`}>
         {p.sources.length ? (
           <ul className="m-0 flex list-none flex-col gap-1 p-0">
             {p.sources.map((f, i) => (
               <li key={i}>
-                <FolderLine project={p.id} path={folderLabel(f)} />
+                <FolderLine scope={scope} path={folderLabel(f)} />
               </li>
             ))}
           </ul>
@@ -479,7 +521,7 @@ function Details({ p }: { p: Project }) {
         </span>
       </Detail>
       <Detail label="Network">
-        <NetworkRow p={p} />
+        <NetworkRow p={p} scope={scope} />
       </Detail>
     </aside>
   );
@@ -513,7 +555,7 @@ function Detail({ label, children }: { label: string; children: ReactNode }) {
   );
 }
 
-function FolderLine({ project, path }: { project: string; path: string }) {
+function FolderLine({ scope, path }: { scope: WorkspaceScope; path: string }) {
   return (
     <div className="group flex min-w-0 items-start gap-1">
       <code className="min-w-0 flex-1 font-code text-[12px] [overflow-wrap:anywhere]">{path}</code>
@@ -525,7 +567,12 @@ function FolderLine({ project, path }: { project: string; path: string }) {
               variant="ghost"
               size="act"
               aria-label="Open the folder"
-              onClick={() => invoke("open_project_folder", { id: project, path }).catch((e) => toast(String(e), 6000))}
+              onClick={() =>
+                invoke(scope.space !== undefined ? "open_space_folder" : "open_project_folder", {
+                  id: scope.space ?? scope.project,
+                  path,
+                }).catch((e) => toast(String(e), 6000))
+              }
             >
               <FolderOpen />
             </Button>

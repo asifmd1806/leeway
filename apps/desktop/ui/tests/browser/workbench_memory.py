@@ -150,12 +150,14 @@ try:
         dialog.get_by_role("button", name="Create Space", exact=True).click()
         page.wait_for_function("fixtureCreated().some(c => c.cmd === 'create_space_with_resources' && c.args.draft.workbench === 'fallback-name')")
         assert page.evaluate("fixtureCreated().find(c => c.cmd === 'create_space_with_resources').args.plugins.join(',')") == "scoped@local"
+        assert page.evaluate("(() => { const d=fixtureCreated().find(c=>c.cmd==='create_space_with_resources').args.draft; return !('section' in d) && !('kind' in d); })()")
         page.wait_for_function("fixtureCreated().some(c => c.cmd === 'open_space_primary' && c.args.id === 'created')")
         expect(dialog).to_have_count(0)
         assert page.evaluate("fixtureCreated().filter(c => c.cmd === 'create_space_with_resources').length") == 1
 
-        # On a remote draft, the local inventory is never consulted or substituted. The primary is explicitly unavailable.
+        # The independent Space model does not create synthetic remote projects.
         before_inventory = page.evaluate("fixtureInventoryCalls().length")
+        before_creation = page.evaluate("fixtureCreated().length")
         page.evaluate("fixtureProjectDialog(null)")
         dialog.get_by_placeholder("Billing").fill("Remote Space")
         dialog.get_by_role("button", name="Next", exact=True).click()
@@ -163,13 +165,11 @@ try:
         page.get_by_role("option", name="research-node", exact=False).click()
         dialog.get_by_role("textbox", name="Working folder").fill("/srv/research")
         dialog.get_by_role("button", name="Next", exact=True).click()
-        expect(dialog.get_by_text("No local workbench will be substituted.", exact=False)).to_be_visible()
-        expect(dialog.get_by_role("combobox", name="Workbench")).to_have_count(0)
-        dialog.get_by_role("button", name="Next", exact=True).click()
-        expect(dialog.get_by_text("Primary Coordinator is not available on remote hosts yet.", exact=False)).to_be_visible()
+        expect(dialog.get_by_text("Remote Space creation is not available yet. Choose this computer.", exact=True)).to_be_visible()
         assert page.evaluate("fixtureInventoryCalls().length") == before_inventory
-        dialog.get_by_role("button", name="Create Space", exact=True).click()
-        page.wait_for_function("fixtureCreated().some(c => c.cmd === 'create_project' && c.args.workdir.host === 'research-node' && c.args.workbench === null)")
+        assert page.evaluate("fixtureCreated().length") == before_creation
+        assert not page.evaluate("fixtureCreated().some(c => c.cmd === 'create_project')")
+        dialog.get_by_role("button",name="Cancel",exact=True).click()
         expect(dialog).to_have_count(0)
         assert page.evaluate("fixtureCreated().filter(c => c.cmd === 'open_space_primary').length") == 1
 

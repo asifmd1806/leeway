@@ -127,7 +127,13 @@ export function useEmptyChat(): boolean {
 }
 
 export function EmptyChat() {
-  const project = useApp((s) => (s.projectId ? s.projects.find((p) => p.id === s.projectId)?.name || null : null));
+  const project = useApp((s) =>
+    s.spaceId
+      ? s.spaces.find((p) => p.id === s.spaceId)?.name || null
+      : s.projectId
+        ? s.projects.find((p) => p.id === s.projectId)?.name || null
+        : null,
+  );
   return (
     <div className="flex flex-col items-center gap-1 px-6 pb-5 text-center">
       <Mark big />

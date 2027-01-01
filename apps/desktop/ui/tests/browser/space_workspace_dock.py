@@ -100,7 +100,7 @@ try:
         expect(editor.get_by_text("A scoped edit.", exact=True)).to_be_visible()
         editor.get_by_role("button", name="Close", exact=True).click()
         calls = page.evaluate("fixtureCalls()")
-        assert any(call["action"] == "memory_save" and call["args"] == {"project": "A", "path": "experiment-constraints.md", "text": "A scoped edit."} for call in calls), calls
+        assert any(call["action"] == "memory_save" and call["args"] == {"space": "A", "path": "experiment-constraints.md", "text": "A scoped edit."} for call in calls), calls
         dock.get_by_role("button", name="Canvas", exact=True).click()
         canvas = page.get_by_role("dialog", name="Canvas", exact=True)
         expect(canvas.get_by_text("Experiment outline", exact=True)).to_be_visible()
@@ -175,20 +175,13 @@ try:
         page.evaluate("fixtureSwitch('remote')")
         before = len(page.evaluate("fixtureCalls()"))
         dock.get_by_role("button", name="Skills & plugins", exact=True).click()
-        expect(skills.get_by_text("Skills & plugins inventory is not available", exact=False)).to_be_visible()
-        assert len(page.evaluate("fixtureCalls()")) == before, "Remote inventory must not fall back to local IPC"
+        expect(skills.get_by_text("This Space's machine is offline.", exact=False)).to_be_visible()
+        assert len(page.evaluate("fixtureCalls()")) == before, "Unsupported remote inventory must not fall back to local IPC"
         memory.click()
-        panel.get_by_role("button", name="host-notes.md", exact=False).click()
-        remote_editor = page.get_by_role("dialog", name="host-notes.md", exact=True)
-        expect(remote_editor.get_by_text("Remote Space only.", exact=True)).to_be_visible()
-        remote_editor.get_by_role("button", name="Edit", exact=True).click()
-        remote_draft = remote_editor.get_by_role("textbox", name="Text of host-notes.md")
-        remote_draft.fill("Unsaved remote draft")
-        page.evaluate("fixtureConnectivity('remote', true)")
-        expect(remote_draft).to_have_value("Unsaved remote draft")
-        # Explicitly switching to another scope must never show the old editor or its draft.
+        expect(panel.get_by_text("This Space's machine is offline.", exact=False)).to_be_visible()
+        expect(panel.get_by_text("host-notes.md", exact=True)).to_have_count(0)
+        assert len(page.evaluate("fixtureCalls()")) == before, "Unsupported remote memory must not issue IPC"
         page.evaluate("fixtureSwitch('offline')")
-        expect(remote_editor).to_have_count(0)
         before = len(page.evaluate("fixtureCalls()"))
         memory.click()
         expect(panel.get_by_text("This Space's machine is offline.", exact=False)).to_be_visible()

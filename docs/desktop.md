@@ -32,8 +32,7 @@ length, and code in its own font.
   session there, or bookmark it. See [Reply actions](#reply-actions).
 - **Message actions:** under each of your messages, on hover: copy it, or edit it and send it again, in a fork or in
   place. See [Message actions](#message-actions).
-- **Projects:** a named place for related sessions, with one working folder, any number of source folders and one
-  workbench or none. See [Projects](#projects).
+- **Spaces:** human-owned workspaces with one stable Primary conversation, ordinary sessions, a working folder and scoped resources. See [Spaces](#spaces).
 - **Side panel:** every session's panel on the right has its files and terminals; a session in a project with a
   workbench has that workbench's views too. See [Workbenches](#workbenches).
 - **Terminals:** shells in tabs of the side panel, in the session's folder, on this computer or, for a project kept on
@@ -455,56 +454,20 @@ its most recently used session would be. A fork whose original is gone, or isn't
 The title bar of a fork says **Forked from** and the original's title; click it to open the original. If the
 original was deleted, it says so.
 
-The + at the top makes a new chat in a folder, a new project or a new section; the ⋯ beside it shows archived chats
-too, or opens the projects page. The search box filters chats and projects by name as you type.
+The conversation list offers standalone chats and separate Space and Bot rosters. Use the Space creation flow to set up a workspace, or create an ordinary conversation directly.
 
-## Projects
+<a id="projects"></a>
+## Spaces
 
-A project has a name, a description (optional), one **working folder**, any number of **source folders** and one
-**workbench** or none. **New project** asks for them in steps: the name and description, then the computer and the
-folders on it (see [SSH hosts](hosts.md)), then the workbench and section; **Edit** shows them all at once.
+A Space is a human-owned workspace, with its own name/objective, selected machine, working folder, optional source folders, installed workbench and selected local resources. All Spaces have a stable **Primary conversation** and may also have ordinary conversations. Creating a Space uses four guided stages. Opening its Primary does not start a model call.
 
-- The working folder is where the project's sessions start: the agent's working directory, where commands run.
-- The source folders are where the project's code lives. A session in the project is told about each one in its
-  first message, along with each one's `AGENTS.md`, and reads and changes them as the task needs. The working folder
-  can be one of them, or a separate scratch folder.
-- The workbench, picked from the installed ones when the project is created, gives the project's sessions its tools,
-  skills, instructions and side panel views (see [Workbenches](#workbenches)). With none, they get the files and
-  terminals every session has. It can't be changed later; for another workbench, make another project.
+The Space roster keeps its Primary and ordinary sessions together. The floating Workspace Tools dock opens Canvas, Artifacts, Memory, Skills and Plugins, and Settings for the active Space. Choose a resource to open it directly, or adjust the Space model and resource settings from the Settings modal. A selected workbench and machine remain fixed for the Space; creating another Space is the way to choose a different one.
 
-A project's page lists its chats, with a search box and Active, Archived and All views. Tick chats (or the box above
-the list for every chat shown) to **Archive**, **Bring back** or **Delete** them together; deleting asks first. Pointing at a chat
-shows its own **Archive** (or **Bring back**) and **Delete** buttons and the ⋯ menu the sidebar has, in place of the
-status mark the sidebar shows (spinner or green dot). Beside the list, the **Details** panel shows the working folder and the
-source folders (with copy buttons, and in the desktop app open buttons), the section and the workbench, with Edit.
-Its **Network** row picks what the project's commands can reach while the sandbox is on: as in Settings, off,
-allowed sites (a list of its own) or on. A Security project lists its in-scope targets and the ones kept out. A
-project on an SSH host runs its commands under the host's own settings, so the row isn't offered there.
-The menu on a project, on its page, its card or in the sidebar, has:
+Archive ordinary chats to hide them; the Primary cannot be archived or deleted while its Space exists. Removing a Space does not delete its working folder or silently turn its conversations into standalone sessions.
 
-- **New chat:** a session in the project's working folder, told about its source folders.
-- **Edit:** change the name or the folders. The [workbench](#workbenches) is shown but can't be changed. Sessions
-  already started keep the folders they started with.
-- **Pin** or **Unpin:** pinned projects come first on the projects page, and show under Pinned.
-- **Move to section:** file the project under a section, or under none.
-- **Archive all chats:** hides the project's chats from the lists. Nothing is deleted, and "Show archived" brings
-  them back.
-- **Archive** or **Restore:** an archived project leaves the active list and shows under Archived.
-- **Remove:** deletes the project, after asking. Its chats are kept as ordinary sessions.
+Space records and scoped resource data are independent from old Project records. Autonomous Bots retain their existing behavior and data. No old Channel or human Project conversation is automatically imported. Creation and Primary execution on remote machines are not currently supported; the app never substitutes local resources for a selected remote machine.
 
-The projects page shows every project as a card, with New project, a search box and Active, Pinned, Archived and
-All views. The search matches project names and folders, and the titles of their chats; a card lists the chats that
-match, and clicking one opens it.
-
-Projects are kept in `~/.leeway/projects.json` (or `$LEEWAY_HOME/projects.json`), with the sections (`sections`, in
-order; a project's `section` is a section's id) and the list of archived sessions; each session's `.state/meta.json` records the project it belongs to. Folders are stored with their kind:
-`{"kind": "local", "path": ...}`, or `{"kind": "ssh", "host": ..., "path": ...}` for a folder on another computer,
-picked with the project dialog's **Computer** (this computer or an SSH host) and its folder browser. A project on another computer gets terminals there; its sessions can't run
-there yet (see [Hosts](hosts.md)). In the CLI, `leeway projects` lists them, `leeway sections` makes and
-files sections, and `leeway --project NAME` starts a session in one (see the [CLI reference](cli.md)).
-
-Bots are projects with a purpose. They have their own page, opened from the rail, and their own part of the sidebar,
-and don't show among the projects (see [Bots](bots.md)).
+See [Spaces foundation](spaces-foundation.md) for storage, typed ownership, and the remaining direct Project/CLI plumbing.
 
 ## Terminals
 

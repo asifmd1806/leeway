@@ -1,6 +1,6 @@
 // Test the actual App mounting points and the typed Space routes with a synthetic local backend.
 import "../../src/styles/index.css";
-import type { Bot, Opened, Project, SessionRow } from "../../src/lib/types";
+import type { Bot, Opened, Project, SpaceRow, WorkspaceRow, SessionRow } from "../../src/lib/types";
 
 // Opt-in window chrome simulation. Production transport computes the platform before App imports.
 // The ordinary fixture still has synthetic IPC but no AppWindow, exactly as before.
@@ -31,10 +31,9 @@ const mockWindow = {
   },
 };
 
-const project = (id: string, name: string): Project => ({
+const workspace = (id: string, name: string): WorkspaceRow => ({
   id,
   name,
-  primary_session_id: `primary-${id}`,
   workdir: { kind: "local", path: `/demo/${id}` },
   sources: [],
   pinned: false,
@@ -43,16 +42,17 @@ const project = (id: string, name: string): Project => ({
   archived_chats: 0,
   last_active: 1,
 });
-const a = project("northstar", "Project Northstar");
-const b = project("notebook", "Research notebook");
-const remote: Project = {
-  ...project("remote", "Remote Space"),
+const space = (id: string, name: string): SpaceRow => ({ ...workspace(id, name), primary_session_id: `primary-${id}` });
+const a = space("northstar", "Project Northstar");
+const b = space("notebook", "Research notebook");
+const remote: SpaceRow = {
+  ...space("remote", "Remote Space"),
+  offline: true,
   primary_session_id: undefined,
   workdir: { kind: "ssh", host: "remote", path: "/remote" },
 };
 const bot: Bot = {
-  ...project("bot", "Atlas"),
-  primary_session_id: undefined,
+  ...workspace("bot", "Atlas"),
   kind: "bot",
   picture: { kind: "icon", name: "avatar-atlas" },
   purpose: "Software engineering",
@@ -70,11 +70,13 @@ const secondBot: Bot = {
   picture: { kind: "icon", name: "avatar-lumen" },
   workdir: { kind: "local", path: "/demo/lumen" },
 };
-const projects = [a, b, remote, bot, secondBot];
+const legacy: Project = { ...workspace("legacy", "Legacy project") };
+const projects = [legacy, bot, secondBot];
+let spaces = [a, b, remote];
 const ordinary: SessionRow = {
   id: "ordinary",
   title: "Dataset experiment",
-  project: a.id,
+  space: a.id,
   cwd: a.workdir.path,
   updated: 1,
   turns: 1,
@@ -83,15 +85,22 @@ const ordinary: SessionRow = {
 const primary: SessionRow = {
   id: a.primary_session_id!,
   title: "Primary conversation",
-  project: a.id,
+  space: a.id,
   cwd: a.workdir.path,
   updated: 2,
   turns: 2,
   status: "idle",
   threads: 2,
 };
-const botRow = { ...ordinary, id: "bot-chat", title: "Atlas", project: bot.id, threads: 1 };
-const botTask = { ...ordinary, id: "bot-working", title: "Review integration tests", project: bot.id, running: true };
+const botRow = { ...ordinary, id: "bot-chat", title: "Atlas", space: undefined, project: bot.id, threads: 1 };
+const botTask = {
+  ...ordinary,
+  id: "bot-working",
+  title: "Review integration tests",
+  space: undefined,
+  project: bot.id,
+  running: true,
+};
 const routine = {
   id: "routine-1",
   name: "Repository status review",
@@ -119,14 +128,27 @@ const attention = {
   what: "Review",
   since: 1,
 } as const;
-let chats = [ordinary, primary, botRow];
+const legacyRow = {
+  ...ordinary,
+  id: "legacy-chat",
+  title: "Existing legacy conversation",
+  space: undefined,
+  project: legacy.id,
+};
+let chats = [ordinary, primary, botRow, legacyRow];
 const calls: { cmd: string; args: Record<string, unknown> }[] = [];
 let workerSerial = 0;
-const opened = (id: string | null, proj: Project | null, title: string): Opened => ({
+const opened = (
+  id: string | null,
+  record: WorkspaceRow | null,
+  title: string,
+  owner: "space" | "project" = "space",
+): Opened => ({
   worker: ++workerSerial,
   session_id: id,
-  workdir: proj?.workdir.path || "/demo",
-  project: proj?.id,
+  workdir: record?.workdir.path || "/demo",
+  project: owner === "project" ? record?.id : undefined,
+  space: owner === "space" ? record?.id : undefined,
   title,
   provider: "fixture",
   model: "fixture-model",
@@ -145,17 +167,10 @@ Object.assign(window, {
         switch (cmd) {
           case "list_projects":
             return projects;
+          case "list_spaces":
+            return spaces;
           case "list_bots":
             return [bot, secondBot];
-          case "list_bot_channels":
-            return [
-              {
-                id: "legacy-discussion",
-                name: "Existing discussion",
-                participants: [],
-                messages: [{ id: "legacy-note", author: "person", text: "Historical channel note", t: 1 }],
-              },
-            ];
           case "list_sessions":
             return args.include_threads ? [...chats, botTask] : chats;
           case "bot_chat":
@@ -163,19 +178,32 @@ Object.assign(window, {
           case "list_sections":
             return [];
           case "open_space_primary": {
-            const p = projects.find((x) => x.id === args.id);
+            const p = spaces.find((x) => x.id === args.id);
             if (!p?.primary_session_id) throw Error("Coordinator unavailable on remote host");
             if (!chats.some((c) => c.id === p.primary_session_id))
-              chats = [...chats, { ...primary, id: p.primary_session_id, project: p.id }];
+              chats = [...chats, { ...primary, id: p.primary_session_id, space: p.id }];
             return opened(p.primary_session_id, p, "Primary conversation");
           }
           case "new_session":
-            return opened(null, projects.find((p) => p.id === args.project) || null, "New session");
+            return opened(
+              null,
+              (args.space ? spaces.find((p) => p.id === args.space) : projects.find((p) => p.id === args.project)) ||
+                null,
+              "New session",
+              args.space ? "space" : "project",
+            );
           case "resume_session":
             return opened(
               String(args.id),
-              args.id === "bot-chat" || args.id === "bot-working" ? bot : args.id === "bot-lumen-chat" ? secondBot : a,
+              args.id === "bot-chat" || args.id === "bot-working"
+                ? bot
+                : args.id === "bot-lumen-chat"
+                  ? secondBot
+                  : args.id === "legacy-chat"
+                    ? legacy
+                    : a,
               String(args.id),
+              String(args.id).startsWith("bot-") || args.id === "legacy-chat" ? "project" : "space",
             );
           case "session_threads":
             return {
@@ -203,18 +231,25 @@ Object.assign(window, {
                     ]
                   : [],
             };
+          case "space_page":
           case "project_page": {
-            const scoped = args.args as { project: string; path?: string };
+            const scoped = args.args as { project?: string; space?: string; path?: string };
+            const owner = cmd === "space_page" ? scoped.space : scoped.project;
+            if (!owner || (cmd === "space_page" && scoped.project) || (cmd === "project_page" && scoped.space))
+              throw Error("Wrong scoped route");
             if (args.action === "memory")
               return {
                 enabled: true,
-                dir: `/memory/${scoped.project}`,
+                dir: `/memory/${owner}`,
                 files: [
                   { path: "experiment-constraints.md", bytes: 50, tokens: 12 },
                   { path: "dataset-decisions.md", bytes: 40, tokens: 10 },
                 ],
               };
-            if (args.action === "memory_read") return `Fixed token budget for ${scoped.project}`;
+            if (args.action === "memory_read") return `Fixed token budget for ${owner}`;
+            if (args.action === "media") return { slots: [], generation: false, studio: false };
+            if (args.action === "skills") return { skills: [] };
+            if (args.action === "plugins") return { plugins: [] };
             if (args.action === "usage")
               return {
                 total: 2.12,
@@ -235,6 +270,32 @@ Object.assign(window, {
                 memory_md: null,
               };
             return null;
+          }
+          case "space_network":
+            return {
+              sandbox: true,
+              app: { mode: "all", allow: [] },
+              project: null,
+              limit: null,
+              effective: { mode: "all", allow: [] },
+            };
+          case "space_at":
+            return null;
+          case "space_creation_resources":
+            return { skills: [], plugins: [], configured_plugins: [] };
+          case "list_workbenches":
+            return { workbenches: [], dir: "/demo/benches" };
+          case "create_space_with_resources": {
+            const draft = args.draft as {
+              name: string;
+              description: string;
+              workdir: WorkspaceRow["workdir"];
+              sources: WorkspaceRow["sources"];
+            };
+            if ("kind" in draft || "section" in draft) throw Error("Project fields in Space draft");
+            const created = { ...space("created-space", draft.name), ...draft };
+            spaces = [...spaces, created];
+            return created;
           }
           case "waiting_on_you":
             return [attention];
@@ -264,17 +325,19 @@ Object.assign(window, {
 const { createRoot } = await import("react-dom/client");
 const { StrictMode } = await import("react");
 const { App } = await import("../../src/App");
-const { useApp, newChatIn, onEvent, showPage } = await import("../../src/store/app");
+const { useApp, newChatInSpace, onEvent, showPage } = await import("../../src/store/app");
 const { applyUi, setUi, useUi } = await import("../../src/store/ui");
 const { useSched } = await import("../../src/store/schedules");
 const { useThreads } = await import("../../src/store/threads");
 applyUi();
 if (chromePlatform) setUi({ look: { ...useUi.getState().look, style: "glass", theme: "dark" } });
-const show = (p: Project | null, sessionId: string, title: string) =>
+const show = (p: WorkspaceRow | null, sessionId: string, title: string, owner: "space" | "project" = "space") =>
   useApp.setState({
     page: null,
     worker: ++workerSerial,
-    projectId: p?.id || null,
+    projectId: owner === "project" ? p?.id || null : null,
+    spaceId: owner === "space" ? p?.id || null : null,
+    navigation: p && owner === "space" ? "spaces" : "conversations",
     sessionId,
     title,
     workdir: p?.workdir.path || "/demo",
@@ -293,6 +356,7 @@ const show = (p: Project | null, sessionId: string, title: string) =>
   });
 useApp.setState({
   projects,
+  spaces,
   chats,
   bots: [bot, secondBot],
   sections: [],
@@ -307,16 +371,17 @@ useSched.setState({
 useThreads.setState({ waiting: [attention] });
 Object.assign(window, {
   fixtureCurrent: () => useApp.getState().sessionId,
+  fixtureOwner: () => ({ space: useApp.getState().spaceId, project: useApp.getState().projectId }),
   fixtureWorker: () => useApp.getState().worker,
   fixtureBotOverview: () => showPage({ kind: "bots" }),
   fixturePaletteOpen: () => useApp.getState().palette,
-  fixtureOpenLegacyChannels: () => showPage({ kind: "channels" }),
-  fixtureNewChat: () => newChatIn(a.id),
+  fixtureNewChat: () => newChatInSpace(a.id),
   fixturePersist: () =>
     onEvent({ kind: "session", worker: useApp.getState().worker, id: "newly-saved", title: "Saved experiment" }),
   fixtureReload: () => onEvent({ kind: "reload_session" }),
   fixtureShow: (id: string) => {
-    if (id === "bot") show(bot, "bot-chat", "Atlas");
+    if (id === "bot") show(bot, "bot-chat", "Atlas", "project");
+    else if (id === "legacy") show(legacy, "legacy-chat", "Existing legacy conversation", "project");
     else if (id === "none") show(null, "standalone", "Standalone");
     else if (id === "notebook") show(b, "ordinary-b", "Research notes");
     else if (id === "page") useApp.setState({ page: { kind: "all" } });

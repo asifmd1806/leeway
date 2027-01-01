@@ -110,9 +110,19 @@ export function setFolder(id: number, folder: string) {
 }
 
 /** Where a new terminal for `project` opens: the folder the terminal in front is in, when it is the same project's. */
-export function folderForNew(project: string | null, s: TermState = useTerm.getState()): string | null {
+export function folderForNew(
+  project: string | null,
+  s: TermState = useTerm.getState(),
+  space: string | null = null,
+): string | null {
   const front = s.list.find((t) => t.id === s.active);
-  if (!front || front.exited !== undefined || (front.project ?? null) !== (project || null)) return null;
+  if (
+    !front ||
+    front.exited !== undefined ||
+    (front.project ?? null) !== (project || null) ||
+    (front.space ?? null) !== space
+  )
+    return null;
   return folders.get(front.id) ?? null;
 }
 
@@ -135,13 +145,18 @@ export async function loadTerminals() {
  * Open a terminal and show it: in `project`'s working folder (over SSH when the project lives on another computer),
  * else in the open session's folder.
  */
-export async function openTerminal(project?: string | null, size?: { cols: number; rows: number }) {
+export async function openTerminal(
+  project?: string | null,
+  size?: { cols: number; rows: number },
+  space?: string | null,
+) {
   try {
     // The scrollback and character set are the window's own choices (Settings > Appearance > Terminal).
     const look = currentLook();
     const t = await invoke<TerminalInfo>("terminal_open", {
       project: project || null,
-      folder: folderForNew(project ?? null),
+      space: space || null,
+      folder: folderForNew(project ?? null, useTerm.getState(), space ?? null),
       cols: size?.cols ?? 100,
       rows: size?.rows ?? 24,
       scrollback: look.terminal_scrollback,

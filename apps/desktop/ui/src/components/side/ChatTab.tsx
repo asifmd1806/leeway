@@ -29,6 +29,7 @@ interface SessionView {
   doing?: Doing | null;
   thread_of?: ForkParent | null;
   project?: string | null;
+  space?: string | null;
   provider: string;
   model: string;
   models: ModelChoice[];
@@ -162,6 +163,7 @@ export function ChatTab({ id, bare, about }: { id: string; bare?: boolean; about
     sendText: (text, spoken) => sendText(text, spoken),
     stop: () => void call("stop_session", { id }).then(again, (e) => toast(String(e))),
     project: view.project || null,
+    space: view.space || null,
     model: view.model ? { provider: view.provider, model: view.model } : null,
     models: view.models,
     switching,

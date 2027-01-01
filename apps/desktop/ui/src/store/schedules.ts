@@ -20,7 +20,13 @@ interface Sched {
   loaded: boolean;
   /** The schedule dialog: a new schedule (null) or the one being edited; `bot` makes a new one a routine of it;
    * `draft` fills a new one in (a recommended schedule). */
-  dialog: { schedule: Schedule | null; project?: string | null; bot?: string | null; draft?: ScheduleDraft } | null;
+  dialog: {
+    schedule: Schedule | null;
+    project?: string | null;
+    space?: string | null;
+    bot?: string | null;
+    draft?: ScheduleDraft;
+  } | null;
   /** A recommendation is being asked for. */
   recommending: boolean;
 }
@@ -31,6 +37,7 @@ export interface ScheduleDraft {
   description: string;
   instructions: string;
   project: string | null;
+  space?: string | null;
   when: Recurrence;
 }
 
@@ -77,8 +84,13 @@ export function onSchedulesEvent(ev: { status?: string }) {
 
 export const byScheduleId = (id: string) => get().list.find((s) => s.id === id);
 
-export function openScheduleDialog(schedule: Schedule | null, project?: string | null, bot?: string | null) {
-  set({ dialog: { schedule, project, bot: schedule ? schedule.bot : bot } });
+export function openScheduleDialog(
+  schedule: Schedule | null,
+  project?: string | null,
+  bot?: string | null,
+  space?: string | null,
+) {
+  set({ dialog: { schedule, project, space, bot: schedule ? schedule.bot : bot } });
 }
 
 // Ask for a schedule suggested from recent chats (in `project`, or all of them), and open it in the new-schedule
@@ -88,7 +100,10 @@ export async function recommendSchedule(project?: string | null) {
   set({ recommending: true });
   try {
     const r = await sched<{ suggestion: ScheduleDraft | null }>("recommend", { project: project || "" });
-    if (r.suggestion) set({ dialog: { schedule: null, project: r.suggestion.project, draft: r.suggestion } });
+    if (r.suggestion)
+      set({
+        dialog: { schedule: null, project: r.suggestion.project, space: r.suggestion.space, draft: r.suggestion },
+      });
     else toast("Nothing in your recent chats looks worth scheduling.");
   } catch (e) {
     toast(String(e).replace(/^Error: /, ""), 7000);

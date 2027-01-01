@@ -152,7 +152,7 @@ fn a_projects_sessions_run_on_its_host() {
     assert_eq!(sessions_in(&here), 0, "and not here");
 
     // The host's sessions are listed in this computer's project, and changes to them go to the host.
-    let rows = backend.call("list_sessions", json!({})).unwrap();
+    let rows = backend.call("list_sessions", json!({"project":pid})).unwrap();
     let rows = rows.as_array().unwrap();
     assert_eq!(rows.len(), 1, "{rows:?}");
     assert_eq!(rows[0]["project"], pid);
@@ -215,7 +215,7 @@ fn a_projects_sessions_run_on_its_host() {
     assert_eq!(sessions_in(&there), 2, "its session is the host's");
     assert_eq!(sessions_in(&here), 0, "and not this computer's");
     let session = run["session"].as_str().unwrap();
-    let rows = backend.call("list_sessions", json!({})).unwrap();
+    let rows = backend.call("list_sessions", json!({"project":pid})).unwrap();
     let row = rows
         .as_array()
         .unwrap()
@@ -232,7 +232,7 @@ fn a_projects_sessions_run_on_its_host() {
     let projects = backend.call("list_projects", json!({})).unwrap();
     assert_eq!(projects[0]["offline"], true);
     assert_eq!(projects[0]["chats"], 0);
-    assert_eq!(backend.call("list_sessions", json!({})).unwrap(), json!([]));
+    assert_eq!(backend.call("list_sessions", json!({"project":pid})).unwrap(), json!([]));
     let e = backend.call("new_session", json!({"workdir": "", "project": pid})).unwrap_err();
     assert!(e.contains("isn't connected"), "{e}");
     let e = backend.call("send_message", json!({"text": "Still there?"})).unwrap_err();

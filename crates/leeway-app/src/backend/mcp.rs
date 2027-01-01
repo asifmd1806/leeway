@@ -63,7 +63,11 @@ impl Backend {
             other => return Err(format!("unknown MCP action {other}")),
         }
         let (cfg, cwd) = self.mcp_config(Some(&pid))?;
-        let sources = mcp_sources(&cfg, &cwd);
+        self.scoped_mcp_rows(&cfg, &cwd)
+    }
+
+    fn scoped_mcp_rows(&self, cfg: &Config, cwd: &Path) -> Res<Value> {
+        let sources = mcp_sources(cfg, cwd);
         let map: serde_json::Map<String, Value> = sources.iter().map(|(k, v, _)| (k.clone(), v.clone())).collect();
         let infos = mcp_info(&map, self.mcp_signing_in.lock().map_err(err)?.as_deref());
         let rows: Vec<Value> = sources
@@ -80,6 +84,57 @@ impl Backend {
             })
             .collect();
         Ok(json!(rows))
+    }
+
+    fn space_mcp_config(&self, id: &str) -> Res<(Config, PathBuf)> {
+        let s = self.load_space(id)?;
+        let cwd = s.workdir.local_path().ok_or("Space resources are on another computer")?.to_path_buf();
+        let mut cfg = self.new_config(&DesktopSettings::load(&home()), &cwd).map_err(err)?;
+        apply_new_space_context(&mut cfg, &s).map_err(err)?;
+        Ok((cfg, cwd))
+    }
+
+    pub fn space_mcp(&self, action: &str, args: Value) -> Res<Value> {
+        let required = |key: &str| {
+            args.get(key)
+                .and_then(Value::as_str)
+                .map(str::trim)
+                .filter(|v| !v.is_empty())
+                .ok_or_else(|| format!("{action} needs {key}"))
+        };
+        let id = required("space")?;
+        let (cfg, cwd) = self.space_mcp_config(id)?;
+        match action {
+            "list" => {}
+            "add" => {
+                let name = required("name")?.replace(' ', "-");
+                let entry = args.get("entry").cloned().ok_or("add needs entry")?;
+                self.with_spaces(|all| all.set_mcp_server(id, &name, entry).map(|_| ()))?;
+            }
+            "remove" => {
+                self.with_spaces(|all| {
+                    all.remove_mcp_server(id, required("name").map_err(anyhow::Error::msg)?).map(|_| ())
+                })?;
+            }
+            "retry" | "login" | "logout" => {
+                let name = required("name")?;
+                let entry = mcp_servers(&cfg, &cwd)
+                    .get(name)
+                    .cloned()
+                    .ok_or_else(|| format!("no MCP server {name:?} in this Space"))?;
+                match action {
+                    "retry" => leeway_mcp::link::retry(name)?,
+                    "login" => return serde_json::to_value(self.mcp_login_entry(name, &entry)?).map_err(err),
+                    _ => {
+                        let (url, settings) = leeway_mcp::auth::sign_in_target(name, &entry)?;
+                        leeway_mcp::auth::logout(&url, &settings, &leeway_mcp::auth_path())?;
+                    }
+                }
+            }
+            other => return Err(format!("unknown MCP action {other}")),
+        }
+        let (cfg, cwd) = self.space_mcp_config(id)?;
+        self.scoped_mcp_rows(&cfg, &cwd)
     }
 
     pub(super) fn mcp_status(&self) -> Res<Vec<McpServerInfo>> {

@@ -209,8 +209,6 @@ pub struct Agent {
     hand_over: Arc<AtomicBool>,
     /// Messages the person sent while a turn was running, added before the next model call.
     steer: Arc<Mutex<Vec<String>>>,
-    /// A channel-originated first turn must not publish privately steered or edited output.
-    channel_output_private: bool,
     observer: Option<Observer>,
     pricing: Option<Pricing>,
     /// Where spending is recorded and limits are read (see [`crate::spend`]); None: no limits but `max_cost_usd`.
@@ -333,12 +331,21 @@ impl Agent {
         provider: Box<dyn Provider>,
     ) -> anyhow::Result<Agent> {
         let meta = session.load_meta()?;
+        // A Space exists only under its explicit identity. Never use a Project/bot or
+        // unowned configuration for a Space conversation (including forks and tasks).
+        let owner = config.workspace_owner()?;
+        let persisted = meta.workspace_owner()?;
+        if matches!(owner, crate::config::WorkspaceOwner::Space(_))
+            || matches!(persisted, crate::config::WorkspaceOwner::Space(_))
+        {
+            anyhow::ensure!(owner == persisted && config.bot.is_none(), "Space session ownership mismatch");
+        }
         let workdir = config.workdir.clone().unwrap_or_else(|| meta.cwd.clone());
         let pricing = model_details(&mut config);
         install_subagent(&mut registry, &config, &workdir);
         crate::thread::install(&mut registry, &config, &meta);
         let task_turn = Arc::new(Mutex::new(task_lifecycle::TaskTurn::default()));
-        if meta.thread_of.is_some() && !meta.channel_interaction {
+        if meta.thread_of.is_some() {
             registry.try_add_tools(vec![Arc::new(task_lifecycle::TaskOutcomeTool(task_turn.clone()))])?;
         }
         crate::plan::install(&mut registry, &config);
@@ -377,7 +384,6 @@ impl Agent {
             cancel: Arc::new(AtomicBool::new(false)),
             hand_over: Arc::new(AtomicBool::new(false)),
             steer: Arc::new(Mutex::new(Vec::new())),
-            channel_output_private: false,
             observer: None,
             pricing,
             spend: None,
@@ -590,15 +596,15 @@ impl Agent {
         // cannot inherit it through a copied config or prompt.
         let spaces = if self.meta.is_space_primary()
             && self.config.bot.is_none()
-            && self.config.project.as_deref() == self.meta.project.as_deref()
+            && self.config.space.as_deref() == self.meta.space.as_deref()
         {
-            crate::project::Projects::load(&crate::project::default_path()).ok()
+            crate::space::Spaces::load(&crate::space::default_path()).ok()
         } else {
             None
         };
         let coordinator = spaces
             .as_ref()
-            .and_then(|all| self.meta.project.as_deref().and_then(|id| all.get(id)))
+            .and_then(|all| self.meta.space.as_deref().and_then(|id| all.get(id)))
             .filter(|p| p.primary_session_id().as_deref() == Some(self.meta.session_id.as_str()))
             .map(crate::system_prompt::CoordinatorContext::new);
         self.prompt = crate::system_prompt::request(
@@ -606,7 +612,6 @@ impl Agent {
             &self.session.transcript_path(),
             &tools,
             self.config.bot.as_ref().map(|b| crate::system_prompt::BotContext::new(b, self.meta.thread_of.is_some())),
-            self.meta.channel_interaction,
             coordinator,
             crate::system_prompt::WorktreeContext::new(
                 git_repository,
@@ -755,7 +760,6 @@ impl Agent {
                 self.items.extend(tail);
                 self.saved = raw;
                 self.edited_pending = true;
-                self.channel_output_private = true;
                 self.meta.transcript_edits += 1;
                 self.plan_unseen = true;
                 self.notes.push(render("session/transcript-loaded.md.jinja", context! { before, after, appended }));
@@ -926,7 +930,7 @@ impl Agent {
             self.save_transcript(true)?;
         }
         self.notes.extend(context);
-        self.interactive_turn(text, first_submission, false, pre_running)
+        self.interactive_turn(text, false, pre_running)
     }
 
     // In voice mode a speech-to-speech model hears the person and answers out loud itself, over its own live
@@ -941,7 +945,7 @@ impl Agent {
         self.cancel.store(false, Ordering::SeqCst);
         self.hook_stats = HookStats::default();
         self.begin(&crate::bot::intro(), vec![])?;
-        self.interactive_turn(&crate::bot::intro(), false, false, None).map(Some)
+        self.interactive_turn(&crate::bot::intro(), false, None).map(Some)
     }
 
     /// Carry on a turn that stopped in the middle because the program running it ended (the computer restarted, or
@@ -965,7 +969,7 @@ impl Agent {
         }
         self.notes.push(carry_on_note());
         self.session.journal("carry_on", json!({}));
-        self.interactive_turn("carry on", false, true, None).map(Some)
+        self.interactive_turn("carry on", true, None).map(Some)
     }
 
     /// Run a turn for the reports the session's threads sent (see [`crate::thread`]): they become its next message.
@@ -998,18 +1002,16 @@ impl Agent {
             "Continue from the thread reports already in the transcript.".to_string()
         };
         self.save_transcript(true)?;
-        self.interactive_turn(&first, false, false, None).map(Some)
+        self.interactive_turn(&first, false, None).map(Some)
     }
 
     /// Run the turn after a message (the person's, or reports) was added, and record how it ended.
     fn interactive_turn(
         &mut self,
         text: &str,
-        first_submission: bool,
         continue_attempt: bool,
         pre_running: Option<crate::session::Running>,
     ) -> anyhow::Result<(RunStatus, String)> {
-        self.channel_output_private = false;
         self.meta.status = "running".into();
         let already_started = pre_running.is_some();
         let _running = pre_running.or_else(|| self.session.mark_running());
@@ -1030,25 +1032,6 @@ impl Agent {
             self.meta.replied = Some(now());
         }
         self.meta.finish_summary = if status.ok() { None } else { Some(summary.clone()) };
-        if self.meta.channel_interaction && first_submission {
-            let state = match status {
-                s if s.ok() => crate::thread::State::Done,
-                RunStatus::Interrupted | RunStatus::StoppedMaxTurns | RunStatus::StoppedMaxCost => {
-                    crate::thread::State::Stopped
-                }
-                _ => crate::thread::State::Failed,
-            };
-            if let Err(e) = crate::thread::record_channel_report(
-                &self.session,
-                &self.meta,
-                text,
-                state,
-                &summary,
-                self.channel_output_private,
-            ) {
-                self.session.journal("channel_report_error", json!({"error": format!("{e:#}")}));
-            }
-        }
         // A thread's turn ends with a report to the session that started it, which wakes that session.
         let woke = if self.meta.thread_of.is_some() {
             let (state, reply) = match status {
@@ -1061,18 +1044,6 @@ impl Agent {
                 }
                 _ => (crate::thread::State::Failed, summary.clone()),
             };
-            if first_submission {
-                if let Err(e) = crate::thread::record_channel_report(
-                    &self.session,
-                    &self.meta,
-                    text,
-                    state,
-                    &reply,
-                    self.channel_output_private,
-                ) {
-                    self.session.journal("channel_report_error", json!({"error": format!("{e:#}")}));
-                }
-            }
             crate::thread::report(&self.session, &mut self.meta, state, &reply)
         } else {
             None
@@ -1708,7 +1679,6 @@ impl Agent {
         if queued.is_empty() {
             return Ok(());
         }
-        self.channel_output_private = true;
         self.invalidate_task_outcome();
         self.notes.push(steered_note());
         self.flush_notes();

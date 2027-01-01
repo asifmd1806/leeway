@@ -14,7 +14,7 @@ import { Select } from "@/components/ui/select";
 import { Switch } from "@/components/ui/switch";
 import { cn } from "@/lib/cn";
 import { plural } from "@/lib/format";
-import type { Project } from "@/lib/types";
+import type { WorkspaceRow, WorkspaceScope } from "@/lib/types";
 import { ask, refreshProjects, useApp } from "@/store/app";
 import { toast } from "@/store/toast";
 import {
@@ -48,8 +48,15 @@ type Which = "all" | "installed";
 
 const ALL = "";
 
-export function PluginBrowser({ projectId, builtIns = [] }: { projectId?: string; builtIns?: BuiltIn[] }) {
-  const project = useApp((s) => (projectId ? s.projects.find((p) => p.id === projectId) : undefined));
+export function PluginBrowser({ scope, builtIns = [] }: { scope?: WorkspaceScope; builtIns?: BuiltIn[] }) {
+  const projectId = scope?.project ?? scope?.space;
+  const project = useApp((s) =>
+    scope?.space !== undefined
+      ? s.spaces.find((p) => p.id === scope.space)
+      : scope?.project
+        ? s.projects.find((p) => p.id === scope.project)
+        : undefined,
+  );
   const [data, setData] = useState<MarketData | null>(null);
   const [query, setQuery] = useState("");
   const [market, setMarket] = useState<string>(ALL);
@@ -165,7 +172,7 @@ export function PluginBrowser({ projectId, builtIns = [] }: { projectId?: string
 
   const install = (spec: string) =>
     run(
-      () => pmCall<Report>("install", projectId ? { spec, project: projectId } : { spec }),
+      () => pmCall<Report>("install", scope ? { spec, ...scope } : { spec }),
       (r) => `Installed ${r.id}${projectId && project ? ` for ${project.name}` : ""}.`,
     );
 
@@ -248,6 +255,7 @@ export function PluginBrowser({ projectId, builtIns = [] }: { projectId?: string
       {current && (
         <Details
           it={current}
+          scope={scope}
           projectId={projectId}
           project={project}
           ours={ours.has(current.key)}
@@ -363,6 +371,7 @@ function Action({
 
 function Details({
   it,
+  scope,
   projectId,
   project,
   ours,
@@ -373,7 +382,8 @@ function Details({
 }: {
   it: Item;
   projectId?: string;
-  project?: Project;
+  scope?: WorkspaceScope;
+  project?: WorkspaceRow;
   ours: boolean;
   busy: boolean;
   install: (spec: string) => void;
@@ -407,9 +417,9 @@ function Details({
   };
   const removeHere = () =>
     r &&
-    projectId &&
+    scope &&
     void run(
-      () => pmCall("remove_from_project", { id: r.id, project: projectId }),
+      () => pmCall(scope.space !== undefined ? "remove_from_space" : "remove_from_project", { id: r.id, ...scope }),
       `Removed ${r.id} from ${project?.name || "the project"}.`,
     );
 

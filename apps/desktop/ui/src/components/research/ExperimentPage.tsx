@@ -27,7 +27,9 @@ import { ExperimentFields, StatusMark } from "./ExperimentsView";
 
 export function ExperimentPage({ x }: { x: Experiment }) {
   const page = useXp((s) => s.pages[x.id]);
-  const projectName = useApp((s) => s.projects.find((p) => p.id === s.projectId)?.name);
+  const projectName = useApp((s) =>
+    s.spaceId ? s.spaces.find((p) => p.id === s.spaceId)?.name : s.projects.find((p) => p.id === s.projectId)?.name,
+  );
   const chat = useApp((s) => !!s.worker);
   const [editing, setEditing] = useState(false);
 

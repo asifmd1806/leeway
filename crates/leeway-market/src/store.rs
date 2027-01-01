@@ -789,18 +789,49 @@ impl Store {
     /// The plugins a session gets: those on for every session, and those of `project` (ids, as a project lists
     /// them; one no longer installed is skipped).
     pub fn for_session(&self, project: &[String]) -> Vec<Result<MarketPlugin, String>> {
+        self.scoped_plugins(project, None)
+    }
+
+    /// A Space explicitly selects enabled resources on its own machine; global installation
+    /// alone is not a Space selection and disabled records are never loaded.
+    pub fn for_space(&self, selected: &[String], data_root: &Path) -> Vec<Result<MarketPlugin, String>> {
+        self.scoped_plugins(selected, Some(data_root))
+    }
+
+    fn scoped_plugins(&self, project: &[String], space_root: Option<&Path>) -> Vec<Result<MarketPlugin, String>> {
         let records = match self.records() {
             Ok(r) => r,
             Err(e) => return vec![Err(format!("{e:#}"))],
         };
         records
             .into_iter()
-            .filter(|(id, r)| (r.enabled && !r.project_only) || project.contains(id))
+            .filter(|(id, r)| {
+                if space_root.is_some() {
+                    r.enabled && project.contains(id)
+                } else {
+                    (r.enabled && !r.project_only) || project.contains(id)
+                }
+            })
             .map(|(id, r)| {
                 let bundle = Bundle::read(&r.dir, None).map_err(|e| format!("plugin {id}: {e:#}"))?;
                 let hooks_allowed = !r.hooks_off;
-                let data = self.data_dir(&id);
-                let _ = std::fs::create_dir_all(&data);
+                let data = if let Some(root) = space_root {
+                    let parent = root.join("plugin-data");
+                    let data = parent.join(leeway_core::util::sha256_hex(id.as_bytes()));
+                    for p in [&parent, &data] {
+                        match std::fs::symlink_metadata(p) {
+                            Ok(m) if m.is_dir() => {}
+                            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+                            _ => return Err(format!("plugin {id}: unsafe Space data directory")),
+                        }
+                    }
+                    std::fs::create_dir_all(&data).map_err(|e| format!("plugin {id}: {e}"))?;
+                    data
+                } else {
+                    let data = self.data_dir(&id);
+                    let _ = std::fs::create_dir_all(&data);
+                    data
+                };
                 Ok(MarketPlugin { vars: Vars { root: r.dir.clone(), data, project: None }, id, bundle, hooks_allowed })
             })
             .collect()
@@ -876,12 +907,21 @@ mod tests {
         assert!(row.project_only);
         assert!(store.for_session(&[]).is_empty());
         assert_eq!(store.for_session(std::slice::from_ref(&r.id)).len(), 1);
+        let a = store.for_space(std::slice::from_ref(&r.id), &t.path().join("space-a")).pop().unwrap().unwrap();
+        let b = store.for_space(std::slice::from_ref(&r.id), &t.path().join("space-b")).pop().unwrap().unwrap();
+        assert_ne!(a.vars.data, b.vars.data);
+        assert_ne!(a.vars.data, store.data_dir(&r.id));
+        assert!(a.vars.data.starts_with(t.path().join("space-a")));
+        store.set_enabled(&r.id, false).unwrap();
+        assert!(store.for_space(std::slice::from_ref(&r.id), &t.path().join("space-a")).is_empty());
+        store.set_enabled(&r.id, true).unwrap();
 
         // Installed again from Settings, every session gets it.
         store.install(src.to_str().unwrap(), t.path()).unwrap();
         let row = store.installed().unwrap().into_iter().find(|x| x.id == r.id).unwrap();
         assert!(!row.project_only && row.enabled);
         assert_eq!(store.for_session(&[]).len(), 1);
+        assert!(store.for_space(&[], &t.path().join("space-a")).is_empty());
 
         // Installing for a project leaves a plugin every session gets as it is.
         store.install_scoped(src.to_str().unwrap(), t.path(), true).unwrap();

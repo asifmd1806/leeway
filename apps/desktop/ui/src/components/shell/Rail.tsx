@@ -97,7 +97,7 @@ export function Rail() {
         <RailButton
           name="Spaces"
           expanded={expanded}
-          active={page === "all" || page === "project" || (onChat && navigation === "spaces")}
+          active={page === "all" || page === "space" || (onChat && navigation === "spaces")}
           onClick={() => railPage("all")}
         >
           <FolderKanban />

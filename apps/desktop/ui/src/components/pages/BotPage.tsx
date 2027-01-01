@@ -69,7 +69,7 @@ export function BotPage({ b, tab: start }: { b: Bot; tab?: BotTab }) {
           ))}
         </div>
         {tab === "Memory" && <BotMemory b={b} />}
-        {tab === "Library" && <ProjectArtifacts p={b} />}
+        {tab === "Library" && <ProjectArtifacts p={b} scope={{ project: b.id }} />}
         {tab === "Usage" && <ProjectUsage project={b.id} who="bot" />}
         {tab === "Settings" && <BotSettings b={b} />}
       </div>

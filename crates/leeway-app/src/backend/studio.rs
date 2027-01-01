@@ -17,7 +17,19 @@ impl Backend {
     /// path}`, which copies a file of a project on a host into this computer's Downloads folder and answers
     /// `{saved}`, where it went.
     pub fn studio(&self, action: &str, args: Value) -> Res<Value> {
-        let project = args.get("project").and_then(Value::as_str).unwrap_or("").trim().to_string();
+        let project = args.get("project").and_then(Value::as_str).filter(|s| !s.is_empty());
+        let space = args.get("space").and_then(Value::as_str).filter(|s| !s.is_empty());
+        let owner = leeway_core::config::WorkspaceOwner::checked(project, space).map_err(err)?;
+        if let leeway_core::config::WorkspaceOwner::Space(id) = owner {
+            let s = self.load_space(id)?;
+            let dir = s.workdir.local_path().ok_or("remote Studio Space is not supported")?;
+            return match action {
+                "read" => read(dir, &args),
+                "download" => Err("the file is on this computer already".into()),
+                _ => studio_here(dir, action, &args),
+            };
+        }
+        let project = project.ok_or("Studio needs a Space or bot project")?.to_string();
         let p = Projects::load(&project::default_path())
             .map_err(err)?
             .get(&project)
@@ -58,6 +70,23 @@ impl Backend {
             let got = self.studio_on_host(key, p, "read", json!({"path": path, "from": from, "length": READ_MOST}))?;
             unpack(&got)
         })
+    }
+
+    /// Media of the explicit local Space; no fallback to the Project store.
+    pub(super) fn serve_space_file(&self, id: &str, enc: &str, range: Option<&str>) -> Reply {
+        let fail = |status: u16, text: &str| Reply {
+            status,
+            headers: vec![("Content-Type", "text/plain; charset=utf-8".into())],
+            body: text.as_bytes().to_vec(),
+        };
+        let Some(path) = media::decode(enc) else { return fail(400, "bad path") };
+        let Some(mime) = crate::files::media_type(&path) else { return fail(415, "not a picture, recording or video") };
+        let Ok(space) = self.load_space(id) else { return fail(404, "no such Space") };
+        let Some(dir) = space.workdir.local_path() else { return fail(404, "remote Space is not supported") };
+        match inside(dir, &path) {
+            Ok(file) => media::serve_path(&file, mime, range),
+            Err(e) => fail(404, &e),
+        }
     }
 
     /// A picture, recording or video of project `project`'s folder for the Studio panels (`path` absolute or under

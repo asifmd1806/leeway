@@ -1,3 +1,4 @@
+import { workspaceKey } from "@/lib/workspace";
 // The Security workbench's Assessments (view "assessments", the app's own; store/security.ts): the project's assessment
 // files as a table, or as a grid of what was assessed on which target. The agent writes them with its tools and the
 // person may edit them by hand; this view only reads them. A row opens to the file as it was written and its findings.
@@ -28,7 +29,7 @@ type Mode = "table" | "coverage";
 export function AssessmentsView() {
   const w = useAsm((s) => s.work);
   const error = useAsm((s) => s.error);
-  const project = useApp((s) => s.projectId);
+  const project = useApp(workspaceKey);
   const [mode, setMode] = useState<Mode>("table");
   const [open, setOpen] = useState<string | null>(null);
 

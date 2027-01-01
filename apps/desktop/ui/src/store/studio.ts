@@ -1,3 +1,4 @@
+import { workspaceScope, workspaceKey } from "@/lib/workspace";
 // The Studio workbench's Edit panel (the backend's `studio` command; docs/workbenches.md#studio): the edits of the
 // open session's project, the shown edit's lanes and clips, and the person's changes to it. A change goes through the
 // same undo history as the agent's, so Undo here takes back the agent's last change too, and the chat's undo the
@@ -5,7 +6,8 @@
 import type { PointerEvent as PressEvent } from "react";
 import { create } from "zustand";
 import { invoke } from "@/lib/transport";
-import { addToInput, useApp } from "@/store/app";
+import { addToInput } from "@/store/app";
+import { useApp } from "@/store/app/state";
 import { toast } from "@/store/toast";
 
 export interface Clip {
@@ -118,9 +120,9 @@ export const useStudio = create<Studio>(() => ({
   exports: null,
 }));
 
-const project = () => useApp.getState().projectId || "";
+const project = () => workspaceKey(useApp.getState());
 const call = <T>(action: string, args: Record<string, unknown> = {}) =>
-  invoke<T>("studio", { action, args: { project: project(), ...args } });
+  invoke<T>("studio", { action, args: { ...args, ...(workspaceScope(useApp.getState()) ?? {}) } });
 
 // The edit each project showed last, so the panel opens on it again.
 const shownKey = (p: string) => `leeway.studio.edit.${p}`;
@@ -166,7 +168,8 @@ export function showEdit(folder: string) {
 // shows the edit as it is now.
 export async function change(c: Change): Promise<boolean> {
   const s = useStudio.getState();
-  if (!s.edit || s.busy) return false;
+  const owner = project();
+  if (!s.edit || s.busy || s.project !== owner) return false;
   useStudio.setState({ busy: true });
   const mine = ++gen;
   try {
@@ -175,10 +178,10 @@ export async function change(c: Change): Promise<boolean> {
     return true;
   } catch (e) {
     toast(String(e));
-    void loadEdit(s.folder);
+    if (project() === owner) void loadEdit(s.folder);
     return false;
   } finally {
-    useStudio.setState({ busy: false });
+    if (project() === owner) useStudio.setState({ busy: false });
   }
 }
 
@@ -252,7 +255,9 @@ export async function loadExports() {
 
 // Puts a whole file at the end of its lane in the shown edit.
 export async function addToEdit(path: string) {
+  const owner = project();
   if (!useStudio.getState().edit) await loadEdits();
+  if (project() !== owner) return;
   const s = useStudio.getState();
   if (!s.edit) return toast("There's no edit to add it to. Ask the agent to make one.");
   if (await change({ kind: "add", path })) {
@@ -264,7 +269,7 @@ export async function addToEdit(path: string) {
 // The SSH host the open session's project is on, or "" when it is on this computer.
 export function useProjectHost() {
   return useApp((s) => {
-    const p = s.projects.find((p) => p.id === s.projectId);
+    const p = s.spaceId ? s.spaces.find((p) => p.id === s.spaceId) : s.projects.find((p) => p.id === s.projectId);
     return p?.workdir.kind === "ssh" ? p.workdir.host || "" : "";
   });
 }
@@ -303,7 +308,9 @@ export function transitionOffers(): Promise<TransitionOffer[]> {
 // Starts writing the shown edit as exports/NAME.mp4, its short side `size` pixels (the canvas's when left out). The
 // Exports panel shows it being written.
 export async function exportEdit(name: string, size?: number): Promise<boolean> {
+  const owner = project();
   if (!useStudio.getState().edit) await loadEdits();
+  if (project() !== owner) return false;
   const folder = useStudio.getState().folder;
   if (!folder) {
     toast("There's no edit to export. Ask the agent to make one.");
@@ -331,6 +338,27 @@ export interface Carry {
 }
 
 export const useCarry = create<{ carry: Carry | null }>(() => ({ carry: null }));
+
+// Reset scoped data synchronously on ownership changes, before a new render can
+// display old Space media or apply an obsolete edit response to another owner.
+useApp.subscribe((next, previous) => {
+  const owner = workspaceKey(next);
+  if (owner === workspaceKey(previous)) return;
+  gen++;
+  mediaGen++;
+  exportsGen++;
+  useStudio.setState({
+    project: owner,
+    edits: null,
+    folder: "",
+    edit: null,
+    error: null,
+    busy: false,
+    media: null,
+    exports: null,
+  });
+  useCarry.setState({ carry: null });
+});
 
 let dropAt: ((c: Carry) => boolean) | null = null;
 
@@ -361,6 +389,7 @@ function selectable(on: boolean) {
 // dropped where the pointer is let go.
 export function startCarry(e: PressEvent, path: string, name: string) {
   if (e.button !== 0) return;
+  const owner = project();
   const from = { x: e.clientX, y: e.clientY };
   let carrying = false;
   let over: string | null = null; // the tab under the pointer
@@ -389,7 +418,7 @@ export function startCarry(e: PressEvent, path: string, name: string) {
     window.removeEventListener("pointerup", end);
     window.removeEventListener("pointercancel", cancel);
     useCarry.setState({ carry: null });
-    if (carrying && dropAt) {
+    if (carrying && dropAt && project() === owner) {
       // The click that ends a drop doesn't open what was carried.
       const swallow = (c: MouseEvent) => c.stopPropagation();
       window.addEventListener("click", swallow, { capture: true });

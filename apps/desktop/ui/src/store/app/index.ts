@@ -27,6 +27,7 @@ export {
   newSession,
   resume,
   newChatIn,
+  newChatInSpace,
   openSpacePrimary,
   newChatInFolder,
   send,
@@ -87,6 +88,7 @@ export {
   byId,
   refreshProjects,
   updateProject,
+  updateWorkspace,
   setProjectArchived,
   archiveProjectChats,
   plainProjects,
@@ -98,6 +100,7 @@ export {
   removeSection,
   setProjectSection,
 } from "./projects";
+export { spaceById, updateSpace, archiveSpaceChats, removeSpace } from "./spaces";
 export { openBot, setPrimaryBot, removeBot } from "./bots";
 export {
   showPage,

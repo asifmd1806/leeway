@@ -4,12 +4,25 @@ import type { Bot, Project } from "../../src/lib/types";
 import type { ProjectMemory } from "../../src/store/projectPage";
 
 const project = (id: string, workbench = "installed"): Project => ({
-  id, name: id, workbench, workdir: { kind: "local", path: "/demo/" + id }, sources: [],
-  pinned: false, archived: false, chats: 0, archived_chats: 0, last_active: 0,
+  id,
+  name: id,
+  workbench,
+  workdir: { kind: "local", path: "/demo/" + id },
+  sources: [],
+  pinned: false,
+  archived: false,
+  chats: 0,
+  archived_chats: 0,
+  last_active: 0,
 });
 const bot = (id: string): Bot => ({
-  ...project(id), kind: "bot", picture: { kind: "letter", tone: 0 },
-  purpose: "Test memory", permissions: "allow_safe", paused: false, dismissed: [],
+  ...project(id),
+  kind: "bot",
+  picture: { kind: "letter", tone: 0 },
+  purpose: "Test memory",
+  permissions: "allow_safe",
+  paused: false,
+  dismissed: [],
 });
 type Pending = { resolve: (value: ProjectMemory) => void; reject: (error: Error) => void };
 const pending = new Map<string, Pending[]>();
@@ -18,20 +31,67 @@ const created: { cmd: string; args: Record<string, unknown> }[] = [];
 let catalogMode = "defer";
 const inventoryCalls: Record<string, unknown>[] = [];
 const inventory = {
-  skills: [{ name: "workspace-skill", description: "From the chosen folder", kind: "project", from: "Workspace", model_invocation: true }],
+  skills: [
+    {
+      name: "workspace-skill",
+      description: "From the chosen folder",
+      kind: "project",
+      from: "Workspace",
+      model_invocation: true,
+    },
+  ],
   configured_plugins: ["builtin-local"],
   plugins: [
-    { id: "scoped@local", name: "Scoped plugin", marketplace: "local", enabled: true, project_only: true, has_hooks: false, hooks_allowed: false, error: null },
-    { id: "global@local", name: "Global plugin", marketplace: "local", enabled: true, project_only: false, has_hooks: false, hooks_allowed: false, error: null },
-    { id: "disabled@local", name: "Disabled plugin", marketplace: "local", enabled: false, project_only: true, has_hooks: false, hooks_allowed: false, error: null },
-    { id: "broken@local", name: "Broken plugin", marketplace: "local", enabled: true, project_only: true, has_hooks: false, hooks_allowed: false, error: "invalid" },
+    {
+      id: "scoped@local",
+      name: "Scoped plugin",
+      marketplace: "local",
+      enabled: true,
+      project_only: true,
+      has_hooks: false,
+      hooks_allowed: false,
+      error: null,
+    },
+    {
+      id: "global@local",
+      name: "Global plugin",
+      marketplace: "local",
+      enabled: true,
+      project_only: false,
+      has_hooks: false,
+      hooks_allowed: false,
+      error: null,
+    },
+    {
+      id: "disabled@local",
+      name: "Disabled plugin",
+      marketplace: "local",
+      enabled: false,
+      project_only: true,
+      has_hooks: false,
+      hooks_allowed: false,
+      error: null,
+    },
+    {
+      id: "broken@local",
+      name: "Broken plugin",
+      marketplace: "local",
+      enabled: true,
+      project_only: true,
+      has_hooks: false,
+      hooks_allowed: false,
+      error: "invalid",
+    },
   ],
 };
-const catalog = { dir: "/demo", workbenches: [
-  { name: "installed", title: "Installed Lab", installed: true },
-  { name: "fallback-name", installed: true },
-  { name: "hidden", title: "Not Installed", installed: false },
-] };
+const catalog = {
+  dir: "/demo",
+  workbenches: [
+    { name: "installed", title: "Installed Lab", installed: true },
+    { name: "fallback-name", installed: true },
+    { name: "hidden", title: "Not Installed", installed: false },
+  ],
+};
 let catalogPending: { resolve: (value: unknown) => void; reject: (error: Error) => void }[] = [];
 Object.assign(window, {
   fixturePending: (id: string) => pending.get(id)?.length || 0,
@@ -39,7 +99,9 @@ Object.assign(window, {
   fixtureCreated: () => created,
   fixtureInventoryCalls: () => inventoryCalls,
   fixtureCatalogPending: () => catalogPending.length,
-  fixtureCatalogMode: (mode: string) => { catalogMode = mode; },
+  fixtureCatalogMode: (mode: string) => {
+    catalogMode = mode;
+  },
   fixtureResolveCatalog: () => {
     for (const p of catalogPending) p.resolve(catalog);
     catalogPending = [];
@@ -47,7 +109,8 @@ Object.assign(window, {
   fixtureResolveMemory: (id: string, paths: string[], selection = "all", enabled = true) => {
     const list = pending.get(id) || [];
     const chosen = selection === "last" ? list.splice(-1) : selection === "first" ? list.splice(0, 1) : list.splice(0);
-    for (const p of chosen) p.resolve({ enabled, dir: "/memory/" + id, files: paths.map((path) => ({ path, bytes: 1024, tokens: 12 })) });
+    for (const p of chosen)
+      p.resolve({ enabled, dir: "/memory/" + id, files: paths.map((path) => ({ path, bytes: 1024, tokens: 12 })) });
   },
   fixtureRejectMemory: (id: string) => {
     for (const p of (pending.get(id) || []).splice(0)) p.reject(new Error("memory unavailable"));
@@ -65,11 +128,12 @@ Object.assign(window, {
           case "project_page": {
             const target = args.args;
             calls.push({ action: args.action, args: target });
-            if (args.action === "memory") return new Promise<ProjectMemory>((resolve, reject) => {
-              const list = pending.get(target.project) || [];
-              list.push({ resolve, reject });
-              pending.set(target.project, list);
-            });
+            if (args.action === "memory")
+              return new Promise<ProjectMemory>((resolve, reject) => {
+                const list = pending.get(target.project) || [];
+                list.push({ resolve, reject });
+                pending.set(target.project, list);
+              });
             if (args.action === "memory_read") return "Content for " + target.project + "/" + target.path;
             if (args.action === "memory_save") return null;
             return null;
@@ -92,11 +156,15 @@ Object.assign(window, {
           case "create_bot":
             created.push({ cmd, args });
             return { ...bot("created-bot"), ...args };
-          case "project_at":
+          case "space_at":
           case "bot_chat":
             return null;
           case "hosts":
-            return { hosts: [{ name: "research-node", status: { connection: "offline", relay: "stopped" } }], importable: [], passwords: false };
+            return {
+              hosts: [{ name: "research-node", status: { connection: "offline", relay: "stopped" } }],
+              importable: [],
+              passwords: false,
+            };
           case "get_app_info":
             return { version: "demo", settings: {}, effective: {}, providers: [] };
           case "schedules":
@@ -126,7 +194,7 @@ useApp.setState({ projects: [project("A"), project("B")], bots: [bot("BA"), bot(
 
 Object.assign(window, {
   fixtureProjectDialog: (id: string | null, workbench?: string) =>
-    useApp.setState({ projectDialog: { project: id ? project(id, workbench) : null } }),
+    useApp.setState({ projectDialog: { project: id ? project(id, workbench) : null, space: null } }),
   fixtureBotDialog: () => useApp.setState({ botDialog: true }),
   fixtureCloseDialogs: () => useApp.setState({ projectDialog: null, botDialog: false }),
 });
@@ -139,7 +207,7 @@ function Fixture() {
       <main className="min-h-screen bg-bg p-4 text-text">
         <div className="flex gap-8">
           <section aria-label="Full memory" className="w-[500px]">
-            <ProjectMemoryTab p={project(id)} />
+            <ProjectMemoryTab p={project(id)} scope={{ project: id }} />
           </section>
           <section aria-label="Compact memory" className="w-[350px]">
             <BotMemoryView b={bot(botID)} />
@@ -151,4 +219,8 @@ function Fixture() {
     </TipProvider>
   );
 }
-createRoot(document.getElementById("root")!).render(<StrictMode><Fixture /></StrictMode>);
+createRoot(document.getElementById("root")!).render(
+  <StrictMode>
+    <Fixture />
+  </StrictMode>,
+);

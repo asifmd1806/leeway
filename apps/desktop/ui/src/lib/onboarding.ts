@@ -1,5 +1,5 @@
 // The guide is optional and never creates resources itself. Only the existing confirmed creation forms do.
-export const GUIDE_STEPS = ["Appearance", "Provider", "Workspace", "First bot", "Team channel"] as const;
+export const GUIDE_STEPS = ["Appearance", "Provider", "Workspace", "First bot", "Bot roles"] as const;
 export type GuideProgress = { step: number; status: "started" | "finished" };
 export const initialGuide: GuideProgress = { step: 0, status: "started" };
 
@@ -31,15 +31,15 @@ export function shouldOfferGuide(input: {
   existingSettings: boolean;
   hasProvider: boolean;
   projects: number;
+  spaces: number;
   sessions: number;
   bots: number;
-  channels: number;
 }): boolean {
   return (
     !input.kept &&
     !input.existingSettings &&
     !input.hasProvider &&
-    [input.projects, input.sessions, input.bots, input.channels].every((count) => count === 0)
+    [input.projects, input.spaces, input.sessions, input.bots].every((count) => count === 0)
   );
 }
 
@@ -106,9 +106,3 @@ export const TEAM_TEMPLATES = [
     ],
   },
 ] as const;
-
-export type ChannelDraft = { name: string; description: string; members: string[] };
-
-export function validMembers(ids: string[], available: string[]): string[] {
-  return [...new Set(ids)].filter((id) => available.includes(id));
-}

@@ -37,17 +37,43 @@ impl Backend {
         scrollback: Option<u32>,
         charset: Option<&str>,
     ) -> Res<TerminalInfo> {
+        self.terminal_open_for(project, None, folder, cols, rows, scrollback, charset)
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    pub fn terminal_open_for(
+        &self,
+        project: Option<&str>,
+        space: Option<&str>,
+        folder: Option<&str>,
+        cols: u16,
+        rows: u16,
+        scrollback: Option<u32>,
+        charset: Option<&str>,
+    ) -> Res<TerminalInfo> {
+        let project = project.filter(|v| !v.is_empty());
+        let space = space.filter(|v| !v.is_empty());
+        leeway_core::config::WorkspaceOwner::checked(project, space).map_err(err)?;
         if let Some(p) = self.project_on_host(project)? {
             return self.host_terminal_open(
                 &p,
                 json!({"cols": cols, "rows": rows, "scrollback": scrollback, "charset": charset, "folder": folder}),
             );
         }
-        let (mut place, mut title, project) = self.terminal_place(project)?;
+        let (mut place, mut title, project) = if let Some(id) = space {
+            let s = self.load_space(id)?;
+            if !s.workdir.is_local() {
+                return Err("remote Space terminals are not supported".into());
+            }
+            (s.workdir.place(), s.name, None)
+        } else {
+            self.terminal_place(project)?
+        };
+        let space = space.map(str::to_string);
         if let Some(dir) = folder.map(Path::new).filter(|d| d.is_absolute() && d.is_dir()) {
             if place.host.is_local() {
                 place = HostPlace::local(dir);
-                if project.is_none() {
+                if project.is_none() && space.is_none() {
                     title = place.name();
                 }
             }
@@ -57,13 +83,22 @@ impl Backend {
         let keep = crate::terminals::kept_bytes(scrollback.unwrap_or(10_000));
         let size = Size { cols, rows };
         if let Some(k) = self.keeper.get() {
-            match k.open(self.terminals.new_id(), &place, &title, project.clone(), size, &shell, keep) {
+            match k.open_for(
+                self.terminals.new_id(),
+                &place,
+                &title,
+                project.clone(),
+                space.clone(),
+                size,
+                &shell,
+                keep,
+            ) {
                 Ok(opened) => return opened,
                 // Without the keeper the terminal still opens, here; it ends when the app quits.
                 Err(e) => tracing::warn!("terminal keeper: {e}"),
             }
         }
-        self.terminals.open(&place, &title, project, size, &shell, keep)
+        self.terminals.open_for(&place, &title, project, space, size, &shell, keep)
     }
 
     /// Run the window's terminals on this computer in the terminal keeper (see [`crate::keeper`]), so they keep

@@ -113,6 +113,12 @@ fn plain(id: &str) -> bool {
 
 /// The folder of project `project`'s experiments.
 pub fn dir(home: &Path, project: &str) -> Result<PathBuf, String> {
+    if let Some(id) = project.strip_prefix("space:") {
+        if !leeway_core::space::Space::valid_id(id) {
+            return Err("invalid Space identity".into());
+        }
+        return Ok(home.join("spaces").join(id).join("experiments"));
+    }
     if !plain(project) {
         return Err(format!("{project:?} isn't a project"));
     }
@@ -316,7 +322,10 @@ pub fn remove(home: &Path, project: &str, id: &str) -> Result<(), String> {
 /// (see [`canvas::fill_media`]).
 pub fn shown(x: &Experiment, sessions_root: &Path, project: &str, text_max: u64) -> Value {
     let mut v = serde_json::to_value(x).unwrap_or(Value::Null);
-    let all = leeway_core::artifact::in_project(sessions_root, project);
+    let all = match project.strip_prefix("space:") {
+        Some(id) => leeway_core::artifact::in_space(sessions_root, id),
+        None => leeway_core::artifact::in_project(sessions_root, project),
+    };
     let mut lookup = |aid: &str| all.iter().find(|f| f.entry.id == aid).map(|f| (f.entry.clone(), f.path()));
     if let Some(blocks) = v.get_mut("blocks").and_then(Value::as_array_mut) {
         canvas::fill_media(blocks, &mut lookup, text_max);
@@ -342,10 +351,14 @@ fn whose(session_dir: &Path) -> Result<(String, String), String> {
         .map(|m| m.session_id.clone())
         .filter(|s| !s.is_empty())
         .unwrap_or_else(|| session_dir.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default());
-    let project = meta
-        .and_then(|m| m.project)
-        .filter(|p| !p.is_empty())
-        .ok_or("experiments belong to a project, and this chat has none")?;
+    let m = meta.ok_or("experiments belong to a project or Space, and this chat has none")?;
+    let project = match leeway_core::config::WorkspaceOwner::checked(m.project.as_deref(), m.space.as_deref())
+        .map_err(|e| e.to_string())?
+    {
+        leeway_core::config::WorkspaceOwner::Space(id) => format!("space:{id}"),
+        leeway_core::config::WorkspaceOwner::Project(id) if !id.starts_with("space:") => id.to_string(),
+        _ => return Err("experiments belong to a project or Space, and this chat has none".into()),
+    };
     Ok((project, session))
 }
 

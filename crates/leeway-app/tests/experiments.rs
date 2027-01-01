@@ -49,4 +49,24 @@ fn experiments_are_kept_per_project() {
     assert!(list("p-1").is_empty());
     assert!(xp("get", json!({"project": "p-1", "id": id})).unwrap_err().contains("no experiment"));
     assert!(xp("get", json!({"project": "../x", "id": id})).is_err());
+
+    let dir = tmp.path().join("space-work");
+    std::fs::create_dir_all(&dir).unwrap();
+    let mut spaces = leeway_core::space::Spaces::default();
+    let space = spaces
+        .create(leeway_core::space::Draft {
+            name: "Fresh Space".into(),
+            workdir: Some(leeway_core::project::Folder::local(&dir)),
+            ..Default::default()
+        })
+        .unwrap();
+    spaces.save(&home.join("spaces.json")).unwrap();
+    let made = xp("create", json!({"space": space.id, "title": "Scoped experiment"})).unwrap();
+    let scoped_id = made["id"].as_str().unwrap();
+    assert!(home.join("spaces").join(&space.id).join("experiments").join(format!("{scoped_id}.json")).is_file());
+    assert!(!home.join("projects").join(&space.id).exists());
+    assert!(xp("get", json!({"project": space.id, "id": scoped_id})).is_err());
+    assert!(xp("get", json!({"project": format!("space:{}",space.id), "id": scoped_id})).is_err());
+    assert!(xp("list", json!({"project":"p-1", "space":space.id})).is_err());
+    assert!(xp("list", json!({"space":"space-missing"})).is_err());
 }

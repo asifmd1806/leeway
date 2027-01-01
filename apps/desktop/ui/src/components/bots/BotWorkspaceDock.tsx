@@ -151,7 +151,7 @@ export function BotWorkspaceDock({ bot }: { bot: Bot }) {
               <BotMemory b={bot} onEditingChange={setDirty} />
             </>
           ) : open === "artifacts" ? (
-            <ProjectArtifacts p={bot} />
+            <ProjectArtifacts p={bot} scope={{ project: bot.id }} />
           ) : (
             <BotSettings b={bot} />
           )}

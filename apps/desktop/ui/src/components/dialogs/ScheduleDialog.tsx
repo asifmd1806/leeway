@@ -39,7 +39,7 @@ interface Form {
   name: string;
   description: string;
   instructions: string;
-  project: string;
+  workspace: string;
   model: string;
   repeat: Repeat;
   /** Hourly: the minute past each hour. */
@@ -60,13 +60,22 @@ const timeOf = (d: Date) => `${pad(d.getHours())}:${pad(d.getMinutes())}`;
 // The end as the backend takes it: YYYY-MM-DDTHH:MM, or "" for none.
 const endsText = (f: Form) => (f.endsOn && f.endDate ? `${f.endDate}T${f.endTime}` : "");
 
-function formOf(s: Schedule | null, project: string | null | undefined, draft?: ScheduleDraft): Form {
+function formOf(
+  s: Schedule | null,
+  project: string | null | undefined,
+  space: string | null | undefined,
+  draft?: ScheduleDraft,
+): Form {
   const w = s?.when || draft?.when;
   return {
     name: s?.name || draft?.name || "",
     description: s?.description || draft?.description || "",
     instructions: s?.instructions || draft?.instructions || "",
-    project: (s ? s.project : project) || "",
+    workspace: (s ? s.space : space)
+      ? `space:${s ? s.space : space}`
+      : (s ? s.project : project)
+        ? `project:${s ? s.project : project}`
+        : "",
     model: s?.model || "",
     // An older "every N minutes" schedule opens as hourly, at the minute it was counting from.
     repeat: !w ? "daily" : w.every === "interval" ? "hourly" : w.every,
@@ -160,6 +169,7 @@ export function ScheduleDialog() {
           key={s?.id || (dlg.draft ? `rec:${dlg.draft.name}` : "new")}
           schedule={s}
           project={dlg.project}
+          space={dlg.space}
           suggested={dlg.draft}
           bot={bot}
           step={step}
@@ -230,6 +240,7 @@ const Field = ({
 function ScheduleForm({
   schedule: s,
   project,
+  space,
   suggested,
   bot,
   step,
@@ -238,6 +249,7 @@ function ScheduleForm({
 }: {
   schedule: Schedule | null;
   project?: string | null;
+  space?: string | null;
   /** What a new schedule starts filled in with (a recommendation). */
   suggested?: ScheduleDraft;
   /** A routine of this bot: only its title, instructions and cadence; it runs in the bot, as the bot allows. */
@@ -248,12 +260,13 @@ function ScheduleForm({
 }) {
   // Bots get their own routines later; a schedule runs in a project.
   const projects = useApp((st) => st.projects).filter((p) => !p.archived && p.kind !== "bot");
+  const spaces = useApp((st) => st.spaces).filter((p) => !p.archived && !p.offline);
   const models = useApp((st) => st.models);
   const info = useApp((st) => st.info);
   const tz = useSched((st) => st.timezone) || undefined;
-  const [f, setF] = useState<Form>(() => formOf(s, project, suggested));
+  const [f, setF] = useState<Form>(() => formOf(s, project, space, suggested));
   // The end it opened with: sent again only if it changed, so an ended schedule can still be renamed.
-  const [keptEnd] = useState(() => endsText(formOf(s, project, suggested)));
+  const [keptEnd] = useState(() => endsText(formOf(s, project, space, suggested)));
   const put = <K extends keyof Form>(k: K, v: Form[K]) => setF((x) => ({ ...x, [k]: v }));
   const [error, setError] = useState<string | null>(null);
   const [next, setNext] = useState<number[] | null>(null);
@@ -311,7 +324,8 @@ function ScheduleForm({
           name: f.name,
           description: f.description,
           instructions: f.instructions,
-          project: f.project,
+          project: f.workspace.startsWith("project:") ? f.workspace.slice(8) : "",
+          space: f.workspace.startsWith("space:") ? f.workspace.slice(6) : "",
           model: f.model,
           when,
           permissions: { mode: f.mode },
@@ -399,15 +413,16 @@ function ScheduleForm({
           {!bot && (
             <>
               <div className="grid grid-cols-2 gap-x-3 gap-y-4 max-[560px]:grid-cols-1">
-                <Field label="Project" htmlFor="sch-project">
+                <Field label="Workspace" htmlFor="sch-project">
                   <Select
                     id="sch-project"
-                    value={f.project}
-                    onChange={(v) => put("project", v)}
+                    value={f.workspace}
+                    onChange={(v) => put("workspace", v)}
                     options={[
-                      { value: "", label: "No project", hint: "Runs in your home folder" },
+                      { value: "", label: "No workspace", hint: "Runs in your home folder" },
+                      ...spaces.map((p) => ({ value: `space:${p.id}`, label: p.name, hint: "Space" })),
                       ...projects.map((p) => ({
-                        value: p.id,
+                        value: `project:${p.id}`,
                         label: p.name,
                         hint: p.workdir.kind === "ssh" ? `Runs on ${p.workdir.host}` : undefined,
                       })),

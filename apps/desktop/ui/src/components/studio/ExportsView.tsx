@@ -1,3 +1,4 @@
+import { workspaceKey } from "@/lib/workspace";
 // The Studio workbench's Exports panel (docs/workbenches.md#exports): the files in the project's exports folder, the
 // newest first, with the edit each came from. A movie being written shows how far along it is; a picked file plays
 // above the list. Export writes the shown edit as a new MP4, named and sized by the person.
@@ -29,7 +30,7 @@ import { Thumb } from "./MediaView";
 const EVERY = 2000;
 
 export function ExportsView() {
-  const projectId = useApp((s) => s.projectId);
+  const projectId = useApp(workspaceKey);
   const exports = useStudio((s) => s.exports);
   const [picked, setPicked] = useState<string | null>(null);
   const host = useProjectHost();

@@ -1,5 +1,5 @@
 import { create } from "zustand";
-import { guideProgress, guideStep, initialGuide, type ChannelDraft, type GuideProgress } from "@/lib/onboarding";
+import { guideProgress, guideStep, initialGuide, type GuideProgress } from "@/lib/onboarding";
 import { hasKept, load, save, type Kept } from "@/lib/persisted";
 
 const KEPT: Kept<GuideProgress> = {
@@ -12,13 +12,11 @@ type State = {
   open: boolean;
   progress: GuideProgress;
   waiting: ReturnTo | null;
-  channelDraft: ChannelDraft | null;
 };
 export const useOnboarding = create<State>(() => ({
   open: false,
   progress: load(KEPT),
   waiting: null,
-  channelDraft: null,
 }));
 const put = (progress: GuideProgress) => {
   save(KEPT, progress);
@@ -44,13 +42,4 @@ export function finishGuide() {
 }
 export function suspendGuide(waiting: ReturnTo) {
   useOnboarding.setState({ open: false, waiting });
-}
-export function stageChannel(draft: ChannelDraft) {
-  finishGuide();
-  useOnboarding.setState({ channelDraft: draft });
-}
-export function takeChannelDraft(): ChannelDraft | null {
-  const { channelDraft } = useOnboarding.getState();
-  useOnboarding.setState({ channelDraft: null });
-  return channelDraft;
 }

@@ -1,0 +1,95 @@
+"""Actual production App entry fixture with a synthetic backend. No user workspace or provider.
+Build: LEEWAY_FIXTURE_OUT=/tmp/leeway-spaces-app-fixture npm exec vite -- build --config tests/browser/spaces_app.config.ts
+Run: CHROMIUM_PATH=/usr/bin/chromium LEEWAY_FIXTURE_OUT=/tmp/leeway-spaces-app-fixture python tests/browser/spaces_app.py
+"""
+from pathlib import Path
+import os
+import socket
+import subprocess
+import sys
+import time
+import urllib.request
+from playwright.sync_api import sync_playwright, expect
+
+root = Path(__file__).resolve().parents[2]
+with socket.socket() as s:
+    s.bind(("127.0.0.1", 0))
+    port = s.getsockname()[1]
+dist = os.environ["LEEWAY_FIXTURE_OUT"]
+server = subprocess.Popen([sys.executable, "-m", "http.server", str(port), "--bind", "127.0.0.1", "--directory", dist], cwd=root, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+url = f"http://127.0.0.1:{port}/tests/browser/spaces_app.html"
+try:
+    for _ in range(90):
+        try:
+            urllib.request.urlopen(url, timeout=1).close()
+            break
+        except OSError:
+            time.sleep(1)
+    else:
+        raise RuntimeError("fixture server did not start")
+    with sync_playwright() as p:
+        browser = p.chromium.launch(executable_path=os.environ.get("CHROMIUM_PATH"), headless=True,
+                                    args=["--no-sandbox", "--disable-dev-shm-usage", "--single-process", "--no-zygote", "--disable-gpu"])
+        page = browser.new_page(viewport={"width": 1440, "height": 900}, reduced_motion="reduce")
+        errors = []
+        page.on("pageerror", lambda err: errors.append(err.stack or str(err)))
+        page.goto(url, wait_until="domcontentloaded", timeout=150000)
+        dock = page.get_by_role("group", name="Space tools")
+        expect(dock).to_be_visible(timeout=90000)
+        header = page.locator("header.appearance-chrome")
+        assert dock.bounding_box()["y"] >= header.bounding_box()["y"] + header.bounding_box()["height"]
+        expect(page.get_by_text("Quality comparison", exact=True)).to_be_visible()
+        memory = dock.get_by_role("button", name="Memory", exact=True)
+        message = page.get_by_role("combobox", name="Message")
+        message.fill("A draft that must stay intact")
+        memory.click()
+        dlg = page.get_by_role("dialog", name="Memory")
+        expect(dlg.get_by_text("Fixed token budget for northstar")).to_be_visible()
+        assert dlg.bounding_box()["x"] < dock.bounding_box()["x"]
+        page.keyboard.press("Escape")
+        expect(dlg).to_have_count(0)
+        expect(memory).to_be_focused()
+        memory.click()
+        dock.get_by_role("button", name="Artifacts", exact=True).click()
+        expect(page.get_by_role("dialog", name="Artifacts")).to_be_visible()
+        page.keyboard.press("Escape")
+        expect(message).to_have_value("A draft that must stay intact")
+        assert page.evaluate("fixtureCurrent() === 'primary-northstar'")
+        out = os.environ.get("LEEWAY_SCREENSHOTS")
+        if out:
+            message.focus()
+            page.mouse.move(500, 600)
+            page.screenshot(path=str(Path(out) / "spaces-dock-closed.png"))
+            memory.click()
+            expect(dlg.get_by_text("Fixed token budget for northstar")).to_be_visible()
+            page.screenshot(path=str(Path(out) / "spaces-dock-memory.png"))
+        else:
+            memory.click()
+        page.evaluate("fixtureShow('notebook')")
+        expect(dlg).to_have_count(0)
+        dock.get_by_role("button", name="Memory", exact=True).click()
+        expect(dlg.get_by_text("Fixed token budget for notebook")).to_be_visible()
+        expect(dlg.get_by_text("Fixed token budget for northstar")).to_have_count(0)
+        page.evaluate("fixtureShow('bot')")
+        expect(dock).to_have_count(0)
+        page.evaluate("fixtureShow('none')")
+        expect(dock).to_have_count(0)
+        page.evaluate("fixtureShow('page')")
+        expect(dock).to_have_count(0)
+        page.evaluate("fixtureShow('northstar')")
+        page.get_by_role("button", name="Open primary conversation in Project Northstar").click()
+        page.wait_for_function("fixtureCurrent() === 'primary-northstar'")
+        assert page.evaluate("fixtureCalls().some(c=>c.cmd==='open_space_primary' && c.args.id==='northstar')")
+        expect(dock).to_be_visible()
+        page.evaluate("fixtureAppearance('classic')")
+        expect(page.locator("html")).to_have_attribute("data-appearance", "classic")
+        expect(dock).to_be_visible()
+        page.evaluate("fixtureShow('northstar')")
+        assert page.evaluate("fixtureCurrent() === 'ordinary'")
+        expect(dock).to_be_visible()
+        assert not errors, errors
+        browser.close()
+        print("PASS: actual App Space primary route, dock position, memory scope, Escape/focus, standalone/Bot/page exclusion, Classic and ordinary conversations.")
+finally:
+    server.terminate()
+    server.wait(timeout=10)

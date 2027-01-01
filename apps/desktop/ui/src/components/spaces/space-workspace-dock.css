@@ -1,0 +1,284 @@
+/* A non-modal, space-scoped floating dock. It takes no chat width or height and the
+   transparent area never eats clicks. Mount inside the chat body, below its header. */
+.space-workspace-tools {
+  position: absolute;
+  inset: 15px 14px 14px 0;
+  z-index: 15;
+  display: flex;
+  align-items: flex-start;
+  justify-content: flex-end;
+  gap: 7px;
+  pointer-events: none;
+  --space-dock-bg: var(--bg);
+  --space-panel-bg: var(--bg);
+  --space-dock-border: var(--border-strong);
+  --space-row-border: var(--border);
+  --space-card-bg: var(--surface);
+  --space-preview-bg: var(--bg);
+  --space-active-bg: var(--surface-2);
+  --space-memory-active: var(--surface-2);
+  --space-tool-canvas: var(--text-2);
+  --space-tool-artifacts: var(--text-2);
+  --space-tool-memory: var(--text-2);
+  --space-tool-skills: var(--text-2);
+  --space-tool-settings: var(--text-2);
+  --space-tool-workspace: var(--text-2);
+}
+:root[data-appearance="glass"][data-scheme="dark"] .space-workspace-tools {
+  --space-dock-bg: #110d17f2;
+  --space-panel-bg: #110d16fa;
+  --space-dock-border: #ffffff30;
+  --space-row-border: #ffffff1f;
+  --space-card-bg: #ffffff0d;
+  --space-preview-bg: #09070d54;
+  --space-active-bg: #ffffff14;
+  --space-memory-active: #e7be9014;
+  --space-tool-canvas: #cdb9f1;
+  --space-tool-artifacts: #9ad8c8;
+  --space-tool-memory: #e7be90;
+  --space-tool-skills: #aac0e4;
+  --space-tool-settings: #bfc5cf;
+  --space-tool-workspace: #d4c8dc;
+}
+.space-workspace-dock,
+.space-workspace-panel {
+  pointer-events: auto;
+  border: 1px solid var(--space-dock-border);
+  box-shadow: var(--shadow);
+}
+.space-workspace-dock {
+  display: flex;
+  flex: 0 0 46px;
+  width: 46px;
+  flex-direction: column;
+  align-items: center;
+  gap: 3px;
+  max-height: 100%;
+  overflow-y: auto;
+  padding: 7px 5px;
+  border-radius: 13px;
+  background: var(--space-dock-bg);
+}
+.space-workspace-dock-label {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+  font-size: 9px;
+  line-height: 1.15;
+  text-align: center;
+  color: var(--text-2);
+}
+.space-workspace-dock-divider {
+  width: 24px;
+  height: 1px;
+  flex-shrink: 0;
+  margin: 3px 0;
+  background: var(--space-row-border);
+}
+.space-workspace-dock-button {
+  display: grid;
+  place-items: center;
+  width: 34px;
+  height: 34px;
+  flex-shrink: 0;
+  border: 1px solid transparent;
+  border-radius: 6px;
+}
+.space-workspace-dock-button:hover,
+.space-workspace-dock-button[aria-expanded="true"] {
+  background: var(--space-active-bg);
+  border-color: var(--space-row-border);
+}
+.space-workspace-dock-button:focus-visible,
+.space-memory-row:focus-visible,
+.space-artifact-card:focus-visible {
+  outline: 2px solid var(--text-2);
+  outline-offset: -2px;
+}
+.space-workspace-panel {
+  order: -1;
+  display: flex;
+  flex-direction: column;
+  width: min(388px, calc(100% - 53px));
+  max-height: calc(100% - 60px);
+  min-width: 0;
+  padding: 18px;
+  background: var(--space-panel-bg);
+  border-radius: 14px;
+  outline: none;
+}
+:root[data-appearance="glass"] .space-workspace-dock {
+  box-shadow: 0 6px 25px #0008;
+}
+:root[data-appearance="glass"] .space-workspace-panel {
+  box-shadow: 0 20px 66px #000a;
+  backdrop-filter: blur(18px);
+}
+.space-workspace-panel-content {
+  display: flex;
+  min-height: 0;
+  flex-direction: column;
+  gap: 11px;
+  overflow-y: auto;
+  margin-top: 11px;
+}
+.space-workspace-heading-icon {
+  display: grid;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  flex-shrink: 0;
+  border: 1px solid var(--space-row-border);
+  border-radius: 9px;
+  background: var(--space-card-bg);
+}
+.space-tool-icon {
+  flex-shrink: 0;
+  width: 19px;
+  height: 19px;
+}
+.space-tool-icon--workspace { color: var(--space-tool-workspace); width: 16px; height: 16px; }
+.space-tool-icon--canvas { color: var(--space-tool-canvas); }
+.space-tool-icon--artifacts { color: var(--space-tool-artifacts); }
+.space-tool-icon--memory { color: var(--space-tool-memory); }
+.space-tool-icon--skills { color: var(--space-tool-skills); }
+.space-tool-icon--settings { color: var(--space-tool-settings); }
+.space-workspace-heading-icon .space-tool-icon { width: 23px; height: 23px; }
+.space-memory-list {
+  margin: 0;
+  padding: 0;
+  max-height: 235px;
+  overflow-y: auto;
+  list-style: none;
+  border: 1px solid var(--space-row-border);
+  border-radius: 9px;
+}
+.space-memory-list li + li { border-top: 1px solid var(--space-row-border); }
+.space-memory-row {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  width: 100%;
+  padding: 8px 10px;
+  text-align: left;
+}
+.space-memory-row:hover { background: var(--space-active-bg); }
+.space-memory-row[aria-current="true"] { background: var(--space-memory-active); }
+.space-memory-preview {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 13px;
+  border: 1px solid var(--space-row-border);
+  border-radius: 10px;
+  background: var(--space-card-bg);
+}
+.space-memory-preview-body {
+  max-height: 180px;
+  overflow-y: auto;
+  padding: 14px;
+  border: 1px solid var(--space-dock-border);
+  border-radius: 8px;
+  background: var(--space-preview-bg);
+  overflow-wrap: anywhere;
+}
+.space-artifact-card {
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  min-width: 0;
+  overflow: hidden;
+  border: 1px solid var(--space-row-border);
+  border-radius: 9px;
+  background: var(--space-card-bg);
+  text-align: left;
+}
+.space-artifact-card:hover { border-color: var(--space-dock-border); background: var(--space-active-bg); }
+.space-artifact-thumb {
+  display: grid;
+  place-items: center;
+  width: 100%;
+  aspect-ratio: 16 / 10;
+  overflow: hidden;
+  background: var(--space-preview-bg);
+  color: var(--text-3);
+  border-bottom: 1px solid var(--space-row-border);
+}
+.space-artifact-thumb svg { width: 24px; height: 24px; }
+.space-artifact-thumb img { width: 100%; height: 100%; object-fit: cover; }
+.space-workspace-artifact-view { height: min(420px, 48vh); overflow: hidden; }
+.space-workspace-settings {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr);
+  gap: 10px;
+  margin: 0;
+  padding: 13px;
+  border: 1px solid var(--space-row-border);
+  border-radius: 9px;
+  background: var(--space-card-bg);
+  font-size: 12px;
+}
+.space-workspace-settings dt { color: var(--text-3); }
+.space-workspace-settings dd { margin: 0; overflow-wrap: anywhere; }
+@media (forced-colors: active) {
+  .space-workspace-dock,
+  .space-workspace-panel {
+    background: Canvas;
+    color: CanvasText;
+    border-color: CanvasText;
+    box-shadow: none !important;
+    backdrop-filter: none !important;
+  }
+  .space-tool-icon { color: ButtonText; }
+}
+
+/* The selected top control opens a compact labeled hub, while the individual icons still open their own view. */
+.space-workspace-dock-button.space-workspace-dock-label {
+  display: flex;
+  height: auto;
+  min-height: 44px;
+  justify-content: center;
+  padding: 3px 0;
+}
+.space-workspace-hub {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 9px;
+}
+.space-workspace-hub-card {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  gap: 5px;
+  padding: 10px;
+  text-align: left;
+  border: 1px solid var(--space-dock-border);
+  border-radius: 9px;
+}
+.space-workspace-hub-card:last-child { grid-column: 1 / -1; }
+.space-workspace-hub-card:hover { background: var(--space-active-bg); }
+.space-workspace-hub-card:focus-visible { outline: 2px solid var(--text-2); outline-offset: -2px; }
+.space-workspace-hub-icon {
+  display: grid;
+  place-items: center;
+  width: 30px;
+  height: 30px;
+  margin-bottom: 3px;
+  border: 1px solid var(--space-row-border);
+  border-radius: 8px;
+  background: var(--space-card-bg);
+}
+.space-canvas-thumbnail {
+  display: grid;
+  flex-shrink: 0;
+  place-items: center;
+  width: 62px;
+  height: 45px;
+  border: 1px solid var(--space-row-border);
+  border-radius: 6px;
+  background: var(--space-preview-bg);
+}
+.space-canvas-row[aria-current="true"] { background: var(--space-active-bg); }
+.space-canvas-preview { display: flex; flex-direction: column; gap: 8px; }
+.space-artifact-card[aria-current="true"] { border-color: var(--space-tool-artifacts); background: var(--space-active-bg); }

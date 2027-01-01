@@ -98,7 +98,10 @@ impl Backend {
                 limit: Some(100_000),
                 ..SessionQuery::default()
             };
-            self.host_sessions(&q)
+            // A stored bookmark is an explicit reference, not a default roster entry.
+            // Resolve it on its known host even for a retained direct Project.
+            let projects = Projects::load(&project::default_path()).map_err(err)?;
+            self.host_sessions_for_projects(&q, Some(&projects.projects))
         } else {
             Vec::new()
         };

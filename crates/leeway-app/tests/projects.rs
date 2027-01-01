@@ -158,7 +158,14 @@ fn projects_hold_sessions() {
     assert_eq!(model.requests().len(), before_primary);
 
     call("update_project", json!({"id": id, "edit": {"model": null}})).unwrap();
+    call("save_settings", json!({"settings": {"permissions": "bypass"}, "keys": {}})).unwrap();
     let primary = call("open_space_primary", json!({"id": id})).unwrap();
+    assert_eq!(primary["permission"], "bypass");
+    assert_eq!(call("set_permission", json!({"mode": "ask"})).unwrap(), "ask");
+    let again = call("open_space_primary", json!({"id": id})).unwrap();
+    assert_eq!(again["worker"], primary["worker"]);
+    assert_eq!(again["permission"], "ask");
+    assert_eq!(again["busy"], false);
     assert_eq!(primary["provider"], "scripted");
     assert_eq!(primary["model"], "m");
     assert_eq!(primary["session_id"], primary_id.as_str());

@@ -82,7 +82,7 @@ export function TaskHead({
   const go = (to: ThreadInfo | null) => to && swapChatTab(id, to.id, to.title);
 
   return (
-    <div className="shrink-0 border-b border-border bg-bg px-4 py-2.5 font-ui">
+    <div className="appearance-chrome shrink-0 border-b border-border bg-bg px-4 py-2.5 font-ui">
       <div className="flex items-center gap-1">
         <Tip label={prev ? `Previous task: ${prev.title}` : null}>
           <Button

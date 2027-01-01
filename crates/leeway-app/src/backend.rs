@@ -1334,7 +1334,21 @@ impl Backend {
                 write_home_config(&c)?;
             }
         }
-        s.save(&home()).map_err(err)?;
+        let previous_notifications = DesktopSettings::load(&home()).notifications.normalized();
+        if previous_notifications != s.notifications {
+            // Serialize preference changes with notification intake and delivery.
+            // Cancel pending items under both old and new mute choices so a quick
+            // Off→On change never replays a muted backlog.
+            crate::notifications::Store::update(&crate::notifications::default_path(), |store| {
+                store.suppress_muted(&previous_notifications);
+                store.suppress_muted(&s.notifications);
+                s.save(&home())?;
+                Ok(())
+            })
+            .map_err(err)?;
+        } else {
+            s.save(&home()).map_err(err)?;
+        }
         leeway_log::set_keep_days(s.logs.keep_days);
         s.logs.apply_traces();
         self.approve.store(s.permission_mode().as_u8(), Ordering::SeqCst);

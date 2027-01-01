@@ -211,11 +211,9 @@ export interface VoiceLive {
   error?: string | null;
 }
 
-// Settings > Notifications: how bots' notifications are grouped and limited, and each bot's own setting.
-export type BotNotify = "all" | "urgent" | "off";
+// Settings > Notifications: each bot is On or Off.
+export type BotNotify = "all" | "off";
 export interface NotifyPrefs {
-  digest_min: number; // 15, 30 or 60
-  per_hour: number; // 3, 6 or 12
   bots: Record<string, BotNotify>; // by bot id; a bot not here is "all"
 }
 
@@ -233,7 +231,7 @@ export interface NotificationItem {
   read: boolean;
 }
 
-// A system notification due now: one item, or a bot's digest.
+// A system notification due now: one independent item.
 export interface NotificationOut {
   title: string;
   body: string;

@@ -135,9 +135,9 @@ impl Backend {
                 if items.is_empty() {
                     return;
                 }
-                let prefs = DesktopSettings::load(&leeway_core::config::home()).notifications.normalized();
                 let now = leeway_core::util::now();
                 let done = crate::notifications::Store::update(&crate::notifications::default_path(), |s| {
+                    let prefs = DesktopSettings::load(&leeway_core::config::home()).notifications.normalized();
                     for i in items {
                         let bot = ours.get(&i.bot).cloned().unwrap_or_else(|| i.bot.clone());
                         s.import(i, &bot, &prefs, now);

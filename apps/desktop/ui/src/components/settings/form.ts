@@ -21,6 +21,7 @@ import type {
   AppInfo,
   Appearance,
   ArtifactPrefs,
+  BotNotify,
   PanelPrefs,
   SandboxFiles,
   SandboxInfo,
@@ -120,9 +121,7 @@ export const schema = z.object({
   log_keep: z.enum(["3", "7", "14", "30", "90"]),
   traces: z.boolean(),
   // Settings > Notifications.
-  nt_digest: z.enum(["15", "30", "60"]),
-  nt_hour: z.enum(["3", "6", "12"]),
-  nt_bots: z.record(z.string(), z.enum(["all", "urgent", "off"])),
+  nt_bots: z.record(z.string(), z.enum(["all", "off"])),
 });
 
 const effortOf = (v: unknown): string => (isEffort(v) ? v : "");
@@ -218,6 +217,12 @@ export function sandboxFrom(f: Form): SandboxPolicy | null {
   };
 }
 
+// Do not enable a previously partially muted (urgent-only) bot when reading
+// settings from an older backend. Only an explicit All/On choice enables it.
+export function notificationChoices(bots?: Record<string, unknown> | null): Record<string, BotNotify> {
+  return Object.fromEntries(Object.entries(bots || {}).map(([id, value]) => [id, value === "all" ? "all" : "off"]));
+}
+
 // The form from the backend's settings and the window's own choices (look, view, panels).
 export function fromInfo(info: AppInfo, ui: UiPrefs): Form {
   const s = info.settings;
@@ -286,13 +291,7 @@ export function fromInfo(info: AppInfo, ui: UiPrefs): Form {
       ? String(s.logs?.keep_days)
       : "14") as Form["log_keep"],
     traces: !!s.logs?.traces,
-    nt_digest: (["15", "30", "60"].includes(String(s.notifications?.digest_min))
-      ? String(s.notifications?.digest_min)
-      : "30") as Form["nt_digest"],
-    nt_hour: (["3", "6", "12"].includes(String(s.notifications?.per_hour))
-      ? String(s.notifications?.per_hour)
-      : "6") as Form["nt_hour"],
-    nt_bots: { ...(s.notifications?.bots || {}) },
+    nt_bots: notificationChoices(s.notifications?.bots),
   };
 }
 
@@ -368,9 +367,7 @@ export function toSettings(saved: Settings, f: Form): Settings {
     artifacts: artifactsFrom(f),
     logs: { keep_days: parseInt(f.log_keep, 10) || 14, traces: !!f.traces },
     notifications: {
-      digest_min: parseInt(f.nt_digest, 10) || 30,
-      per_hour: parseInt(f.nt_hour, 10) || 6,
-      bots: Object.fromEntries(Object.entries(f.nt_bots).filter(([, v]) => v !== "all")),
+      bots: Object.fromEntries(Object.entries(notificationChoices(f.nt_bots)).filter(([, v]) => v !== "all")),
     },
   };
 }

@@ -2,7 +2,7 @@
 // the open file shown as Markdown, with Edit to correct it by hand. The bot keeps and removes notes from its chat.
 
 import { FileText, Pencil } from "lucide-react";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/cn";
 import { bytes } from "@/lib/format";
@@ -15,13 +15,13 @@ import { toast } from "@/store/toast";
 // project and file. Navigation or a host reconnect must not discard an edit.
 type MemoryEdit = { path: string; text: string };
 const edits = new Map<string, MemoryEdit>();
-type Props = { b: Bot; onEditingChange?: (editing: boolean) => void };
+type Props = { b: Bot; onEditingChange?: (editing: boolean) => void; compact?: boolean };
 
 export function BotMemory(props: Props) {
   return <MemoryEditor key={props.b.id} {...props} />;
 }
 
-function MemoryEditor({ b, onEditingChange }: Props) {
+function MemoryEditor({ b, onEditingChange, compact }: Props) {
   const [mem, setMem] = useState<ProjectMemory | null>(null);
   const [error, setError] = useState("");
   const [path, setPath] = useState<string | null>(() => edits.get(b.id)?.path ?? null);
@@ -35,6 +35,13 @@ function MemoryEditor({ b, onEditingChange }: Props) {
   };
   const [saving, setSaving] = useState(false);
   const editing = edit !== null;
+  const editButton = useRef<HTMLButtonElement>(null);
+  const wasEditing = useRef(editing);
+  useEffect(() => {
+    if (compact && wasEditing.current && !editing && document.activeElement === document.body)
+      editButton.current?.focus();
+    wasEditing.current = editing;
+  }, [compact, editing]);
   useEffect(() => {
     onEditingChange?.(editing);
     return () => onEditingChange?.(false);
@@ -97,10 +104,18 @@ function MemoryEditor({ b, onEditingChange }: Props) {
     );
 
   return (
-    <div className="grid min-h-[420px] grid-cols-[240px_minmax(0,1fr)] overflow-hidden rounded-md border border-border max-[700px]:grid-cols-1">
+    <div
+      className={cn(
+        "grid overflow-hidden rounded-md border border-border",
+        compact ? "grid-cols-1" : "min-h-[420px] grid-cols-[240px_minmax(0,1fr)] max-[700px]:grid-cols-1",
+      )}
+    >
       <ul
         aria-label={`${b.name}'s memory`}
-        className="m-0 flex list-none flex-col gap-0.5 border-r border-border bg-surface p-2 max-[700px]:border-b max-[700px]:border-r-0"
+        className={cn(
+          "m-0 flex list-none flex-col gap-0.5 border-border bg-surface p-2",
+          compact ? "max-h-[144px] overflow-y-auto border-b" : "border-r max-[700px]:border-b max-[700px]:border-r-0",
+        )}
       >
         {files.map((f) => (
           <li key={f.path}>
@@ -126,11 +141,15 @@ function MemoryEditor({ b, onEditingChange }: Props) {
           </li>
         ))}
       </ul>
-      <section aria-label={current || "Memory file"} className="flex min-w-0 flex-col gap-3 px-6 py-4">
+      <section
+        aria-label={current || "Memory file"}
+        className={cn("flex min-w-0 flex-col gap-3", compact ? "px-3 py-3" : "px-6 py-4")}
+      >
         <div className="flex items-center gap-2">
           <span className="min-w-0 flex-1 truncate font-code text-[12.5px] text-text-3">{current}</span>
           {draft === null ? (
             <Button
+              ref={editButton}
               disabled={text === null || !current}
               onClick={() => current && changeEdit({ path: current, text: text || "" })}
             >
@@ -161,7 +180,10 @@ function MemoryEditor({ b, onEditingChange }: Props) {
             spellCheck={false}
             disabled={saving}
             onChange={(e) => edit && changeEdit({ ...edit, text: e.target.value })}
-            className="min-h-[360px] flex-1 resize-y rounded-sm border border-border-strong bg-bg p-3 font-code text-[12.5px] leading-[1.55] text-text outline-none focus:border-text"
+            className={cn(
+              "flex-1 resize-y rounded-sm border border-border-strong bg-bg p-3 font-code text-[12.5px] leading-[1.55] text-text outline-none focus:border-text",
+              compact ? "min-h-[200px]" : "min-h-[360px]",
+            )}
           />
         ) : text !== null && /\.(md|markdown)$/i.test(current || "") ? (
           <Markdown text={text} />

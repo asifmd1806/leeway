@@ -1,0 +1,85 @@
+.bot-settings-grid {
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  align-content: start;
+}
+.bot-settings-identity {
+  grid-column: 1 / -1;
+}
+.bot-settings-host {
+  grid-row: span 2;
+}
+.bot-settings-profile {
+  display: flex;
+  align-items: stretch;
+  gap: 16px;
+}
+.bot-settings-picture {
+  width: 160px;
+  flex: 0 0 160px;
+}
+.bot-setting-symbol {
+  display: grid;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  flex: 0 0 36px;
+  border: 1px solid color-mix(in srgb, currentColor 25%, transparent);
+  border-radius: 10px;
+  background: color-mix(in srgb, currentColor 11%, transparent);
+}
+.bot-setting-symbol--identity {
+  color: #6942a4;
+}
+.bot-setting-symbol--primary {
+  color: #945713;
+}
+.bot-setting-symbol--host {
+  color: #315f91;
+}
+.bot-setting-symbol--model {
+  color: #126c5e;
+}
+.bot-setting-symbol--permissions {
+  color: #94513b;
+}
+:root[data-scheme="dark"] .bot-setting-symbol--identity {
+  color: #cdb9f1;
+}
+:root[data-scheme="dark"] .bot-setting-symbol--primary {
+  color: #e7be90;
+}
+:root[data-scheme="dark"] .bot-setting-symbol--host {
+  color: #aac0e4;
+}
+:root[data-scheme="dark"] .bot-setting-symbol--model {
+  color: #9ad8c8;
+}
+:root[data-scheme="dark"] .bot-setting-symbol--permissions {
+  color: #e7b0a0;
+}
+@media (max-width: 760px) {
+  .bot-settings-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .bot-settings-host {
+    grid-row: auto;
+  }
+}
+@media (max-width: 520px) {
+  .bot-settings-profile {
+    flex-direction: column;
+  }
+  .bot-settings-picture {
+    width: 100%;
+    flex-basis: auto;
+  }
+}
+@media (forced-colors: active) {
+  .bot-setting-symbol {
+    color: ButtonText !important;
+    border-color: ButtonText;
+  }
+  .bot-workspace-tools .space-tool-icon {
+    color: ButtonText !important;
+  }
+}

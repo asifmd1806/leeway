@@ -21,7 +21,7 @@ const tools = [
   { id: "settings", label: "Settings", icon: Settings, color: "settings" },
 ] as const;
 type Tool = (typeof tools)[number]["id"];
-const modalTool = (tool: Tool | null) => tool === "memory" || tool === "artifacts" || tool === "settings";
+const modalTool = (tool: Tool | null) => tool === "settings";
 
 // Only the bot's durable main conversation mounts these scoped tools. The
 // existing resource components own all reads/writes; the dock never grants
@@ -50,9 +50,14 @@ export function BotWorkspaceDock({ bot }: { bot: Bot }) {
   }, [open, isModal]);
   return (
     <div
-      className="space-workspace-tools"
+      className="space-workspace-tools bot-workspace-tools"
       style={activity ? { display: "none" } : undefined}
       onKeyDown={(e) => {
+        if (open === "memory" && dirty && (e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "k") {
+          e.preventDefault();
+          e.stopPropagation();
+          return;
+        }
         if (!isModal && open && e.key === "Escape" && !e.defaultPrevented && !e.nativeEvent.isComposing) {
           e.preventDefault();
           e.stopPropagation();
@@ -75,6 +80,7 @@ export function BotWorkspaceDock({ bot }: { bot: Bot }) {
               aria-haspopup={modalTool(id) ? "dialog" : undefined}
               onClick={() => {
                 if (open === id) close();
+                else if (open === "memory" && dirty) toast("Save or cancel the memory edit before switching tools.");
                 else setOpen(id);
               }}
             >
@@ -91,7 +97,7 @@ export function BotWorkspaceDock({ bot }: { bot: Bot }) {
           tabIndex={-1}
           id={panelId}
           aria-labelledby={titleId}
-          className="space-workspace-panel"
+          className={`space-workspace-panel bot-workspace-panel ${open === "memory" || open === "artifacts" ? "bot-workspace-panel--wide" : ""}`}
         >
           <header className="flex shrink-0 items-center gap-2.5">
             <span className="space-workspace-heading-icon">
@@ -114,10 +120,21 @@ export function BotWorkspaceDock({ bot }: { bot: Bot }) {
             </Button>
           </header>
           <div className="space-workspace-panel-content">
-            {bot.offline ? (
+            {bot.offline && !(open === "memory" && dirty) ? (
               <p className="m-0 text-[12px] text-text-3">This bot's machine is offline.</p>
             ) : open === "routines" ? (
               <BotRoutines b={bot} />
+            ) : open === "memory" ? (
+              <>
+                {bot.offline && (
+                  <p className="text-[12px] text-text-3">
+                    Reconnect the bot's machine before saving. Your edit has been kept.
+                  </p>
+                )}
+                <BotMemory b={bot} onEditingChange={setDirty} compact />
+              </>
+            ) : open === "artifacts" ? (
+              <ProjectArtifacts p={bot} scope={{ project: bot.id }} compact />
             ) : (
               <ProjectUsage project={bot.id} who="bot" />
             )}
@@ -130,22 +147,10 @@ export function BotWorkspaceDock({ bot }: { bot: Bot }) {
           open
           onClose={close}
           title={`${bot.name} · ${current.label}`}
-          className="h-[min(85vh,720px)] w-[min(880px,calc(100vw-32px))]"
-          preventOutsideDismiss={dirty}
+          className="h-[min(88dvh,780px)] max-h-[calc(100dvh-32px)] w-[min(940px,calc(100vw-32px))]"
         >
-          {bot.offline && !(open === "memory" && dirty) ? (
+          {bot.offline ? (
             <p className="m-0 text-[13px] text-text-3">Connect this bot's machine to view its resources.</p>
-          ) : open === "memory" ? (
-            <>
-              {bot.offline && (
-                <p className="text-[12px] text-text-3">
-                  Reconnect the bot's machine before saving. Your edit has been kept.
-                </p>
-              )}
-              <BotMemory b={bot} onEditingChange={setDirty} />
-            </>
-          ) : open === "artifacts" ? (
-            <ProjectArtifacts p={bot} scope={{ project: bot.id }} />
           ) : (
             <BotSettings b={bot} />
           )}

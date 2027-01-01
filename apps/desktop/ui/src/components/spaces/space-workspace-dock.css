@@ -271,3 +271,23 @@
   border-radius: 6px;
   background: var(--space-preview-bg);
 }
+
+/* Bot drill-down remains alongside its centered dock. Space resource geometry is unchanged. */
+.bot-workspace-panel--wide {
+  width: min(500px, calc(100% - 53px));
+  max-height: 100%;
+}
+:root[data-scheme="light"] .bot-workspace-tools {
+  --space-tool-canvas: #6942a4;
+  --space-tool-artifacts: #126c5e;
+  --space-tool-memory: #945713;
+  --space-tool-skills: #315f91;
+  --space-tool-settings: #6b597f;
+}
+:root[data-scheme="dark"] .bot-workspace-tools {
+  --space-tool-canvas: #cdb9f1;
+  --space-tool-artifacts: #9ad8c8;
+  --space-tool-memory: #e7be90;
+  --space-tool-skills: #aac0e4;
+  --space-tool-settings: #c5b2e2;
+}

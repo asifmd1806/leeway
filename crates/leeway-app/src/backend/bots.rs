@@ -157,9 +157,9 @@ impl Backend {
     pub fn notifications_due(&self, looking: Option<&str>) -> Res<Vec<crate::notifications::Out>> {
         self.pull_host_notifications();
         let path = crate::notifications::default_path();
-        let prefs = DesktopSettings::load(&leeway_core::config::home()).notifications.normalized();
         let now = leeway_core::util::now();
         crate::notifications::Store::update(&path, |s| {
+            let prefs = DesktopSettings::load(&leeway_core::config::home()).notifications.normalized();
             s.window = now;
             Ok(s.take_due(&prefs, now, |id| looking == Some(id)))
         })

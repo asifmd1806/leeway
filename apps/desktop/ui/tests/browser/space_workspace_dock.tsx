@@ -26,10 +26,12 @@ const contents = new Map<string, string>([
   ["A/dataset-decisions.md", "A dataset decision."],
   ["A/research-context.md", "Research context."],
   ["B/notes.md", "Second Space only."],
+  ["remote/host-notes.md", "Remote Space only."],
 ]);
 const calls: { cmd: string; action?: string; args: Record<string, unknown> }[] = [];
 const pending = new Map<string, ((value: unknown) => void)[]>();
 let hold: string | null = null;
+let artifactRevision = 1;
 const artifact = (id: string, title: string, kind: ProjectArtifact["kind"]): ProjectArtifact => ({
   id,
   kind,
@@ -116,8 +118,9 @@ Object.assign(window, {
           if (outer.action === "project")
             return {
               artifacts: [
-                artifact("canvas1", "Experiment outline", "canvas"),
+                { ...artifact("canvas1", "Experiment outline", "canvas"), hash: `canvas-${artifactRevision}` },
                 artifact("file1", "Dataset notes", "file"),
+                ...(artifactRevision >= 2 ? [artifact("file2", "New dataset artifact", "file")] : []),
               ],
             };
           if (outer.action === "canvas")
@@ -125,10 +128,17 @@ Object.assign(window, {
               id: "canvas1",
               title: "Experiment outline",
               kind: "plan",
-              version: 1,
+              version: artifactRevision,
               created: 1760000000,
               updated: 1760000000,
-              blocks: [{ id: "b1", type: "markdown", v: 1, text: "Canvas plan content." }],
+              blocks: [
+                {
+                  id: "b1",
+                  type: "markdown",
+                  v: 1,
+                  text: artifactRevision >= 3 ? "Updated canvas content." : "Canvas plan content.",
+                },
+              ],
             };
           if (outer.action === "text") return { text: "Artifact file content.", cut: false };
         }
@@ -145,6 +155,7 @@ const { SpaceWorkspaceDock } = await import("../../src/components/spaces/SpaceWo
 const { ProjectSettingsDialog } = await import("../../src/components/dialogs/ProjectSettingsDialog");
 const { TipProvider } = await import("../../src/components/ui/tip");
 const { useApp } = await import("../../src/store/app");
+const { useArt } = await import("../../src/store/artifacts");
 const { applyUi, useUi, setUi } = await import("../../src/store/ui");
 applyUi();
 useApp.setState({
@@ -155,10 +166,19 @@ useApp.setState({
 
 function Fixture() {
   const [id, setID] = useState("A");
+  const selected = useApp((s) => s.projects.find((p) => p.id === id));
   Object.assign(window, {
     fixtureSwitch: (id: string) => {
       useApp.setState({ projectId: id, sessionId: `${id}-session` });
       setID(id);
+    },
+    fixtureConnectivity: (id: string, offline: boolean) =>
+      useApp.setState((s) => ({
+        projects: s.projects.map((p) => (p.id === id ? { ...p, offline } : p)),
+      })),
+    fixtureArtifactRevision: (revision: number) => {
+      artifactRevision = revision;
+      useArt.setState({ list: [{ ...artifact("canvas1", "Experiment outline", "canvas"), hash: `canvas-${revision}` }] });
     },
     fixtureActivity: (open: boolean) => useApp.setState({ activityOpen: open }),
     fixtureTheme: (style: "glass" | "classic", theme: "light" | "dark") => {
@@ -182,7 +202,7 @@ function Fixture() {
                 className="mt-auto rounded-full border border-border bg-bg px-4 py-3"
               />
             </article>
-            <SpaceWorkspaceDock project={project(id)} />
+            <SpaceWorkspaceDock project={selected || project(id)} />
           </div>
         </section>
       </main>

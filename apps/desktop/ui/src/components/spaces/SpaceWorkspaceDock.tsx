@@ -13,7 +13,7 @@ import { plural, tokens } from "@/lib/format";
 import { mediaUrl } from "@/lib/transport";
 import type { Project, ProjectArtifact } from "@/lib/types";
 import { useApp } from "@/store/app";
-import { KIND_NAME, projectArtifacts, sizeText } from "@/store/artifacts";
+import { KIND_NAME, projectArtifacts, sizeText, useArt } from "@/store/artifacts";
 import { projectMemoryFile, useProjectMemory } from "@/store/projectMemory";
 import { SpaceToolIcon, type SpaceToolIconName } from "./SpaceToolIcon";
 import "./space-workspace-dock.css";
@@ -180,9 +180,9 @@ function WorkspaceTools({ project, hidden }: { project: Project; hidden: boolean
             {project.offline && <Note>This Space's machine is offline. Connect it to view its resources.</Note>}
             {current.id === "workspace" ? (
               <SpaceToolHub project={project} open={openTool} />
-            ) : current.id === "settings" || project.offline ? null : current.id === "memory" ? (
+            ) : current.id === "memory" ? (
               <SpaceMemoryPanel project={project} />
-            ) : current.id === "canvas" || current.id === "artifacts" ? (
+            ) : current.id === "settings" || project.offline ? null : current.id === "canvas" || current.id === "artifacts" ? (
               <SpaceArtifactsPanel project={project} canvas={current.id === "canvas"} />
             ) : (
               <SpaceSkillsPanel project={project} />
@@ -231,100 +231,116 @@ function SpaceToolHub({ project, open }: { project: Project; open: (tool: Resour
 }
 
 function SpaceMemoryPanel({ project }: { project: Project }) {
-  const { data, error, reload } = useProjectMemory(project.id);
+  const { data, error, reload } = useProjectMemory(project.id, !project.offline);
   const [file, setFile] = useState<OpenFile | null>(null);
   const [naming, setNaming] = useState<string | null>(null);
   const opener = useRef<HTMLButtonElement | null>(null);
   const files = data?.files || [];
-  if (error) {
-    return (
-      <div className="flex flex-col items-start gap-2">
-        <Note>{error}</Note>
-        <Button size="sm" onClick={() => void reload()}>
-          Retry
-        </Button>
-      </div>
-    );
-  }
-  if (!data) return <Note>Loading…</Note>;
-  if (!data.enabled) return <Note>Memory is off for this Space.</Note>;
+  const openFile = (path: string, editNow = false, facts?: string) => {
+    const next = projectMemoryFile(project.id, path, editNow, facts);
+    const write = next.write;
+    // A live host-status change must neither discard the editor nor silently save onto another machine.
+    setFile({
+      ...next,
+      write: async (text) => {
+        if (useApp.getState().projects.find((p) => p.id === project.id)?.offline)
+          throw new Error("This Space's machine is offline. Reconnect before saving your changes.");
+        await write?.(text);
+      },
+    });
+  };
   return (
     <>
-      <div className="flex flex-wrap items-center gap-2">
-        <span className="flex-1 text-[11px] text-text-3">
-          {plural(files.length, "shared entry", "shared entries")} · Scope: this Space
-        </span>
-        <Button
-          size="sm"
-          onClick={(e) => {
-            opener.current = e.currentTarget;
-            setNaming("");
-          }}
-        >
-          New memory file
-        </Button>
-      </div>
-      {naming !== null && (
-        <form
-          className="flex flex-wrap gap-2"
-          onSubmit={(e) => {
-            e.preventDefault();
-            const name = naming.trim().replace(/^\/+/, "");
-            if (!name) return;
-            const path = /\.[a-z0-9]+$/i.test(name) ? name : `${name}.md`;
-            setNaming(null);
-            // Opening an existing entry follows its real read path, never an empty new draft.
-            setFile(projectMemoryFile(project.id, path, !files.some((f) => f.path === path)));
-          }}
-        >
-          <input
-            autoFocus
-            className="min-w-0 flex-1 rounded-sm border border-border-strong bg-bg px-2 py-1 text-text"
-            aria-label="New memory file name"
-            placeholder="topics/decisions.md"
-            value={naming}
-            onChange={(e) => setNaming(e.target.value)}
-          />
-          <Button size="sm" type="submit" disabled={!naming.trim()}>
-            Create
+      {project.offline ? null : error ? (
+        <div className="flex flex-col items-start gap-2">
+          <Note>{error}</Note>
+          <Button size="sm" onClick={() => void reload()}>
+            Retry
           </Button>
-          <Button size="sm" variant="ghost" onClick={() => setNaming(null)}>
-            Cancel
-          </Button>
-        </form>
-      )}
-      {files.length ? (
-        <ul className="space-memory-list" aria-label="Shared memory entries">
-          {files.map((entry) => (
-            <li key={entry.path}>
-              <button
-                type="button"
-                className="space-memory-row"
-                onClick={(e) => {
-                  opener.current = e.currentTarget;
-                  setFile(projectMemoryFile(project.id, entry.path, false, `Memory · ${tokens(entry.tokens)} tokens`));
-                }}
-              >
-                <SpaceToolIcon name="memory" />
-                <span className="flex min-w-0 flex-1 flex-col gap-1">
-                  <span className="truncate text-[12px]" title={entry.path}>
-                    {entry.path}
-                  </span>
-                  <span className="text-[10px] text-text-3">{tokens(entry.tokens)} tokens</span>
-                </span>
-                <ChevronRight className="size-3 shrink-0 text-text-3" aria-hidden />
-              </button>
-            </li>
-          ))}
-        </ul>
+        </div>
+      ) : !data ? (
+        <Note>Loading…</Note>
+      ) : !data.enabled ? (
+        <Note>Memory is off for this Space.</Note>
       ) : (
-        <Note>No memory files yet.</Note>
+        <>
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="flex-1 text-[11px] text-text-3">
+              {plural(files.length, "shared entry", "shared entries")} · Scope: this Space
+            </span>
+            <Button
+              size="sm"
+              onClick={(e) => {
+                opener.current = e.currentTarget;
+                setNaming("");
+              }}
+            >
+              New memory file
+            </Button>
+          </div>
+          {naming !== null && (
+            <form
+              className="flex flex-wrap gap-2"
+              onSubmit={(e) => {
+                e.preventDefault();
+                const name = naming.trim().replace(/^\/+/, "");
+                if (!name) return;
+                const path = /\.[a-z0-9]+$/i.test(name) ? name : `${name}.md`;
+                setNaming(null);
+                // Opening an existing entry follows its real read path, never an empty new draft.
+                openFile(path, !files.some((f) => f.path === path));
+              }}
+            >
+              <input
+                autoFocus
+                className="min-w-0 flex-1 rounded-sm border border-border-strong bg-bg px-2 py-1 text-text"
+                aria-label="New memory file name"
+                placeholder="topics/decisions.md"
+                value={naming}
+                onChange={(e) => setNaming(e.target.value)}
+              />
+              <Button size="sm" type="submit" disabled={!naming.trim()}>
+                Create
+              </Button>
+              <Button size="sm" variant="ghost" onClick={() => setNaming(null)}>
+                Cancel
+              </Button>
+            </form>
+          )}
+          {files.length ? (
+            <ul className="space-memory-list" aria-label="Shared memory entries">
+              {files.map((entry) => (
+                <li key={entry.path}>
+                  <button
+                    type="button"
+                    className="space-memory-row"
+                    onClick={(e) => {
+                      opener.current = e.currentTarget;
+                      openFile(entry.path, false, `Memory · ${tokens(entry.tokens)} tokens`);
+                    }}
+                  >
+                    <SpaceToolIcon name="memory" />
+                    <span className="flex min-w-0 flex-1 flex-col gap-1">
+                      <span className="truncate text-[12px]" title={entry.path}>
+                        {entry.path}
+                      </span>
+                      <span className="text-[10px] text-text-3">{tokens(entry.tokens)} tokens</span>
+                    </span>
+                    <ChevronRight className="size-3 shrink-0 text-text-3" aria-hidden />
+                  </button>
+                </li>
+              ))}
+            </ul>
+          ) : (
+            <Note>No memory files yet.</Note>
+          )}
+        </>
       )}
       <FileDialog
         file={file}
         onClose={() => {
           setFile(null);
-          void reload();
+          if (!project.offline) void reload();
           requestAnimationFrame(() => opener.current?.focus());
         }}
       />
@@ -350,15 +366,32 @@ function SpaceArtifactsPanel({ project, canvas }: { project: Project; canvas: bo
   };
   useEffect(() => {
     let live = true;
-    projectArtifacts(project.id).then(
-      (rows) => live && setList(rows),
-      (err) => live && setError(String(err)),
-    );
+    let request = 0;
+    const refresh = () => {
+      const mine = ++request;
+      const current = () => live && mine === request;
+      void projectArtifacts(project.id).then(
+        (rows) => {
+          if (!current()) return;
+          setList(rows);
+          setError("");
+          setViewer((key) => (key && rows.some((a) => artifactKey(a) === key) ? key : null));
+        },
+        (err) => current() && setError(String(err)),
+      );
+    };
+    // The existing artifact store receives new/changed artifacts and refreshed other-chat lists.
+    const unsubscribe = useArt.subscribe((next, previous) => {
+      if (useApp.getState().projectId !== project.id) return;
+      if (next.list !== previous.list || next.others !== previous.others || next.missing !== previous.missing) refresh();
+    });
+    refresh();
     return () => {
       live = false;
+      unsubscribe();
     };
   }, [project.id]);
-  if (error) return <Note>{error}</Note>;
+  if (error && !list) return <Note>{error}</Note>;
   if (!list) return <Note>Loading…</Note>;
   const all = list
     .filter((a) => (canvas ? a.kind === "canvas" : a.kind !== "canvas"))
@@ -368,6 +401,7 @@ function SpaceArtifactsPanel({ project, canvas }: { project: Project; canvas: bo
   const open = all.find((a) => artifactKey(a) === viewer);
   return (
     <>
+      {error && <Note>Could not refresh resources: {error}</Note>}
       <Note>
         {plural(all.length, canvas ? "shared document" : "artifact", canvas ? "shared documents" : "artifacts")} ·
         Space-scoped
@@ -429,7 +463,7 @@ function SpaceArtifactsPanel({ project, canvas }: { project: Project; canvas: bo
           className="w-[min(900px,calc(100vw-32px))]"
         >
           <div className="space-workspace-artifact-view rounded-md border border-border bg-bg">
-            <ArtifactView key={artifactKey(open)} a={open} ask={false} />
+            <ArtifactView key={JSON.stringify([artifactKey(open), open.hash])} a={open} ask={false} />
           </div>
         </Dialog>
       )}

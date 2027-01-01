@@ -8,7 +8,7 @@ const empty = (project: string): MemoryState => ({ project, data: null, error: "
 
 // Keep the data tied to its project, ignore obsolete responses after a project switch/unmount, and only accept the
 // latest request when reloads overlap. Each view still decides how it presents loading or errors.
-export function useProjectMemory(project: string) {
+export function useProjectMemory(project: string, enabled = true) {
   const [state, setState] = useState(() => empty(project));
   const active = useRef<Scope | null>(null);
   const reload = useCallback(async () => {
@@ -30,6 +30,7 @@ export function useProjectMemory(project: string) {
     }
   }, [project]);
   useEffect(() => {
+    if (!enabled) return;
     const scope = { project, request: 0 };
     active.current = scope;
     setState(empty(project));
@@ -37,7 +38,7 @@ export function useProjectMemory(project: string) {
     return () => {
       if (active.current === scope) active.current = null;
     };
-  }, [project, reload]);
+  }, [project, reload, enabled]);
   // Effects run after render; never expose a previous project's list even for that intermediate render.
   const { data, error } = state.project === project ? state : empty(project);
   return { data, error, reload };

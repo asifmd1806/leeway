@@ -87,7 +87,7 @@ fn out_of_scope_targets_are_a_hard_stop() {
     let project = p["id"].as_str().unwrap().to_string();
 
     // No engagement.md yet; Create starts it from the template, and the person fills it in.
-    assert!(sec("get", json!({})).unwrap_err().contains("belongs to a project"));
+    assert!(sec("get", json!({})).unwrap_err().contains("needs a workspace"));
     let got = sec("get", json!({"project": project})).unwrap();
     assert_eq!(got["text"], "");
     assert_eq!(got["file"], "engagement.md");

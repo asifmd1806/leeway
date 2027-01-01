@@ -4,7 +4,6 @@ import { Button } from "@/components/ui/button";
 import { ResizeHandle } from "@/components/ui/resize-handle";
 import { Tip } from "@/components/ui/tip";
 import { cn } from "@/lib/cn";
-import { LIGHTS_PAD, ownWindowButtons, useLightsBesideRail, WindowButtons } from "@/components/shell/WindowButtons";
 import { setRightPanel, togglePanelMaximized, useApp } from "@/store/app";
 import { usePanelWidth } from "@/store/panelWidth";
 import { WorkbenchPanel } from "./Workbench";
@@ -24,11 +23,8 @@ export function RightPanel() {
   return <WorkbenchPanel />;
 }
 
-// The side panel's frame. Its bar is the right-hand piece of the window's title bar, level with the bar over the
-// chat: `bar` (the open views' tabs), its own tools (New view, Refresh), the close button and, on Windows and Linux,
-// the window's buttons. Under it, the body, which the panel's content fills and scrolls itself. Its left edge can be
-// dragged to trade width with the chat (double-click puts it back). Its maximise button makes it fill the window and
-// hides the chat, for every workbench; the same button, or closing the panel, brings the chat back.
+// The side panel's local toolbar and content, below the shared window header. The resize edge trades width with
+// the chat; maximising the panel replaces the chat without hiding the shared window controls.
 export function PanelFrame({
   label,
   bar,
@@ -46,9 +42,6 @@ export function PanelFrame({
   const width = usePanelWidth((s) => s.widths[label]);
   const maximized = useApp((s) => s.panelMaximized);
   const maxLabel = maximized ? "Show the chat" : "Maximise";
-  // Maximised with the conversations list closed, the panel sits beside the rail, so on a Mac its bar starts past the
-  // traffic lights' corner.
-  const lights = useLightsBesideRail() && maximized && !sidebarOpen;
   return (
     <aside
       aria-label={label}
@@ -61,13 +54,7 @@ export function PanelFrame({
       style={width && !maximized ? { width } : undefined}
     >
       {maximized ? null : <ResizeHandle panel={label} edge="left" label="Resize the side panel" />}
-      <div
-        data-tauri-drag-region="deep"
-        className={cn(
-          "flex h-11 shrink-0 select-none items-center gap-1 border-b border-border pr-1.5",
-          lights ? LIGHTS_PAD : "pl-1.5",
-        )}
-      >
+      <div className="flex h-10 shrink-0 select-none items-center gap-1 border-b border-border px-1.5">
         <div className="flex min-w-0 flex-1 items-center">{bar}</div>
         {tools}
         <Tip label={maxLabel}>
@@ -86,7 +73,6 @@ export function PanelFrame({
             <X />
           </Button>
         </Tip>
-        {ownWindowButtons() ? <WindowButtons /> : null}
       </div>
       <div className="min-h-0 flex-1 overflow-hidden text-[13px]">{children}</div>
     </aside>

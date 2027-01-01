@@ -160,6 +160,7 @@ function Fixture() {
       useApp.setState({ projectId: id, sessionId: `${id}-session` });
       setID(id);
     },
+    fixtureActivity: (open: boolean) => useApp.setState({ activityOpen: open }),
     fixtureTheme: (style: "glass" | "classic", theme: "light" | "dark") => {
       setUi({ look: { ...useUi.getState().look, style, theme } });
     },

@@ -279,7 +279,11 @@ impl Backend {
         {
             let open = self.pool.open();
             if let Some(o) = open.as_ref().filter(|o| o.session_id().as_deref() == Some(sid.as_str())) {
-                if o.shared.busy.load(Ordering::SeqCst) {
+                // A repeated open of a reserved Primary is navigation, not a new worker.
+                // Replacing an idle worker would discard its session-specific permission mode.
+                if o.shared.busy.load(Ordering::SeqCst)
+                    || (store.is_space_primary_id(&sid) && session.load_meta().map_err(err)?.is_space_primary())
+                {
                     return self.live_opened(&session, o, &store);
                 }
             }

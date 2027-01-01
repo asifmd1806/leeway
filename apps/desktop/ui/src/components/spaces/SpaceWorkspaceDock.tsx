@@ -6,6 +6,7 @@ import { SearchBox } from "@/components/pages/common";
 import { ArtifactView, kindIcon, timeText } from "@/components/side/Artifacts";
 import { FileDialog, type OpenFile } from "@/components/side/FileDialog";
 import { Button } from "@/components/ui/button";
+import { Dialog } from "@/components/ui/dialog";
 import { Tip } from "@/components/ui/tip";
 import { cn } from "@/lib/cn";
 import { plural, tokens } from "@/lib/format";
@@ -38,11 +39,12 @@ const Note = ({ children }: { children: ReactNode }) => (
 export function SpaceWorkspaceDock({ project }: { project: Project }) {
   const session = useApp((s) => s.sessionId);
   const activity = useApp((s) => s.activityOpen);
-  if (project.kind === "bot" || activity) return null;
-  return <WorkspaceTools key={JSON.stringify([project.id, session])} project={project} />;
+  if (project.kind === "bot") return null;
+  // Activity hides the dock, not its portalled editor: the window shortcut can run while a file is being edited.
+  return <WorkspaceTools key={JSON.stringify([project.id, session])} project={project} hidden={activity} />;
 }
 
-function WorkspaceTools({ project }: { project: Project }) {
+function WorkspaceTools({ project, hidden }: { project: Project; hidden: boolean }) {
   const [open, setOpen] = useState<Tool | null>(null);
   const root = useRef<HTMLDivElement>(null);
   const panel = useRef<HTMLElement>(null);
@@ -94,7 +96,12 @@ function WorkspaceTools({ project }: { project: Project }) {
   };
 
   return (
-    <div ref={root} className="space-workspace-tools" onKeyDown={keyDown}>
+    <div
+      ref={root}
+      className="space-workspace-tools"
+      style={hidden ? { display: "none" } : undefined}
+      onKeyDown={keyDown}
+    >
       <div className="space-workspace-dock" role="group" aria-label="Space tools">
         <Tip label="Space tools" side="left" delay={250}>
           <button
@@ -332,18 +339,15 @@ function SpaceArtifactsPanel({ project, canvas }: { project: Project; canvas: bo
   const [error, setError] = useState("");
   const [query, setQuery] = useState("");
   const [viewer, setViewer] = useState<string | null>(null);
-  const back = useRef<HTMLButtonElement>(null);
-  const results = useRef<HTMLUListElement>(null);
-  const returning = useRef(false);
-  useEffect(() => {
-    if (viewer) {
-      back.current?.focus();
-      returning.current = true;
-    } else if (returning.current) {
-      results.current?.focus();
-      returning.current = false;
-    }
-  }, [viewer]);
+  const opener = useRef<HTMLButtonElement | null>(null);
+  const launch = (a: ProjectArtifact, trigger: HTMLButtonElement) => {
+    opener.current = trigger;
+    setViewer(artifactKey(a));
+  };
+  const closePreview = () => {
+    setViewer(null);
+    requestAnimationFrame(() => opener.current?.focus());
+  };
   useEffect(() => {
     let live = true;
     projectArtifacts(project.id).then(
@@ -362,18 +366,6 @@ function SpaceArtifactsPanel({ project, canvas }: { project: Project; canvas: bo
   const q = query.trim().toLowerCase();
   const visible = all.filter((a) => !q || a.title.toLowerCase().includes(q) || a.chat.toLowerCase().includes(q));
   const open = all.find((a) => artifactKey(a) === viewer);
-  if (open) {
-    return (
-      <div className="flex min-w-0 flex-col gap-2">
-        <Button ref={back} size="sm" className="self-start" onClick={() => setViewer(null)}>
-          ← All {canvas ? "canvases" : "artifacts"}
-        </Button>
-        <div className="space-workspace-artifact-view rounded-md border border-border bg-bg">
-          <ArtifactView key={artifactKey(open)} a={open} ask={false} />
-        </div>
-      </div>
-    );
-  }
   return (
     <>
       <Note>
@@ -385,13 +377,13 @@ function SpaceArtifactsPanel({ project, canvas }: { project: Project; canvas: bo
       ) : null}
       {visible.length ? (
         canvas ? (
-          <ul ref={results} tabIndex={-1} aria-label="Canvases" className="space-memory-list">
+          <ul aria-label="Canvases" className="space-memory-list">
             {visible.map((a) => (
               <li key={artifactKey(a)}>
                 <button
                   type="button"
                   className="space-canvas-row space-memory-row"
-                  onClick={() => setViewer(artifactKey(a))}
+                  onClick={(e) => launch(a, e.currentTarget)}
                 >
                   <span className="space-canvas-thumbnail">
                     <SpaceToolIcon name="canvas" />
@@ -410,10 +402,10 @@ function SpaceArtifactsPanel({ project, canvas }: { project: Project; canvas: bo
             ))}
           </ul>
         ) : (
-          <ul ref={results} tabIndex={-1} aria-label="Artifacts" className="m-0 grid list-none grid-cols-2 gap-2 p-0">
+          <ul aria-label="Artifacts" className="m-0 grid list-none grid-cols-2 gap-2 p-0">
             {visible.map((a) => (
               <li key={artifactKey(a)}>
-                <SpaceArtifactCard a={a} onOpen={() => setViewer(artifactKey(a))} />
+                <SpaceArtifactCard a={a} onOpen={(trigger) => launch(a, trigger)} />
               </li>
             ))}
           </ul>
@@ -428,14 +420,27 @@ function SpaceArtifactsPanel({ project, canvas }: { project: Project; canvas: bo
         </Note>
       )}
       {canvas && <Note>Canvas previews are read-only; the chat that made a canvas can update it.</Note>}
+      {open && (
+        <Dialog
+          open
+          title={open.title}
+          describe={`${canvas ? "Canvas" : "Artifact"} preview from ${project.name}`}
+          onClose={closePreview}
+          className="w-[min(900px,calc(100vw-32px))]"
+        >
+          <div className="space-workspace-artifact-view rounded-md border border-border bg-bg">
+            <ArtifactView key={artifactKey(open)} a={open} ask={false} />
+          </div>
+        </Dialog>
+      )}
     </>
   );
 }
 
-function SpaceArtifactCard({ a, onOpen }: { a: ProjectArtifact; onOpen: () => void }) {
+function SpaceArtifactCard({ a, onOpen }: { a: ProjectArtifact; onOpen: (trigger: HTMLButtonElement) => void }) {
   const [broken, setBroken] = useState(false);
   return (
-    <button type="button" className="space-artifact-card" onClick={onOpen}>
+    <button type="button" className="space-artifact-card" onClick={(e) => onOpen(e.currentTarget)}>
       <span className="space-artifact-thumb">
         {a.kind === "image" && !a.gone && !broken ? (
           <img src={mediaUrl(a.made_by.session, a.id)} alt="" loading="lazy" onError={() => setBroken(true)} />

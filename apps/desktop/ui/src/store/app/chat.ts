@@ -137,9 +137,18 @@ export async function resume(id: string) {
 
 /** Open the Space's designated Coordinator conversation, creating its durable session only if needed. */
 export async function openSpacePrimary(id: string) {
-  const o = await call<Opened>("open_space_primary", { id });
-  set({ workdirInput: o.workdir, sidebarOpen: true });
-  showOpened(o);
+  const s = get();
+  const primary = byId(id)?.primary_session_id;
+  // Like resume(), navigating back to the open conversation must preserve its live
+  // worker, especially the person's session-only permission mode and unsent draft.
+  if (primary && primary === s.sessionId && s.worker) {
+    set({ sidebarOpen: true });
+    showPage(null);
+  } else {
+    const o = await call<Opened>("open_space_primary", { id });
+    set({ workdirInput: o.workdir, sidebarOpen: true });
+    showOpened(o);
+  }
   if (get().collapsed[`p:${id}`]) toggleCollapsed(`p:${id}`, true);
 }
 

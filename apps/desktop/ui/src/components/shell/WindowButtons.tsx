@@ -62,9 +62,9 @@ export function useMacLights() {
   return mac && !full;
 }
 
-// Whether the bar beside the rail leaves room for the traffic lights: they show and the rail is narrow.
-// Glass has a dedicated native title strip above the panes; Classic retains its original shared title row.
-export function useGlassWindowChrome() {
+// Effective Glass keeps the native controls within the rail's existing header. Only Classic's narrow rail
+// needs the shared corner plate and padding in the adjacent header.
+export function useGlassMacLights() {
   const lights = useMacLights();
   const glass = useGlassAppearance();
   return lights && glass;

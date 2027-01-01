@@ -2,6 +2,35 @@
 import "../../src/styles/index.css";
 import type { Bot, Opened, Project, SessionRow } from "../../src/lib/types";
 
+// Opt-in window chrome simulation. Production transport computes the platform before App imports.
+// The ordinary fixture still has synthetic IPC but no AppWindow, exactly as before.
+const chromePlatform = new URLSearchParams(location.search).get("chrome");
+let fullscreen = false;
+let maximized = false;
+const resizeListeners = new Set<() => void>();
+const resizeWindow = () => {
+  for (const listener of resizeListeners) listener();
+};
+if (chromePlatform) {
+  const platform = chromePlatform === "windows" ? "Win32" : chromePlatform === "linux" ? "Linux x86_64" : "MacIntel";
+  Object.defineProperty(navigator, "platform", { configurable: true, get: () => platform });
+}
+const mockWindow = {
+  label: "main",
+  minimize: async () => {},
+  close: async () => {},
+  toggleMaximize: async () => {
+    maximized = !maximized;
+    resizeWindow();
+  },
+  isMaximized: async () => maximized,
+  isFullscreen: async () => fullscreen,
+  onResized: async (listener: () => void) => {
+    resizeListeners.add(listener);
+    return () => void resizeListeners.delete(listener);
+  },
+};
+
 const project = (id: string, name: string): Project => ({
   id,
   name,
@@ -174,14 +203,16 @@ Object.assign(window, {
       },
     },
     event: { listen: async () => () => {}, emitTo: async () => {} },
+    ...(chromePlatform && chromePlatform !== "web" ? { window: { getCurrentWindow: () => mockWindow } } : {}),
   },
 });
 const { createRoot } = await import("react-dom/client");
 const { StrictMode } = await import("react");
 const { App } = await import("../../src/App");
-const { useApp, newChatIn, onEvent } = await import("../../src/store/app");
+const { useApp, newChatIn, onEvent, showPage } = await import("../../src/store/app");
 const { applyUi, setUi, useUi } = await import("../../src/store/ui");
 applyUi();
+if (chromePlatform) setUi({ look: { ...useUi.getState().look, style: "glass", theme: "dark" } });
 const show = (p: Project | null, sessionId: string, title: string) =>
   useApp.setState({
     page: null,
@@ -208,6 +239,7 @@ show(a, primary.id, "Primary conversation");
 Object.assign(window, {
   fixtureCurrent: () => useApp.getState().sessionId,
   fixtureWorker: () => useApp.getState().worker,
+  fixtureOpenLegacyChannels: () => showPage({ kind: "channels" }),
   fixtureNewChat: () => newChatIn(a.id),
   fixturePersist: () =>
     onEvent({ kind: "session", worker: useApp.getState().worker, id: "newly-saved", title: "Saved experiment" }),
@@ -219,6 +251,16 @@ Object.assign(window, {
     else if (id === "page") useApp.setState({ page: { kind: "all" } });
     else show(a, ordinary.id, ordinary.title!);
   },
+  ...(chromePlatform
+    ? {
+        fixtureFullscreen: (value: boolean) => {
+          fullscreen = value;
+          resizeWindow();
+        },
+        fixtureChromePanels: (sidebar: boolean, panel: boolean, maximizePanel = false) =>
+          useApp.setState({ sidebarOpen: sidebar, right: panel ? "workbench" : null, panelMaximized: maximizePanel }),
+      }
+    : {}),
   fixtureAppearance: (appearance: "classic" | "glass") =>
     setUi({ look: { ...useUi.getState().look, style: appearance } }),
 });

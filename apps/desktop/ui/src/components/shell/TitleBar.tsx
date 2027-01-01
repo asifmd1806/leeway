@@ -145,7 +145,7 @@ function PageName() {
   const name = useApp((s) => {
     const p = s.page;
     if (!p) return "";
-    if (p.kind === "project") return s.projects.find((x) => x.id === p.id)?.name || "Project";
+    if (p.kind === "project") return s.projects.find((x) => x.id === p.id)?.name || "Space";
     return (
       (
         {

@@ -18,7 +18,6 @@ import { Rail } from "@/components/shell/Rail";
 import { Sidebar } from "@/components/shell/Sidebar";
 import { SpaceWorkspaceDock } from "@/components/spaces/SpaceWorkspaceDock";
 import { TitleBar } from "@/components/shell/TitleBar";
-import { useGlassWindowChrome } from "@/components/shell/WindowButtons";
 import { Toast } from "@/components/shell/Toast";
 import { ActivityDrawer } from "@/components/side/Activity";
 import { RightPanel, usePanelShown } from "@/components/side/SidePanel";
@@ -39,7 +38,6 @@ const still = { duration: 0 } as const;
 
 export function App() {
   const sidebarOpen = useApp((s) => s.sidebarOpen);
-  const glassWindowChrome = useGlassWindowChrome();
   const showRight = usePanelShown();
   // A maximised side panel takes the chat's place (the bar over the chat goes with it).
   const maximized = useApp((s) => s.panelMaximized) && showRight;
@@ -56,15 +54,7 @@ export function App() {
   return (
     <TipProvider>
       <MotionConfig reducedMotion={reduce ? "always" : "never"} transition={reduce ? still : slide}>
-        <div
-          className={cn(
-            "appearance-shell flex h-screen overflow-hidden bg-bg font-ui text-text",
-            glassWindowChrome && "appearance-shell--mac-glass",
-          )}
-        >
-          {glassWindowChrome ? (
-            <div className="glass-window-titlebar" data-tauri-drag-region="deep" aria-hidden />
-          ) : null}
+        <div className="appearance-shell flex h-screen overflow-hidden bg-bg font-ui text-text">
           <Rail />
           <AnimatePresence initial={false}>
             {sidebarOpen && !page && (

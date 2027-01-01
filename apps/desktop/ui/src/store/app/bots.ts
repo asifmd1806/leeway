@@ -3,6 +3,7 @@
 import { toast } from "../toast";
 import type { Bot } from "../../lib/types";
 import { resume } from "./chat";
+import { setRightPanel } from "./layout";
 import { call, ask } from "./helpers";
 import { refreshProjects } from "./projects";
 import { refreshSessions } from "./sessions";
@@ -19,9 +20,12 @@ export async function openBot(id: string) {
   const chat = await call<string>("bot_chat", { id });
   if (!chat) return;
   if (!get().bots.some((b) => b.id === id && b.chat === chat)) await refreshProjects();
+  // Keep the independent bot roster beside its main conversation. Tasks remain available
+  // through their explicit workbench action rather than automatically taking chat width.
+  const s = get();
+  if (s.sessionId !== chat || s.page) setRightPanel(null, false);
+  set({ navigation: "bots", sidebarOpen: true });
   await resume(chat);
-  // Its side panel opens on the bot's tasks, grouped by where they stand.
-  (await import("../workbench")).showBotTab();
 }
 
 // Make bot `id` the primary one: the bot the shortcut and the menu bar talk to. The others stop being it.

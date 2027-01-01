@@ -10,6 +10,7 @@ import {
   GitBranch,
   GitFork,
   Images,
+  ListChecks,
   PanelRight,
   Pencil,
   Pin,
@@ -50,7 +51,7 @@ import {
   useDefaultDetail,
   useDetail,
 } from "@/store/app";
-import { showBotView, usePanelTabs } from "@/store/workbench";
+import { showBotTab, showBotView, usePanelTabs } from "@/store/workbench";
 
 // The single shared window header: native controls, current page or session context and its actions.
 // The entire application body starts below it, including the navigation rail and the maximised workbench.
@@ -256,10 +257,21 @@ const BOT_VIEWS: { view: string; label: string; icon: ReactNode }[] = [
 ];
 function BotViewButtons() {
   const bot = useApp((s) => s.bots.some((b) => b.id === s.projectId));
+  const mainBot = useApp(
+    (s) => !s.threadOf && !!s.sessionId && s.bots.some((b) => b.id === s.projectId && b.chat === s.sessionId),
+  );
   const panel = usePanelShown();
   const right = useApp((s) => s.right);
   const { active } = usePanelTabs();
   if (!bot) return null;
+  if (mainBot)
+    return (
+      <Tip label="Tasks">
+        <Button variant="ghost" size="icon" aria-label="Tasks" onClick={() => showBotTab()}>
+          <ListChecks />
+        </Button>
+      </Tip>
+    );
   return (
     <div className="flex items-center gap-0.5">
       {BOT_VIEWS.map((v) => {

@@ -1,8 +1,9 @@
 // The window's store as the backend's events drive it: the transcript, the activity line and whether a turn runs.
 import assert from "node:assert/strict";
 import { beforeEach, test } from "node:test";
-import { openSpacePrimary, setPermission } from "../src/store/app/chat.ts";
+import { openSpacePrimary, resume, setPermission } from "../src/store/app/chat.ts";
 import { resetStream } from "../src/store/app/transcript.ts";
+import { railConversations, railPage } from "../src/store/app/layout.ts";
 import { onEvent, useApp } from "../src/store/app/index.ts";
 import { backend } from "./support/backend.mjs";
 
@@ -134,8 +135,13 @@ test("reopening an idle Space Primary keeps the chosen permission, worker and dr
   await setPermission("ask");
   // An erroneous replacement worker would use the machine-wide Bypass setting.
   backend.answer("open_space_primary", {
-    worker: 43, session_id: primary, project: id, workdir: "/tmp/space",
-    provider: "fixture", model: "m", permission: "bypass",
+    worker: 43,
+    session_id: primary,
+    project: id,
+    workdir: "/tmp/space",
+    provider: "fixture",
+    model: "m",
+    permission: "bypass",
   });
   await openSpacePrimary(id);
   assert.deepEqual(backend.sent("open_space_primary"), []);
@@ -153,4 +159,54 @@ test("reopening an idle Space Primary keeps the chosen permission, worker and dr
   await openSpacePrimary(id);
   assert.deepEqual(backend.sent("open_space_primary"), [{ id }]);
   assert.equal(useApp.getState().worker, 43);
+});
+
+test("roster rail entries open their overview and ordinary Conversations returns without losing the worker or draft", () => {
+  useApp.setState({
+    worker: 31,
+    sessionId: null,
+    projectId: null,
+    page: null,
+    navigation: "conversations",
+    sidebarOpen: false,
+    draft: "unsent",
+  });
+  railPage("all");
+  assert.deepEqual(useApp.getState().page, { kind: "all" });
+  assert.equal(useApp.getState().navigation, "conversations");
+  assert.equal(useApp.getState().sidebarOpen, true);
+  railPage("all");
+  assert.deepEqual(useApp.getState().page, { kind: "all" });
+  railPage("bots");
+  assert.deepEqual(useApp.getState().page, { kind: "bots" });
+  assert.equal(useApp.getState().navigation, "conversations");
+  railConversations();
+  assert.equal(useApp.getState().page, null);
+  assert.equal(useApp.getState().navigation, "conversations");
+  assert.equal(useApp.getState().worker, 31);
+  assert.equal(useApp.getState().draft, "unsent");
+});
+
+test("covering a retained Space chat with Bots and Scheduled does not replace its roster", async () => {
+  useApp.setState({
+    worker: 42,
+    sessionId: "space-primary",
+    projectId: "space-id",
+    navigation: "spaces",
+    page: null,
+    projects: [{ id: "space-id", kind: "space" }],
+    bots: [{ id: "bot-id" }],
+    draft: "retained",
+  });
+  railPage("bots");
+  railPage("scheduled");
+  railPage("scheduled");
+  assert.equal(useApp.getState().page, null);
+  assert.equal(useApp.getState().navigation, "spaces");
+  railPage("bots");
+  await resume("space-primary");
+  assert.equal(useApp.getState().page, null);
+  assert.equal(useApp.getState().navigation, "spaces");
+  assert.equal(useApp.getState().worker, 42);
+  assert.equal(useApp.getState().draft, "retained");
 });

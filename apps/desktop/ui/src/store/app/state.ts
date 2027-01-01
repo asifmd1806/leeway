@@ -175,6 +175,7 @@ export interface AppState {
   chats: SessionRow[];
   running: string[]; // ids of the sessions with a turn running now, wherever they run (polled, see `watchRunning`)
   page: Page | null;
+  navigation: "conversations" | "spaces" | "bots"; // which independent roster remains alongside its chat
   projectFilter: "active" | "pinned" | "archived" | "all";
   showArchivedChats: boolean;
   bookmarks: Bookmark[];
@@ -237,6 +238,7 @@ export const useApp = create<AppState>(() => ({
   chats: [],
   running: [],
   page: null,
+  navigation: "conversations",
   projectFilter: "active",
   showArchivedChats: false,
   bookmarks: [],

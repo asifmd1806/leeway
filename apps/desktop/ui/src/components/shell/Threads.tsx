@@ -6,6 +6,7 @@ import { Tip } from "@/components/ui/tip";
 import { PlanMeter } from "@/components/chat/Plan";
 import { taskLabel, taskNeedsYou, taskOutcomeDetail, taskStand } from "@/lib/botTasks";
 import { cn } from "@/lib/cn";
+import { navigationIconClass } from "@/lib/navigationIcons";
 import { ago } from "@/lib/format";
 import type { ThreadInfo, WaitingItem } from "@/lib/types";
 import { resume, useApp } from "@/store/app";
@@ -267,7 +268,7 @@ export function WaitingRailButton({ expanded }: { expanded: boolean }) {
       >
         <MenuTrigger asChild>
           <Button variant="ghost" size="rail" aria-label={label} className={cn("relative", railButtonClass(expanded))}>
-            <Hand />
+            <Hand className={navigationIconClass("amber")} />
             {expanded && <RailName name="Waiting on you" />}
             <Badge n={list.length} strong inline={expanded} />
           </Button>

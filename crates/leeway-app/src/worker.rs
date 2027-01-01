@@ -1096,8 +1096,9 @@ fn follow_up(a: &mut Agent, shared: &Shared) {
             shared.busy.store(true, Ordering::SeqCst);
             a.submit(&text, vec![]).map(Some)
         } else {
-            shared.busy.store(true, Ordering::SeqCst);
-            a.wake()
+            // Merely checking the inbox after TurnEnd is not a new running turn. The window can fork immediately
+            // after a completed reply; only real pending reports should make that action busy again.
+            a.wake_with(|| shared.busy.store(true, Ordering::SeqCst))
         };
         match ran {
             Ok(Some((status, summary))) => {

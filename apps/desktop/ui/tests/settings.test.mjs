@@ -2,7 +2,14 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { effortName, effortOptions, fitEffort, isEffort, levelsOf } from "../src/components/settings/efforts.ts";
-import { presetFiles, presetNet, sandboxFrom, schema, spendFrom } from "../src/components/settings/form.ts";
+import {
+  notificationChoices,
+  presetFiles,
+  presetNet,
+  sandboxFrom,
+  schema,
+  spendFrom,
+} from "../src/components/settings/form.ts";
 
 test("a model is given the level it takes nearest to the one asked for, the higher on a tie", () => {
   assert.equal(fitEffort(["low", "medium", "high"], "medium"), "medium");
@@ -98,4 +105,18 @@ test("the sandbox policy saved is the form's, one folder or site to a line", () 
 test("a sandbox that was never set and is still off isn't saved, and one turned off after is", () => {
   assert.equal(sandboxFrom({ ...sandboxForm, sb_on: false }), null);
   assert.equal(sandboxFrom({ ...sandboxForm, sb_on: false, sb_was_set: true }).enabled, false);
+});
+
+test("notifications use only two bot choices and never broaden urgent-only or muted preferences", () => {
+  assert.deepEqual(notificationChoices({ a: "all", b: "urgent", c: "off", d: "unknown" }), {
+    a: "all",
+    b: "off",
+    c: "off",
+    d: "off",
+  });
+  assert.deepEqual(notificationChoices(), {});
+  assert.ok(schema.shape.nt_bots.safeParse({ a: "all", b: "off" }).success);
+  assert.ok(!schema.shape.nt_bots.safeParse({ a: "urgent" }).success);
+  assert.equal(schema.shape.nt_digest, undefined);
+  assert.equal(schema.shape.nt_hour, undefined);
 });

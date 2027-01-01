@@ -19,14 +19,13 @@ import { Sidebar } from "@/components/shell/Sidebar";
 import { RosterSidebar } from "@/components/shell/RosterSidebar";
 import { BotWorkspaceDock } from "@/components/bots/BotWorkspaceDock";
 import { SpaceWorkspaceDock } from "@/components/spaces/SpaceWorkspaceDock";
-import { TitleBar } from "@/components/shell/TitleBar";
+import { TitleBar, WindowTitleBar } from "@/components/shell/TitleBar";
 import { Toast } from "@/components/shell/Toast";
 import { ActivityDrawer } from "@/components/side/Activity";
 import { RightPanel, usePanelShown } from "@/components/side/SidePanel";
-import { TalkPanel } from "@/components/talk/TalkPanel";
 import { useTalkMenu } from "@/components/talk/useTalkMenu";
 import { TipProvider } from "@/components/ui/tip";
-import { useMotionReduced } from "@/lib/appearance";
+import { useGlassAppearance, useMotionReduced } from "@/lib/appearance";
 import { cn } from "@/lib/cn";
 import { cycleDetail, openSettings, toggleActivity, toggleSidebar, useApp } from "@/store/app";
 import { panelShortcut } from "@/lib/shortcuts";
@@ -41,7 +40,7 @@ const still = { duration: 0 } as const;
 export function App() {
   const sidebarOpen = useApp((s) => s.sidebarOpen);
   const showRight = usePanelShown();
-  // A maximised side panel takes the chat's place, but the shared window header stays visible.
+  // A maximised side panel takes the chat and its toolbar's place, but the window controls stay visible.
   const maximized = useApp((s) => s.panelMaximized) && showRight;
   const page = useApp((s) => s.page);
   const navigation = useApp((s) => s.navigation);
@@ -60,19 +59,23 @@ export function App() {
       : undefined,
   );
   const reduce = useMotionReduced();
+  const glass = useGlassAppearance();
   const empty = useEmptyChat();
   useShortcuts();
   useTalkMenu();
-  // One shared draggable header sits above the navigation, content and optional side panel.
+  // Window-wide chrome sits above all panes; the session toolbar stays with the main pane.
   return (
     <TipProvider>
       <MotionConfig reducedMotion={reduce ? "always" : "never"} transition={reduce ? still : slide}>
-        <div className="appearance-shell flex h-screen flex-col overflow-hidden bg-bg font-ui text-text">
-          <TitleBar maximized={maximized} />
+        <div
+          className="appearance-shell flex h-screen flex-col overflow-hidden bg-bg font-ui text-text"
+          style={glass ? { rowGap: 2 } : undefined}
+        >
+          <WindowTitleBar />
           <div className="relative flex min-h-0 min-w-0 flex-1 overflow-hidden gap-[inherit]">
             <Rail />
             <AnimatePresence initial={false}>
-              {sidebarOpen && (!page || roster) && (
+              {sidebarOpen && (!page || roster || page.kind === "chats") && (
                 <motion.div
                   key="sidebar"
                   className="shrink-0 overflow-hidden"
@@ -85,6 +88,7 @@ export function App() {
               )}
             </AnimatePresence>
             <div className={cn("appearance-pane flex min-w-0 flex-1 flex-col", maximized && "hidden")}>
+              <TitleBar />
               <main className="relative flex min-h-0 min-w-0 flex-1 flex-col">
                 {page ? (
                   <Pages />
@@ -139,7 +143,6 @@ export function App() {
         <ConfirmDialog />
         <TaskArtifactDialog />
         <CommandPalette />
-        <TalkPanel />
         <Toast />
       </MotionConfig>
     </TipProvider>

@@ -5,7 +5,7 @@
   inset: 15px 14px 14px 0;
   z-index: 15;
   display: flex;
-  align-items: flex-start;
+  align-items: center;
   justify-content: flex-end;
   gap: 7px;
   pointer-events: none;
@@ -56,16 +56,6 @@
   padding: 7px 5px;
   border-radius: 13px;
   background: var(--space-dock-bg);
-}
-.space-workspace-dock-label {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 2px;
-  font-size: 9px;
-  line-height: 1.15;
-  text-align: center;
-  color: var(--text-2);
 }
 .space-workspace-dock-divider {
   width: 24px;
@@ -236,13 +226,6 @@
 }
 
 /* The selected top control opens a compact labeled hub, while the individual icons still open their own view. */
-.space-workspace-dock-button.space-workspace-dock-label {
-  display: flex;
-  height: auto;
-  min-height: 44px;
-  justify-content: center;
-  padding: 3px 0;
-}
 .space-workspace-hub {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -287,4 +270,24 @@
   border: 1px solid var(--space-row-border);
   border-radius: 6px;
   background: var(--space-preview-bg);
+}
+
+/* Bot drill-down remains alongside its centered dock. Space resource geometry is unchanged. */
+.bot-workspace-panel--wide {
+  width: min(500px, calc(100% - 53px));
+  max-height: 100%;
+}
+:root[data-scheme="light"] .bot-workspace-tools {
+  --space-tool-canvas: #6942a4;
+  --space-tool-artifacts: #126c5e;
+  --space-tool-memory: #945713;
+  --space-tool-skills: #315f91;
+  --space-tool-settings: #6b597f;
+}
+:root[data-scheme="dark"] .bot-workspace-tools {
+  --space-tool-canvas: #cdb9f1;
+  --space-tool-artifacts: #9ad8c8;
+  --space-tool-memory: #e7be90;
+  --space-tool-skills: #aac0e4;
+  --space-tool-settings: #c5b2e2;
 }

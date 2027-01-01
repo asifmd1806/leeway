@@ -63,9 +63,8 @@ Object.assign(window, {
   },
 });
 const { createRoot } = await import("react-dom/client");
-const { TitleBar } = await import("../../src/components/shell/TitleBar");
+const { TitleBar, WindowTitleBar } = await import("../../src/components/shell/TitleBar");
 const { Composer } = await import("../../src/components/chat/Composer");
-const { TalkPanel } = await import("../../src/components/talk/TalkPanel");
 const { TipProvider } = await import("../../src/components/ui/tip");
 const { useApp } = await import("../../src/store/app");
 const { applyUi } = await import("../../src/store/ui");
@@ -82,6 +81,7 @@ useApp.setState({
 createRoot(document.getElementById("root")!).render(
   <TipProvider>
     <div className="flex h-screen flex-col bg-bg font-ui text-text">
+      <WindowTitleBar />
       <TitleBar />
       <div className="flex gap-2">
         <button
@@ -109,9 +109,7 @@ createRoot(document.getElementById("root")!).render(
           Bot fixture
         </button>
       </div>
-      <div className="flex-1">
-        <TalkPanel />
-      </div>
+      <div className="flex-1" />
       <Composer />
     </div>
   </TipProvider>,

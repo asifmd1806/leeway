@@ -64,7 +64,7 @@ pub struct DesktopSettings {
     /// Settings > Session > Logs and telemetry: how many days of app log files are kept, and whether sessions keep traces. The
     /// CLI, the scheduler and `leeway serve` read it too.
     pub logs: LogPrefs,
-    /// Settings > Notifications: how bots' notifications are grouped and limited, and each bot's setting.
+    /// Settings > Notifications: each bot's On/Off setting.
     pub notifications: crate::notifications::Prefs,
     /// Settings > Voice: the speech-to-speech model voice mode uses, its voice, the shortcut and the island's look.
     pub voice: leeway_voice::Prefs,

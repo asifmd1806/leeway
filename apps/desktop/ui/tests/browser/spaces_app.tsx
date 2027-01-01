@@ -1,6 +1,6 @@
 // Test the actual App mounting points and the typed Space routes with a synthetic local backend.
 import "../../src/styles/index.css";
-import type { Bot, Opened, Project, SpaceRow, WorkspaceRow, SessionRow } from "../../src/lib/types";
+import type { Bot, Opened, Project, SpaceRow, WorkspaceRow, SessionRow, Settings } from "../../src/lib/types";
 
 // Opt-in window chrome simulation. Production transport computes the platform before App imports.
 // The ordinary fixture still has synthetic IPC but no AppWindow, exactly as before.
@@ -119,6 +119,23 @@ const routine = {
   describe: "Daily",
   allows: "Ask",
 } as const;
+const toolbarSpend = {
+  enabled: true,
+  session_usd: 0.42,
+  session_cap: 5,
+  warn_percent: 90,
+  warning: false,
+  reached: false,
+  reported_usd: 0.42,
+  reported_calls: 3,
+  unpriced_calls: 0,
+  parts: { turns: 0.42 },
+  input_tokens: 12400,
+  cached_tokens: 2400,
+  cache_write_tokens: 0,
+  output_tokens: 800,
+  models: [],
+};
 const attention = {
   kind: "approval",
   session: "bot-chat",
@@ -135,7 +152,14 @@ const legacyRow = {
   space: undefined,
   project: legacy.id,
 };
-let chats = [ordinary, primary, botRow, legacyRow];
+const standaloneRow = {
+  ...ordinary,
+  id: "standalone",
+  title: "Standalone learning notes",
+  space: undefined,
+  project: undefined,
+};
+let chats = [ordinary, primary, botRow, legacyRow, standaloneRow];
 const calls: { cmd: string; args: Record<string, unknown> }[] = [];
 let workerSerial = 0;
 const opened = (
@@ -156,6 +180,9 @@ const opened = (
   workbenches: [],
   permission: "ask",
 });
+let fixtureSettings = {
+  notifications: { bots: { "bot-lumen": "urgent" } },
+} as unknown as Settings; // exercise conservative handling of older preferences
 Object.assign(window, {
   fixtureCalls: () => calls,
   __TAURI__: {
@@ -171,6 +198,12 @@ Object.assign(window, {
             return spaces;
           case "list_bots":
             return [bot, secondBot];
+          case "update_bot": {
+            const updated = args.id === bot.id ? bot : args.id === secondBot.id ? secondBot : null;
+            if (!updated || typeof args.paused !== "boolean") throw Error("Unexpected synthetic Bot update");
+            updated.paused = args.paused;
+            return updated;
+          }
           case "list_sessions":
             return args.include_threads ? [...chats, botTask] : chats;
           case "bot_chat":
@@ -201,7 +234,9 @@ Object.assign(window, {
                   ? secondBot
                   : args.id === "legacy-chat"
                     ? legacy
-                    : a,
+                    : args.id === "standalone"
+                      ? null
+                      : a,
               String(args.id),
               String(args.id).startsWith("bot-") || args.id === "legacy-chat" ? "project" : "space",
             );
@@ -254,7 +289,10 @@ Object.assign(window, {
               return {
                 total: 2.12,
                 chats: { sessions: 3, usd: 1.48 },
-                schedules: [],
+                schedules:
+                  owner === "bot"
+                    ? [{ id: "routine-1", name: "Repository status review", sessions: 1, usd: 0.64 }]
+                    : [],
                 bars: [],
                 models: [],
                 unpriced: false,
@@ -301,12 +339,45 @@ Object.assign(window, {
             return [attention];
           case "notifications":
             return { items: [], unread: 0 };
+          case "voice_status":
+            return { listen: !!chromePlatform, models: [], voice: null, voices: [] };
           case "session_spend":
-            return null;
-          case "artifacts":
+            return chromePlatform ? toolbarSpend : null;
+          case "configured_models":
+            return [
+              { value: "fixture/fixture-model", provider: "fixture", model: "fixture-model", name: "Fixture model" },
+            ];
+          case "artifacts": {
+            const scoped = args.args as { project?: string; session?: string };
+            if (args.action === "project" && scoped.project === "bot")
+              return {
+                artifacts: [
+                  {
+                    id: "notes-artifact",
+                    kind: "file",
+                    title: "Evaluation notes",
+                    source: "/demo/notes.md",
+                    mime: "text/markdown",
+                    size: 1024,
+                    made_by: { session: "bot-chat" },
+                    turn: 1,
+                    how: "saved",
+                    created: 1800000000,
+                    hash: "fixture",
+                    chat: "Atlas",
+                    gone: false,
+                  },
+                ],
+              };
+            if (args.action === "text" && scoped.session === "bot-chat")
+              return { text: "Synthetic artifact evaluation findings", cut: false };
             return { artifacts: [] };
+          }
+          case "save_settings":
+            fixtureSettings = args.settings as Settings;
+            return { version: "fixture", settings: fixtureSettings, effective: {}, providers: [] };
           case "get_app_info":
-            return { version: "fixture", settings: {}, effective: {}, providers: [] };
+            return { version: "fixture", settings: fixtureSettings, effective: {}, providers: [] };
           case "schedules":
             return { schedules: [routine], runners: [], timezone: "UTC" };
           case "hosts":
@@ -370,6 +441,10 @@ useSched.setState({
 });
 useThreads.setState({ waiting: [attention] });
 Object.assign(window, {
+  fixtureShowToolbarBot: () => {
+    show(bot, "bot-chat", "Atlas", "project");
+    useApp.setState({ spend: toolbarSpend, navigation: "bots" });
+  },
   fixtureCurrent: () => useApp.getState().sessionId,
   fixtureOwner: () => ({ space: useApp.getState().spaceId, project: useApp.getState().projectId }),
   fixtureWorker: () => useApp.getState().worker,
@@ -397,8 +472,10 @@ Object.assign(window, {
           useApp.setState({ sidebarOpen: sidebar, right: panel ? "workbench" : null, panelMaximized: maximizePanel }),
       }
     : {}),
+  fixtureTheme: (theme: "light" | "dark") => setUi({ look: { ...useUi.getState().look, theme } }),
   fixtureAppearance: (appearance: "classic" | "glass") =>
     setUi({ look: { ...useUi.getState().look, style: appearance } }),
+  fixtureTheme: (theme: "light" | "dark") => setUi({ look: { ...useUi.getState().look, theme } }),
 });
 createRoot(document.getElementById("root")!).render(
   <StrictMode>

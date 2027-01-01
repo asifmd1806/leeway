@@ -114,7 +114,9 @@ fn a_thread_runs_apart_and_its_report_wakes_the_parent() {
 
     // The parent's wake turn gets the reports as a message, with a status note.
     parent_model_push(&parent_model, vec![reply("The login fix is done.")]);
-    let woke = parent.wake().unwrap().expect("there were reports");
+    let mut work_started = false;
+    let woke = parent.wake_with(|| work_started = true).unwrap().expect("there were reports");
+    assert!(work_started, "actual pending reports mark work before the wake turn");
     assert_eq!(woke.0, RunStatus::Replied);
     let reqs = parent_model.requests();
     let last = reqs.last().unwrap();
@@ -123,8 +125,8 @@ fn a_thread_runs_apart_and_its_report_wakes_the_parent() {
     assert_eq!(thread::parse_reports(reports).len(), 2);
     assert!(texts.iter().any(|t| t.contains("the person wrote in your thread") && t.contains("email_address")));
     assert!(texts.iter().any(|t| t.contains(thread::STATUS_NOTE)));
-    // Nothing left: another wake does nothing.
-    assert!(parent.wake().unwrap().is_none());
+    // Nothing left: another wake does nothing, and must not mark the session busy again.
+    assert!(parent.wake_with(|| panic!("an empty inbox probe is not a running turn")).unwrap().is_none());
 
     // read_thread shows the unread messages once, then nothing new.
     parent_model_push(

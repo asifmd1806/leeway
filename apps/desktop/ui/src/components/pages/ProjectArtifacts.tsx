@@ -3,7 +3,7 @@
 // opens in the viewer the side panel uses (ArtifactView), with the way back to the grid and to the chat that made it.
 
 import { ArrowLeft } from "lucide-react";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { ArtifactView, KINDS, kindIcon, timeText } from "@/components/side/Artifacts";
 import { Button } from "@/components/ui/button";
 import { Tag } from "@/components/ui/misc";
@@ -16,12 +16,18 @@ import { SearchBox } from "./common";
 
 const key = (a: ProjectArtifact) => `${a.made_by.session}:${a.id}`;
 
-export function ProjectArtifacts({ p, scope }: { p: WorkspaceRow; scope: WorkspaceScope }) {
+export function ProjectArtifacts({ p, scope, compact }: { p: WorkspaceRow; scope: WorkspaceScope; compact?: boolean }) {
   const [list, setList] = useState<ProjectArtifact[] | null>(null);
   const [failed, setFailed] = useState(false);
   const [query, setQuery] = useState("");
   const [kind, setKind] = useState<ArtifactKind | "">("");
   const [open, setOpen] = useState<string | null>(null);
+  const compactView = useRef<HTMLElement>(null);
+  // Selecting a card or returning to the gallery removes the focused button.
+  // Keep keyboard focus inside the adjacent panel so Escape can still close it.
+  useEffect(() => {
+    if (compact) compactView.current?.focus();
+  }, [compact, open]);
   useEffect(() => {
     let live = true;
     setList(null);
@@ -45,7 +51,12 @@ export function ProjectArtifacts({ p, scope }: { p: WorkspaceRow; scope: Workspa
 
   if (current)
     return (
-      <section aria-label="Artifact" className="flex min-w-0 flex-col gap-2.5">
+      <section
+        ref={compact ? compactView : undefined}
+        tabIndex={compact ? -1 : undefined}
+        aria-label="Artifact"
+        className="flex min-w-0 flex-col gap-2.5 outline-none"
+      >
         <Button
           variant="ghost"
           className="self-start py-[5px] pl-1.5 pr-[9px] text-text-3"
@@ -54,14 +65,24 @@ export function ProjectArtifacts({ p, scope }: { p: WorkspaceRow; scope: Workspa
           <ArrowLeft />
           All artifacts
         </Button>
-        <div className="h-[max(360px,min(760px,calc(100vh-330px)))] overflow-hidden rounded-md border border-border bg-bg">
+        <div
+          className={cn(
+            "overflow-hidden rounded-md border border-border bg-bg",
+            compact ? "h-[max(240px,min(520px,calc(100vh-250px)))]" : "h-[max(360px,min(760px,calc(100vh-330px)))]",
+          )}
+        >
           <ArtifactView a={current} />
         </div>
       </section>
     );
 
   return (
-    <section aria-label="Artifacts" className="flex min-w-0 flex-col gap-2.5">
+    <section
+      ref={compact ? compactView : undefined}
+      tabIndex={compact ? -1 : undefined}
+      aria-label="Artifacts"
+      className="flex min-w-0 flex-col gap-2.5 outline-none"
+    >
       <div className="flex flex-wrap items-center gap-2">
         <SearchBox value={query} onChange={setQuery} label={`Search ${p.name}'s artifacts`} />
         <select
@@ -93,7 +114,14 @@ export function ProjectArtifacts({ p, scope }: { p: WorkspaceRow; scope: Workspa
               : "Images, videos, recordings and other files this project's chats make show here."}
         </div>
       ) : (
-        <ul className="m-0 grid list-none grid-cols-[repeat(auto-fill,minmax(180px,1fr))] gap-3 p-0">
+        <ul
+          className={cn(
+            "m-0 grid list-none gap-3 p-0",
+            compact
+              ? "grid-cols-[repeat(auto-fill,minmax(min(150px,100%),1fr))]"
+              : "grid-cols-[repeat(auto-fill,minmax(180px,1fr))]",
+          )}
+        >
           {shown.map((a) => (
             <Card
               bot={scope.project !== undefined && p.id === scope.project && "kind" in p && p.kind === "bot"}

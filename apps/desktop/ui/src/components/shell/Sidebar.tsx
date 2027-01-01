@@ -1,80 +1,19 @@
-import {
-  DndContext,
-  DragOverlay,
-  PointerSensor,
-  useDraggable,
-  useDroppable,
-  useSensor,
-  useSensors,
-  type DragEndEvent,
-  type DragStartEvent,
-} from "@dnd-kit/core";
-import {
-  ArrowDown,
-  ArrowUp,
-  Bot,
-  CalendarClock,
-  ChevronRight,
-  Ellipsis,
-  Folder,
-  FolderKanban,
-  FolderPlus,
-  GitFork,
-  Layers,
-  ListChecks,
-  Pause,
-  Pencil,
-  Play,
-  Plus,
-  Search,
-  Settings,
-  Trash2,
-} from "lucide-react";
+import { ChevronRight, Ellipsis, GitFork, Plus, Search } from "lucide-react";
 import { useState, type ReactNode } from "react";
-import { BotPicture } from "@/components/bots/BotPicture";
-import { openBotDialog } from "@/components/pages/BotsPage";
-import { openSpaceDialog, ProjectMenu } from "@/components/pages/ProjectMenu";
 import { Button } from "@/components/ui/button";
-import { Menu, MenuCheck, MenuContent, MenuItem, MenuSep, MenuTrigger } from "@/components/ui/menu";
+import { Menu, MenuCheck, MenuContent, MenuTrigger } from "@/components/ui/menu";
 import { ResizeHandle } from "@/components/ui/resize-handle";
 import { Tip } from "@/components/ui/tip";
 import { Reveal } from "@/components/ui/reveal";
 import { taskLabel, taskOutcomeDetail } from "@/lib/botTasks";
 import { cn } from "@/lib/cn";
-import { runTime } from "@/lib/format";
-import type { Bot as BotRowType, Project, SpaceRow, Schedule, Section, SessionRow } from "@/lib/types";
-import {
-  moveSection,
-  newChatIn,
-  newChatInFolder,
-  openSpacePrimary,
-  openBot,
-  removeSection,
-  renameRow,
-  renameSection,
-  resume,
-  setProjectSection,
-  showPage,
-  toggleCollapsed,
-  useApp,
-} from "@/store/app";
-import {
-  nextLabel,
-  openScheduleDialog,
-  repeatsLabel,
-  runNow,
-  setPaused,
-  stateWord,
-  useSched,
-  waitingRun,
-} from "@/store/schedules";
-import { openBotTasks } from "@/store/workbench";
+import type { SpaceRow, SessionRow } from "@/lib/types";
+import { standaloneChats } from "@/lib/standaloneChats";
+import { newChatInFolder, openSpacePrimary, renameRow, resume, toggleCollapsed, useApp } from "@/store/app";
+import { useSched } from "@/store/schedules";
 import { useSessionTasks } from "@/store/sessionThreads";
 import { usePanelWidth } from "@/store/panelWidth";
 import { ChatMenu, InlineName, StatusMark, useRowMenu } from "./SessionRow";
-
-// How many of a project's chats show before "Show more".
-const FIRST = 5;
 
 // A list of chats with each fork right under the chat it was forked from (when that one is in the list too), one level
 // further in. A chat and its forks keep the place of the newest of them, so a new fork brings its family up.
@@ -110,74 +49,43 @@ export function nestForks(rows: SessionRow[]): { row: SessionRow; depth: number 
 }
 const has = (text: string | null | undefined, q: string) => (text || "").toLowerCase().includes(q);
 
-// The sidebar: pinned chats, the bots, then the person's sections with their projects, the projects in no section, the
-// scheduled sessions with their runs, and the chats in no project. Each project lists its chats under it (but not its
-// scheduled runs, which are under their schedule); every row shows only its name, with a ⋯ menu.
+// The global Chats list is exclusively standalone chats; workspace-owned sessions have their own rosters.
 export function Sidebar() {
-  const projects = useApp((s) => s.projects);
-  const bots = useApp((s) => s.bots);
-  const sections = useApp((s) => s.sections);
   const chats = useApp((s) => s.chats);
+  const bots = useApp((s) => s.bots);
+  const schedules = useSched((s) => s.list);
   const withArchived = useApp((s) => s.sidebarArchived);
   const [query, setQuery] = useState("");
   const width = usePanelWidth((s) => s.widths.sessions);
-  const [dragging, setDragging] = useState<Project | null>(null);
-  const sensors = useSensors(useSensor(PointerSensor, { activationConstraint: { distance: 6 } }));
   const q = query.trim().toLowerCase();
-
-  const schedules = useSched((s) => s.list);
-  const known = new Set(projects.map((p) => p.id));
-  const scheduled = new Set(schedules.map((s) => s.id));
-  const isRun = (c: SessionRow) => !!c.schedule && scheduled.has(c.schedule);
-  const all = chats.filter((c) => !c.space && (withArchived || !c.archived));
-  const shown = all.filter((c) => !isRun(c) || c.pinned);
-  const pinned = shown.filter((c) => c.pinned && (!q || has(c.title || c.id, q)));
-  // A project's chats (pinned ones are listed under Pinned instead); with a search, those that match, or all of them
-  // when the project's own name matches.
-  const chatsOf = (p: Project) => {
-    const mine = shown.filter((c) => c.project === p.id && !c.pinned);
-    return !q || has(p.name, q) ? mine : mine.filter((c) => has(c.title || c.id, q));
-  };
-  // Bots are listed under Bots, and their chats open from there.
-  const live = projects.filter((p) => p.kind !== "bot" && !p.archived && (!q || has(p.name, q) || chatsOf(p).length));
-  const liveBots = bots.filter((b) => !b.archived && (!q || has(b.name, q)));
-  const inSection = (id: string | null) =>
-    live.filter((p) => (id ? p.section === id : !p.section || !sections.some((s) => s.id === p.section)));
-  const loose = shown.filter(
-    (c) => !c.pinned && !(c.project && known.has(c.project)) && (!q || has(c.title || c.id, q)),
-  );
-  // A schedule's runs, newest first; with a search, those that match, or all of them when its name matches.
-  const runsOf = (s: Schedule) => {
-    const mine = all.filter((c) => c.schedule === s.id && !c.pinned);
-    return !q || has(s.name, q) ? mine : mine.filter((c) => has(c.title || c.id, q));
-  };
-  // Routines are listed with their bot, not here.
-  const liveSchedules = schedules.filter((s) => !s.bot && !s.space && (!q || has(s.name, q) || runsOf(s).length));
-  const nothing = !projects.length && !chats.length;
-
-  const onDragStart = (e: DragStartEvent) => setDragging(projects.find((p) => p.id === e.active.id) || null);
-  const onDragEnd = (e: DragEndEvent) => {
-    setDragging(null);
-    const p = projects.find((x) => x.id === e.active.id);
-    const to = e.over?.id;
-    if (!p || typeof to !== "string" || !to.startsWith("sec:")) return;
-    void setProjectSection(p, to === "sec:" ? null : to.slice(4));
-  };
+  const all = standaloneChats(chats, bots, schedules).filter((c) => withArchived || !c.archived);
+  const shown = all.filter((c) => !q || has(c.title || c.id, q));
+  const pinned = shown.filter((c) => c.pinned);
+  const loose = shown.filter((c) => !c.pinned);
 
   return (
     <aside
-      aria-label="Conversations list"
+      aria-label="Chats list"
       className={cn(
         "appearance-pane relative flex h-full w-[272px] flex-col gap-2.5 border-r border-border bg-side pb-2",
         !width && "max-[860px]:w-[236px]",
       )}
       style={width ? { width } : undefined}
     >
-      <ResizeHandle panel="sessions" edge="right" label="Resize the conversations list" />
-      {/* Local conversation-list controls, below the shared window header. */}
+      <ResizeHandle panel="sessions" edge="right" label="Resize the chats list" />
       <div className="flex h-10 shrink-0 select-none items-center gap-1 border-b border-border pl-[18px] pr-2">
-        <h2 className="m-0 flex-1 truncate text-[13.5px] font-semibold">Conversations</h2>
-        <NewMenu />
+        <h2 className="m-0 flex-1 truncate text-[13.5px] font-semibold">Chats</h2>
+        <Tip label="New chat">
+          <Button
+            variant="ghost"
+            size="icon"
+            aria-label="New chat"
+            className="p-[5px]"
+            onClick={() => void newChatInFolder()}
+          >
+            <Plus />
+          </Button>
+        </Tip>
         <ViewMenu />
       </div>
       <label className="mx-3.5 flex items-center gap-1.5 rounded-sm border border-border bg-bg px-2 text-text-3 focus-within:border-text">
@@ -186,7 +94,7 @@ export function Sidebar() {
           type="search"
           value={query}
           placeholder="Search chats"
-          aria-label="Search conversations"
+          aria-label="Search chats"
           spellCheck={false}
           onChange={(e) => setQuery(e.target.value)}
           onKeyDown={(e) => {
@@ -198,148 +106,29 @@ export function Sidebar() {
           className="min-w-0 flex-1 border-0 bg-transparent py-[5px] text-[13px] text-text outline-none"
         />
       </label>
-      <DndContext
-        sensors={sensors}
-        onDragStart={onDragStart}
-        onDragEnd={onDragEnd}
-        onDragCancel={() => setDragging(null)}
-      >
-        <nav aria-label="Chats" className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto px-2 pb-4">
-          {nothing && (
-            <p className="m-0 px-2.5 py-1 text-[12.5px] text-text-3">
-              New conversation with the + button, or create a Space for a folder you work in.
-            </p>
-          )}
-          {q && !pinned.length && !liveBots.length && !live.length && !loose.length && !nothing && (
-            <p className="m-0 px-2.5 py-1 text-[12.5px] text-text-3">Nothing matches.</p>
-          )}
-          {!!pinned.length && (
-            <Group id="pinned" title="Pinned" forceOpen={!!q}>
-              {nestForks(pinned).map(({ row, depth }) => (
-                <ChatRow key={row.id} row={row} depth={depth} />
-              ))}
-            </Group>
-          )}
-          {!!liveBots.length && (
-            <Group
-              id="bots"
-              title="Bots"
-              forceOpen={!!q}
-              actions={
-                <Tip label="New bot">
-                  <Button
-                    variant="ghost"
-                    size="icon"
-                    aria-label="New bot"
-                    className="p-[3px] [&_svg]:size-[14px]"
-                    onClick={openBotDialog}
-                  >
-                    <Plus />
-                  </Button>
-                </Tip>
-              }
-            >
-              {liveBots.map((b) => (
-                <BotGroup key={b.id} b={b} />
-              ))}
-            </Group>
-          )}
-          {sections.map((s, i) => (
-            <SectionBlock
-              key={s.id}
-              s={s}
-              index={i}
-              count={sections.length}
-              projects={inSection(s.id)}
-              chatsOf={chatsOf}
-              search={!!q}
-              hidden={!!q && !inSection(s.id).length}
-            />
-          ))}
-          {(!!inSection(null).length || (!!sections.length && !!dragging)) && (
-            <DropGroup id="sec:" title="Legacy projects" groupKey="projects" search={!!q}>
-              {inSection(null).map((p) => (
-                <ProjectGroup key={p.id} p={p} chats={chatsOf(p)} search={!!q} />
-              ))}
-              {!inSection(null).length && <Hint>Drop a project here to take it out of its section.</Hint>}
-            </DropGroup>
-          )}
-          {!!liveSchedules.length && (
-            <Group
-              id="scheduled"
-              title="Scheduled"
-              forceOpen={!!q}
-              actions={
-                <Tip label="New scheduled session">
-                  <Button
-                    variant="ghost"
-                    size="icon"
-                    aria-label="New scheduled session"
-                    className="p-[3px] [&_svg]:size-[14px]"
-                    onClick={() => openScheduleDialog(null)}
-                  >
-                    <Plus />
-                  </Button>
-                </Tip>
-              }
-            >
-              {liveSchedules.map((s) => (
-                <ScheduleGroup key={s.id} s={s} runs={runsOf(s)} search={!!q} />
-              ))}
-            </Group>
-          )}
-          {!!loose.length && (
-            <Group id="loose" title={projects.length ? "Other chats" : "Chats"} forceOpen={!!q}>
-              {nestForks(loose)
-                .slice(0, q ? undefined : 30)
-                .map(({ row, depth }) => (
-                  <ChatRow key={row.id} row={row} depth={depth} />
-                ))}
-            </Group>
-          )}
-        </nav>
-        <DragOverlay dropAnimation={null}>
-          {dragging && (
-            <div className="flex items-center gap-2 rounded-sm border border-border-strong bg-bg px-2.5 py-1.5 text-[13px] font-medium shadow-pop">
-              <Folder className="size-[14px] text-text-3" />
-              {dragging.name}
-            </div>
-          )}
-        </DragOverlay>
-      </DndContext>
+      <nav aria-label="Chats" className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto px-2 pb-4">
+        {!all.length && (
+          <p className="m-0 px-2.5 py-1 text-[12.5px] text-text-3">Start a standalone chat with the + button.</p>
+        )}
+        {q && !!all.length && !shown.length && (
+          <p className="m-0 px-2.5 py-1 text-[12.5px] text-text-3">Nothing matches.</p>
+        )}
+        {!!pinned.length && (
+          <Group id="pinned" title="Pinned" forceOpen={!!q}>
+            {nestForks(pinned).map(({ row, depth }) => (
+              <ChatRow key={row.id} row={row} depth={depth} />
+            ))}
+          </Group>
+        )}
+        {!!loose.length && (
+          <Group id="loose" title="Chats" forceOpen={!!q}>
+            {nestForks(loose).map(({ row, depth }) => (
+              <ChatRow key={row.id} row={row} depth={depth} />
+            ))}
+          </Group>
+        )}
+      </nav>
     </aside>
-  );
-}
-
-function NewMenu() {
-  return (
-    <Menu>
-      <Tip label="New">
-        <MenuTrigger asChild>
-          <Button variant="ghost" size="icon" aria-label="New chat, Space, bot or section" className="p-[5px]">
-            <Plus />
-          </Button>
-        </MenuTrigger>
-      </Tip>
-      <MenuContent>
-        <MenuItem onSelect={() => void newChatInFolder()}>
-          <Folder />
-          New chat in a folder…
-        </MenuItem>
-        <MenuItem onSelect={() => openSpaceDialog(null)}>
-          <FolderPlus />
-          New Space
-        </MenuItem>
-        <MenuItem onSelect={openBotDialog}>
-          <Bot />
-          New bot
-        </MenuItem>
-        <MenuItem onSelect={() => useApp.setState({ sectionDialog: { project: null } })}>
-          <Layers />
-          New section
-        </MenuItem>
-      </MenuContent>
-    </Menu>
   );
 }
 
@@ -358,19 +147,10 @@ function ViewMenu() {
         <MenuCheck checked={withArchived} onSelect={() => useApp.setState({ sidebarArchived: !withArchived })}>
           Show archived chats
         </MenuCheck>
-        <MenuSep />
-        <MenuItem onSelect={() => showPage({ kind: "all" })}>
-          <FolderKanban />
-          All Spaces
-        </MenuItem>
       </MenuContent>
     </Menu>
   );
 }
-
-const Hint = ({ children }: { children: ReactNode }) => (
-  <p className="m-0 py-1 pl-7 pr-2 text-[12px] text-text-3">{children}</p>
-);
 
 // A heading that folds its rows away: Pinned, Other chats.
 function Group({
@@ -426,208 +206,6 @@ function Heading({
           {actions}
         </span>
       )}
-    </div>
-  );
-}
-
-// The projects in no section; projects dropped here leave their section.
-function DropGroup({
-  id,
-  title,
-  groupKey,
-  children,
-  search,
-}: {
-  id: string;
-  title: string;
-  groupKey: string;
-  children: ReactNode;
-  search: boolean;
-}) {
-  const { setNodeRef, isOver } = useDroppable({ id });
-  const shut = useApp((s) => !!s.collapsed[groupKey]) && !search;
-  return (
-    <section
-      ref={setNodeRef}
-      className={cn("flex flex-col rounded-sm", isOver && "bg-surface-2 outline outline-1 outline-border-strong")}
-    >
-      <Heading title={title} open={!shut} onToggle={() => toggleCollapsed(groupKey)} />
-      <Reveal open={!shut} className="flex flex-col gap-px">
-        {children}
-      </Reveal>
-    </section>
-  );
-}
-
-function SectionBlock({
-  s,
-  index,
-  count,
-  projects,
-  chatsOf,
-  search,
-  hidden,
-}: {
-  s: Section;
-  index: number;
-  count: number;
-  projects: Project[];
-  chatsOf: (p: Project) => SessionRow[];
-  search: boolean;
-  hidden: boolean;
-}) {
-  const { setNodeRef, isOver } = useDroppable({ id: `sec:${s.id}` });
-  const key = `s:${s.id}`;
-  const shut = useApp((st) => !!st.collapsed[key]) && !search;
-  const renaming = useApp((st) => st.editing === `section:${s.id}`);
-  if (hidden) return null;
-  return (
-    <section
-      ref={setNodeRef}
-      aria-label={s.name}
-      className={cn("flex flex-col rounded-sm", isOver && "bg-surface-2 outline outline-1 outline-border-strong")}
-    >
-      {renaming ? (
-        <div className="px-1.5 py-0.5">
-          <InlineName
-            value={s.name}
-            label={`New name for ${s.name}`}
-            onDone={(v) => void (v === null ? useApp.setState({ editing: null }) : renameSection(s, v))}
-          />
-        </div>
-      ) : (
-        <Heading
-          title={s.name}
-          open={!shut}
-          onToggle={() => toggleCollapsed(key)}
-          actions={
-            <>
-              <Menu>
-                <MenuTrigger asChild>
-                  <Button
-                    variant="ghost"
-                    size="icon"
-                    aria-label={`More for the section ${s.name}`}
-                    className="p-[3px] [&_svg]:size-[14px]"
-                  >
-                    <Ellipsis />
-                  </Button>
-                </MenuTrigger>
-                <MenuContent>
-                  <MenuItem onSelect={() => useApp.setState({ editing: `section:${s.id}` })}>
-                    <Pencil />
-                    Rename
-                  </MenuItem>
-                  <MenuItem disabled={index === 0} onSelect={() => void moveSection(s, index - 1)}>
-                    <ArrowUp />
-                    Move up
-                  </MenuItem>
-                  <MenuItem disabled={index === count - 1} onSelect={() => void moveSection(s, index + 1)}>
-                    <ArrowDown />
-                    Move down
-                  </MenuItem>
-                  <MenuSep />
-                  <MenuItem danger onSelect={() => void removeSection(s)}>
-                    <Trash2 />
-                    Remove section
-                  </MenuItem>
-                </MenuContent>
-              </Menu>
-            </>
-          }
-        />
-      )}
-      <Reveal open={!shut} className="flex flex-col gap-px">
-        {projects.map((p) => (
-          <ProjectGroup key={p.id} p={p} chats={chatsOf(p)} search={search} />
-        ))}
-        {!projects.length && <Hint>Drag a project here, or use its ⋯ menu to move it.</Hint>}
-      </Reveal>
-    </section>
-  );
-}
-
-// A project and the chats in it.
-function ProjectGroup({ p, chats, search }: { p: Project; chats: SessionRow[]; search: boolean }) {
-  const key = `p:${p.id}`;
-  const shut = useApp((s) => !!s.collapsed[key]) && !search;
-  const onPage = useApp((s) => (s.page?.kind === "project" && s.page.id === p.id) || (!s.page && s.projectId === p.id));
-  const [more, setMore] = useState(false);
-  const { setNodeRef, listeners, isDragging } = useDraggable({ id: p.id });
-  const nested = nestForks(chats);
-  const rows = search || more ? nested : nested.slice(0, FIRST);
-  return (
-    <div className="flex flex-col gap-px">
-      <div
-        ref={setNodeRef}
-        {...listeners}
-        role="button"
-        tabIndex={0}
-        aria-expanded={!shut}
-        title={`${p.name}\nDrag onto a section to move it there`}
-        onClick={() => toggleCollapsed(key)}
-        onKeyDown={(e) => {
-          if (e.key === "Enter" || e.key === " ") {
-            e.preventDefault();
-            toggleCollapsed(key);
-          }
-        }}
-        className={cn(
-          "group/p flex cursor-pointer items-center gap-1.5 rounded-sm py-[5px] pl-1.5 pr-1 hover:bg-surface-2",
-          onPage && "bg-surface-2",
-          isDragging && "opacity-40",
-        )}
-      >
-        <ChevronRight className={cn("size-3 shrink-0 text-text-3 transition-transform", !shut && "rotate-90")} />
-        <Folder className={cn("size-[14px] shrink-0", p.offline ? "text-text-3" : "text-text-2")} />
-        <span className={cn("min-w-0 flex-1 truncate font-medium", p.offline && "text-text-3")}>{p.name}</span>
-        {p.offline && <span className="shrink-0 text-[11px] text-text-3 group-hover/p:hidden">offline</span>}
-        <span
-          className="flex opacity-0 focus-within:opacity-100 group-hover/p:opacity-100 has-[[data-state=open]]:opacity-100"
-          onPointerDown={(e) => e.stopPropagation()}
-        >
-          {!p.offline && (
-            <Tip label={`New chat in ${p.name}`}>
-              <Button
-                variant="ghost"
-                size="icon"
-                aria-label={`New chat in ${p.name}`}
-                className="p-[3px] [&_svg]:size-[14px]"
-                onClick={(e) => {
-                  e.stopPropagation();
-                  void newChatIn(p.id);
-                }}
-              >
-                <Plus />
-              </Button>
-            </Tip>
-          )}
-          <ProjectMenu p={p} inSidebar />
-        </span>
-      </div>
-      <Reveal open={!shut} className="flex flex-col gap-px">
-        {rows.map(({ row, depth }) => (
-          <ChatRow key={row.id} row={row} indent depth={depth} />
-        ))}
-        {!chats.length && !search && !p.offline && (
-          <button
-            type="button"
-            className="py-1 pl-[46px] pr-2 text-left text-[12px] text-text-3 hover:text-text"
-            onClick={() => void newChatIn(p.id)}
-          >
-            No chats yet. Start one
-          </button>
-        )}
-        {!search && chats.length > FIRST && (
-          <button
-            type="button"
-            className="py-1 pl-[46px] pr-2 text-left text-[12px] text-text-3 hover:text-text"
-            onClick={() => setMore(!more)}
-          >
-            {more ? "Show fewer" : `Show ${chats.length - FIRST} more`}
-          </button>
-        )}
-      </Reveal>
     </div>
   );
 }
@@ -710,182 +288,6 @@ export function SpacePrimaryRow({ p, visible }: { p: SpaceRow; visible: boolean 
     </div>
   );
 }
-
-// A bot: its picture and name, which open its chat with its tasks on the right. A right-click opens a menu to go
-// to its settings or its tasks.
-function BotGroup({ b }: { b: BotRowType }) {
-  const current = useApp((s) => !s.page && s.projectId === b.id);
-  const menu = useRowMenu();
-  return (
-    <div
-      onContextMenu={menu.onContextMenu}
-      className={cn(
-        "relative flex items-center gap-1.5 rounded-sm py-[5px] pl-1.5 pr-1 hover:bg-surface-2",
-        (current || menu.open) && "bg-surface-2",
-      )}
-    >
-      <Menu open={menu.open} onOpenChange={menu.onOpenChange}>
-        <MenuTrigger asChild>
-          <span aria-hidden className="pointer-events-none absolute bottom-0 right-1 size-0" />
-        </MenuTrigger>
-        <MenuContent>
-          <MenuItem onSelect={() => showPage({ kind: "bot", id: b.id, tab: "Settings" })}>
-            <Settings />
-            Settings
-          </MenuItem>
-          <MenuItem onSelect={() => void openBotTasks(b.id)}>
-            <ListChecks />
-            Tasks
-          </MenuItem>
-        </MenuContent>
-      </Menu>
-      <span className="w-3 shrink-0" />
-      <button
-        type="button"
-        title={b.purpose}
-        onClick={() => void openBot(b.id)}
-        className="flex min-w-0 flex-1 items-center gap-2 text-left"
-      >
-        <BotPicture name={b.name} picture={b.picture} size="sm" dim={b.paused} />
-        <span className="min-w-0 flex-1 truncate font-medium">{b.name}</span>
-        {b.chat && <BotStatus chat={b.chat} />}
-      </button>
-    </div>
-  );
-}
-
-// The bot's chat status, as a chat row shows it: waiting on you, working, or news since you last looked.
-function BotStatus({ chat }: { chat: string }) {
-  const row = useApp((s) => s.chats.find((c) => c.id === chat));
-  return <StatusMark row={row ?? ({ id: chat } as SessionRow)} className="-my-1" />;
-}
-
-// A schedule and its runs (each a session). Its name opens its page; the chevron shows or hides its runs.
-function ScheduleGroup({ s, runs, search }: { s: Schedule; runs: SessionRow[]; search: boolean }) {
-  const key = `sch:${s.id}`;
-  const shut = useApp((st) => !!st.collapsed[key]) && !search;
-  const onPage = useApp((st) => st.page?.kind === "schedule" && st.page.id === s.id);
-  const [more, setMore] = useState(false);
-  const rows = search || more ? runs : runs.slice(0, FIRST);
-  const busy = s.runs.some((r) => r.status === "running");
-  const asks = !!waitingRun(s);
-  const tz = useSched((st) => st.timezone);
-  const next = nextLabel(s);
-  return (
-    <div className="flex flex-col gap-px">
-      <div
-        className={cn(
-          "group/p flex items-center gap-1.5 rounded-sm py-[5px] pl-1.5 pr-1 hover:bg-surface-2",
-          onPage && "bg-surface-2",
-        )}
-      >
-        <button
-          type="button"
-          aria-expanded={!shut}
-          aria-label={`${shut ? "Show" : "Hide"} ${s.name}'s runs`}
-          onClick={() => toggleCollapsed(key)}
-          className="flex shrink-0 items-center text-text-3 hover:text-text"
-        >
-          <ChevronRight className={cn("size-3 transition-transform", !shut && "rotate-90")} />
-        </button>
-        <button
-          type="button"
-          title={`${s.name}\n${repeatsLabel(s)}${stateWord(s) ? ` (${stateWord(s)})` : next ? `, next ${next}` : ""}${asks ? "\nA run needs you" : ""}`}
-          onClick={() => showPage({ kind: "schedule", id: s.id })}
-          className="flex min-w-0 flex-1 items-center gap-1.5 text-left"
-        >
-          <CalendarClock className={cn("size-[14px] shrink-0", stateWord(s) ? "text-text-3" : "text-text-2")} />
-          <span className={cn("min-w-0 flex-1 truncate font-medium", stateWord(s) && "text-text-2")}>{s.name}</span>
-          {asks ? (
-            <span className="shrink-0 rounded-full border border-text px-1.5 text-[10.5px] font-semibold leading-[15px]">
-              needs you
-            </span>
-          ) : (
-            busy && <span aria-label="Running" className="size-1.5 shrink-0 animate-pulse rounded-full bg-text" />
-          )}
-        </button>
-        <span className="flex opacity-0 focus-within:opacity-100 group-hover/p:opacity-100 has-[[data-state=open]]:opacity-100">
-          {!busy && (
-            <Tip label={`Run ${s.name} now`}>
-              <Button
-                variant="ghost"
-                size="icon"
-                aria-label={`Run ${s.name} now`}
-                className="p-[3px] [&_svg]:size-[14px]"
-                onClick={() => void runNow(s)}
-              >
-                <Play />
-              </Button>
-            </Tip>
-          )}
-          <Menu>
-            <MenuTrigger asChild>
-              <Button
-                variant="ghost"
-                size="icon"
-                aria-label={`More for ${s.name}`}
-                className="p-[3px] [&_svg]:size-[14px]"
-              >
-                <Ellipsis />
-              </Button>
-            </MenuTrigger>
-            <MenuContent>
-              <MenuItem onSelect={() => showPage({ kind: "schedule", id: s.id })}>
-                <CalendarClock />
-                Open schedule
-              </MenuItem>
-              <MenuItem onSelect={() => openScheduleDialog(s)}>
-                <Pencil />
-                Edit
-              </MenuItem>
-              {!s.ended && (
-                <MenuItem onSelect={() => void setPaused(s, !s.paused)}>
-                  {s.paused ? <Play /> : <Pause />}
-                  {s.paused ? "Resume" : "Pause"}
-                </MenuItem>
-              )}
-            </MenuContent>
-          </Menu>
-        </span>
-      </div>
-      <Reveal open={!shut} className="flex flex-col gap-px">
-        {rows.map((c) => (
-          <ChatRow key={c.id} row={c} indent label={runLabel(c, s, tz)} />
-        ))}
-        {!runs.length && !search && (
-          <Hint>
-            {s.ended
-              ? "Ended. No runs."
-              : s.paused
-                ? "Paused. No runs yet."
-                : next
-                  ? `First run ${next}.`
-                  : "No runs yet."}
-          </Hint>
-        )}
-        {!search && runs.length > FIRST && (
-          <button
-            type="button"
-            className="py-1 pl-[46px] pr-2 text-left text-[12px] text-text-3 hover:text-text"
-            onClick={() => setMore(!more)}
-          >
-            {more ? "Show fewer" : `Show ${runs.length - FIRST} more`}
-          </button>
-        )}
-      </Reveal>
-    </div>
-  );
-}
-
-// A scheduled run's row under its schedule shows only when it was due, as the schedule's page shows it: the group
-// already shows the schedule's name, and the date would be cut off after it.
-const runLabel = (c: SessionRow, s: Schedule, tz: string) => {
-  const run = s.runs.find((r) => r.session === c.id);
-  if (run) return runTime(run.due, tz || undefined);
-  const t = c.title || "";
-  const head = `${s.name} · `;
-  return t.startsWith(head) ? t.slice(head.length) : undefined;
-};
 
 // One chat: its name (or the label given) and its status mark; on hover the ⋯ menu takes the mark's place, to
 // rename, pin, archive or delete it (a right-click on the row opens that menu too). A fork listed under its chat (`depth` > 0) sits further in, marked with a fork.

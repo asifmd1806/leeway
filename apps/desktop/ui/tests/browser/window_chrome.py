@@ -29,12 +29,13 @@ out = os.environ.get("LEEWAY_CHROME_SCREENSHOTS")
 def measure(page):
     nav = page.get_by_role("navigation", name="Leeway")
     rail = nav.locator("..")
-    title = page.locator("header.appearance-chrome")
+    title = page.locator("header[aria-label='Window controls']")
     expect(nav).to_be_visible()
     expect(title).to_have_count(1)
     expect(title).to_be_visible()
     assert title.get_attribute("data-tauri-drag-region") == "deep"
     assert rail.locator(":scope > [data-tauri-drag-region=deep]").count() == 0
+    assert page.locator("header[data-tauri-drag-region=deep]").count() == 1
     return rail, title
 
 
@@ -74,13 +75,20 @@ def shared_header(page, width=52, glass=True, lights=True):
     page.wait_for_function(f"Math.abs(document.querySelector('nav[aria-label=Leeway]').parentElement.getBoundingClientRect().width - {width}) <= 1")
     rb, hb = rail.bounding_box(), title.bounding_box()
     near(rb["width"], width)
-    near(hb["height"], 36)
+    near(hb["height"], 32)
     near(hb["x"], 6 if glass else 0)
     near(hb["y"], 6 if glass else 0)
     near(hb["width"], 1428 if glass else 1440)
-    near(rb["y"], hb["y"] + hb["height"] + (6 if glass else 0))
+    near(rb["y"], hb["y"] + hb["height"] + (2 if glass else 0))
+    toolbar = page.locator("header[aria-label='Session toolbar']")
+    if toolbar.is_visible():
+        tb = toolbar.bounding_box()
+        assert tb["x"] >= rb["x"] + rb["width"] - 1, (tb, rb)
+        assert tb["y"] >= rb["y"], (tb, rb)
+        assert tb["height"] >= 35, tb
+        assert toolbar.get_attribute("data-tauri-drag-region") is None
     # The conversation/sidebar and workbench toolbars are below the sole window description, not competing titlebars.
-    for panel in page.get_by_role("complementary", name="Conversations list").all() + page.get_by_role("complementary", name="Spaces list").all() + page.get_by_role("complementary", name="Side panel", exact=True).all():
+    for panel in page.get_by_role("complementary", name="Chats list").all() + page.get_by_role("complementary", name="Spaces list").all() + page.get_by_role("complementary", name="Side panel", exact=True).all():
         if panel.is_visible():
             assert panel.bounding_box()["y"] >= rb["y"] - 1
             assert panel.locator(":scope > [data-tauri-drag-region=deep]").count() == 0
@@ -97,11 +105,18 @@ def shared_header(page, width=52, glass=True, lights=True):
     nav = page.get_by_role("navigation", name="Leeway")
     waiting = nav.get_by_role("button", name="1 waiting on you", exact=True)
     notifications = nav.get_by_role("button", name="Notifications", exact=True)
-    conversations = nav.get_by_role("button", name="Conversations", exact=True)
+    conversations = nav.get_by_role("button", name="Chats", exact=True)
     scheduled = nav.get_by_role("button", name="Scheduled", exact=True)
     expand = nav.get_by_role("button", name="Collapse" if width == 184 else "Expand", exact=True)
-    ys = [button.bounding_box()["y"] for button in (waiting, notifications, conversations, scheduled, expand)]
-    assert rb["y"] <= ys[0] < ys[1] < ys[2] < ys[3] < ys[4], ys
+    spaces = nav.get_by_role("button", name="Spaces", exact=True)
+    bots = nav.get_by_role("button", name="Bots", exact=True)
+    ys = [button.bounding_box()["y"] for button in (conversations, spaces, bots, scheduled, waiting, notifications, expand)]
+    assert rb["y"] <= ys[0] and all(a < b for a, b in zip(ys, ys[1:])), ys
+    near(ys[4] - ys[3], ys[3] - ys[2])
+    near(ys[5] - ys[4], ys[4] - ys[3])
+    icons = nav.locator("svg.navigation-icon")
+    assert icons.count() == 9
+    assert len(set(icons.evaluate_all("(els) => els.map(e => getComputedStyle(e).color)"))) >= 6
     near(ys[0], rb["y"] + 8)
     print(f"Shared header {hb}, rail {rb}, native footprint reserved={lights}")
     return rail, title
@@ -132,10 +147,12 @@ try:
 
         page = open_page("mac")
         rail, title = shared_header(page)
-        expect(title.get_by_role("heading", name="Primary conversation")).to_be_visible()
+        toolbar = page.locator("header[aria-label='Session toolbar']")
+        expect(toolbar.get_by_role("heading", name="Primary conversation")).to_be_visible()
+        expect(title.get_by_role("heading", name="Primary conversation")).to_have_count(0)
         assert page.get_by_role("button", name="Minimise", exact=True).count() == 0
         assert page.get_by_role("button", name="Close", exact=True).count() == 0
-        # Top priority utilities retain their existing popovers and keyboard dismissal.
+        # Attention utilities follow Scheduled and retain their popovers and keyboard dismissal.
         nav = page.get_by_role("navigation", name="Leeway")
         waiting = nav.get_by_role("button", name="1 waiting on you", exact=True)
         notifications = nav.get_by_role("button", name="Notifications", exact=True)
@@ -167,7 +184,7 @@ try:
         expect(title).to_have_css("padding-left", "96px")
         shared_header(page)
         page.evaluate("fixtureChromePanels(false, false)")
-        expect(page.get_by_role("complementary", name="Conversations list")).to_have_count(0)
+        expect(page.get_by_role("complementary", name="Chats list")).to_have_count(0)
         expect(page.get_by_role("complementary", name="Spaces list")).to_have_count(0)
         shared_header(page)
         # Maximising the workbench must not hide the one shared window header or add another.
@@ -175,7 +192,8 @@ try:
         panel = page.get_by_role("complementary", name="Side panel", exact=True)
         expect(panel).to_be_visible()
         shared_header(page)
-        expect(title.get_by_role("heading", name="Primary conversation")).to_be_visible()
+        expect(toolbar).to_be_hidden()
+        expect(title.get_by_role("button", name="Activity panel", exact=True)).to_have_count(0)
         assert panel.bounding_box()["x"] >= rail.bounding_box()["x"] + rail.bounding_box()["width"]
         page.evaluate("fixtureChromePanels(true, false)")
         page.evaluate("fixtureAppearance('classic')")
@@ -184,19 +202,82 @@ try:
         screenshot(page, "mac-classic-shared-header-browser-simulation.png")
         page.evaluate("fixtureAppearance('glass')")
         shared_header(page)
-        # Light Glass keeps dark text on the same frosted pane surface as the content, even over dark wallpaper.
+        # The lighter Glass window strip reveals wallpaper; its brand and controls remain readable on their own surfaces.
         for _ in range(3):
             if page.locator("html").get_attribute("data-scheme") == "light":
                 break
             page.get_by_role("button", name="Theme", exact=True).click()
         expect(page.locator("html")).to_have_attribute("data-scheme", "light")
         shared_header(page)
-        rgba = title.evaluate("""(el) => getComputedStyle(el).backgroundColor.match(/[\\d.]+/g).map(Number)""")
+        strip_rgba = title.evaluate("""(el) => getComputedStyle(el).backgroundColor.match(/[\\d.]+/g).map(Number)""")
+        assert len(strip_rgba) == 4 and strip_rgba[3] == 0, strip_rgba
+        rgba = title.locator("[data-window-brand]").evaluate("""(el) => getComputedStyle(el).backgroundColor.match(/[\\d.]+/g).map(Number)""")
         assert len(rgba) >= 3 and min(rgba[:3]) > 180 and (len(rgba) == 3 or rgba[3] > 0), rgba
         screenshot(page, "mac-glass-light-shared-header-browser-simulation.png")
         page.evaluate("fixtureShow('page')")
-        expect(title.get_by_text("Spaces", exact=True)).to_be_visible()
+        expect(toolbar.get_by_text("Spaces", exact=True)).to_be_visible()
         shared_header(page)
+        # A genuine bot session owns its cost, call, Tasks, Activity and side panel actions.
+        page.evaluate("fixtureShowToolbarBot()")
+        expect(toolbar.get_by_role("heading", name="Atlas", exact=True)).to_be_visible()
+        for name in ("Start voice call (conversation saved in chat)", "Tasks", "Session cost $0.42 / $5.00. Show details", "Activity panel", "Side panel"):
+            expect(toolbar.get_by_role("button", name=name, exact=True)).to_be_visible()
+            expect(title.get_by_role("button", name=name, exact=True)).to_have_count(0)
+        talk = title.get_by_role("button", name="Talk to Atlas", exact=True)
+        expect(talk).to_be_visible()
+        assert talk.bounding_box()["y"] + talk.bounding_box()["height"] <= toolbar.bounding_box()["y"]
+        screenshot(page, "mac-bot-session-toolbar-light-browser-simulation.png")
+        page.evaluate("fixtureTheme('dark')")
+        expect(page.locator("html")).to_have_attribute("data-scheme", "dark")
+        screenshot(page, "mac-bot-session-toolbar-browser-simulation.png")
+        # Settings category icons share the semantic palette; the row selection remains separate.
+        nav.get_by_role("button", name="Settings", exact=True).click()
+        settings = page.get_by_role("dialog", name="Settings")
+        expect(settings).to_be_visible()
+        categories = settings.get_by_role("navigation", name="Settings sections")
+        category_icons = categories.locator("svg.navigation-icon")
+        assert category_icons.count() >= 12
+        colors_dark = category_icons.evaluate_all("(els) => els.map(e => getComputedStyle(e).color)")
+        assert len(set(colors_dark)) >= 6
+        notifications_icon = categories.get_by_role("button", name="Notifications", exact=True)
+        notifications_icon.click()
+        expect(notifications_icon).to_have_attribute("aria-current", "page")
+        screenshot(page, "mac-colorful-settings-dark-browser-simulation.png")
+        settings.get_by_role("button", name="Close settings", exact=True).click()
+        expect(settings).to_have_count(0)
+        page.evaluate("fixtureTheme('light')")
+        expect(page.locator("html")).to_have_attribute("data-scheme", "light")
+        nav.get_by_role("button", name="Settings", exact=True).click()
+        expect(settings).to_be_visible()
+        category_icons = settings.get_by_role("navigation", name="Settings sections").locator("svg.navigation-icon")
+        colors_light = category_icons.evaluate_all("(els) => els.map(e => getComputedStyle(e).color)")
+        assert len(set(colors_light)) >= 6 and colors_light != colors_dark
+        screenshot(page, "mac-colorful-settings-light-browser-simulation.png")
+        settings.get_by_role("button", name="Close settings", exact=True).click()
+        expect(settings).to_have_count(0)
+        page.evaluate("fixtureTheme('dark')")
+        expect(page.locator("html")).to_have_attribute("data-scheme", "dark")
+        spend = toolbar.get_by_role("button", name="Session cost $0.42 / $5.00. Show details", exact=True)
+        spend.click()
+        expect(page.get_by_text("This session", exact=True)).to_be_visible()
+        page.keyboard.press("Escape")
+        activity = toolbar.get_by_role("button", name="Activity panel", exact=True)
+        activity.click()
+        expect(activity).to_have_attribute("aria-pressed", "true")
+        expect(page.get_by_text("Activity", exact=True)).to_be_visible()
+        activity.click()
+        tasks = toolbar.get_by_role("button", name="Tasks", exact=True)
+        tasks.click()
+        expect(page.get_by_role("complementary", name="Side panel", exact=True)).to_be_visible()
+        # The local toolbar may wrap on a narrow main pane, but never spills into the side panel.
+        page.set_viewport_size({"width": 1100, "height": 750})
+        expect(tasks).to_be_visible()
+        for name in ("Tasks", "Activity panel", "Start voice call (conversation saved in chat)"):
+            bb = toolbar.get_by_role("button", name=name, exact=True).bounding_box()
+            tb = toolbar.bounding_box()
+            assert tb["x"] <= bb["x"] and bb["x"] + bb["width"] <= tb["x"] + tb["width"] + 1, (bb, tb)
+        screenshot(page, "mac-bot-session-toolbar-narrow-browser-simulation.png")
+        page.set_viewport_size({"width": 1440, "height": 900})
         for platform in ("windows", "linux", "web"):
             other = open_page(platform, page)
             _, header = shared_header(other, lights=False)
@@ -208,7 +289,7 @@ try:
             if platform != "web":
                 header.get_by_role("button", name="Maximise", exact=True).click()
                 expect(header.get_by_role("button", name="Restore", exact=True)).to_be_visible()
-        print("PASS: one 36px shared header with 52/184px navigation, Mac fullscreen/Classic, hidden sidebar/maximised workbench, Windows/Linux controls and browser web chrome.")
+        print("PASS: native 32px window strip and in-pane session toolbar with 52/184px navigation, Mac fullscreen/Classic, hidden sidebar/maximised workbench, Windows/Linux controls and browser web chrome.")
         assert not errors, errors
         browser.close()
 finally:

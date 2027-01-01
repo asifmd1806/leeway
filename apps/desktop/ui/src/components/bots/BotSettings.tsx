@@ -1,17 +1,20 @@
-import { Laptop, Server } from "lucide-react";
+import { Cpu, Laptop, Pencil, Server, ShieldCheck, Sparkles, UserRound, type LucideIcon } from "lucide-react";
 import { useEffect, useState, type ReactNode } from "react";
+import { BotPicture } from "@/components/bots/BotPicture";
+import { Button } from "@/components/ui/button";
 import { PictureEditor } from "@/components/bots/PicturePicker";
 import { Select } from "@/components/ui/select";
 import { Switch } from "@/components/ui/switch";
 import { cn } from "@/lib/cn";
 import { invoke } from "@/lib/transport";
 import type { Bot, BotPictureValue, Catalog, ModelChoice, VoiceStatus } from "@/lib/types";
-import { call, refreshProjects } from "@/store/app";
+import { call, refreshProjects, setPrimaryBot } from "@/store/app";
 import { useVoiceReady } from "@/store/talk";
+import "./bot-settings.css";
 
 // A bot's Settings tab, in sections: the bot itself (name, picture, purpose), where it runs (set when it was made),
 // its one permission setting, and its model and voice model (Pause and Delete are in the page's header).
-// Labels and controls only. On a wide window the sections sit two by two.
+// Durable identity, execution location, and model/approval settings use distinct cards.
 export function BotSettings({ b }: { b: Bot }) {
   const save = async (edit: Record<string, unknown>) => {
     try {
@@ -21,43 +24,88 @@ export function BotSettings({ b }: { b: Bot }) {
     }
   };
   return (
-    <div className="grid grid-cols-1 gap-4 min-[1180px]:grid-cols-2">
-      <Section title="Bot">
-        <Row label="Name">
-          <NameField b={b} save={save} />
-        </Row>
-        <Row label="Picture">
+    <div className="bot-settings-grid grid gap-4">
+      <Section
+        title="Identity"
+        detail="How this bot introduces itself and what it works on."
+        Icon={UserRound}
+        tone="identity"
+        className="bot-settings-identity"
+      >
+        <div className="bot-settings-profile">
           <PictureField b={b} save={save} />
-        </Row>
-        <Row label="Purpose" top>
-          <PurposeField b={b} save={save} />
-        </Row>
-        <Row label="Primary bot">
+          <div className="flex min-w-0 flex-1 flex-col gap-3">
+            <Field label="Name">
+              <NameField b={b} save={save} />
+            </Field>
+            <Field label="Purpose">
+              <PurposeField b={b} save={save} />
+            </Field>
+          </div>
+        </div>
+        <div className="flex items-center gap-3 rounded-lg border border-border bg-bg p-3">
+          <span className="bot-setting-symbol bot-setting-symbol--primary">
+            <Sparkles className="size-[18px]" aria-hidden />
+          </span>
+          <div className="min-w-0 flex-1">
+            <h3 className="m-0 text-[13px] font-semibold">Primary bot</h3>
+            <p className="m-0 mt-1 text-[12px] leading-normal text-text-3">
+              The default bot for quick access and voice shortcuts.
+            </p>
+          </div>
           <Switch
             on={!!b.primary}
             disabled={!!b.primary}
-            onChange={() => void save({ primary: true })}
+            onChange={() => void setPrimaryBot(b.id)}
             label="Primary bot"
             tip=""
           />
-        </Row>
+        </div>
       </Section>
-      <Section title="Runs on">
-        <Row label="Computer">
-          <span className="flex items-center gap-1.5">
-            {b.workdir.kind === "ssh" ? <Server className="size-4" /> : <Laptop className="size-4" />}
-            {b.workdir.kind === "ssh" ? b.workdir.host : "This computer"}
-          </span>
-        </Row>
-        <Row label="Home folder">
-          <span className="truncate font-mono text-[12.5px]">{b.workdir.path}</span>
-        </Row>
-        <Row label="Workbench">
-          <Workbench name={b.workbench} />
-        </Row>
+      <Section
+        title="Runs on"
+        detail="The location and workbench set when this bot was created."
+        Icon={Laptop}
+        tone="host"
+        className="bot-settings-host"
+      >
+        <dl className="m-0 flex flex-col gap-2">
+          <ReadOnly label="Computer">
+            <span className="flex min-w-0 flex-wrap items-center gap-2">
+              {b.workdir.kind === "ssh" ? (
+                <Server className="size-4 shrink-0" />
+              ) : (
+                <Laptop className="size-4 shrink-0" />
+              )}
+              <span className="min-w-0 break-words">{b.workdir.kind === "ssh" ? b.workdir.host : "This computer"}</span>
+              <span className="rounded-full border border-border px-1.5 text-[10px] text-text-3">
+                {b.offline ? "Offline" : "Online"}
+              </span>
+            </span>
+          </ReadOnly>
+          <ReadOnly label="Home folder">
+            <span title={b.workdir.path} className="break-all font-mono text-[12px]">
+              {b.workdir.path}
+            </span>
+          </ReadOnly>
+          <ReadOnly label="Workbench">
+            <Workbench name={b.workbench} />
+          </ReadOnly>
+        </dl>
       </Section>
-      <Section title="Permissions">
-        <Row label="Permissions">
+      <Section title="Models" detail="Choose the defaults for this bot's work and voice." Icon={Cpu} tone="model">
+        <Field label="Model">
+          <ModelField b={b} save={save} />
+        </Field>
+        {b.workdir.kind !== "ssh" && <VoiceModelRow b={b} save={save} />}
+      </Section>
+      <Section
+        title="Permissions"
+        detail="Control when the bot can act without asking."
+        Icon={ShieldCheck}
+        tone="permissions"
+      >
+        <Field label="Approval policy">
           <Select
             label="Permissions"
             value={b.permissions}
@@ -66,15 +114,9 @@ export function BotSettings({ b }: { b: Bot }) {
               { value: "allow_safe", label: "Allow safe, ask otherwise" },
               { value: "always_allow", label: "Always allow" },
             ]}
-            className="w-full max-w-[280px]"
+            className="w-full"
           />
-        </Row>
-      </Section>
-      <Section title="Model">
-        <Row label="Model">
-          <ModelField b={b} save={save} />
-        </Row>
-        {b.workdir.kind !== "ssh" && <VoiceModelRow b={b} save={save} />}
+        </Field>
       </Section>
     </div>
   );
@@ -82,25 +124,56 @@ export function BotSettings({ b }: { b: Bot }) {
 
 type Save = (edit: Record<string, unknown>) => Promise<void>;
 
-// A section's card.
-function Section({ title, children }: { title: string; children: ReactNode }) {
+// Compact, semantic cards use the app's appearance tokens in both Classic and Glass.
+function Section({
+  title,
+  detail,
+  Icon,
+  tone,
+  className,
+  children,
+}: {
+  title: string;
+  detail: string;
+  Icon: LucideIcon;
+  tone: string;
+  className?: string;
+  children: ReactNode;
+}) {
   return (
-    <section aria-label={title} className="flex flex-col gap-1 rounded-md border border-border px-4 pb-3 pt-3.5">
-      <h2 className="m-0 mb-1 text-[11px] font-semibold uppercase tracking-[.06em] text-text-3">{title}</h2>
+    <section
+      aria-label={title}
+      className={cn("flex min-w-0 flex-col gap-3 rounded-xl border border-border bg-surface p-4", className)}
+    >
+      <header className="flex items-start gap-3">
+        <span className={`bot-setting-symbol bot-setting-symbol--${tone}`}>
+          <Icon className="size-[18px]" aria-hidden />
+        </span>
+        <div className="min-w-0">
+          <h2 className="m-0 text-[15px] font-semibold">{title}</h2>
+          <p className="m-0 mt-0.5 text-[12px] leading-normal text-text-3">{detail}</p>
+        </div>
+      </header>
       {children}
     </section>
   );
 }
-
-function Row({ label, top, children }: { label: string; top?: boolean; children: ReactNode }) {
+function Field({ label, children }: { label: string; children: ReactNode }) {
   return (
-    <div className={cn("grid grid-cols-[120px_minmax(0,1fr)] gap-3 py-1", top ? "items-start" : "items-center")}>
-      <span className={cn("text-text-2", top && "pt-[7px]")}>{label}</span>
-      <div className="flex min-w-0 items-center">{children}</div>
+    <div className="flex min-w-0 flex-col gap-1.5">
+      <span className="text-[12px] font-medium text-text-2">{label}</span>
+      {children}
     </div>
   );
 }
-
+function ReadOnly({ label, children }: { label: string; children: ReactNode }) {
+  return (
+    <div className="grid grid-cols-[88px_minmax(0,1fr)] items-start gap-3 rounded-md bg-bg px-3 py-2">
+      <dt className="text-[12px] text-text-3">{label}</dt>
+      <dd className="m-0 min-w-0 text-[13px]">{children}</dd>
+    </div>
+  );
+}
 const FIELD =
   "w-full rounded-sm border border-border-strong bg-bg px-2.5 py-[7px] text-text outline-none focus:border-text";
 
@@ -123,11 +196,11 @@ function NameField({ b, save }: { b: Bot; save: Save }) {
       onKeyDown={(e) => {
         if (e.key === "Enter") e.currentTarget.blur();
         if (e.key === "Escape") {
+          e.preventDefault();
           setV(b.name);
-          e.currentTarget.blur();
         }
       }}
-      className={cn(FIELD, "max-w-[280px]")}
+      className={FIELD}
     />
   );
 }
@@ -158,7 +231,25 @@ function PictureField({ b, save }: { b: Bot; save: Save }) {
   useEffect(() => {
     if (b.picture.kind === "image") setOwn(b.picture);
   }, [b.picture]);
-  return <PictureEditor name={b.name} value={b.picture} own={own} onChange={(picture) => void save({ picture })} />;
+  return (
+    <PictureEditor
+      name={b.name}
+      value={b.picture}
+      own={own}
+      onChange={(picture) => void save({ picture })}
+      trigger={(open) => (
+        <div className="bot-settings-picture flex flex-col items-center justify-center gap-2 rounded-xl border border-border bg-bg p-2">
+          <div className="w-[min(128px,100%)]">
+            <BotPicture name={b.name} picture={b.picture} size="wizard" />
+          </div>
+          <Button size="act" className="w-full justify-center gap-1.5" onClick={open}>
+            <Pencil />
+            Change icon
+          </Button>
+        </div>
+      )}
+    />
+  );
 }
 
 function ModelField({ b, save }: { b: Bot; save: Save }) {
@@ -181,7 +272,7 @@ function ModelField({ b, save }: { b: Bot; save: Save }) {
       value={value}
       onChange={(v) => void save({ model: v || null })}
       options={options}
-      className="w-full max-w-[280px]"
+      className="w-full"
     />
   );
 }
@@ -210,15 +301,15 @@ function VoiceModelRow({ b, save }: { b: Bot; save: Save }) {
   const value = b.voice_model || "";
   if (value && !options.some((o) => o.value === value)) options.push({ value, label: value });
   return (
-    <Row label="Voice model">
+    <Field label="Voice model">
       <Select
         label="Voice model"
         value={value}
         onChange={(v) => void save({ voice_model: v || null })}
         options={options}
-        className="w-full max-w-[280px]"
+        className="w-full"
       />
-    </Row>
+    </Field>
   );
 }
 

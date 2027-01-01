@@ -21,7 +21,8 @@ try:
         label="Start voice call (conversation saved in chat)"
         start=page.get_by_role("button",name=label,exact=True)
         start.wait_for(timeout=90000)
-        assert page.locator("header").get_by_role("button",name=label,exact=True).count()==1
+        assert page.locator("header[aria-label='Session toolbar']").get_by_role("button",name=label,exact=True).count()==1
+        assert page.locator("header[aria-label='Window controls']").get_by_role("button",name="Talk to Atlas",exact=True).is_visible()
         assert page.locator("footer").get_by_role("button",name=label,exact=True).count()==0
         assert page.locator("footer").get_by_role("combobox",name="Message",exact=True).is_visible()
         assert page.get_by_role("button",name="Talk to Atlas",exact=True).is_visible()

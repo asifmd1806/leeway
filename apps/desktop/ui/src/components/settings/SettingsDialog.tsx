@@ -7,6 +7,7 @@ import { Mark } from "@/components/shell/Mark";
 import { Button } from "@/components/ui/button";
 import { applyAppearance, applyWidth } from "@/lib/appearance";
 import { cn } from "@/lib/cn";
+import { navigationIconClass } from "@/lib/navigationIcons";
 import { useKept } from "@/lib/kept";
 import type { AppInfo } from "@/lib/types";
 import { saveSettings, useApp, type SettingsPane } from "@/store/app";
@@ -104,7 +105,14 @@ function useSections(): { group: string; items: SectionInfo[] }[] {
           ...g,
           items: [
             ...g.items,
-            ...benches.map((b) => ({ id: workbenchPane(b.name), title: b.title, icon: LayoutPanelLeft })),
+            ...benches.map(
+              (b): SectionInfo => ({
+                id: workbenchPane(b.name),
+                title: b.title,
+                icon: LayoutPanelLeft,
+                tone: "slate",
+              }),
+            ),
           ],
         }
       : g,
@@ -144,7 +152,7 @@ function Nav({ pane }: { pane: SettingsPane }) {
                     on && "bg-surface-2 font-semibold text-text",
                   )}
                 >
-                  <Icon className="size-4 shrink-0" />
+                  <Icon className={cn("size-4 shrink-0", navigationIconClass(s.tone))} />
                   <span className="truncate max-[720px]:sr-only">{s.title}</span>
                 </button>
               );
@@ -169,7 +177,7 @@ function SettingsForm({ info, pane, onClose }: { info: AppInfo; pane: SettingsPa
   const bench = paneWorkbench(pane);
   const benchTitle = useWorkbenchSections((s) => s.items.find((b) => b.name === bench)?.title);
   const section: SectionInfo = bench
-    ? { id: pane, title: benchTitle || bench, icon: LayoutPanelLeft }
+    ? { id: pane, title: benchTitle || bench, icon: LayoutPanelLeft, tone: "slate" }
     : ALL_SECTIONS.find((s) => s.id === pane) || ALL_SECTIONS[0];
 
   // Changes show straight away: the look on the whole window, the transcript view and width behind the dialog.

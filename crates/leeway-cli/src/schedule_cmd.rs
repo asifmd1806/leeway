@@ -448,10 +448,12 @@ fn show_notifications_without_window() {
         if !path.exists() {
             continue;
         }
-        let prefs =
-            leeway_app::settings::DesktopSettings::load(&leeway_core::config::home()).notifications.normalized();
         let now = leeway_core::util::now();
-        let due = match Store::update(&path, |s| Ok(s.take_due_without_window(&prefs, now))) {
+        let due = match Store::update(&path, |s| {
+            let prefs =
+                leeway_app::settings::DesktopSettings::load(&leeway_core::config::home()).notifications.normalized();
+            Ok(s.take_due_without_window(&prefs, now))
+        }) {
             Ok(due) => due,
             Err(e) => {
                 tracing::warn!(target: "scheduler", "notifications: {e:#}");

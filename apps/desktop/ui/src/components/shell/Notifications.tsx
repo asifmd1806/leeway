@@ -5,6 +5,7 @@ import { Button } from "@/components/ui/button";
 import { Menu, MenuHeading, MenuTrigger } from "@/components/ui/menu";
 import { Tip } from "@/components/ui/tip";
 import { cn } from "@/lib/cn";
+import { navigationIconClass } from "@/lib/navigationIcons";
 import { ago } from "@/lib/format";
 import { useApp } from "@/store/app";
 import { markRead, openNotification, useNotes } from "@/store/notifications";
@@ -28,7 +29,7 @@ export function NotificationsRailButton({ expanded }: { expanded: boolean }) {
       >
         <MenuTrigger asChild>
           <Button variant="ghost" size="rail" aria-label={label} className={cn("relative", railButtonClass(expanded))}>
-            <Bell />
+            <Bell className={navigationIconClass("rose")} />
             {expanded && <RailName name="Notifications" />}
             <Badge n={unread} inline={expanded} />
           </Button>

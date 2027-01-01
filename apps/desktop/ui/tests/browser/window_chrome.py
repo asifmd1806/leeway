@@ -108,8 +108,15 @@ def shared_header(page, width=52, glass=True, lights=True):
     conversations = nav.get_by_role("button", name="Chats", exact=True)
     scheduled = nav.get_by_role("button", name="Scheduled", exact=True)
     expand = nav.get_by_role("button", name="Collapse" if width == 184 else "Expand", exact=True)
-    ys = [button.bounding_box()["y"] for button in (waiting, notifications, conversations, scheduled, expand)]
-    assert rb["y"] <= ys[0] < ys[1] < ys[2] < ys[3] < ys[4], ys
+    spaces = nav.get_by_role("button", name="Spaces", exact=True)
+    bots = nav.get_by_role("button", name="Bots", exact=True)
+    ys = [button.bounding_box()["y"] for button in (conversations, spaces, bots, scheduled, waiting, notifications, expand)]
+    assert rb["y"] <= ys[0] and all(a < b for a, b in zip(ys, ys[1:])), ys
+    near(ys[4] - ys[3], ys[3] - ys[2])
+    near(ys[5] - ys[4], ys[4] - ys[3])
+    icons = nav.locator("svg.navigation-icon")
+    assert icons.count() == 9
+    assert len(set(icons.evaluate_all("(els) => els.map(e => getComputedStyle(e).color)"))) >= 6
     near(ys[0], rb["y"] + 8)
     print(f"Shared header {hb}, rail {rb}, native footprint reserved={lights}")
     return rail, title
@@ -145,7 +152,7 @@ try:
         expect(title.get_by_role("heading", name="Primary conversation")).to_have_count(0)
         assert page.get_by_role("button", name="Minimise", exact=True).count() == 0
         assert page.get_by_role("button", name="Close", exact=True).count() == 0
-        # Top priority utilities retain their existing popovers and keyboard dismissal.
+        # Attention utilities follow Scheduled and retain their popovers and keyboard dismissal.
         nav = page.get_by_role("navigation", name="Leeway")
         waiting = nav.get_by_role("button", name="1 waiting on you", exact=True)
         notifications = nav.get_by_role("button", name="Notifications", exact=True)
@@ -223,6 +230,33 @@ try:
         page.evaluate("fixtureTheme('dark')")
         expect(page.locator("html")).to_have_attribute("data-scheme", "dark")
         screenshot(page, "mac-bot-session-toolbar-browser-simulation.png")
+        # Settings category icons share the semantic palette; the row selection remains separate.
+        nav.get_by_role("button", name="Settings", exact=True).click()
+        settings = page.get_by_role("dialog", name="Settings")
+        expect(settings).to_be_visible()
+        categories = settings.get_by_role("navigation", name="Settings sections")
+        category_icons = categories.locator("svg.navigation-icon")
+        assert category_icons.count() >= 12
+        colors_dark = category_icons.evaluate_all("(els) => els.map(e => getComputedStyle(e).color)")
+        assert len(set(colors_dark)) >= 6
+        notifications_icon = categories.get_by_role("button", name="Notifications", exact=True)
+        notifications_icon.click()
+        expect(notifications_icon).to_have_attribute("aria-current", "page")
+        screenshot(page, "mac-colorful-settings-dark-browser-simulation.png")
+        settings.get_by_role("button", name="Close settings", exact=True).click()
+        expect(settings).to_have_count(0)
+        page.evaluate("fixtureTheme('light')")
+        expect(page.locator("html")).to_have_attribute("data-scheme", "light")
+        nav.get_by_role("button", name="Settings", exact=True).click()
+        expect(settings).to_be_visible()
+        category_icons = settings.get_by_role("navigation", name="Settings sections").locator("svg.navigation-icon")
+        colors_light = category_icons.evaluate_all("(els) => els.map(e => getComputedStyle(e).color)")
+        assert len(set(colors_light)) >= 6 and colors_light != colors_dark
+        screenshot(page, "mac-colorful-settings-light-browser-simulation.png")
+        settings.get_by_role("button", name="Close settings", exact=True).click()
+        expect(settings).to_have_count(0)
+        page.evaluate("fixtureTheme('dark')")
+        expect(page.locator("html")).to_have_attribute("data-scheme", "dark")
         spend = toolbar.get_by_role("button", name="Session cost $0.42 / $5.00. Show details", exact=True)
         spend.click()
         expect(page.get_by_text("This session", exact=True)).to_be_visible()

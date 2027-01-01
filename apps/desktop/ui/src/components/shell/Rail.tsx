@@ -14,6 +14,7 @@ import type { ReactNode } from "react";
 import { Button } from "@/components/ui/button";
 import { Tip } from "@/components/ui/tip";
 import { cn } from "@/lib/cn";
+import { navigationIconClass } from "@/lib/navigationIcons";
 import { shortcutLabel } from "@/lib/shortcuts";
 import { IS_MAC } from "@/lib/transport";
 import { useUi } from "@/store/ui";
@@ -82,8 +83,6 @@ export function Rail() {
           expanded ? "items-stretch px-2" : "items-center",
         )}
       >
-        <WaitingRailButton expanded={expanded} />
-        <NotificationsRailButton expanded={expanded} />
         {/* Like the other icons, it is lit while what it shows is on screen: the chat with its list of conversations. */}
         <RailButton
           name="Chats"
@@ -92,7 +91,7 @@ export function Rail() {
           active={sidebarOpen && (page === "chats" || (onChat && navigation === "conversations"))}
           onClick={railConversations}
         >
-          <MessagesSquare />
+          <MessagesSquare className={navigationIconClass("blue")} />
         </RailButton>
         <RailButton
           name="Spaces"
@@ -100,7 +99,7 @@ export function Rail() {
           active={page === "all" || page === "space" || (onChat && navigation === "spaces")}
           onClick={() => railPage("all")}
         >
-          <FolderKanban />
+          <FolderKanban className={navigationIconClass("green")} />
         </RailButton>
         <RailButton
           name="Bots"
@@ -108,7 +107,7 @@ export function Rail() {
           active={page === "bots" || page === "bot" || (onChat && navigation === "bots")}
           onClick={() => railPage("bots")}
         >
-          <Bot />
+          <Bot className={navigationIconClass("violet")} />
         </RailButton>
         <RailButton
           name="Scheduled"
@@ -116,14 +115,26 @@ export function Rail() {
           active={page === "scheduled" || page === "schedule"}
           onClick={() => railPage("scheduled")}
         >
-          <CalendarClock />
+          <CalendarClock className={navigationIconClass("orange")} />
         </RailButton>
+        <WaitingRailButton expanded={expanded} />
+        <NotificationsRailButton expanded={expanded} />
         <div className="flex-1" />
         <RailButton name={expanded ? "Collapse" : "Expand"} expanded={expanded} onClick={() => setExpanded((e) => !e)}>
-          {expanded ? <PanelLeftClose /> : <PanelLeftOpen />}
+          {expanded ? (
+            <PanelLeftClose className={navigationIconClass("slate")} />
+          ) : (
+            <PanelLeftOpen className={navigationIconClass("slate")} />
+          )}
         </RailButton>
         <RailButton name="Theme" tip={`Theme: ${themeWord}`} extra={themeWord} expanded={expanded} onClick={cycleTheme}>
-          {theme === "light" ? <Sun /> : theme === "dark" ? <Moon /> : <Contrast />}
+          {theme === "light" ? (
+            <Sun className={navigationIconClass("amber")} />
+          ) : theme === "dark" ? (
+            <Moon className={navigationIconClass("violet")} />
+          ) : (
+            <Contrast className={navigationIconClass("teal")} />
+          )}
         </RailButton>
         <RailButton
           name="Settings"
@@ -131,7 +142,7 @@ export function Rail() {
           expanded={expanded}
           onClick={() => void openSettings()}
         >
-          <SlidersHorizontal />
+          <SlidersHorizontal className={navigationIconClass("blue")} />
         </RailButton>
       </nav>
     </div>

@@ -1,0 +1,59 @@
+/* Light surfaces need deeper ink; dark surfaces need lighter, restrained strokes.
+   The two schemes also apply when the app uses Classic instead of Glass. */
+.navigation-icon {
+  color: var(--navigation-ink-light, var(--text-2));
+}
+
+:root[data-scheme="dark"] .navigation-icon {
+  color: var(--navigation-ink-dark, var(--text-2));
+}
+
+.navigation-icon-blue {
+  --navigation-ink-light: #1d4ed8;
+  --navigation-ink-dark: #93c5fd;
+}
+
+.navigation-icon-teal {
+  --navigation-ink-light: #0f766e;
+  --navigation-ink-dark: #5eead4;
+}
+
+.navigation-icon-green {
+  --navigation-ink-light: #166534;
+  --navigation-ink-dark: #86efac;
+}
+
+.navigation-icon-violet {
+  --navigation-ink-light: #6d28d9;
+  --navigation-ink-dark: #c4b5fd;
+}
+
+.navigation-icon-amber {
+  --navigation-ink-light: #92400e;
+  --navigation-ink-dark: #fcd34d;
+}
+
+.navigation-icon-orange {
+  --navigation-ink-light: #9a3412;
+  --navigation-ink-dark: #fdba74;
+}
+
+.navigation-icon-rose {
+  --navigation-ink-light: #be123c;
+  --navigation-ink-dark: #fda4af;
+}
+
+.navigation-icon-slate {
+  --navigation-ink-light: #334155;
+  --navigation-ink-dark: #cbd5e1;
+}
+
+:root.high-contrast .navigation-icon {
+  color: inherit;
+}
+
+@media (forced-colors: active) {
+  :root .navigation-icon {
+    color: ButtonText;
+  }
+}

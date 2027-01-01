@@ -17,6 +17,7 @@ import {
 } from "lucide-react";
 import { create } from "zustand";
 import { invoke } from "@/lib/transport";
+import type { NavigationTone } from "@/lib/navigationIcons";
 import type { Catalog } from "@/lib/types";
 import type { SettingsPane } from "@/store/app";
 
@@ -25,34 +26,44 @@ export interface SectionInfo {
   title: string;
   help?: string;
   icon: LucideIcon;
+  tone: NavigationTone;
 }
 
 export const SECTIONS: { group: string; items: SectionInfo[] }[] = [
   {
     group: "General",
     items: [
-      { id: "model", title: "Default model", help: "The model new chats and threads start with.", icon: Cpu },
+      {
+        id: "model",
+        title: "Default model",
+        help: "The model new chats and threads start with.",
+        icon: Cpu,
+        tone: "violet",
+      },
       {
         id: "session",
         title: "Session",
         help: "How the chat shows a session, and whether tools ask before they run.",
         icon: MessageSquare,
+        tone: "blue",
       },
-      { id: "notifications", title: "Notifications", icon: Bell },
+      { id: "notifications", title: "Notifications", icon: Bell, tone: "rose" },
       {
         id: "sandbox",
         title: "Sandbox",
         help: "Which files and network the model's commands can reach.",
         icon: Shield,
+        tone: "green",
       },
       {
         id: "appearance",
         title: "Appearance",
         help: "Themes, fonts, code colors, terminal and accessibility.",
         icon: Palette,
+        tone: "rose",
       },
-      { id: "hosts", title: "SSH hosts", icon: Network },
-      { id: "web", title: "Web app", icon: MonitorSmartphone },
+      { id: "hosts", title: "SSH hosts", icon: Network, tone: "teal" },
+      { id: "web", title: "Web app", icon: MonitorSmartphone, tone: "blue" },
     ],
   },
   {
@@ -63,20 +74,22 @@ export const SECTIONS: { group: string; items: SectionInfo[] }[] = [
         title: "Providers",
         help: "The services Leeway can call, how each signs in, and its models.",
         icon: Server,
+        tone: "orange",
       },
-      { id: "voice", title: "Voice", icon: AudioLines },
+      { id: "voice", title: "Voice", icon: AudioLines, tone: "teal" },
     ],
   },
   {
     group: "Extensions",
     items: [
-      { id: "plugins", title: "Plugins", icon: Puzzle },
-      { id: "skills", title: "Skills", icon: Sparkles },
+      { id: "plugins", title: "Plugins", icon: Puzzle, tone: "violet" },
+      { id: "skills", title: "Skills", icon: Sparkles, tone: "amber" },
       {
         id: "workbenches",
         title: "Workbenches",
         help: "Tools, skills and side panels for one kind of work.",
         icon: LayoutPanelLeft,
+        tone: "slate",
       },
     ],
   },

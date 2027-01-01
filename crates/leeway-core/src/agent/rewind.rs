@@ -87,6 +87,9 @@ impl Agent {
         while cps.get(0)?.is_some_and(|cp| cp.items.len() > point) {
             cps.pop()?;
         }
+        if self.task_eligible() {
+            crate::thread::invalidate_task_outcome(&self.session)?;
+        }
         let tools_ran = self.items[point..].iter().any(|i| matches!(i, Item::ToolCall { .. }));
         self.items.truncate(point);
         self.notes.clear();
@@ -107,6 +110,9 @@ impl Agent {
 
     /// Put the transcript, the plan and (when a snapshot was taken) the files back as `cp` saved them.
     pub(super) fn go_back(&mut self, cp: crate::undo::Checkpoint) -> anyhow::Result<Undone> {
+        if self.task_eligible() {
+            crate::thread::invalidate_task_outcome(&self.session)?;
+        }
         let mut files = None;
         let mut files_note = self.snapshots_off.clone().map(|why| format!("files were not restored: {why}"));
         if let Some(commit) = &cp.snapshot {

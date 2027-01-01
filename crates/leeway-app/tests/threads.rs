@@ -68,13 +68,22 @@ fn a_thread_runs_in_the_background_waits_on_the_person_and_reports_back() {
     std::fs::create_dir_all(&work).unwrap();
 
     let parent = ScriptedProvider::new(vec![
-        call("p1", "start_thread", json!({"title": "Count the files", "task": "Count the files in the folder."})),
+        call(
+            "p1",
+            "start_thread",
+            json!({"title": "Count the files", "task": "Count the files in the folder for my review."}),
+        ),
         reply("I started a thread to count the files."),
         reply("The thread counted the files."),
         reply("Noted."),
     ]);
     let thread = ScriptedProvider::new(vec![
         call("t1", "bash", json!({"command": "touch seen.txt && echo 3"})),
+        call(
+            "review-count",
+            "task_outcome",
+            json!({"kind": "review", "reason": "Review the file count.", "requires_action": false}),
+        ),
         reply("There are 3 files."),
         reply("Yes, all three are text files."),
     ]);
@@ -103,7 +112,7 @@ fn a_thread_runs_in_the_background_waits_on_the_person_and_reports_back() {
     // Every change asks first; the thread takes the session's pick. Starting the thread is the session's own
     // bookkeeping, so it runs without asking.
     call("set_permission", json!({"mode": "ask"})).unwrap();
-    call("send_message", json!({"text": "How many files are there?"})).unwrap();
+    call("send_message", json!({"text": "Count the files for my review."})).unwrap();
 
     // The parent's turn ends; the thread asks to run its command: it waits on the person, in the background.
     let (mut pid, mut ended, mut asked) = (None, false, None);
@@ -155,7 +164,10 @@ fn a_thread_runs_in_the_background_waits_on_the_person_and_reports_back() {
     assert_eq!(side["waiting"], true);
     assert_eq!(side["title"], "Count the files");
     assert_eq!(side["thread_of"]["id"], pid.as_str());
-    assert_eq!(side["history"][0], json!({"kind": "from_parent", "text": "Count the files in the folder."}));
+    assert_eq!(
+        side["history"][0],
+        json!({"kind": "from_parent", "text": "Count the files in the folder for my review."})
+    );
 
     // Opening the thread shows the running worker, with its question.
     let shown = call("resume_session", json!({"id": tid})).unwrap();
@@ -164,7 +176,10 @@ fn a_thread_runs_in_the_background_waits_on_the_person_and_reports_back() {
     assert_eq!(shown["asking"]["tool"], "bash");
     assert_eq!(shown["thread_of"]["id"], pid.as_str());
     assert_eq!(shown["permission"], "ask");
-    assert_eq!(shown["history"][0], json!({"kind": "from_parent", "text": "Count the files in the folder."}));
+    assert_eq!(
+        shown["history"][0],
+        json!({"kind": "from_parent", "text": "Count the files in the folder for my review."})
+    );
     assert!(call("answer_approval", json!({"worker": thread_worker, "allow": true})).unwrap().as_bool().unwrap());
     until(&rx, "the thread's turn", |e| e["kind"] == "turn_end" && e["worker"] == thread_worker);
 
@@ -174,8 +189,8 @@ fn a_thread_runs_in_the_background_waits_on_the_person_and_reports_back() {
     assert!(seen.contains("There are 3 files."), "{seen}");
     let ps = Session::find_exact(&Session::root(), &pid).unwrap();
     eventually("the parent to go idle", || !ps.is_running() && ps.load_meta().unwrap().status == "idle");
-    // The finished thread waits on the person to review it, until they open it.
-    let review = |w: &Value| w["kind"] == "review";
+    // The thread explicitly requested review. Merely reading it does not accept the deliverable.
+    let review = |w: &Value| w["kind"] == "review" && w["session"] == tid.as_str();
     eventually("the thread to review", || {
         call("waiting_on_you", json!({})).unwrap().as_array().unwrap().iter().any(review)
     });
@@ -183,13 +198,26 @@ fn a_thread_runs_in_the_background_waits_on_the_person_and_reports_back() {
     let waiting = waiting.as_array().unwrap();
     assert_eq!(waiting.len(), 1, "{waiting:?}");
     assert_eq!(waiting[0]["session"], tid.as_str());
-    assert_eq!(waiting[0]["what"], "There are 3 files.");
+    assert_eq!(waiting[0]["what"], "Review the file count.");
     assert_eq!(waiting[0]["thread_of"]["id"], pid.as_str());
-    call("mark_seen", json!({"id": tid})).unwrap();
-    eventually("nothing to wait on", || call("waiting_on_you", json!({})).unwrap().as_array().unwrap().is_empty());
     let listed = call("session_threads", json!({"id": pid})).unwrap();
-    assert_eq!(listed["threads"][0]["state"], "done");
-    assert_eq!(listed["threads"][0]["last"], "There are 3 files.");
+    let row = &listed["threads"][0];
+    assert_eq!(row["state"], "done");
+    assert_eq!(row["last"], "There are 3 files.");
+    assert_eq!(row["complete"], false);
+    assert_eq!(row["outcome"]["outcome"]["kind"], "review");
+    assert_eq!(row["outcome"]["outcome"]["requires_action"], false);
+    let attempt = row["outcome"]["attempt_id"].as_str().unwrap().to_string();
+    call("mark_seen", json!({"id": tid})).unwrap();
+    assert!(call("waiting_on_you", json!({})).unwrap().as_array().unwrap().iter().any(review));
+    assert!(call("complete_task", json!({"id": tid, "complete": true, "attempt_id": "old"})).is_err());
+    call("complete_task", json!({"id": tid, "complete": true, "attempt_id": attempt})).unwrap();
+    eventually("the exact review was accepted", || {
+        call("waiting_on_you", json!({})).unwrap().as_array().unwrap().is_empty()
+    });
+    let listed = call("session_threads", json!({"id": pid})).unwrap();
+    assert_eq!(listed["threads"][0]["complete"], true);
+    assert!(listed["threads"][0]["outcome"]["accepted_at"].is_number());
 
     // The parent's chat shows the report as a report.
     let back = call("resume_session", json!({"id": pid})).unwrap();
@@ -221,4 +249,45 @@ fn a_thread_runs_in_the_background_waits_on_the_person_and_reports_back() {
     assert_eq!(call("read_session", json!({"id": tid})).unwrap()["permission"], "bypass");
     assert!(call("set_session_permission", json!({"id": tid, "mode": "nope"})).is_err());
     assert!(call("edit_session_message", json!({"id": tid, "message": 0, "text": "x", "new_text": " "})).is_err());
+
+    // A synthetic pre-contract on-disk thread retains the old unread/dismiss behavior. No receipt is invented
+    // for a historical reply and no success is inferred from opening it.
+    let legacy = Session::create_with(&Session::root(), &work, &leeway_core::Config::default(), true).unwrap();
+    leeway_core::thread::adopt(
+        &ps.dir,
+        &ps.load_meta().unwrap(),
+        &legacy,
+        "Legacy unresolved",
+        leeway_core::title::TitleSource::Person,
+    )
+    .unwrap();
+    let mut meta = legacy.load_meta().unwrap();
+    meta.status = "idle".into();
+    meta.replied = Some(leeway_core::util::now());
+    meta.last_reply = Some("An older reply with no recorded outcome.".into());
+    std::fs::write(
+        legacy.transcript_path(),
+        json!({"items": [
+            leeway_core::item::Item::user_text("An older task"),
+            leeway_core::item::Item::Assistant { text: meta.last_reply.clone().unwrap() }
+        ]})
+        .to_string(),
+    )
+    .unwrap();
+    legacy.save_meta(&meta).unwrap();
+    let legacy_id = meta.session_id;
+    let legacy_row = || {
+        let listed = call("session_threads", json!({"id": pid})).unwrap();
+        listed["threads"].as_array().unwrap().iter().find(|t| t["id"] == legacy_id.as_str()).unwrap().clone()
+    };
+    let row = legacy_row();
+    assert!(!row["lifecycle_known"].as_bool().unwrap_or(false));
+    assert!(row["outcome"].is_null());
+    assert_eq!(row["complete"], false);
+    let legacy_review = |w: &Value| w["session"] == legacy_id.as_str() && w["kind"] == "review";
+    assert!(call("waiting_on_you", json!({})).unwrap().as_array().unwrap().iter().any(legacy_review));
+    call("mark_seen", json!({"id": legacy_id})).unwrap();
+    assert!(!call("waiting_on_you", json!({})).unwrap().as_array().unwrap().iter().any(legacy_review));
+    assert_eq!(legacy_row()["complete"], false);
+    assert!(!legacy.state_dir().join("task-outcome.json").exists());
 }

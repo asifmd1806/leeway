@@ -6,6 +6,7 @@ import { Button } from "@/components/ui/button";
 import { Reveal } from "@/components/ui/reveal";
 import { Tip } from "@/components/ui/tip";
 import { RANK } from "@/lib/appearance";
+import { taskLabel, taskStand } from "@/lib/botTasks";
 import { cn } from "@/lib/cn";
 import { describeArgs, extraArgs, replyKey } from "@/lib/format";
 import { Markdown, MarkdownFiles, PlainText, type MdFiles } from "@/lib/markdown";
@@ -599,8 +600,12 @@ function ThreadStarted({ tool, detail }: { tool: ToolItem; detail: Detail }) {
         <span className="ml-auto flex shrink-0 items-center gap-2.5">
           {info?.plan && <PlanMeter p={info.plan} />}
           {info && (
-            <span className={cn("text-[11.5px] text-text-3", info.state === "waiting" && "font-semibold text-text")}>
-              {threadState(info.state)}
+            <span
+              className={cn("text-[11.5px] text-text-3", taskStand(info) === "waiting" && "font-semibold text-text")}
+            >
+              {info.lifecycle_known || info.attempt_id || info.outcome || info.complete
+                ? taskLabel(info)
+                : threadState(info.state)}
             </span>
           )}
         </span>

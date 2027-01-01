@@ -442,6 +442,8 @@ impl Scheduler {
             }
         };
         let sid = agent.meta.session_id.clone();
+        agent.set_task_run_id(&c.run);
+        *gate.session.lock().unwrap_or_else(|e| e.into_inner()) = Some(agent.session.clone());
         self.cancels().insert(c.run.clone(), agent.cancel_handle());
         *gate.cancel.lock().unwrap_or_else(|e| e.into_inner()) = Some(agent.cancel_handle());
         let _ = Schedules::update(&self.path, |all| {
@@ -579,6 +581,7 @@ impl Scheduler {
             run: c.run.clone(),
             sink: self.sink.clone(),
             cancel: Mutex::new(None),
+            session: Mutex::new(None),
         });
         registry.set_gate(gate.clone());
         // The session is made only once its tools and model are found, and taken away if the agent can't start
@@ -623,6 +626,7 @@ pub struct RunGate {
     sink: Sink,
     /// The run's cancel flag, once its agent exists.
     cancel: Mutex<Option<Arc<AtomicBool>>>,
+    session: Mutex<Option<Session>>,
 }
 
 impl RunGate {
@@ -663,10 +667,19 @@ impl Gate for RunGate {
             .unwrap_or_default();
         let waiting = Waiting { tool: tool.into(), what, reason: reason.map(str::to_string), since: now() };
         if let Err(e) = self.update(|r| {
-            r.waiting = Some(waiting);
+            r.waiting = Some(waiting.clone());
             r.answer = None;
         }) {
             return Some(format!("this scheduled run couldn't ask the person ({e:#}), so the call was not run"));
+        }
+        let session = self.session.lock().unwrap_or_else(|e| e.into_inner()).clone();
+        if let Some(s) = &session {
+            s.mark_waiting(&leeway_core::session::Waiting {
+                tool: waiting.tool,
+                what: waiting.what,
+                reason: waiting.reason,
+                since: waiting.since,
+            });
         }
         self.tell();
         let answer = loop {
@@ -692,6 +705,9 @@ impl Gate for RunGate {
             r.waiting = None;
             r.answer = None;
         });
+        if let Some(s) = &session {
+            s.clear_waiting();
+        }
         self.tell();
         match answer {
             Some(true) => None,

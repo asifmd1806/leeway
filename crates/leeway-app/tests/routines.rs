@@ -12,6 +12,8 @@ use leeway_core::testing::{reply, ScriptedProvider};
 use serde_json::{json, Value};
 use std::sync::Arc;
 
+#[path = "common/scripted_backend.rs"]
+mod fixture;
 #[path = "common/poll.rs"]
 mod poll;
 use poll::wait;
@@ -139,6 +141,220 @@ fn routines_run_as_threads_of_the_bot_chat() {
     // Removing the bot takes its routines with it.
     call("remove_bot", json!({"id": bot})).unwrap();
     assert!(s("list", json!({})).unwrap()["schedules"].as_array().unwrap().is_empty());
+}
+
+/// Routine history is a bounded execution log, not the source of a task's resolution. Exercise the real
+/// task outcome tool and backend read paths, without starting another 100 model runs just to trim that log.
+#[test]
+fn a_verified_routine_task_survives_history_rollover_and_backend_restart() {
+    use fixture::{enter, scripted_backend, scripted_home};
+    use leeway_app::schedules::{Run, Schedules, KEEP_RUNS};
+    use leeway_core::testing::call as tool_call;
+
+    if !enter("a_verified_routine_task_survives_history_rollover_and_backend_restart", true) {
+        return;
+    }
+    scripted_home();
+    // The requested work is entirely synthetic and local: check twelve rows and keep an actual CSV
+    // as an artifact. The result references the real operation outputs, not model-only claims.
+    let csv = format!("source,status\n{}", (1..=12).map(|i| format!("fixture-{i},unchanged\n")).collect::<String>());
+    let finished = "Verified all 12 sources: unchanged. Saved comparison.csv.";
+    let model = ScriptedProvider::new(vec![
+        reply("Hello."),
+        tool_call(
+            "check-fixture",
+            "bash",
+            json!({"command": "cat comparison.csv && wc -l < comparison.csv", "description": "Check all source rows"}),
+        ),
+        tool_call("keep-csv", "artifact_save", json!({"path": "comparison.csv", "title": "Comparison CSV"})),
+        tool_call(
+            "resolve-check",
+            "task_outcome",
+            json!({"kind": "verified", "summary": finished, "evidence": ["t001_c1.txt", "t002_c1.txt", "reply"]}),
+        ),
+        reply(finished),
+        reply("Noted the nightly check."),
+    ]);
+    let b = scripted_backend(&model, Arc::new(|_: Value| {}));
+    let call = |cmd: &str, args: Value| b.call(cmd, args);
+    let s = |action: &str, args: Value| call("schedules", json!({"action": action, "args": args}));
+    call("save_settings", json!({"settings": {"session": {"titles": false, "suggestions": false}}, "keys": {}}))
+        .unwrap();
+
+    let bot = call("create_bot", json!({"name": "Fixture Scout", "purpose": "Check local test data."})).unwrap();
+    let bot_id = bot["id"].as_str().unwrap().to_string();
+    let chat = bot["chat"].as_str().unwrap().to_string();
+    let work = std::path::PathBuf::from(bot["workdir"]["path"].as_str().unwrap());
+    std::fs::write(work.join("comparison.csv"), &csv).unwrap();
+    let parent = Session::find_exact(&Session::root(), &chat).unwrap();
+    let parent_said = |expected: &str| {
+        !parent.is_running()
+            && parent
+                .items()
+                .unwrap()
+                .iter()
+                .any(|item| matches!(item, Item::Assistant { .. }) && item.text() == expected)
+    };
+    wait("the bot's initial greeting", || parent_said("Hello."));
+    call("update_bot", json!({"id": bot_id, "permissions": "always_allow"})).unwrap();
+    let made = s(
+        "create",
+        json!({"draft": {
+            "name": "Fixture check",
+            "instructions": "Check all 12 rows of comparison.csv and save it as an artifact.",
+            "bot": bot_id,
+            "when": {"every": "daily", "times": ["02:00"]}
+        }}),
+    )
+    .unwrap();
+    let schedule = made["id"].as_str().unwrap().to_string();
+    let next_due = made["next_run"].clone();
+    let schedule_row = || {
+        let list = s("list", json!({})).unwrap();
+        list["schedules"].as_array().unwrap().iter().find(|row| row["id"] == schedule.as_str()).unwrap().clone()
+    };
+    s("run_now", json!({"key": schedule})).unwrap();
+    wait("the first routine run to finish", || {
+        schedule_row()["runs"].as_array().unwrap().last().is_some_and(|run| run["status"] != "running")
+    });
+    let first = schedule_row()["runs"][0].clone();
+    assert_eq!(first["status"], "done", "{first}");
+    assert!(first["waiting"].is_null());
+    // Completing a manual run leaves the ordinary cadence alone.
+    assert_eq!(schedule_row()["next_run"], next_due);
+    let run_id = first["id"].as_str().unwrap().to_string();
+    let sid = first["session"].as_str().unwrap().to_string();
+    let task = Session::find_exact(&Session::root(), &sid).unwrap();
+    let task_row = |backend: &leeway_app::Backend| {
+        let listed = backend.call("session_threads", json!({"id": chat})).unwrap();
+        listed["threads"].as_array().unwrap().iter().find(|t| t["id"] == sid.as_str()).unwrap().clone()
+    };
+    wait("runtime verification to resolve the task", || task_row(&b)["complete"] == true);
+    let before = task_row(&b);
+    assert_eq!(before["state"], "done", "{before}");
+    let receipt = before["outcome"].clone();
+    assert_eq!(receipt["task_id"], sid.as_str());
+    assert_eq!(receipt["run_id"], run_id.as_str());
+    assert!(receipt["at"].as_f64().unwrap() > 0.0);
+    assert!(!receipt["attempt_id"].as_str().unwrap().is_empty());
+    assert!(task.state_dir().join("task-outcome.json").is_file(), "the verified receipt must be on disk");
+    assert_eq!(receipt["outcome"]["kind"], "verified");
+    assert_eq!(receipt["outcome"]["summary"], finished);
+    let evidence = receipt["outcome"]["evidence"].as_array().unwrap();
+    let reply_reference = format!("transcript.json#attempt={}", receipt["attempt_id"].as_str().unwrap());
+    assert!(evidence.iter().any(|e| e["kind"] == "reply" && e["reference"] == reply_reference.as_str()));
+    for file in ["t001_c1.txt", "t002_c1.txt"] {
+        let reference = format!("log/outputs/{file}");
+        assert!(
+            evidence.iter().any(|e| e["kind"] == "tool_output" && e["reference"] == reference.as_str()),
+            "{evidence:?}"
+        );
+        assert!(task.outputs_dir().join(file).is_file(), "{file}");
+    }
+    assert!(std::fs::read_to_string(task.outputs_dir().join("t001_c1.txt")).unwrap().contains("fixture-12,unchanged"));
+    assert!(task.unseen(&task.load_meta().unwrap()), "the task must still be unread");
+    let waiting_for_task = |backend: &leeway_app::Backend| {
+        backend.call("waiting_on_you", json!({})).unwrap().as_array().unwrap().iter().any(|item| item["session"] == sid)
+    };
+    assert!(!waiting_for_task(&b), "reading the completed task must be optional");
+
+    let artifacts = b.call("artifacts", json!({"action": "list", "args": {"session": sid}})).unwrap();
+    let artifact_id = artifacts["artifacts"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|a| a["title"] == "Comparison CSV")
+        .expect("the verified routine saved its actual CSV")["id"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    let read_csv = |backend: &leeway_app::Backend| {
+        backend.call("artifacts", json!({"action": "text", "args": {"session": sid, "id": artifact_id}})).unwrap()
+            ["text"]
+            .as_str()
+            .unwrap()
+            .to_string()
+    };
+    assert_eq!(read_csv(&b), csv);
+    // This small artifact is a Leeway copy, not just a linked working file. Remove only the isolated fixture source.
+    std::fs::remove_file(work.join("comparison.csv")).unwrap();
+    // Once the report reached the bot, there should be no live thread/parent turn to carry on after restart.
+    wait("the bot to receive its completed report", || parent_said("Noted the nightly check."));
+
+    // Populate only synthetic skipped history, using the real bounded writer. No additional routine is run
+    // and no task is invented. Pausing this isolated test schedule prevents an incidental due time.
+    s("pause", json!({"key": schedule})).unwrap();
+    let path = leeway_app::schedules::default_path();
+    Schedules::update(&path, |all| {
+        let row = all.find_mut(&schedule)?;
+        for n in 1..=KEEP_RUNS {
+            let at = leeway_core::util::now();
+            row.push_run(Run {
+                id: format!("fixture-skip-{n}"),
+                status: "skipped".into(),
+                trigger: "schedule".into(),
+                due: at,
+                started: at,
+                finished: Some(at),
+                count: 1,
+                ..Run::default()
+            });
+        }
+        Ok(())
+    })
+    .unwrap();
+    let saved = Schedules::load(&path).unwrap();
+    let runs = &saved.find(&schedule).unwrap().runs;
+    assert_eq!(runs.len(), 100);
+    assert_eq!(runs[0].id, "fixture-skip-1");
+    assert!(runs.iter().all(|run| run.id != run_id && run.session.is_none()));
+
+    // Throw away the first backend. A new backend, with an empty model script and the same isolated
+    // persisted home, must load the old task's verification without retrying it or showing a review badge.
+    drop(b);
+    let no_replay = ScriptedProvider::default();
+    let next = scripted_backend(&no_replay, Arc::new(|_: Value| {}));
+    let after = task_row(&next);
+    assert_eq!(after["complete"], true, "{after}");
+    assert_eq!(after["state"], "done");
+    assert_eq!(after["outcome"], receipt, "resolution must be independent of the trimmed run rows");
+    assert!(task.unseen(&task.load_meta().unwrap()), "the resolved task remains unread after reload");
+    assert!(!waiting_for_task(&next), "an unread verified task must not reappear in Waiting on you");
+    let history = next.call("read_session", json!({"id": sid})).unwrap();
+    assert!(
+        history["history"].as_array().unwrap().iter().any(|entry| entry["text"] == finished),
+        "the completed conversation stays inspectable: {history}"
+    );
+    assert_eq!(read_csv(&next), csv, "the completed artifact stays accessible");
+    assert!(std::fs::read_to_string(task.outputs_dir().join("t001_c1.txt")).unwrap().contains("fixture-12,unchanged"));
+    assert!(task.outputs_dir().join("t002_c1.txt").is_file());
+    assert!(!waiting_for_task(&next));
+    // Explicitly acknowledging the optional result also leaves the verified resolution untouched.
+    next.call("mark_seen", json!({"id": sid})).unwrap();
+    assert!(!task.unseen(&task.load_meta().unwrap()));
+    let viewed = task_row(&next);
+    assert_eq!(viewed["complete"], true);
+    assert_eq!(viewed["outcome"], receipt);
+    assert!(!waiting_for_task(&next));
+    assert!(no_replay.requests().is_empty(), "inspection must not replay completed work");
+
+    // A *new* request is a different attempt. A bare reply without explicit outcome/evidence cannot
+    // inherit old verification or manufacture an implicit review request from its unread result.
+    no_replay.push(vec![reply("I did not verify the renewed check."), reply("Noted the unresolved follow-up.")]);
+    next.call("send_to_session", json!({"id": sid, "text": "Run a fresh check and verify the result."})).unwrap();
+    wait("the unverified new attempt to settle", || {
+        let row = task_row(&next);
+        !task.is_running() && row["outcome"]["outcome"]["kind"] == "blocked"
+    });
+    let unverified = task_row(&next);
+    assert_eq!(unverified["complete"], false, "{unverified}");
+    assert_ne!(unverified["outcome"]["attempt_id"], receipt["attempt_id"]);
+    assert!(task.unseen(&task.load_meta().unwrap()));
+    assert!(!waiting_for_task(&next), "a blocked task is not an implicit review request");
+    let receipts = leeway_core::thread::task_receipts(&task).unwrap();
+    assert_eq!(receipts.len(), 2);
+    assert_eq!(serde_json::to_value(&receipts[0]).unwrap(), receipt, "the original verified evidence remains");
+    wait("the parent to receive the unresolved follow-up", || parent_said("Noted the unresolved follow-up."));
 }
 
 #[test]

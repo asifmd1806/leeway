@@ -8,6 +8,7 @@ import {
   GLASS_BACKGROUNDS,
   DEFAULT_GLASS_SCHEME,
   glassStyleVariables,
+  DESKTOP_GLASS_SUPPORTED,
   CHARSETS,
   CODE_THEMES,
   DARK_THEMES,
@@ -181,7 +182,7 @@ function GlassTransparencyPick({
         step={5}
         value={value}
         onChange={(e) => onChange(e.currentTarget.valueAsNumber)}
-        aria-valuetext={`${value}% wallpaper visibility`}
+        aria-valuetext={`${value}% glass transparency`}
         className="w-full accent-accent"
       />
       <div className="flex justify-between text-[11.5px] text-text-3">
@@ -190,7 +191,10 @@ function GlassTransparencyPick({
         <span>More transparent</span>
       </div>
       <p className="m-0 text-[12px] text-text-3">
-        Adjusts the app wallpaper behind glass panes. Reduce transparency and high contrast still take precedence.
+        {DESKTOP_GLASS_SUPPORTED
+          ? "Blends the selected wallpaper into the desktop behind this window. Text and controls remain opaque."
+          : "Adjusts the app wallpaper behind glass panes. Desktop transparency is available in the Mac app."}{" "}
+        Reduce transparency and high contrast still take precedence.
       </p>
     </div>
   );

@@ -39,6 +39,7 @@ import { Menu, MenuCheck, MenuContent, MenuItem, MenuSep, MenuTrigger } from "@/
 import { ResizeHandle } from "@/components/ui/resize-handle";
 import { Tip } from "@/components/ui/tip";
 import { Reveal } from "@/components/ui/reveal";
+import { taskLabel, taskOutcomeDetail } from "@/lib/botTasks";
 import { cn } from "@/lib/cn";
 import { runTime } from "@/lib/format";
 import type { Bot as BotRowType, Project, Schedule, Section, SessionRow } from "@/lib/types";
@@ -650,7 +651,7 @@ function ProjectGroup({ p, chats, search }: { p: Project; chats: SessionRow[]; s
 
 // The reserved primary is a distinct row, not a Bot or an ordinary conversation. The
 // backend supplies its ID; no session is created or polled simply for displaying a Space.
-function SpacePrimaryRow({ p, visible }: { p: Project; visible: boolean }) {
+export function SpacePrimaryRow({ p, visible }: { p: Project; visible: boolean }) {
   const row = useApp((s) => s.chats.find((c) => c.id === p.primary_session_id));
   const selected = useApp((s) => !s.page && !!p.primary_session_id && s.sessionId === p.primary_session_id);
   const active = useApp((s) => !s.page && s.projectId === p.id);
@@ -672,19 +673,6 @@ function SpacePrimaryRow({ p, visible }: { p: Project; visible: boolean }) {
       setOpening(false);
     }
   };
-  const taskStatus = (state: string, complete?: boolean) =>
-    complete
-      ? "Completed"
-      : (
-          {
-            starting: "Starting",
-            working: "Running",
-            waiting: "Blocked",
-            done: "Ready for review",
-            stopped: "Stopped",
-            failed: "Failed",
-          } as Record<string, string>
-        )[state] || state;
   return (
     <div className="ml-5 flex min-w-0 flex-col border-l border-border pl-1">
       <div className={cn("flex min-w-0 items-center gap-1 rounded-sm pr-1", selected && "bg-surface-2")}>
@@ -724,13 +712,13 @@ function SpacePrimaryRow({ p, visible }: { p: Project; visible: boolean }) {
             <button
               key={task.id}
               type="button"
-              title={task.last || task.title}
+              title={taskOutcomeDetail(task) || task.last || task.title}
               className="flex min-w-0 items-center gap-1 rounded-sm px-1 py-1.5 text-left hover:bg-surface-2"
               onClick={() => void resume(task.id).catch(() => {})}
             >
               <span className="min-w-0 flex-1 truncate text-[11px] text-text-2">{task.title}</span>
               <span className="shrink-0 rounded-md border border-border px-1 text-[9px] text-text-3">
-                {taskStatus(task.state, task.complete)}
+                {taskLabel(task)}
               </span>
             </button>
           ))}
@@ -918,7 +906,7 @@ const runLabel = (c: SessionRow, s: Schedule, tz: string) => {
 
 // One chat: its name (or the label given) and its status mark; on hover the ⋯ menu takes the mark's place, to
 // rename, pin, archive or delete it (a right-click on the row opens that menu too). A fork listed under its chat (`depth` > 0) sits further in, marked with a fork.
-function ChatRow({
+export function ChatRow({
   row,
   indent,
   label,

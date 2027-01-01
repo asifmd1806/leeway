@@ -36,6 +36,13 @@ use serde_json::{json, Value};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
+mod outcome;
+pub use outcome::{
+    begin_task_attempt, current_task_attempt, current_task_outcome, invalidate_task_outcome, record_task_outcome,
+    reserve_task_completion, set_complete_with_hook, set_task_run_id, task_lifecycle_known, task_receipts, TaskAttempt,
+    TaskEvidence, TaskEvidenceKind, TaskOutcome, TaskReceipt,
+};
+
 pub const START: &str = "start_thread";
 pub const MESSAGE: &str = "message_thread";
 pub const LIST: &str = "list_threads";
@@ -66,7 +73,8 @@ pub fn from_a_session(text: &str) -> bool {
 
 /// Added to the prompt of a thread another bot asked for, after [`thread_note`] (`prompts/threads/asked.md.jinja`).
 pub fn asked_note(from: &str) -> String {
-    crate::system_prompt::SystemPrompt { base_prompt: Some(""), asked_source: Some(from), ..Default::default() }.render()
+    crate::system_prompt::SystemPrompt { base_prompt: Some(""), asked_source: Some(from), ..Default::default() }
+        .render()
 }
 
 /// For a thread another bot asked for: who asked (see [`asked_note`]).
@@ -572,9 +580,18 @@ pub struct Info {
     pub cost: Option<f64>,
     /// How far its plan is, when it keeps one (see [`crate::plan`]).
     pub plan: Option<crate::plan::Progress>,
-    /// The person marked it complete, and it hasn't run since.
+    /// The current task is resolved by a verified outcome or an explicit manual completion.
     #[serde(default)]
     pub complete: bool,
+    /// The current attempt's identity, even if interrupted before an outcome could be recorded. Legacy tasks omit it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub attempt_id: Option<String>,
+    /// This task uses the explicit lifecycle, including unavailable/corrupt or reopened state.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub lifecycle_known: bool,
+    /// The current attempt's explicit terminal outcome, absent for legacy tasks or in-progress attempts.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub outcome: Option<TaskReceipt>,
 }
 
 // How a task (a thread) began, as its hooks are told (`source`), kept in the thread's own session when it is made.
@@ -629,30 +646,15 @@ fn complete_path(s: &Session) -> PathBuf {
     s.state_dir().join("complete.json")
 }
 
-/// Whether the person marked the thread complete and it hasn't run since: a new message to it (and the turn that
-/// follows) moves its `updated` past the mark, which opens it again.
+/// Whether the current task is resolved: a verified/accepted attempt, or a still-valid legacy manual mark.
 pub fn is_complete(s: &Session, m: &Meta) -> bool {
-    let Ok(raw) = std::fs::read(complete_path(s)) else { return false };
-    let at = serde_json::from_slice::<Value>(&raw).ok().and_then(|v| v["at"].as_f64()).unwrap_or(0.0);
-    at >= m.updated && !s.is_running()
+    outcome::completion_view(s, m).0
 }
 
-/// Mark the thread complete, or open it again. A thread that is running can't be marked complete.
+/// Mark a legacy task complete, or reopen a completed task. New explicit review acceptance passes its attempt
+/// through [`set_complete_with_hook`], which also serializes the veto hook and rejects stale decisions.
 pub fn set_complete(s: &Session, complete: bool) -> anyhow::Result<()> {
-    let path = complete_path(s);
-    if !complete {
-        if path.exists() {
-            std::fs::remove_file(&path)?;
-        }
-        return Ok(());
-    }
-    if s.is_running() {
-        anyhow::bail!("the task is still running: stop it or let it finish first");
-    }
-    let m = s.load_meta()?;
-    std::fs::create_dir_all(s.state_dir())?;
-    std::fs::write(&path, serde_json::to_vec(&json!({"at": now().max(m.updated)}))?)?;
-    Ok(())
+    set_complete_with_hook(s, complete, None, |_| Ok(()))
 }
 
 /// The threads the session in `parent` started, oldest first.
@@ -665,6 +667,7 @@ pub fn list(parent: &Path) -> Vec<Info> {
             let (s, m) = thread_session(parent, &l.id)?;
             // What the parent wrote itself isn't news to it.
             let unread = messages(&s, l.read).iter().filter(|m| m.from != "parent").count();
+            let (complete, outcome, attempt_id, lifecycle_known) = outcome::completion_view(&s, &m);
             Some(Info {
                 id: l.id.clone(),
                 title: m.title.clone().unwrap_or_else(|| l.title.clone()),
@@ -677,7 +680,10 @@ pub fn list(parent: &Path) -> Vec<Info> {
                 doing: s.doing(),
                 cost: m.meter.cost_known.then_some(m.meter.cost_usd),
                 plan: crate::plan::Plan::load(&s.dir).map(|p| p.progress()),
-                complete: is_complete(&s, &m),
+                complete,
+                attempt_id,
+                lifecycle_known,
+                outcome,
             })
         })
         .collect()
@@ -739,7 +745,29 @@ pub fn status_note(parent: &Path) -> Option<String> {
     for i in list(parent) {
         let last = i.last.as_deref().map(|l| format!(": {}", one_line(l, 120))).unwrap_or_default();
         let unread = if i.unread > 0 { format!(", {} unread", i.unread) } else { String::new() };
-        let state = if i.complete { "marked complete by the person" } else { i.state.as_str() };
+        let state = if i.complete {
+            if i.outcome.as_ref().is_some_and(TaskReceipt::verified) {
+                "verified complete"
+            } else if i.outcome.as_ref().is_some_and(|r| r.accepted_at.is_some()) {
+                "review accepted by the person"
+            } else {
+                "marked complete by the person"
+            }
+        } else if i.state == State::Done {
+            if i.outcome.as_ref().is_some_and(|r| r.completion_error.is_some() || r.accepted_at.is_some()) {
+                "outcome blocked"
+            } else {
+                match i.outcome.as_ref().map(|r| &r.outcome) {
+                    Some(TaskOutcome::Review { .. }) => "ready for review",
+                    Some(TaskOutcome::Input { .. }) => "waiting for input",
+                    Some(TaskOutcome::Blocked { .. } | TaskOutcome::Verified { .. }) => "outcome blocked",
+                    None if i.lifecycle_known => "outcome unverified",
+                    None => i.state.as_str(),
+                }
+            }
+        } else {
+            i.state.as_str()
+        };
         lines.push(format!("- \"{}\" ({}): {state}{unread}{last}", i.title, i.id));
     }
     let note = lines.join("\n");

@@ -67,6 +67,7 @@ export function Rail() {
   const theme = useUi((s) => s.look.theme);
   const themeWord = theme === "system" ? "System" : theme === "light" ? "Light" : "Dark";
   const onChat = !page;
+  const navigation = useApp((s) => s.navigation);
   return (
     <div
       className={cn(
@@ -88,7 +89,7 @@ export function Rail() {
           name="Conversations"
           tip={railTip("Conversations", shortcutLabel("sessions", IS_MAC))}
           expanded={expanded}
-          active={onChat && sidebarOpen}
+          active={onChat && sidebarOpen && navigation === "conversations"}
           onClick={railConversations}
         >
           <MessagesSquare />
@@ -96,7 +97,7 @@ export function Rail() {
         <RailButton
           name="Spaces"
           expanded={expanded}
-          active={page === "all" || page === "project"}
+          active={page === "all" || page === "project" || (onChat && navigation === "spaces")}
           onClick={() => railPage("all")}
         >
           <FolderKanban />
@@ -104,7 +105,7 @@ export function Rail() {
         <RailButton
           name="Bots"
           expanded={expanded}
-          active={page === "bots" || page === "bot"}
+          active={page === "bots" || page === "bot" || (onChat && navigation === "bots")}
           onClick={() => railPage("bots")}
         >
           <Bot />

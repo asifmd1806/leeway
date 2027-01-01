@@ -230,17 +230,34 @@ chat opens on it however you open it, and it can't be closed.
 
 - **All:** a box at the top starts a task with your words; it runs as a thread of the bot's chat and reports there,
   like the bot's own. Below it, three groups that fold: **Important** (every open task), **Suggested** (the routines
-  the bot suggested, with **Start**) and **Resolved** (the tasks marked complete, folded at first). Each task shows
-  its title, how long ago it last changed, where it stands (Working, Waiting on you, Ready for review, Failed or
+  the bot suggested, with **Start**) and **Resolved** (completed tasks, folded at first). Each task shows
+  its title, how long ago it last changed, where it stands (Working, Waiting on you, Ready for review, Blocked, Failed or
   Stopped) and its latest line. Clicking one opens it in a tab beside the list. The filter button shows only the
   tasks in the states you tick, and the search button finds tasks by title. The Board view button next to Search
-  switches between this list and columns for Working, Waiting on you, Ready for review, Failed, Stopped and Complete.
+  switches between this list and columns for Working, Waiting on you, Ready for review, Blocked, Failed, Stopped and Complete.
   Each card opens the same task, and both layouts use the same search and filter. The board is a view, not another
   task workflow: cards follow the task's live status and aren't moved by dragging. The window remembers each bot's
   layout.
 - **Suggested:** the routines the bot suggested in its chat that you haven't added or dismissed, with **Start** and a
   cross to dismiss.
 - **Scheduled:** the bot's routines, with **New routine** (see below).
+
+A new task attempt declares its outcome with `task_outcome` before its final report. The requested result, once
+verified and delivered, completes the task automatically; the conversation and artifacts remain available even if
+unread. An agent cites the actual reply or successful tool-output receipts for its current attempt. Leeway checks that
+evidence, the task's execution state, and outstanding permissions/work before it records a completion. This is a
+contract about the requested outcome, not a universal formal proof that arbitrary model-generated work is correct.
+
+- **Ready for review** means the person explicitly asked for review, or a finished deliverable needs a decision before
+  a consequential next step. A review-only request can be accepted. If further work remains, reply with the decision
+  so the task can continue; acceptance doesn't grant permission to run a tool.
+- **Waiting on you** is an actual tool permission request or a concrete missing answer, not an unread report.
+- **Blocked** includes an outcome that couldn't be verified, an unavailable dependency, or an uncertain external effect.
+  A failed or uncertain action isn't automatically retried or marked successful. Reconcile it before repeating it.
+
+A new instruction starts a new attempt; older evidence remains in its task. Existing older tasks without lifecycle
+receipts retain their previous behavior rather than being retrospectively marked successful. Completion of a routine
+run's task is separate from the schedule's future occurrences.
 
 ## Routines
 

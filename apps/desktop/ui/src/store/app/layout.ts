@@ -12,11 +12,27 @@ const get = useApp.getState;
 
 // ---- pages ---------------------------------------------------------------------------------------------------------
 
+// The navigation field belongs to the retained conversation, not to a page covering it.
+export function navigationForProject(s: ReturnType<typeof get>, project: string | null | undefined, fromPage = false) {
+  const matchesSpace = s.projects?.some((p) => p.id === project && p.kind !== "bot");
+  const matchesBot = s.bots?.some((b) => b.id === project);
+  if (fromPage && (s.page?.kind === "all" || s.page?.kind === "project") && matchesSpace) return "spaces";
+  if (fromPage && (s.page?.kind === "bots" || s.page?.kind === "bot") && matchesBot) return "bots";
+  if (s.navigation === "spaces" && matchesSpace) return "spaces";
+  if (s.navigation === "bots" && matchesBot) return "bots";
+  return "conversations";
+}
+
 export function showPage(page: Page | null) {
   const s = get();
   if (page?.kind === "project" && !(s.page?.kind === "project" && s.page.id === page.id))
     set({ showArchivedChats: false });
-  set({ page });
+  const rosterPage = page?.kind === "all" || page?.kind === "project" || page?.kind === "bots" || page?.kind === "bot";
+  set({
+    page,
+    ...(rosterPage ? { sidebarOpen: true } : {}),
+    ...(!page ? { navigation: navigationForProject(s, s.projectId) } : {}),
+  });
   if (page?.kind === "bookmarks") void loadBookmarks();
   if (!page) void seenIfViewing();
 }
@@ -25,7 +41,7 @@ export function showPage(page: Page | null) {
 // from it.
 export function railPage(kind: "all" | "bots" | "channels" | "bookmarks" | "scheduled") {
   const s = get();
-  if (s.page?.kind === kind && s.worker) return showPage(null);
+  if (kind !== "all" && kind !== "bots" && s.page?.kind === kind && s.worker) return showPage(null);
   showPage({ kind } as Page);
 }
 
@@ -33,9 +49,9 @@ export function railPage(kind: "all" | "bots" | "channels" | "bookmarks" | "sche
 // the list; from a page it goes back to the chat with the list open. The list shows only beside the chat.
 export function railConversations() {
   const s = get();
-  if (s.page) {
+  if (s.page || s.navigation !== "conversations") {
+    set({ navigation: "conversations", sidebarOpen: true });
     showPage(null);
-    set({ sidebarOpen: true });
   } else set({ sidebarOpen: !s.sidebarOpen });
 }
 

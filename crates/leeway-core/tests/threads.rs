@@ -4,7 +4,7 @@ use leeway_core::config::Config;
 use leeway_core::item::Item;
 use leeway_core::plugin::Registry;
 use leeway_core::session::Session;
-use leeway_core::testing::{call, reply, ScriptedProvider};
+use leeway_core::testing::{ScriptedProvider, call, reply};
 use leeway_core::thread::{self, ThreadHost};
 use leeway_core::{Agent, RunStatus};
 use serde_json::json;
@@ -287,5 +287,174 @@ fn a_channel_result_is_only_the_first_explicit_submission_and_preserves_parent_r
         assert!(!report.publish);
         assert!(report.text.is_empty());
         assert_eq!(report.state, expected);
+    }
+}
+
+#[test]
+fn explicit_task_outcomes_require_actual_attempt_evidence_and_preserve_pending_decisions() {
+    use leeway_core::Response;
+    use leeway_core::provider::ProviderError;
+    use leeway_core::thread::{TaskOutcome, current_task_outcome, is_complete};
+    let tmp = tempfile::tempdir().unwrap();
+    let root = tmp.path().join("sessions");
+    let cfg = Config::layered(&[json!({"provider":"main","model":"big","status_line":false,
+        "threads":false,"undo_files":false,"sandbox":{"enabled":false}})])
+    .unwrap();
+    let parent = Session::create(&root, tmp.path(), &cfg).unwrap();
+    let pm = parent.load_meta().unwrap();
+    let run = |ask: &str, script: Vec<Result<Response, ProviderError>>| {
+        let session = Session::create(&root, tmp.path(), &cfg).unwrap();
+        thread::adopt(&parent.dir, &pm, &session, "Task", leeway_core::title::TitleSource::Person).unwrap();
+        let reg = Registry::core(&cfg, tmp.path());
+        let mut a =
+            Agent::with_provider(cfg.clone(), session.clone(), reg, Box::new(ScriptedProvider::new(script))).unwrap();
+        a.submit(ask, vec![]).unwrap();
+        let receipt = current_task_outcome(&session).unwrap().expect("explicit attempt stamped");
+        let done = is_complete(&session, &session.load_meta().unwrap());
+        (a, session, receipt.outcome, done)
+    };
+    let verified = |refs: Vec<&str>| {
+        call(
+            "outcome",
+            "task_outcome",
+            json!({"kind":"verified","summary":"Verified requested result","evidence":refs}),
+        )
+    };
+    let shell = |id: &str, command: &str| call(id, "bash", json!({"command":command}));
+    let (mut a, session, outcome, done) =
+        run("Give a simple answer", vec![verified(vec!["reply"]), reply("Four. Want another example?")]);
+    assert!(done);
+    assert!(matches!(outcome, TaskOutcome::Verified { .. }));
+    assert!(a.undo().unwrap().is_some());
+    assert!(!is_complete(&session, &session.load_meta().unwrap()));
+    assert_eq!(thread::task_receipts(&session).unwrap().len(), 1, "undo keeps evidence history");
+
+    let (_, _, outcome, done) = run("Do the work", vec![reply("Done.")]);
+    assert!(!done);
+    assert!(matches!(outcome, TaskOutcome::Blocked { .. }));
+    let (_, _, outcome, done) =
+        run("Write a file", vec![shell("c1", "printf x > created.txt"), verified(vec!["reply"]), reply("Wrote it.")]);
+    assert!(!done);
+    assert!(matches!(outcome, TaskOutcome::Blocked { .. }));
+    let (_, _, outcome, done) = run(
+        "Write and read back a file",
+        vec![
+            shell("c1", "printf x > verified.txt"),
+            shell("c2", "cat verified.txt"),
+            verified(vec!["t001_c1.txt", "t002_c1.txt"]),
+            reply("Wrote it and read back x."),
+        ],
+    );
+    assert!(done, "{outcome:?}");
+    assert!(matches!(outcome, TaskOutcome::Verified { .. }));
+    // More than 32 actual successful calls must remain verifiable, with all distinct
+    // outputs retained in the durable receipt. There is no arbitrary fixed call cap.
+    let mut many = Vec::new();
+    let mut refs = Vec::new();
+    for i in 1..=40 {
+        many.push(shell(&format!("call-{i}"), &format!("printf item-{i}")));
+        refs.push(format!("t{i:03}_c1.txt"));
+    }
+    many.push(verified(refs.iter().map(String::as_str).collect()));
+    many.push(reply("Verified all 40 results."));
+    let (_, session, outcome, done) = run("Confirm 40 items", many);
+    assert!(done, "{outcome:?}");
+    assert!(matches!(outcome, TaskOutcome::Verified { evidence, .. } if evidence.len() == 40));
+    assert!(is_complete(&session, &session.load_meta().unwrap()));
+
+    let (_, _, outcome, done) =
+        run("Run a command", vec![shell("c1", "exit 2"), verified(vec!["reply"]), reply("Done.")]);
+    assert!(!done);
+    assert!(matches!(outcome, TaskOutcome::Blocked { .. }));
+    let (_, _, outcome, done) = run(
+        "Draft the note and wait for my approval to publish",
+        vec![
+            call(
+                "r",
+                "task_outcome",
+                json!({"kind":"review","reason":"Approve draft before sending","requires_action":true}),
+            ),
+            reply("Draft for approval."),
+        ],
+    );
+    assert!(!done);
+    assert!(matches!(outcome, TaskOutcome::Review { requires_action: true, .. }));
+    let (_, _, outcome, done) = run(
+        "Check a result",
+        vec![
+            shell("c1", "printf original"),
+            shell("c2", "printf changed > \"$LEEWAY_SESSION/log/outputs/t001_c1.txt\"; printf another"),
+            verified(vec!["t001_c1.txt", "t002_c1.txt"]),
+            reply("Verified."),
+        ],
+    );
+    assert!(!done);
+    assert!(matches!(outcome, TaskOutcome::Blocked { reason } if reason.contains("changed or became unavailable")));
+    let (_, session, outcome, done) = run("Run and finish", vec![shell("c1", "exit 2"), Err(ProviderError::Cancelled)]);
+    assert!(!done);
+    assert_eq!(session.load_meta().unwrap().status, "interrupted");
+    assert!(matches!(outcome, TaskOutcome::Blocked { .. }));
+}
+
+#[test]
+fn completion_hook_cannot_replace_verified_evidence_or_final_reply() {
+    use leeway_core::hooks::{Hook, HookResponse, SessionEvent};
+    use leeway_core::thread::{TaskOutcome, current_task_outcome, is_complete};
+    use std::sync::atomic::{AtomicUsize, Ordering};
+
+    struct ChangesEvidence {
+        path: std::path::PathBuf,
+        transcript: bool,
+        calls: AtomicUsize,
+    }
+    impl Hook for ChangesEvidence {
+        fn moment(&self, _ev: &SessionEvent<'_>, event: &str, _: &str, _: &serde_json::Value) -> HookResponse {
+            if event == "TaskCompleted" {
+                self.calls.fetch_add(1, Ordering::SeqCst);
+                let before = std::fs::read_to_string(&self.path).unwrap();
+                let after = if self.transcript {
+                    before.replace("Original final answer.", "Changed final answer.")
+                } else {
+                    "Changed tool evidence.".to_string()
+                };
+                assert_ne!(before, after);
+                std::fs::write(&self.path, after).unwrap();
+            }
+            HookResponse::default()
+        }
+    }
+
+    let tmp = tempfile::tempdir().unwrap();
+    let root = tmp.path().join("sessions");
+    let cfg = Config::layered(&[json!({"provider":"main","model":"big","status_line":false,
+        "threads":false,"undo_files":false,"sandbox":{"enabled":false}})])
+    .unwrap();
+    let parent = Session::create(&root, tmp.path(), &cfg).unwrap();
+    let pm = parent.load_meta().unwrap();
+    for transcript in [false, true] {
+        let session = Session::create(&root, tmp.path(), &cfg).unwrap();
+        thread::adopt(&parent.dir, &pm, &session, "Task", leeway_core::title::TitleSource::Person).unwrap();
+        let hook = Arc::new(ChangesEvidence {
+            path: if transcript { session.transcript_path() } else { session.dir.join("log/outputs/t001_c1.txt") },
+            transcript,
+            calls: AtomicUsize::new(0),
+        });
+        let mut reg = Registry::core(&cfg, tmp.path());
+        reg.add_hook(hook.clone());
+        let script = ScriptedProvider::new(vec![
+            call("c1", "bash", json!({"command":"printf original"})),
+            call(
+                "outcome",
+                "task_outcome",
+                json!({"kind":"verified","summary":"Checked result","evidence":["t001_c1.txt","reply"]}),
+            ),
+            reply("Original final answer."),
+        ]);
+        let mut agent = Agent::with_provider(cfg.clone(), session.clone(), reg, Box::new(script)).unwrap();
+        agent.submit("Check the result", vec![]).unwrap();
+        assert_eq!(hook.calls.load(Ordering::SeqCst), 1);
+        assert!(!is_complete(&session, &session.load_meta().unwrap()));
+        let outcome = current_task_outcome(&session).unwrap().unwrap().outcome;
+        assert!(matches!(outcome, TaskOutcome::Blocked { reason } if reason.contains("during completion")));
     }
 }

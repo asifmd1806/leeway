@@ -1,10 +1,12 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import {
   appearanceStyle,
   applyAppearance,
   cleanLook,
   DEFAULT_LOOK,
+  desktopGlassActive,
   fontStack,
   GLASS_BACKGROUNDS,
   glassFrostVariables,
@@ -140,6 +142,9 @@ test("glass transparency is bounded, previewable, and independently persisted", 
   assert.equal(cleanLook({ glass_transparency: NaN }).glass_transparency, DEFAULT_LOOK.glass_transparency);
   const solid = glassFrostVariables(0);
   const clear = glassFrostVariables(100);
+  assert.equal(solid["--glass-wallpaper-alpha"], "1.000");
+  assert.equal(glassFrostVariables(50)["--glass-wallpaper-alpha"], "0.500");
+  assert.equal(clear["--glass-wallpaper-alpha"], "0.000");
   assert.ok(Number(solid["--frost-alpha-dark"]) > Number(clear["--frost-alpha-dark"]));
   assert.ok(Number(clear["--frost-alpha-dark"]) >= 0.65);
   assert.ok(Number(clear["--frost-alpha-light"]) >= 0.74);
@@ -149,6 +154,26 @@ test("glass transparency is bounded, previewable, and independently persisted", 
   assert.equal(saved.glass_transparency, 75);
   assert.equal(cleanLook({ ...saved, style: "classic" }).glass_transparency, 75);
   setUi({ look: DEFAULT_LOOK });
+});
+
+test("the macOS main window enables native compositing without changing other platform configuration", () => {
+  const config = JSON.parse(readFileSync(new URL("../../tauri.conf.json", import.meta.url), "utf8"));
+  const mac = JSON.parse(readFileSync(new URL("../../tauri.macos.conf.json", import.meta.url), "utf8"));
+  const main = mac.app.windows.find((window) => window.label === "main");
+  assert.equal(main.transparent, true);
+  assert.equal(main.decorations, true);
+  assert.equal(main.titleBarStyle, "Overlay");
+  assert.notEqual(config.app.windows.find((window) => window.label === "main").transparent, true);
+});
+
+test("native desktop transparency is limited to supported Glass windows and respects accessibility", () => {
+  const look = cleanLook({ style: "glass", theme: "dark" });
+  assert.equal(desktopGlassActive(appearanceStyle(look, false), true), true);
+  assert.equal(desktopGlassActive(appearanceStyle(look, false), false), false);
+  assert.equal(desktopGlassActive(appearanceStyle({ ...look, style: "classic" }, false), true), false);
+  assert.equal(desktopGlassActive(appearanceStyle(look, true), true), false);
+  assert.equal(desktopGlassActive(appearanceStyle({ ...look, high_contrast: true }, false), true), false);
+  assert.equal(desktopGlassActive(appearanceStyle({ ...look, reduce_transparency: true }, false), true), false);
 });
 
 test("legacy shared wallpaper and transparency migrate independently to both color schemes", () => {

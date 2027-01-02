@@ -154,6 +154,13 @@ pub struct Config {
     /// against spaces.json; never accepted from or saved in config.json.
     #[serde(skip)]
     pub space: Option<String>,
+    /// Selected Space skills and their stable original working folder. Runtime-only, reapplied from Space storage.
+    #[serde(skip)]
+    pub space_skills: Vec<crate::skills::SpaceSkillRef>,
+    #[serde(skip)]
+    pub space_skill_root: Option<PathBuf>,
+    #[serde(skip)]
+    pub space_resource_version: u64,
     /// The project's own network for commands in the sandbox, set like `project_mcp_servers`; None: the one in
     /// Settings. Read afresh from the projects file before each command when it's there (see
     /// [`crate::sandbox::effective`]). Never saved with the session.
@@ -258,6 +265,9 @@ impl Default for Config {
             project_plugins: Vec::new(),
             project: None,
             space: None,
+            space_skills: Vec::new(),
+            space_skill_root: None,
+            space_resource_version: 0,
             project_network: None,
             bot: None,
             mcp_mode: "tools".into(),
@@ -481,7 +491,19 @@ mod tests {
         p.mcp_servers.insert("project-tool".into(), json!({"command": "project-tool"}));
         let mut c = Config::default();
         p.apply(&mut c);
+        c.plugins = vec!["machine-default".into()];
+        c.mcp_servers.insert("global".into(), json!({"command":"never"}));
+        c.hooks = Some(json!({"pre_tool":[]}));
+        c.workbenches = Some(vec!["global-bench".into()]);
+        c.disable_all_hooks = true;
+        let load_project_files = c.load_project_files;
         s.apply(&mut c).unwrap();
+        assert!(c.plugins.is_empty() && c.mcp_servers.is_empty() && c.hooks.is_none());
+        assert_eq!(c.workbenches, Some(vec![]));
+        assert!(c.disable_all_hooks);
+        assert_eq!(c.load_project_files, load_project_files);
+        assert_eq!(c.space_skill_root.as_deref(), s.workdir.local_path());
+        assert!(c.space_skills.is_empty());
         assert_eq!(c.workspace_owner().unwrap(), WorkspaceOwner::Space(&s.id));
         assert_eq!(c.memory_dir, s.memory_dir());
         assert_eq!(c.project_plugins, s.plugins);

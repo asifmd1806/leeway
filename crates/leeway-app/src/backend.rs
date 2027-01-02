@@ -130,6 +130,10 @@ pub fn standard_registry(catalog: fn() -> Vec<Box<dyn Plugin>>) -> BaseRegistry 
             }
         }
         if purpose == Use::Session {
+            if config.space.is_some() && config.space_skills.iter().any(|s| s.name == "browser")
+                && r.skills(cwd).iter().any(|s| s.name == "browser") {
+                r.add_environment(Arc::new(leeway_browser::skill::Command));
+            }
             leeway_mcp::search::skills::add_find_skills(&mut r, cwd, config);
             // Every session of a bot can notify the person (see crate::notifications).
             if let Some(t) = crate::notifications::tool_for(config) {
@@ -902,6 +906,10 @@ fn account_info(signing_in: bool) -> AccountInfo {
 /// Settings for a new session: the person's config.json, then the app's settings. Picking a provider without a
 /// model picks that provider's default model, as the CLI does. Scheduled runs start from these too.
 pub fn session_config(registry: &BaseRegistry, s: &DesktopSettings, workdir: &Path) -> anyhow::Result<Config> {
+    session_config_scoped(registry, s, workdir, None)
+}
+
+pub(crate) fn session_config_scoped(registry: &BaseRegistry, s: &DesktopSettings, workdir: &Path, space: Option<&leeway_core::space::Space>) -> anyhow::Result<Config> {
     let home_layer = Config::read_layer(&home().join("config.json"))?;
     let mut cfg = Config::layered(&[home_layer.clone(), s.layer()])?;
     let mut plugins = cfg.plugins.clone();
@@ -911,6 +919,8 @@ pub fn session_config(registry: &BaseRegistry, s: &DesktopSettings, workdir: &Pa
     cfg.plugins = plugins;
     // Where git_create_worktree makes worktrees: Settings > Session > Worktrees folder (an SSH host's own there).
     cfg.worktrees_folder = s.session.worktrees.clone();
+    // Apply the explicit Space policy before *any* registry/provider probe.
+    if let Some(space) = space { apply_new_space_context(&mut cfg, space)?; }
     let picked = s.provider.is_some() || home_layer.get("provider").is_some();
     if !picked {
         // Nobody picked a provider: Leeway's own default stands only when it can be used. Otherwise new sessions
@@ -1122,8 +1132,7 @@ impl Backend {
     /// New sessions in a Space use the selected machine and its own resource policy.
     /// An explicit model override must not silently fall back.
     fn new_space_config(&self, settings: &DesktopSettings, dir: &Path, space: &leeway_core::space::Space) -> anyhow::Result<Config> {
-        let mut config = self.new_config(settings, dir)?;
-        apply_new_space_context(&mut config, space)?;
+        let mut config = session_config_scoped(&self.registry, settings, dir, Some(space))?;
         if let Some(value) = space.model.as_deref() {
             let (provider, model) = value.split_once('/').map(|(p,m)| (p.trim(),m.trim()))
                 .filter(|(p,m)| !p.is_empty() && !m.is_empty())

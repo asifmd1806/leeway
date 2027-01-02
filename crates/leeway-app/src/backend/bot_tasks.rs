@@ -69,7 +69,7 @@ impl Backend {
         thread::set_complete_with_hook(&task, complete, attempt_id, |meta| {
             // The exact review version (or a legacy task) has been validated under the task lock.
             let (config, workdir) = crate::worker::resume_config(&task)?;
-            if let Some(h) = crate::app_hooks::AppHooks::new(&self.registry, &config, &workdir, Some(task.clone())) {
+            if let Some(h) = crate::app_hooks::AppHooks::new(&self.registry, &config, &workdir, Some(task.clone()))? {
                 let (source, fields) = thread::hook_fields(&task, meta);
                 let r = h.fire("TaskCompleted", &source, &fields);
                 if let Some(why) = r.block.or(r.stop_turn) {

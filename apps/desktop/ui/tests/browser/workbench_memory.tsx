@@ -34,9 +34,18 @@ const inventory = {
   skills: [
     {
       name: "workspace-skill",
+      selection: { name: "workspace-skill", origin: "project", path: "cwd/skills/workspace-skill/SKILL.md" },
       description: "From the chosen folder",
       kind: "project",
       from: "Workspace",
+      model_invocation: true,
+    },
+    {
+      name: "workspace-skill",
+      selection: { name: "workspace-skill", origin: "builtin", path: "workspace-skill/SKILL.md" },
+      description: "Bundled alternative",
+      kind: "builtin",
+      from: "Built-in",
       model_invocation: true,
     },
   ],

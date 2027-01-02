@@ -15,7 +15,7 @@ import {
 } from "@dnd-kit/sortable";
 import { CSS } from "@dnd-kit/utilities";
 import { zodResolver } from "@hookform/resolvers/zod";
-import { Folder, GripVertical, Plus, Trash2 } from "lucide-react";
+import { Box, Code2, Folder, GripVertical, Plus, Trash2 } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { useFieldArray, useForm, type UseFormReturn } from "react-hook-form";
 import { z } from "zod";
@@ -50,6 +50,7 @@ const schema = z.object({
   workbench: z.string(),
   section: z.string(),
   plugins: z.array(z.string()),
+  skills: z.array(z.object({ name: z.string(), origin: z.string(), path: z.string() })),
 });
 type Form = z.infer<typeof schema>;
 
@@ -86,12 +87,12 @@ export function hostState(s: HostStatus | undefined) {
 type Taken = { here: SpaceRow };
 
 // A new project's steps, and the fields each one checks before the next.
-const STEPS = ["Space", "Location", "Workbench", "Resources"] as const;
+const STEPS = ["Space", "Location", "Workbench", "Tools"] as const;
 const STEP_FIELDS: (keyof Form)[][] = [
   ["name", "description"],
   ["computer", "workdir", "sources"],
   ["workbench"],
-  ["plugins"],
+  ["plugins", "skills"],
 ];
 const LAST = STEPS.length - 1;
 
@@ -225,6 +226,7 @@ function ProjectForm({
       workbench: p?.workbench || "",
       section: legacy?.section || "",
       plugins: [],
+      skills: [],
     },
   });
   const { register, handleSubmit, control, setValue, getValues, formState } = form;
@@ -249,7 +251,10 @@ function ProjectForm({
       setError(null);
       setValue("workbench", "");
     }
-    if (location.current.where !== where || location.current.folder !== folder) setValue("plugins", []);
+    if (location.current.where !== where || location.current.folder !== folder) {
+      setValue("plugins", []);
+      setValue("skills", []);
+    }
     location.current = { where, folder };
   }, [where, folder, setValue, p]);
   const firstError = formState.errors.name?.message || formState.errors.workdir?.message;
@@ -284,7 +289,7 @@ function ProjectForm({
       if (f.computer) throw new Error("Remote Space creation is not available yet. Choose this computer.");
       const row = p
         ? await invoke<SpaceRow>("update_space", { id: p.id, edit: { name: f.name, description, sources } })
-        : await invoke<SpaceRow>("create_space_with_resources", { draft, plugins: f.plugins });
+        : await invoke<SpaceRow>("create_space_with_resources", { draft, plugins: f.plugins, skills: f.skills });
       onDone();
       toast(p ? `Saved ${row.name}.` : `Created ${row.name}.`);
       showPage({ kind: "space", id: row.id });
@@ -386,7 +391,7 @@ function ProjectForm({
                   "What are you working on?",
                   "Where does this Space live?",
                   "Choose an installed workbench",
-                  "Review this Space’s resources",
+                  "Choose tools",
                 ][step]
               }
             </span>
@@ -396,7 +401,7 @@ function ProjectForm({
                   "Give your work a clear name and describe what you want to achieve.",
                   "Choose one machine and its working folder. The machine stays with this Space.",
                   "The selected workbench stays with this Space and adds its tools, skills and panels.",
-                  "Review host resources and choose any additional installed Space-scoped plugins.",
+                  "Choose the skills and plugins for this Space.",
                 ][step]
               }
             </span>
@@ -481,7 +486,7 @@ function ProjectForm({
               </span>
             </div>
           ) : (
-            <WorkbenchChoice form={form} control={control} locked={!!p} />
+            <WorkbenchChoice form={form} locked={!!p} />
           )}
           {legacy && !!sections.length && (
             <label className="flex flex-col gap-1.5">
@@ -500,9 +505,10 @@ function ProjectForm({
         <SpaceResources
           computer={where}
           folder={folder.trim()}
-          workbench={form.watch("workbench")}
-          selected={form.watch("plugins")}
-          onChange={(plugins) => setValue("plugins", plugins)}
+          skills={form.watch("skills")}
+          plugins={form.watch("plugins")}
+          onSkills={(skills) => setValue("skills", skills)}
+          onPlugins={(plugins) => setValue("plugins", plugins)}
         />
       )}
       {taken && (
@@ -655,17 +661,9 @@ function SourceRow({ id, many, children }: { id: string; many: boolean; children
 // The one workbench the project's sessions get, or none, picked when the project is created. A project's workbench
 // brings its tools, skills, instructions and panels; with none, its sessions have the app's files and terminals only,
 // as a chat with no project does. Editing a project shows the one it has.
-function WorkbenchChoice({
-  form,
-  control,
-  locked,
-}: {
-  form: UseFormReturn<Form>;
-  control: UseFormReturn<Form>["control"];
-  locked: boolean;
-}) {
+function WorkbenchChoice({ form, locked }: { form: UseFormReturn<Form>; locked: boolean }) {
   const { rows, options } = useInstalledWorkbenchChoices();
-  const current = form.getValues("workbench");
+  const current = form.watch("workbench");
   if (locked) {
     const title = !current
       ? "None"
@@ -678,13 +676,44 @@ function WorkbenchChoice({
     );
   }
   return (
-    <label className="flex flex-col gap-1.5">
+    <div className="flex flex-col gap-1.5">
       <span className="font-semibold">Workbench</span>
       {rows === null ? (
         <span className="text-[12.5px] text-text-2">Loading…</span>
       ) : (
-        <FormSelect<Form> name="workbench" control={control} label="Workbench" options={options} />
+        <div role="radiogroup" aria-label="Workbench" className="flex flex-col gap-2">
+          {options.map((option) => {
+            const row = rows.find((r) => r.name === option.value);
+            const Icon = !option.value ? Plus : /dev|code/i.test(option.value) ? Code2 : Box;
+            return (
+              <label
+                key={option.value}
+                className={cn(
+                  "flex min-h-[60px] cursor-pointer items-center gap-3 rounded-md border px-3 py-2.5",
+                  current === option.value ? "border-border-strong bg-surface-2" : "border-border hover:bg-surface-2",
+                )}
+              >
+                <input
+                  type="radio"
+                  name="space-workbench"
+                  aria-label={option.label}
+                  checked={current === option.value}
+                  onChange={() => form.setValue("workbench", option.value)}
+                />
+                <span className="grid size-9 shrink-0 place-items-center rounded-md bg-surface-2 text-text-2">
+                  <Icon className="size-5" />
+                </span>
+                <span className="min-w-0 flex-1">
+                  <span className="block font-semibold">{option.label}</span>
+                  {row?.summary && <span className="block text-[12px] text-text-3">{row.summary}</span>}
+                  {!option.value && <span className="block text-[12px] text-text-3">Standard Leeway tools</span>}
+                </span>
+                {current === option.value && <span className="text-[12px] font-medium text-text-2">Selected</span>}
+              </label>
+            );
+          })}
+        </div>
       )}
-    </label>
+    </div>
   );
 }

@@ -412,6 +412,7 @@ fn absolute(p: &Path) -> PathBuf {
 }
 
 fn enabled_plugins(config: &Config, extra: &[String]) -> Vec<String> {
+    if config.space.is_some() { return vec![]; }
     let mut wanted: Vec<String> = config.plugins.clone();
     for e in extra {
         if !wanted.contains(e) {
@@ -425,6 +426,7 @@ fn enabled_plugins(config: &Config, extra: &[String]) -> Vec<String> {
 /// enabled plugins: compiled-in ones first, then plugin folders (`~/.leeway/plugins/NAME`), then the session's
 /// workbenches (`~/.leeway/workbenches/NAME`).
 fn registry(config: &Config, cwd: &Path, extra: &[String]) -> anyhow::Result<Registry> {
+    anyhow::ensure!(config.space.is_none() || extra.is_empty(), "Select plugins in Space Settings instead of --plugin");
     let mut r = Registry::core(config, cwd);
     if let Some(h) = leeway_market::hooks::config_hooks(config.hooks.as_ref()) {
         r.add_hook(Arc::new(h));
@@ -445,6 +447,10 @@ fn registry(config: &Config, cwd: &Path, extra: &[String]) -> anyhow::Result<Reg
     }
     for p in leeway_app::backend::market_plugins(config) {
         r.install(&p, config)?;
+    }
+    if config.space.is_some() && config.space_skills.iter().any(|s| s.name == "browser")
+        && r.skills(cwd).iter().any(|s| s.name == "browser") {
+        r.add_environment(Arc::new(leeway_app::browser::skill::Command));
     }
     Ok(r)
 }
@@ -763,10 +769,11 @@ fn remote(
 /// session, MCP servers.
 fn base_registry(extra: Vec<String>) -> leeway_app::BaseRegistry {
     Arc::new(move |config: &Config, cwd: &Path, purpose: leeway_app::Use| {
-        let mut r = registry(config, cwd, &extra)?;
+        let selected = if config.space.is_some() { &[][..] } else { extra.as_slice() };
+        let mut r = registry(config, cwd, selected)?;
         if purpose == leeway_app::Use::Session {
             leeway_mcp::search::skills::add_find_skills(&mut r, cwd, config);
-            add_mcp(&mut r, &mcp_servers(config, cwd, &extra), cwd, config, false);
+            add_mcp(&mut r, &mcp_servers(config, cwd, selected), cwd, config, false);
         }
         Ok(r)
     })
@@ -1353,6 +1360,11 @@ fn run(cli: Cli) -> anyhow::Result<i32> {
     });
 
     loop {
+        // Keep the owned registry valid for the interactive CLI session. Resource changes
+        // are refused until the CLI releases its claim (there is no live reload UI here).
+        let owner = session.load_meta()?.space;
+        let _space_claim = owner.as_deref().map(|id| leeway_core::space::claim(id, false)).transpose()?;
+        if owner.is_some() { apply_saved_project_context(&mut config, &session.load_meta()?)?; }
         let workdir =
             config.workdir.clone().unwrap_or_else(|| session.load_meta().map(|m| m.cwd).unwrap_or(cwd.clone()));
         let mut reg = registry(&config, &workdir, &cli.plugins)?;
@@ -2015,6 +2027,30 @@ mod tests {
         assert!(session_config(&s, &Cli::try_parse_from(["leeway"]).unwrap()).is_err());
         assert!(fork(&s, None).is_err());
         assert_eq!(std::fs::read(s.meta_path()).unwrap(), raw);
+    }
+
+    #[test]
+    fn resumed_space_cannot_inherit_or_override_plugins_from_cli() {
+        let tmp = tempfile::tempdir().unwrap();
+        let dir = tmp.path().join("work");
+        std::fs::create_dir_all(&dir).unwrap();
+        let mut spaces = leeway_core::space::Spaces::default();
+        let space = spaces.create(leeway_core::space::Draft {
+            name: "Space".into(), workdir: Some(leeway_core::project::Folder::local(&dir)), ..Default::default()
+        }).unwrap();
+        let path = tmp.path().join("projects.json");
+        spaces.save(&path.with_file_name("spaces.json")).unwrap();
+        let mut cfg = Config::layered(&[json!({"plugins":["never"],"mcp_servers":{"old":{"command":"never"}},
+            "hooks":{"pre_tool":["never"]},"workbenches":["never"]})]).unwrap();
+        let session = Session::create(&tmp.path().join("sessions"), &dir, &cfg).unwrap();
+        let mut meta = session.load_meta().unwrap();
+        meta.space = Some(space.id);
+        apply_saved_project_context_from(&mut cfg, &meta, &path).unwrap();
+        assert!(cfg.plugins.is_empty() && cfg.mcp_servers.is_empty() && cfg.hooks.is_none());
+        assert!(enabled_plugins(&cfg, &["never".into()]).is_empty());
+        assert!(registry(&cfg, &dir, &["never".into()]).is_err());
+        assert!(Registry::core(&cfg, &dir).skills(&dir).is_empty());
+        assert_eq!(cfg.workbenches, Some(vec![]));
     }
 
     #[test]

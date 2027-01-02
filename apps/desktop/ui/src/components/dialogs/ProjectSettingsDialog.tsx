@@ -1,22 +1,24 @@
 // A project's settings: the MCP servers its sessions connect to and the plugins its sessions load, beside the ones
 // every session gets. Changes are saved at once and reach the project's next session, and a resumed one.
-import { MoreHorizontal, Plus } from "lucide-react";
+import { Box, Check, ChevronLeft, ChevronRight, FileText, Link2, MoreHorizontal, Plus, Puzzle } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import { create } from "zustand";
-import { ContextCard } from "@/components/pages/ProjectExtras";
+import { FileDialog, type OpenFile } from "@/components/side/FileDialog";
+import { workspaceMemoryFile } from "@/store/projectMemory";
+import { workspacePage, type ProjectContext } from "@/store/projectPage";
+import { SpaceResourceSettings } from "./SpaceResources";
 import { PluginBrowser, type BuiltIn } from "@/components/plugins/PluginBrowser";
 import { Button } from "@/components/ui/button";
 import { Dialog } from "@/components/ui/dialog";
 import { Menu, MenuContent, MenuItem, MenuTrigger } from "@/components/ui/menu";
 import { Segmented, Tag } from "@/components/ui/misc";
 import { cn } from "@/lib/cn";
-import { folderLabel } from "@/lib/format";
 import { invoke, WEB } from "@/lib/transport";
 import type { McpInfo, SpaceRow, WorkspaceScope } from "@/lib/types";
-import { ask, MCP_RETRIES, refreshProjects, useApp } from "@/store/app";
+import { ask, MCP_RETRIES, refreshProjects, updateWorkspace, useApp } from "@/store/app";
 import { toast } from "@/store/toast";
 
-type Tab = "mcp" | "plugins" | "space";
+type Tab = "mcp" | "plugins" | "space" | "models" | "context";
 
 export const useProjectSettings = create<{ id: string | null; owner: "space" | "project"; tab: Tab }>(() => ({
   id: null,
@@ -37,10 +39,9 @@ export function ProjectSettingsDialog() {
   const legacy = useApp((s) => (owner === "project" && id ? s.projects.find((p) => p.id === id) : undefined));
   const project = space ?? legacy;
   if (!id || !project) return null;
-  const scope: WorkspaceScope = owner === "space" ? { space: id } : { project: id };
-  const current = owner === "project" && tab === "space" ? "mcp" : tab;
-  const spaceAvailable = !!space;
-  const readOnlySpace = !!space && (space.offline || space.workdir.kind !== "local");
+  if (space) return <SpaceSettings key={id} project={space} tab={tab} />;
+  const scope: WorkspaceScope = { project: id };
+  const current = tab === "plugins" ? "plugins" : "mcp";
   return (
     <Dialog
       open
@@ -49,69 +50,262 @@ export function ProjectSettingsDialog() {
       className="h-[min(86vh,760px)] w-[min(820px,calc(100vw-32px))]"
     >
       <div className="flex flex-col gap-4">
-        {!readOnlySpace && (
-          <Segmented<Tab>
-            label={space ? "Space settings" : "Project settings"}
-            value={current}
-            onChange={(t) => useProjectSettings.setState({ tab: t })}
-            options={[
-              ...(spaceAvailable ? [{ value: "space" as const, label: "Space" }] : []),
-              { value: "mcp", label: "MCP servers" },
-              { value: "plugins", label: "Plugins" },
-            ]}
-          />
-        )}
-        {space && (current === "space" || readOnlySpace) ? (
-          <SpaceSettingsDetails project={space} />
-        ) : current === "mcp" ? (
-          <McpServers key={`${owner}:${id}`} scope={scope} />
-        ) : (
-          <ProjectPlugins scope={scope} />
-        )}
+        <Segmented<Tab>
+          label="Project settings"
+          value={current}
+          onChange={(t) => useProjectSettings.setState({ tab: t })}
+          options={[
+            { value: "mcp", label: "MCP servers" },
+            { value: "plugins", label: "Plugins" },
+          ]}
+        />
+        {current === "mcp" ? <McpServers key={id} scope={scope} /> : <ProjectPlugins scope={scope} />}
       </div>
     </Dialog>
   );
 }
 
-// Machine and folder belong to the Space's existing execution boundary. No relocation, resource fallback,
-// or independent model setting is invented here: ContextCard already owns the scoped model override.
-function SpaceSettingsDetails({ project }: { project: SpaceRow }) {
-  const local = project.workdir.kind === "local";
+const spaceSections = [
+  { id: "models", title: "Models", Icon: Box },
+  { id: "context", title: "Context", Icon: FileText },
+  { id: "mcp", title: "MCP", Icon: Link2 },
+  { id: "plugins", title: "Skills & plugins", Icon: Puzzle },
+] as const;
+function SpaceSettings({ project, tab }: { project: SpaceRow; tab: Tab }) {
+  const section = spaceSections.find((s) => s.id === tab);
+  const unavailable = project.offline || project.workdir.kind !== "local";
   return (
-    <section aria-label="Space settings" className="flex min-w-0 flex-col gap-4">
-      <div className="rounded-md border border-border p-4">
-        <h3 className="m-0 mb-3 text-[15px] font-semibold">Execution context</h3>
-        <dl className="m-0 grid grid-cols-[max-content_minmax(0,1fr)] gap-x-4 gap-y-3 text-[13px]">
-          <dt className="text-text-3">Machine</dt>
-          <dd className="m-0 [overflow-wrap:anywhere]">
-            {local ? "This computer" : project.workdir.host || "Remote machine"} ·{" "}
-            {project.offline ? "Offline" : "Online"}
-          </dd>
-          <dt className="text-text-3">Workspace folder</dt>
-          <dd className="m-0 font-code text-[12px] [overflow-wrap:anywhere]">{folderLabel(project.workdir)}</dd>
-          <dt className="text-text-3">Workbench</dt>
-          <dd className="m-0 [overflow-wrap:anywhere]">{project.workbench || "None selected"}</dd>
-          <dt className="text-text-3">Model override</dt>
-          <dd className="m-0 [overflow-wrap:anywhere]">{project.model || "Machine default"}</dd>
-        </dl>
-        <p className="mb-0 mt-3 text-[12px] text-text-3">
-          The execution machine, folder and workbench are read-only here.
-        </p>
-      </div>
-      {!project.offline && local ? (
-        <div className="flex min-w-0 flex-col gap-2">
-          <h3 className="m-0 text-[15px] font-semibold">Model defaults</h3>
-          <ContextCard p={project} scope={{ space: project.id }} />
-          <p className="m-0 text-[12px] text-text-3">Changes apply to this Space's new chats.</p>
-        </div>
-      ) : (
-        <p className="m-0 text-[13px] text-text-3">
+    <Dialog
+      open
+      onClose={close}
+      title={
+        section ? (
+          <span className="flex items-center gap-2">
+            <Button
+              variant="ghost"
+              size="act"
+              className="-ml-1"
+              aria-label="Back to Space settings"
+              onClick={() => useProjectSettings.setState({ tab: "space" })}
+            >
+              <ChevronLeft />
+            </Button>
+            {section.title}
+          </span>
+        ) : (
+          `${project.name} settings`
+        )
+      }
+      describe={section?.title ?? `${project.name} settings`}
+      className={section ? "w-[min(620px,calc(100vw-32px))]" : "w-[min(560px,calc(100vw-32px))]"}
+    >
+      {!section ? (
+        <nav aria-label="Space settings" className="flex flex-col divide-y divide-border">
+          {spaceSections.map(({ id, title, Icon }) => (
+            <button
+              key={id}
+              type="button"
+              className="flex items-center gap-4 px-2 py-4 text-left font-semibold hover:bg-surface-2 rounded-sm"
+              onClick={() => useProjectSettings.setState({ tab: id })}
+            >
+              <Icon className="size-5 text-text-2" />
+              <span className="flex-1">{title}</span>
+              <ChevronRight className="size-4 text-text-3" />
+            </button>
+          ))}
+        </nav>
+      ) : unavailable ? (
+        <p role="status" className="m-0 text-[13px] text-text-2">
           {project.offline
-            ? "Connect the Space's machine to view its settings."
-            : "Remote model and resource editing is not available here. No fallback to this computer."}
+            ? "Connect the Space's machine to use these settings."
+            : "Remote settings aren't available here. No local resources will be substituted."}
+        </p>
+      ) : section.id === "mcp" ? (
+        <McpServers key={project.id} scope={{ space: project.id }} />
+      ) : section.id === "plugins" ? (
+        <SpaceResourceSettings key={project.id} project={project} />
+      ) : (
+        <SpaceContext key={`${project.id}:${section.id}`} project={project} models={section.id === "models"} />
+      )}
+    </Dialog>
+  );
+}
+
+function SpaceContext({ project, models }: { project: SpaceRow; models: boolean }) {
+  const scope = { space: project.id };
+  const [data, setData] = useState<ProjectContext | null>(null);
+  const [error, setError] = useState("");
+  const [revision, setRevision] = useState(0);
+  const [query, setQuery] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [file, setFile] = useState<OpenFile | null>(null);
+  useEffect(() => {
+    let live = true;
+    workspacePage<ProjectContext>({ space: project.id }, "context").then(
+      (d) => {
+        if (live) {
+          setData(d);
+          setError("");
+        }
+      },
+      (e) => {
+        if (live) setError(String(e));
+      },
+    );
+    return () => {
+      live = false;
+    };
+  }, [project.id, project.model, revision]);
+  const pick = async (value: string) => {
+    if (busy || value === data?.project_model) return;
+    setBusy(true);
+    setError("");
+    try {
+      await updateWorkspace(scope, { model: value });
+      setData(await workspacePage<ProjectContext>(scope, "context"));
+    } catch (e) {
+      setError(String(e));
+    } finally {
+      setBusy(false);
+    }
+  };
+  if (!data)
+    return (
+      <div role="status" className="flex flex-col items-start gap-2 text-[13px] text-text-2">
+        {error || "Loading…"}
+        {error && (
+          <Button size="sm" onClick={() => setRevision((n) => n + 1)}>
+            Retry
+          </Button>
+        )}
+      </div>
+    );
+  const selected = data.project_model || data.model;
+  const groups = new Map<string, typeof data.models>();
+  for (const m of data.models) {
+    if (
+      !m.value ||
+      m.unlisted ||
+      ![m.name, m.model, m.provider, m.value].join(" ").toLowerCase().includes(query.toLowerCase().trim())
+    )
+      continue;
+    groups.set(m.provider, [...(groups.get(m.provider) || []), m]);
+  }
+  const agents = data.agents_md;
+  const mem = data.memory_md;
+  const openAgents = () =>
+    setFile({
+      name: "AGENTS.md",
+      path: agents.path,
+      facts: agents.path,
+      text: agents.text ?? "",
+      editNow: !agents.exists,
+      write: async (text) => {
+        setData(await workspacePage<ProjectContext>(scope, "save_instructions", { path: agents.path, text }));
+      },
+    });
+  return (
+    <div className="flex flex-col gap-3">
+      {error && (
+        <p role="alert" className="m-0 text-[13px] text-text-2">
+          {error}
         </p>
       )}
-    </section>
+      {models ? (
+        <>
+          <label className="flex flex-col gap-2 font-semibold text-[13px]">
+            Model for new chats
+            <input
+              className="field font-normal"
+              aria-label="Search models"
+              placeholder="Search models"
+              value={query}
+              onChange={(e) => setQuery(e.target.value)}
+            />
+          </label>
+          {!data.models.some((m) => m.value === selected && !m.unlisted) && selected && (
+            <p role="status" className="m-0 text-[12px] text-text-3">
+              {selected} is not currently offered by this machine. Choose an available model.
+            </p>
+          )}
+          {[...groups].map(([provider, choices]) => (
+            <section key={provider} className="flex flex-col gap-1">
+              <h3 className="m-0 text-[12px] font-medium text-text-3">{provider}</h3>
+              {choices.map((m) => (
+                <button
+                  key={m.value}
+                  type="button"
+                  aria-pressed={m.value === selected}
+                  disabled={busy}
+                  onClick={() => void pick(m.value)}
+                  className={cn(
+                    "flex items-center gap-3 rounded-md border px-3 py-2 text-left hover:bg-surface-2",
+                    m.value === selected ? "border-border-strong bg-surface-2" : "border-transparent",
+                  )}
+                >
+                  <span className="flex min-w-0 flex-1 flex-col">
+                    <span className="font-medium">{m.name || m.model}</span>
+                    <span className="text-[12px] text-text-3">{m.model}</span>
+                  </span>
+                  {m.value === selected && <Check className="size-4" />}
+                </button>
+              ))}
+            </section>
+          ))}
+          {!groups.size && <p className="m-0 text-[13px] text-text-3">No available models match.</p>}
+        </>
+      ) : (
+        <div className="flex flex-col divide-y divide-border">
+          <ContextEntry name="AGENTS.md" label="Instructions" exists={agents.exists} onOpen={openAgents} />
+          <ContextEntry
+            name="MEMORY.md"
+            label="Memory"
+            exists={!!mem?.exists}
+            onOpen={
+              mem
+                ? () =>
+                    setFile({ ...workspaceMemoryFile(scope, "MEMORY.md", !mem.exists, mem.path), name: "MEMORY.md" })
+                : undefined
+            }
+          />
+        </div>
+      )}
+      <FileDialog
+        file={file}
+        onClose={() => {
+          setFile(null);
+          setRevision((n) => n + 1);
+        }}
+      />
+    </div>
+  );
+}
+function ContextEntry({
+  name,
+  label,
+  exists,
+  onOpen,
+}: {
+  name: string;
+  label: string;
+  exists: boolean;
+  onOpen?: () => void;
+}) {
+  return (
+    <div className="flex items-center gap-3 px-2 py-3">
+      <FileText className="size-5 text-text-2 shrink-0" />
+      <span className="flex min-w-0 flex-1 flex-col">
+        <span className="font-medium">{name}</span>
+        <span className="text-[12px] text-text-3">{label}</span>
+      </span>
+      {onOpen ? (
+        <Button variant="ghost" size="sm" aria-label={`${exists ? "Open" : "Create"} ${name}`} onClick={onOpen}>
+          {exists ? "Open" : "Create"}
+        </Button>
+      ) : (
+        <span className="text-[12px] text-text-3">Memory off</span>
+      )}
+    </div>
   );
 }
 
@@ -251,7 +445,7 @@ export function McpServers({ scope }: { scope: WorkspaceScope }) {
     <div className="flex flex-col gap-3">
       <div className="flex items-center">
         <span className="text-[12px] text-text-3">
-          {rows ? `${list.length} ${list.length === 1 ? "server" : "servers"}` : ""}
+          {scope.space === undefined && rows ? `${list.length} ${list.length === 1 ? "server" : "servers"}` : ""}
         </span>
         <span className="flex-1" />
         <Button variant="primary" disabled={busy} onClick={() => setAdding(true)}>

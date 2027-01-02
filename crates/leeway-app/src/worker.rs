@@ -465,6 +465,7 @@ pub struct Switch {
     pub pricing_per_token: Option<leeway_core::meter::Pricing>,
     pub context_window: Option<u64>,
     fresh: Option<FreshProvider>,
+    space_revision: Option<u64>,
 }
 
 #[derive(Clone)]
@@ -495,6 +496,7 @@ impl Switch {
             pricing_per_token: if same_model { c.pricing_per_token } else { None },
             context_window: if same_model { c.context_window } else { None },
             fresh: None,
+            space_revision: config.space.as_ref().map(|_| config.space_resource_version),
         }
     }
 
@@ -550,6 +552,8 @@ pub fn spawn(start: Start, shared: Arc<Shared>, make_registry: RegistryFn) -> Se
 
 /// Open an existing session as the CLI's `--resume` does: the person's config.json, then the session's own.
 pub fn open_agent(session: Session, make_registry: &RegistryFn) -> anyhow::Result<Agent> {
+    let owner = session.load_meta()?.space;
+    let _claim = owner.as_deref().map(|id| space_claim(id, false)).transpose()?;
     let (config, workdir) = resume_config(&session)?;
     crate::worktrees::restore(&config)?;
     let registry = make_registry(&config, &workdir)?;
@@ -642,33 +646,9 @@ pub(crate) fn require_active_owner(m: &leeway_core::session::Meta) -> anyhow::Re
 /// ownership *after* acquiring it: a remove racing a queued turn either wins
 /// before any work starts, or is refused while that turn owns a shared claim.
 pub(crate) fn space_claim(id: &str, removing: bool) -> anyhow::Result<std::fs::File> {
-    space_claim_at(&leeway_core::config::home(), id, removing)
+    leeway_core::space::claim(id, removing)
 }
 
-fn space_claim_at(home: &std::path::Path, id: &str, removing: bool) -> anyhow::Result<std::fs::File> {
-    anyhow::ensure!(leeway_core::space::Space::valid_id(id), "invalid Space owner");
-    let exists = || -> anyhow::Result<()> {
-        let store = leeway_core::space::Spaces::load(&home.join("spaces.json"))?;
-        anyhow::ensure!(store.get(id).is_some_and(|s| s.workdir.is_local()), "the Space no longer exists or is on another computer");
-        Ok(())
-    };
-    exists()?;
-    let dir = home.join(".space-execution");
-    std::fs::create_dir_all(&dir)?;
-    anyhow::ensure!(std::fs::symlink_metadata(&dir)?.is_dir(), "invalid Space execution directory");
-    let path = dir.join(format!("{id}.lock"));
-    if let Ok(meta) = std::fs::symlink_metadata(&path) {
-        anyhow::ensure!(meta.is_file(), "invalid Space execution lock");
-    }
-    let lock = std::fs::OpenOptions::new().read(true).write(true).create(true).truncate(false).open(path)?;
-    if removing {
-        lock.try_lock().map_err(|_| anyhow::anyhow!("Finish or stop this Space's active conversations before removing it."))?;
-    } else {
-        lock.try_lock_shared().map_err(|_| anyhow::anyhow!("The Space is being removed; try again if it remains available."))?;
-    }
-    exists()?;
-    Ok(lock)
-}
 
 /// Start the agent of a session the window already shows (see [`Start::Open`]): the window hears of a history the
 /// start changed, and of a start that failed. The session is kept for another try when the next message comes.
@@ -792,9 +772,10 @@ fn run(start: Start, rx: Receiver<Cmd>, shared: Arc<Shared>, make_registry: Regi
     // A new session starts its tools (MCP servers above all, which can take seconds) while the person types, so the
     // first message doesn't wait for them. The model can still change before then; the tools don't depend on it.
     // Keep explicit model-pick factories that arrived after the new session snapshot.
-    // We cannot replace the warm tool/MCP registry or block the picker waiting for it.
+    // Standalone/Bot warming is unchanged. Space resources can change while a chat is
+    // empty, so do not start a Space MCP/registry until its first claimed command.
     let mut warm_providers = std::collections::BTreeMap::new();
-    let mut warm = pending.as_ref().map(|(config, workdir, _)| {
+    let mut warm = pending.as_ref().filter(|(config, _, _)| config.space.is_none()).map(|(config, workdir, _)| {
         let (make, config, workdir) = (make_registry.clone(), config.clone(), workdir.clone());
         std::thread::Builder::new().name("leeway-session-tools".into()).spawn(move || make(&config, &workdir))
     });
@@ -819,6 +800,40 @@ fn run(start: Start, rx: Receiver<Cmd>, shared: Arc<Shared>, make_registry: Regi
                 continue;
             }
         };
+        // Refresh retained idle workers and pending chats under the same claim as execution.
+        // A failed rebind is a failed command, never a fallback to stale tools.
+        let refresh = (|| -> anyhow::Result<()> {
+            if let Some(a) = agent.as_mut() {
+                if let Some(id) = a.config.space.as_deref() {
+                    let store = leeway_core::space::Spaces::load(&leeway_core::space::default_path())?;
+                    let space = store.get(id).ok_or_else(|| anyhow::anyhow!("the Space no longer exists"))?;
+                    if space.resource_version != a.config.space_resource_version {
+                        let mut cfg = a.config.clone();
+                        space.apply(&mut cfg)?;
+                        let reg = make_registry(&cfg, a.workdir())?;
+                        a.rebind_space_resources(cfg, reg)?;
+                        publish_activity(a, &shared);
+                    }
+                }
+            }
+            if let Some((cfg, _, _)) = pending.as_mut() {
+                if let Some(id) = cfg.space.as_deref() {
+                    let store = leeway_core::space::Spaces::load(&leeway_core::space::default_path())?;
+                    let space = store.get(id).ok_or_else(|| anyhow::anyhow!("the Space no longer exists"))?;
+                    if cfg.space_resource_version != space.resource_version {
+                        warm_providers.clear();
+                    }
+                    space.apply(cfg)?;
+                }
+            }
+            Ok(())
+        })();
+        if let Err(e) = refresh {
+            emit(UiEvent::Error { message: format!("could not refresh Space resources: {e:#}") });
+            shared.busy.store(false, Ordering::SeqCst);
+            after(&shared);
+            continue;
+        }
         if agent.is_none() {
             if let Some((session, shown)) = reopen.take() {
                 agent = open_shown(&session, shown, &shared, &make_registry);
@@ -924,6 +939,14 @@ fn run(start: Start, rx: Receiver<Cmd>, shared: Arc<Shared>, make_registry: Regi
                 }
             }
             Cmd::SetModel(switch) => {
+                let revision = agent.as_ref().map(|a| &a.config).or_else(|| pending.as_ref().map(|(cfg,_,_)| cfg))
+                    .and_then(|c| c.space.as_ref().map(|_| c.space_resource_version));
+                if switch.space_revision != revision {
+                    emit(UiEvent::Error { message: "Space resources changed; select the model again.".into() });
+                    idle(&agent, &shared);
+                    after(&shared);
+                    continue;
+                }
                 match (agent.as_mut(), pending.as_mut()) {
                     (Some(a), _) => {
                         let cfg = switched(&a.config, &switch);

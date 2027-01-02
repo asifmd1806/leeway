@@ -31,6 +31,8 @@ fn default_interaction_skills_are_visible_and_owned_browser_capability_stays_sco
         reply("Browser capability checked."),
         tool_call("override", "load_skill", json!({"name":"browser"})),
         reply("Workspace policy loaded."),
+        tool_call("detached", "load_skill", json!({"name":"browser"})),
+        reply("No optional resources now."),
     ]);
     let p = provider.clone();
     let base = standard_registry(Vec::new);
@@ -94,6 +96,9 @@ fn default_interaction_skills_are_visible_and_owned_browser_capability_stays_sco
     assert!(last.contains("Observe → plan → act → verify"), "{last}");
     assert!(last.contains("Skill browser (built-in)"), "{last}");
 
+    // A broken machine-wide directory plugin would fail an unscoped provider probe.
+    // The Space creation, model picker, live worker and slash commands must all omit it.
+    std::fs::write(home.join("config.json"), r#"{"provider":"scripted","model":"m","tool_search_model":"off","undo_files":false,"sandbox":{"enabled":false},"plugins":["not-installed-unselected"],"mcp_servers":{"unselected":{"command":"never-start"}},"hooks":{"pre_tool":[]}}"#).unwrap();
     let local = space_work.join(".leeway/skills/browser");
     std::fs::create_dir_all(&local).unwrap();
     std::fs::write(
@@ -107,6 +112,15 @@ fn default_interaction_skills_are_visible_and_owned_browser_capability_stays_sco
     )
     .unwrap();
     call("new_session", json!({"space":space["id"],"workdir":""})).unwrap();
+    assert!(call("session_model_choices", json!({})).is_ok());
+    let slash = call("slash_commands", json!({})).unwrap();
+    assert!(!slash.as_array().unwrap().iter().any(|r| ["browser", "computer-use"].contains(&r["name"].as_str().unwrap_or(""))), "{slash}");
+    let catalog = call("space_resource_inventory", json!({"id":space["id"]})).unwrap();
+    let reference = catalog["skills"].as_array().unwrap().iter()
+        .find(|r| r["name"] == "browser" && r["kind"] == "project").unwrap()["selection"].clone();
+    assert_eq!(catalog["selected_skills"], json!([]));
+    // The pending chat was created before explicit selection. Its first turn must use the new selection.
+    call("update_space_resources", json!({"id":space["id"],"skills":[reference],"plugins":[]})).unwrap();
     let slash = call("slash_commands", json!({})).unwrap();
     let matches: Vec<_> = slash.as_array().unwrap().iter().filter(|r| r["name"] == "browser").collect();
     assert_eq!(matches.len(), 1, "{slash}");
@@ -117,4 +131,24 @@ fn default_interaction_skills_are_visible_and_owned_browser_capability_stays_sco
     let last = requests[5].iter().map(|i| i.text()).collect::<Vec<_>>().join("\n");
     assert!(first.contains("Browser: the `browser` command"), "{first}");
     assert!(last.contains("Use the Space's chosen policy.") && !last.contains("Skill browser (built-in)"), "{last}");
+    // A retained idle worker must actually rebind after detachment, not just hide the skill from UI.
+    for _ in 0..100 {
+        if call("update_space_resources", json!({"id":space["id"],"skills":[],"plugins":[]})).is_ok() { break; }
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    let fresh = call("space_resource_inventory", json!({"id":space["id"]})).unwrap();
+    assert_eq!(fresh["selected_skills"], json!([]));
+    let slash = call("slash_commands", json!({})).unwrap();
+    assert!(!slash.as_array().unwrap().iter().any(|r| r["name"] == "browser"));
+    turn("Continue without any optional resources");
+    let requests = provider.requests();
+    // Previous tool results remain in the transcript. The detached skill call itself
+    // must fail and the real request config must no longer contain the attached ref.
+    let result = requests[7].iter().find_map(|i| match i {
+        leeway_core::item::Item::ToolResult { call_id, output } if call_id == "detached" => Some(output),
+        _ => None,
+    }).unwrap();
+    assert!(!result.contains("Use the Space's chosen policy."), "{result}");
+    let cfg = provider.configs.lock().unwrap();
+    assert!(cfg[6].space_skills.is_empty() && cfg[7].space_skills.is_empty());
 }

@@ -301,6 +301,16 @@ impl Drop for DoneSignal {
 
 impl Drop for Agent {
     fn drop(&mut self) {
+        // Never run a detached Space plugin's SessionEnd hook from a retained
+        // worker. The shared claim also protects an allowed hook through completion.
+        let _claim = if let Some(id) = self.config.space.as_deref() {
+            let Ok(claim) = crate::space::claim(id, false) else { return };
+            let Ok(store) = crate::space::Spaces::load(&crate::space::default_path()) else { return };
+            if !store.get(id).is_some_and(|s| s.resource_version == self.config.space_resource_version) {
+                return;
+            }
+            Some(claim)
+        } else { None };
         self.end_session("other");
     }
 }
@@ -478,6 +488,39 @@ impl Agent {
     /// Tell the model something with the next call (as a harness note).
     pub fn add_note(&mut self, text: impl Into<String>) {
         self.notes.push(text.into());
+    }
+
+    /// Rebind an idle Space worker to a fresh explicitly selected registry without
+    /// dropping the conversation, observer, permissions, cancel/steer handles or transcript.
+    /// The caller owns the shared Space claim for this operation and subsequent execution.
+    pub fn rebind_space_resources(&mut self, mut config: Config, mut registry: Registry) -> anyhow::Result<()> {
+        anyhow::ensure!(config.space.is_some() && config.workspace_owner()? == self.meta.workspace_owner()?,
+            "Space session ownership mismatch");
+        config.workdir = Some(self.workdir.clone());
+        let provider = registry.provider(&config)?;
+        install_subagent(&mut registry, &config, &self.workdir);
+        crate::thread::install(&mut registry, &config, &self.meta);
+        if self.meta.thread_of.is_some() {
+            registry.try_add_tools(vec![Arc::new(task_lifecycle::TaskOutcomeTool(self.task_turn.clone()))])?;
+        }
+        crate::plan::install(&mut registry, &config);
+        crate::artifact::install(&mut registry, &config, &self.session.dir);
+        if self.meta.requires_worktree && crate::review::in_git_repo(&self.workdir) {
+            registry.add_tool(Arc::new(crate::worktree::CreateWorktree));
+        }
+        self.pricing = model_details(&mut config);
+        self.config = config;
+        self.registry = registry;
+        self.provider = provider;
+        // Start newly selected hooks on the next turn; do not carry environment or
+        // run a removed hook. Historical transcript/results remain unchanged.
+        self.hooks_live = false;
+        self.hooks_started = false;
+        self.hook_env.clear();
+        self.hook_stop = None;
+        self.stop_continuations = 0;
+        self.refresh_system_prompt();
+        Ok(())
     }
 
     /// Switch to another provider, model or other setting mid-session, from the app's model picker. The new

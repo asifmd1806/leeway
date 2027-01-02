@@ -4,6 +4,65 @@ import "../../src/styles/index.css";
 import type { Compared, FileChange, Refs } from "../../src/store/compare";
 const query = new URLSearchParams(location.search);
 const route = query.get("route") || "review";
+const assessmentCalls: unknown[] = [];
+const assessmentWork = {
+  assessments: [
+    {
+      id: "A-01",
+      file: "assessments/A-01.md",
+      target: "https://demo.example",
+      assessed: "Access policy review",
+      status: "done",
+      by: "Fixture",
+      updated: "2027-01-02",
+      fields: {},
+      text: "## Summary\nReviewed synthetic access-policy records against the agreed checklist. The review identified one documentation gap.\n\n## Follow-up\n- Confirm the review owner.\n- Record the next scheduled review date.",
+    },
+    {
+      id: "A-02",
+      file: "assessments/A-02.md",
+      target: "https://demo.example",
+      assessed: "Dependency inventory",
+      status: "in progress",
+      by: "Fixture",
+      updated: "2027-01-02",
+      fields: {},
+      text: "## Notes\nSynthetic dependency inventory is being documented.",
+    },
+    {
+      id: "A-03",
+      file: "assessments/A-03.md",
+      target: "https://demo.example",
+      assessed: "Configuration checklist",
+      status: "planned",
+      by: "Fixture",
+      updated: "",
+      fields: {},
+      text: "",
+    },
+  ],
+  findings: [
+    {
+      id: "F-01",
+      file: "assessments/findings/F-01.md",
+      title: "Review owner is not recorded",
+      severity: "medium",
+      target: "https://demo.example",
+      verified: "confirmed",
+      found_in: "A-01",
+      confirmed_in: "",
+      cvss: "",
+      cve: "",
+      evidence: [],
+      by: "Fixture",
+      updated: "2027-01-02",
+      fields: {},
+      text: "",
+    },
+  ],
+  targets: [{ value: "https://demo.example", kind: "web", in_scope: true }],
+};
+
 const first = "00-first.txt";
 const binary = "01-binary.bin";
 const failure = "02-error.txt";
@@ -66,6 +125,7 @@ if (query.has("fallback")) {
 }
 Object.assign(window, {
   fixtureReviewCalls: () => requests,
+  fixtureAssessmentCalls: () => assessmentCalls,
   fixtureReviewObservers: () => observers,
   __TAURI__: {
     core: {
@@ -74,6 +134,10 @@ Object.assign(window, {
         payload: { cmd?: string; args?: { action?: string; args?: { path: string; context: number; target: string } } },
       ) => {
         const cmd = command === "call" ? payload.cmd : command;
+        if (cmd === "security" && route === "assessments" && payload.args?.action === "assessments") {
+          assessmentCalls.push(payload.args.args);
+          return assessmentWork;
+        }
         if (cmd === "review") {
           const request = payload.args;
           if (request?.action === "file" && request.args) {
@@ -122,7 +186,7 @@ const { ChangesView } = await import("../../src/components/review/ChangesView");
 const { FileDiffTab } = await import("../../src/components/review/FileDiffTab");
 const { TipProvider } = await import("../../src/components/ui/tip");
 const { useReview } = await import("../../src/store/compare");
-const { applyUi } = await import("../../src/store/ui");
+const { applyUi, setUi, useUi } = await import("../../src/store/ui");
 applyUi();
 useReview.setState({
   ready: true,
@@ -137,34 +201,90 @@ useReview.setState({
   files: {},
   collapsed: {},
 });
-createRoot(document.getElementById("root")!).render(
-  <StrictMode>
-    <TipProvider>
-      <div className="flex h-screen min-h-0 flex-col bg-bg font-ui text-text">
-        <div className="flex gap-3">
-          <button type="button" onClick={() => useReview.setState({ loading: true, files: {}, target: "new-feature" })}>
-            Begin fixture comparison
-          </button>
-          <button
-            type="button"
-            onClick={() =>
-              useReview.setState({
-                loading: false,
-                compared: { ...compared, target: { ref: "new-feature", commit: "next" } },
-              })
-            }
-          >
-            Finish fixture comparison
-          </button>
+const root = createRoot(document.getElementById("root")!);
+if (route === "assessments") {
+  // Exercise the actual workbench entry point and appearance-pane; only IPC is synthetic.
+  const { WorkbenchPanel } = await import("../../src/components/side/Workbench");
+  const { useApp } = await import("../../src/store/app");
+  const { useWb } = await import("../../src/store/workbench");
+  const look = useUi.getState().look;
+  const appearance = query.get("appearance") === "classic" ? "classic" : "glass";
+  const theme = query.get("scheme") === "light" ? "light" : "dark";
+  setUi({
+    look: {
+      ...look,
+      style: appearance,
+      theme,
+      reduce_transparency: false,
+      high_contrast: false,
+      glass_dark: { ...look.glass_dark, gradient: "jade", transparency: 55 },
+      glass_light: { ...look.glass_light, gradient: "ocean", transparency: 55 },
+    },
+  });
+  useApp.setState({
+    worker: 1,
+    sessionId: "fixture-security",
+    projectId: null,
+    spaceId: "space-fixture",
+    right: "workbench",
+    panelMaximized: true,
+    page: null,
+  });
+  useWb.setState({
+    session: [
+      {
+        name: "security",
+        title: "Security",
+        panels: [{ id: "assessments", title: "Assessments", view: "assessments" }],
+      },
+    ],
+    order: ["p:security/assessments"],
+    active: "p:security/assessments",
+  });
+  root.render(
+    <StrictMode>
+      <TipProvider>
+        <main className="appearance-shell flex h-screen min-h-0 justify-center font-ui text-text">
+          <div className="h-full w-full max-w-[780px]">
+            <WorkbenchPanel />
+          </div>
+        </main>
+      </TipProvider>
+    </StrictMode>,
+  );
+} else {
+  root.render(
+    <StrictMode>
+      <TipProvider>
+        <div className="flex h-screen min-h-0 flex-col bg-bg font-ui text-text">
+          <div className="flex gap-3">
+            <button
+              type="button"
+              onClick={() => useReview.setState({ loading: true, files: {}, target: "new-feature" })}
+            >
+              Begin fixture comparison
+            </button>
+            <button
+              type="button"
+              onClick={() =>
+                useReview.setState({
+                  loading: false,
+                  compared: { ...compared, target: { ref: "new-feature", commit: "next" } },
+                })
+              }
+            >
+              Finish fixture comparison
+            </button>
+          </div>
+          {route === "review" ? (
+            <ReviewPage />
+          ) : route === "changes" ? (
+            <ChangesView />
+          ) : (
+            <FileDiffTab path={query.get("path") || first} />
+          )}
         </div>
-        {route === "review" ? (
-          <ReviewPage />
-        ) : route === "changes" ? (
-          <ChangesView />
-        ) : (
-          <FileDiffTab path={query.get("path") || first} />
-        )}
-      </div>
-    </TipProvider>
-  </StrictMode>,
-);
+      </TipProvider>
+    </StrictMode>,
+  );
+}

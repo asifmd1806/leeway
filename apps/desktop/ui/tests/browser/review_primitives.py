@@ -20,6 +20,92 @@ try:
         page=browser.new_page(viewport={"width":1420,"height":860},reduced_motion="reduce")
         errors=[]
         page.on("pageerror",lambda error:errors.append(str(error)))
+        if os.environ.get("LEEWAY_ASSESSMENT_ONLY"):
+            from pathlib import Path
+            from playwright.sync_api import expect
+            screenshots = Path(os.environ.get("LEEWAY_SCREENSHOTS", "/tmp/assessment-surfaces"))
+            screenshots.mkdir(parents=True, exist_ok=True)
+            page.set_viewport_size({"width": 860, "height": 790})
+
+            def alpha(locator):
+                return locator.evaluate("""el => {
+                    const canvas = document.createElement('canvas');
+                    canvas.width = canvas.height = 1;
+                    const ctx = canvas.getContext('2d');
+                    ctx.fillStyle = getComputedStyle(el).backgroundColor;
+                    ctx.fillRect(0, 0, 1, 1);
+                    return ctx.getImageData(0, 0, 1, 1).data[3] / 255;
+                }""")
+
+            for appearance, scheme in (("glass", "dark"), ("glass", "light"), ("classic", "dark")):
+                open_url = f"http://127.0.0.1:{server.server_port}/tests/browser/review_primitives.html?route=assessments&appearance={appearance}&scheme={scheme}"
+                page.goto(open_url, wait_until="domcontentloaded", timeout=90000)
+                table = page.get_by_role("table", name="Assessments")
+                row = table.get_by_role("row").filter(has_text="A-01")
+                other = table.get_by_role("row").filter(has_text="A-02")
+                expect(row).to_be_visible(timeout=90000)
+                expect(row).to_have_attribute("aria-expanded", "false")
+                group = row.locator("..")
+                page.mouse.move(10, 10)
+                assert alpha(group) == 0, "collapsed assessment unexpectedly painted"
+                expect(page.get_by_text("Review owner is not recorded")).to_have_count(0)
+                assert page.evaluate("fixtureAssessmentCalls().some(s => s?.space === 'space-fixture' && !s.project)")
+                page.screenshot(path=str(screenshots / f"{appearance}-{scheme}-collapsed.png"))
+                row.click()
+                page.mouse.move(10, 10)
+                expect(row).to_have_attribute("aria-expanded", "true")
+                expect(page.get_by_text("Review owner is not recorded")).to_be_visible()
+                expect(page.get_by_text("Confirmed", exact=True)).to_be_visible()
+                expect(page.get_by_role("button", name="Open A-01.md")).to_be_visible()
+                expect(page.get_by_text("Dependency inventory", exact=True)).to_be_visible()
+                detail = group.locator(":scope > div").last
+                values = (alpha(group), alpha(row), alpha(detail))
+                # The expanded row and its body share the one translucent surface;
+                # the surrounding pane remains visible and neither paints a second slab.
+                assert 0.4 < values[0] < 0.6 and values[1] == 0 and values[2] == 0, values
+                def border(locator, edge):
+                    return locator.evaluate("(el, edge) => parseFloat(getComputedStyle(el)[edge])", edge)
+
+                # Only the table perimeter and separators between complete assessments.
+                # No divider at the internal header/detail join.
+                assert border(table, "borderTopWidth") == 1
+                assert border(table, "borderBottomWidth") == 1
+                assert border(row, "borderBottomWidth") == 0
+                assert border(detail, "borderTopWidth") == 0
+                assert border(group, "borderBottomWidth") == 1
+                assert border(other.locator(".."), "borderBottomWidth") == 1
+                last = table.get_by_role("row").filter(has_text="A-03")
+                assert border(last.locator(".."), "borderBottomWidth") == 0
+                group_box = group.bounding_box()
+                detail_box = detail.bounding_box()
+                other_box = other.locator("..").bounding_box()
+                assert abs(group_box["y"] + group_box["height"] - other_box["y"]) < 1
+                assert abs(detail_box["y"] + detail_box["height"] + 1 - other_box["y"]) < 1
+                page.screenshot(path=str(screenshots / f"{appearance}-{scheme}-expanded.png"))
+                other.click()
+                expect(row).to_have_attribute("aria-expanded", "false")
+                expect(other).to_have_attribute("aria-expanded", "true")
+                expect(page.get_by_text("Synthetic dependency inventory is being documented.")).to_be_visible()
+                expect(page.get_by_text("Review owner is not recorded")).to_have_count(0)
+                second_group = other.locator("..")
+                second_detail = second_group.locator(":scope > div").last
+                assert border(second_detail, "borderTopWidth") == 0
+                assert border(second_group, "borderBottomWidth") == 1
+                other.click()
+                expect(other).to_have_attribute("aria-expanded", "false")
+                expect(page.get_by_text("Synthetic dependency inventory is being documented.")).to_have_count(0)
+                assert border(group, "borderBottomWidth") == 1
+                assert border(second_group, "borderBottomWidth") == 1
+                page.get_by_role("radio", name="Coverage", exact=True).click()
+                coverage = page.get_by_role("table", name="Coverage")
+                expect(coverage).to_be_visible()
+                coverage.locator('button[title="A-01 · Done"]').click()
+                expect(row).to_have_attribute("aria-expanded", "true")
+                expect(page.get_by_text("Review owner is not recorded")).to_be_visible()
+                print(f"{appearance} {scheme}: expanded surface {values}; group separators, no internal divider, findings, controls, coverage and collapse passed.", flush=True)
+            assert not errors, errors
+            browser.close()
+            raise SystemExit(0)
         def open_route(route):
             page.goto(f"http://127.0.0.1:{server.server_port}/tests/browser/review_primitives.html?route={route}",wait_until="domcontentloaded",timeout=90000)
         def calls(path):

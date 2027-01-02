@@ -211,7 +211,6 @@ function ProjectForm({
   onDone: () => void;
   onBusy: (busy: boolean) => void;
 }) {
-  const s = useApp.getState();
   const sections = useApp((st) => st.sections);
   const computer0 = p ? computerOf(p.workdir) : "";
   const form = useForm<Form>({
@@ -220,7 +219,8 @@ function ProjectForm({
       name: p ? p.name : "",
       description: p?.description || "",
       computer: computer0,
-      workdir: p ? p.workdir.path : s.workdirInput.trim() || s.info?.settings?.last_workdir || "",
+      // A Space owns its working folder. Never inherit an unrelated chat or machine's last path.
+      workdir: p?.workdir.path || "",
       sources: (p ? p.sources : []).map((f) => ({ path: shownIn(f, computer0) })),
       workbench: p?.workbench || "",
       section: legacy?.section || "",
@@ -233,11 +233,22 @@ function ProjectForm({
   const [taken, setTaken] = useState<Taken | null>(null);
   const [where, folder] = [form.watch("computer"), form.watch("workdir")];
   const pending = useRef(false);
+  const folderPickVersion = useRef(0);
+  useEffect(
+    () => () => {
+      folderPickVersion.current += 1;
+    },
+    [],
+  );
   const location = useRef({ where, folder });
   useEffect(() => {
     setTaken(null);
     if (p) return;
-    if (location.current.where !== where) setValue("workbench", "");
+    if (location.current.where !== where) {
+      folderPickVersion.current += 1;
+      setError(null);
+      setValue("workbench", "");
+    }
     if (location.current.where !== where || location.current.folder !== folder) setValue("plugins", []);
     location.current = { where, folder };
   }, [where, folder, setValue, p]);
@@ -329,8 +340,19 @@ function ProjectForm({
   };
 
   const pickWorkdir = async () => {
-    const dir = await pickFolder(getValues("computer"), getValues("workdir"), "Working folder");
-    if (dir) setValue("workdir", dir, { shouldValidate: formState.isSubmitted });
+    const computer = getValues("computer");
+    const start = getValues("workdir");
+    const version = ++folderPickVersion.current;
+    const dir = await pickFolder(computer, start, "Working folder");
+    // A native picker can answer after the machine, draft or typed path changes.
+    if (
+      dir &&
+      version === folderPickVersion.current &&
+      getValues("computer") === computer &&
+      getValues("workdir") === start
+    ) {
+      setValue("workdir", dir, { shouldValidate: true });
+    }
   };
 
   return (
@@ -420,9 +442,10 @@ function ProjectForm({
             <div className="flex gap-1.5">
               <input
                 className="field flex-1"
-                placeholder={form.watch("computer") ? "~/src/app" : "/path/to/working/folder"}
+                placeholder="Enter an absolute folder path"
                 spellCheck={false}
                 aria-label="Working folder"
+                aria-describedby={!p ? "space-workdir-help" : undefined}
                 readOnly={!!p && !legacy}
                 {...register("workdir")}
               />
@@ -437,6 +460,11 @@ function ProjectForm({
                 </Button>
               </Tip>
             </div>
+            {!p && (
+              <p id="space-workdir-help" className="m-0 text-[12px] text-text-3">
+                Choose an existing folder on {where || "this computer"}. New conversations in this Space start there.
+              </p>
+            )}
           </div>
           <Sources form={form} />
         </>

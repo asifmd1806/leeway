@@ -1,6 +1,6 @@
 // Render the production dialogs, full project memory and compact bot memory with a controllable local fake backend.
 import "../../src/styles/index.css";
-import type { Bot, Project } from "../../src/lib/types";
+import type { AppInfo, Bot, Project } from "../../src/lib/types";
 import type { ProjectMemory } from "../../src/store/projectPage";
 
 const project = (id: string, workbench = "installed"): Project => ({
@@ -92,6 +92,8 @@ const catalog = {
     { name: "hidden", title: "Not Installed", installed: false },
   ],
 };
+const folderCalls: { start: string | null; title: string }[] = [];
+const folderPending: ((path: string | null) => void)[] = [];
 let catalogPending: { resolve: (value: unknown) => void; reject: (error: Error) => void }[] = [];
 Object.assign(window, {
   fixturePending: (id: string) => pending.get(id)?.length || 0,
@@ -99,6 +101,9 @@ Object.assign(window, {
   fixtureCreated: () => created,
   fixtureInventoryCalls: () => inventoryCalls,
   fixtureCatalogPending: () => catalogPending.length,
+  fixtureFolderCalls: () => folderCalls,
+  fixtureFolderPending: () => folderPending.length,
+  fixtureResolveFolder: (path: string | null) => folderPending.shift()?.(path),
   fixtureCatalogMode: (mode: string) => {
     catalogMode = mode;
   },
@@ -121,6 +126,9 @@ Object.assign(window, {
         const cmd = command === "call" ? payload.cmd : command;
         const args = command === "call" ? payload.args || {} : payload;
         switch (cmd) {
+          case "pick_folder":
+            folderCalls.push(args as { start: string | null; title: string });
+            return new Promise<string | null>((resolve) => folderPending.push(resolve));
           case "list_workbenches":
             if (catalogMode === "error") throw new Error("catalog unavailable");
             if (catalogMode === "success") return catalog;
@@ -195,6 +203,8 @@ useApp.setState({ projects: [project("A"), project("B")], bots: [bot("BA"), bot(
 Object.assign(window, {
   fixtureProjectDialog: (id: string | null, workbench?: string) =>
     useApp.setState({ projectDialog: { project: id ? project(id, workbench) : null, space: null } }),
+  fixtureWorkdirDefaults: (current: string, last: string) =>
+    useApp.setState({ workdirInput: current, info: { settings: { last_workdir: last } } as AppInfo }),
   fixtureBotDialog: () => useApp.setState({ botDialog: true }),
   fixtureCloseDialogs: () => useApp.setState({ projectDialog: null, botDialog: false }),
 });

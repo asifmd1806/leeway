@@ -21,6 +21,7 @@ import { DropdownMenu } from "radix-ui";
 import { useEffect, useRef, type ReactNode } from "react";
 import { ownWindowButtons, useMacLights, WindowButtons } from "@/components/shell/WindowButtons";
 import { Mark } from "./Mark";
+import { UpdateIndicator } from "./UpdateIndicator";
 import { useSched } from "@/store/schedules";
 import { SpendMeter } from "@/components/shell/SpendMeter";
 import { ThreadOf, ThreadsButton, WaitingPill } from "@/components/shell/Threads";
@@ -74,6 +75,7 @@ export function WindowTitleBar() {
       <div className="flex min-w-0 flex-1 items-center justify-center">
         <TalkPanel />
       </div>
+      <UpdateIndicator />
       <WaitingPill />
       {ownWindowButtons() ? (
         <div className="appearance-pane flex h-8 shrink-0 items-center rounded-md pr-1">

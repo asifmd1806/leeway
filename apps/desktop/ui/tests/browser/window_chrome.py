@@ -145,6 +145,84 @@ try:
             expect(page.locator("html")).to_have_attribute("data-appearance", "glass")
             return page
 
+        if os.environ.get("LEEWAY_UPDATE_ONLY"):
+            # Real WindowTitleBar/Popover/Settings and actual monitor. Only updater responses/events are synthetic.
+            page = browser.new_page(viewport={"width": 1440, "height": 900}, reduced_motion="reduce")
+            page.on("pageerror", lambda err: errors.append(err.stack or str(err)))
+            page.goto(f"{url}?chrome=mac&update=1", wait_until="domcontentloaded", timeout=150000)
+            header = page.locator("header[aria-label='Window controls']")
+            chip = header.get_by_role("button", name="Update available: Leeway 0.1.309")
+            expect(chip).to_be_visible(timeout=90000)
+            expect(page.get_by_text("Leeway 0.1.309 is available to install.", exact=True)).to_be_visible()
+            assert page.evaluate("fixtureCalls().filter(c => c.cmd === 'update_check').length") == 1
+            assert page.evaluate("fixtureCalls().filter(c => c.cmd === 'update_install').length") == 0
+            screenshot(page, "update-available-glass.png")
+            page.evaluate("fixtureShowToolbarBot()")
+            chip.click()
+            popup = page.get_by_role("dialog", name="App update", exact=True)
+            expect(popup.get_by_role("heading", name="Leeway 0.1.309")).to_be_visible()
+            expect(popup.get_by_text("Synthetic release notes for browser verification.", exact=False)).to_be_visible()
+            expect(popup.get_by_text("Installing restarts Leeway.", exact=True)).to_be_visible()
+            screenshot(page, "update-popover-glass.png")
+            popup.get_by_role("button", name="Later", exact=True).click()
+            expect(popup).to_have_count(0); expect(chip).to_be_visible()
+            # A real reload retains only notification history, never treats a cached version as an installable offer.
+            page.reload(wait_until="domcontentloaded", timeout=150000)
+            expect(chip).to_be_visible(timeout=90000)
+            assert page.evaluate("fixtureCalls().filter(c => c.cmd === 'update_check').length") == 1
+            expect(page.get_by_text("Leeway 0.1.309 is available to install.", exact=True)).to_have_count(0)
+            assert page.evaluate("localStorage.getItem('leeway.update.notified.0.1.309')") == "1"
+            # Settings and header use one offer; release notes are plain text and a successful no-notes check is honest.
+            page.evaluate("fixtureUpdateNotes(null)")
+            page.get_by_role("navigation", name="Leeway").get_by_role("button", name="Settings", exact=True).click()
+            settings = page.get_by_role("dialog", name="Settings", exact=True)
+            settings.get_by_role("button", name="Check for updates", exact=True).click()
+            page.wait_for_function("fixtureCalls().filter(c => c.cmd === 'update_check').length === 2")
+            expect(settings.get_by_role("button", name="Install 0.1.309", exact=True)).to_be_visible()
+            settings.get_by_role("button", name="Close settings", exact=True).click()
+            chip.click(); expect(popup.get_by_text("Release notes are not included with this update.")).to_be_visible()
+            popup.get_by_role("button", name="Later", exact=True).click()
+            # Actual install flow uses only synthetic IPC. Never send an installer or restart the user machine.
+            chip.click(); popup.get_by_role("button", name="Install update", exact=True).click()
+            page.wait_for_function("fixtureCalls().some(c => c.cmd === 'update_install' && c.args.version === '0.1.309')")
+            expect(popup.get_by_role("progressbar", name="Update download")).to_be_visible()
+            page.evaluate("fixtureUpdateProgress({done:42,total:100})")
+            expect(popup.get_by_role("progressbar", name="Update download")).to_have_attribute("aria-valuenow", "42")
+            expect(popup.get_by_text("Downloading… 42%", exact=True)).to_be_visible()
+            screenshot(page, "update-download-progress.png")
+            popup.get_by_role("button", name="Later", exact=True).click()
+            downloading = header.get_by_role("button", name="Downloading update: Leeway 0.1.309")
+            expect(downloading).to_be_visible(); downloading.click()
+            expect(popup.get_by_role("progressbar", name="Update download")).to_have_attribute("aria-valuenow", "42")
+            page.evaluate("fixtureUpdateReject('Synthetic network interruption. Try again.')")
+            expect(popup.get_by_role("alert")).to_contain_text("Synthetic network interruption")
+            expect(popup.get_by_role("button", name="Retry install")).to_be_visible()
+            screenshot(page, "update-download-error.png")
+            popup.get_by_role("button", name="Later", exact=True).click(); expect(chip).to_be_visible()
+            page.evaluate("fixtureAppearance('classic')")
+            expect(page.locator("html")).to_have_attribute("data-appearance", "classic")
+            chip.click(); screenshot(page, "update-popover-classic.png"); page.keyboard.press("Escape")
+            # Narrow desktop window with real custom controls, no overlapping header buttons.
+            page.set_viewport_size({"width":760,"height":600})
+            page.goto(f"{url}?chrome=windows&update=1", wait_until="domcontentloaded", timeout=150000)
+            expect(chip).to_be_visible(timeout=90000)
+            boxes = [b.bounding_box() for b in header.get_by_role("button").all() if b.is_visible()]
+            bounds = header.bounding_box()
+            assert all(x["x"] >= bounds["x"] and x["x"] + x["width"] <= bounds["x"] + bounds["width"]+1 for x in boxes), boxes
+            for i, box in enumerate(boxes):
+                for other in boxes[i+1:]:
+                    assert box["x"] + box["width"] <= other["x"]+1 or other["x"] + other["width"] <= box["x"]+1, (box, other)
+            chip.click(); expect(popup.get_by_role("heading", name="Leeway 0.1.309")).to_be_visible()
+            screenshot(page, "update-popover-narrow-windows.png", lights=False)
+            page.goto(f"{url}?chrome=windows&update=off", wait_until="domcontentloaded", timeout=150000)
+            page.wait_for_function("fixtureCalls().some(c => c.cmd === 'update_offered')")
+            expect(chip).to_have_count(0)
+            assert page.evaluate("fixtureCalls().filter(c => c.cmd === 'update_check' || c.cmd === 'update_install').length") == 0
+            assert not errors, errors
+            browser.close()
+            print("PASS: actual main App startup, one announcement across reload, Settings, header popover, Later, version-bound fake install, progress/error, Classic/Glass, narrow and unsupported build.")
+            sys.exit(0)
+
         page = open_page("mac")
         rail, title = shared_header(page)
         toolbar = page.locator("header[aria-label='Session toolbar']")

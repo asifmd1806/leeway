@@ -16,11 +16,11 @@ impl Backend {
             Start::Open { config, .. } => (**config).clone(),
         });
         opened.worker = id;
-        // A bot's chats follow the bot's permission setting.
-        if let Some(m) = crate::pool::bot_mode(config.project.as_deref()) {
-            *shared.mode.lock().map_err(err)? = Some(m);
-        }
-        opened.permission = shared.mode().as_str().to_string();
+        let session = match opened.session_id.as_deref() {
+            Some(id) => Some(Session::find_exact(&Session::root(), id).ok_or("the conversation no longer exists")?),
+            None => None,
+        };
+        shared.bind_permissions(config.project.as_deref(), session.as_ref(), None).map_err(err)?;
         *shared.session_id.lock().map_err(err)? = opened.session_id.clone();
         shared.starting.store(matches!(st, Start::Open { .. }), Ordering::SeqCst);
         let tx = worker::spawn(st, shared.clone(), make);
@@ -28,7 +28,7 @@ impl Backend {
         self.pool.show(Arc::new(Open {
             id,
             tx,
-            shared,
+            shared: shared.clone(),
             dir: PathBuf::from(&opened.workdir),
             dirs: opened.source_dirs.iter().map(PathBuf::from).collect(),
             workbenches: opened.workbenches.clone(),
@@ -36,6 +36,10 @@ impl Backend {
             space: opened.space.clone(),
             config,
         }));
+        shared.restore_permission_after_open();
+        let (mode, own) = shared.permission_state();
+        opened.permission = mode.as_str().to_string();
+        opened.permission_own = own;
         Ok(opened)
     }
 
@@ -103,6 +107,7 @@ impl Backend {
                 models: self.model_choices_in(&config.provider, &config.model, &dir, config.space.as_deref()),
                 source_dirs: config.source_dirs.iter().map(|d| d.display().to_string()).collect(),
                 permission: String::new(),
+                permission_own: false,
                 forked_from: None,
                 thread_of: None,
                 busy: false,
@@ -347,6 +352,7 @@ impl Backend {
                 models: self.model_choices_in(&config.provider, &config.model, &workdir, config.space.as_deref()),
                 source_dirs: crate::worktrees::folders(&config).iter().map(|d| d.display().to_string()).collect(),
                 permission: String::new(),
+                permission_own: false,
                 forked_from: ForkParent::of(meta.forked_from.as_deref()),
                 thread_of: ForkParent::of(meta.thread_of.as_deref()),
                 busy: false,
@@ -395,6 +401,7 @@ impl Backend {
             models: self.model_choices_in(&config.provider, &config.model, &o.workdir(), config.space.as_deref()),
             source_dirs: o.sources().iter().map(|d| d.display().to_string()).collect(),
             permission: o.shared.mode().as_str().to_string(),
+            permission_own: o.shared.permission_state().1,
             forked_from: ForkParent::of(meta.forked_from.as_deref()),
             thread_of: ForkParent::of(meta.thread_of.as_deref()),
             busy: o.shared.busy.load(Ordering::SeqCst),
@@ -494,7 +501,11 @@ impl Backend {
             .ok_or_else(|| format!("unknown permission mode {mode:?}; use auto, bypass or ask"))?;
         let open = self.pool.open();
         let open = open.as_ref().ok_or("no session is open")?;
-        *open.shared.mode.lock().map_err(err)? = Some(m);
+        let _claim = open.space.as_deref().map(|id| worker::space_claim(id, false)).transpose().map_err(err)?;
+        if let Some(session) = open.shared.session() {
+            worker::require_active_owner(&session.load_meta().map_err(err)?).map_err(err)?;
+        }
+        open.shared.choose_permission(m).map_err(err)?;
         Ok(open.shared.mode().as_str().to_string())
     }
 

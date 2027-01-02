@@ -35,7 +35,14 @@ const get = useApp.getState;
 
 // ---- the open session ----------------------------------------------------------------------------------------------
 
+let permissionVersion = 0;
+export function showPermission(mode: unknown, own: boolean) {
+  permissionVersion++;
+  set({ perm: asPerm(mode), permOwn: own });
+}
+
 export function showOpened(o: Opened) {
+  permissionVersion++;
   invalidateSessionModels();
   resetStream();
   // Another chat brings back its own unsent message; the same chat opened again keeps what is in the box.
@@ -63,7 +70,7 @@ export function showOpened(o: Opened) {
     modelsLoading: false,
     modelsError: false,
     perm: asPerm(o.permission),
-    permOwn: false,
+    permOwn: o.permission_own ?? false,
     items: [],
     waiting: null,
     activity: null,
@@ -283,12 +290,16 @@ export const interrupt = () => call("interrupt").catch(() => {});
 // The message box's permission picker: this session's mode (Auto-approve, Approve all or Ask). Other sessions keep following
 // Settings > Session > Permissions.
 export async function setPermission(mode: Perm) {
-  if (!get().worker) return;
+  const worker = get().worker;
+  const version = permissionVersion;
+  if (!worker) return;
   try {
     const perm = await invoke<string>("set_permission", { mode });
-    set({ perm: asPerm(perm), permOwn: true });
+    // Old hosts may not emit a mode event; newer ones do. Never let a late reply
+    // replace a newer policy update, or a conversation opened in the meantime.
+    if (get().worker === worker && permissionVersion === version) showPermission(perm, true);
   } catch (e) {
-    addMessage("error", String(e));
+    if (get().worker === worker) addMessage("error", String(e));
   }
 }
 

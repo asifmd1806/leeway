@@ -163,6 +163,12 @@ pub struct Bot {
     pub dismissed: Vec<String>,
     #[serde(default)]
     pub permissions: Permissions,
+    /// Invalidates per-chat permission choices whenever this bot policy changes.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub permission_revision: Option<String>,
+    /// The owner revision last seen by a host copy. It is not reused as this host's local revision.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub permission_source_revision: Option<String>,
     /// Paused: its routines don't run (each due run is recorded as skipped).
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub paused: bool,
@@ -371,6 +377,9 @@ pub struct BotEdit {
     pub picture: Option<Picture>,
     #[serde(default)]
     pub permissions: Option<Permissions>,
+    /// Only a host-copy synchronization carries the owner's policy revision.
+    #[serde(default)]
+    pub permission_revision: Option<String>,
     #[serde(default)]
     pub paused: Option<bool>,
     /// The model its chats start on, as `provider/model`; Some(None) or blank: the one in the person's settings.
@@ -399,6 +408,15 @@ pub fn edit(store: &mut Projects, id_or_name: &str, e: BotEdit) -> anyhow::Resul
         bot.picture = checked_picture(Some(picture))?;
     }
     if let Some(perm) = e.permissions {
+        // A host copy changes its own revision, rather than adopting an older
+        // owner revision that might accidentally make a revoked selection valid again.
+        let copy_changed = e.roster.is_some() && e.permission_revision != bot.permission_source_revision;
+        if bot.permissions != perm || copy_changed {
+            bot.permission_revision = Some(crate::util::new_session_id());
+        }
+        if e.roster.is_some() {
+            bot.permission_source_revision = e.permission_revision;
+        }
         bot.permissions = perm;
     }
     if let Some(paused) = e.paused {

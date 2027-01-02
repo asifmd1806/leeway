@@ -23,6 +23,11 @@ pub fn hold(s: Option<DesktopSettings>) {
     }
 }
 
+/// An active relay may have changed its policy directly since its last settings sync.
+pub(crate) fn held_permission_revision() -> Option<Option<String>> {
+    HELD.read().ok().and_then(|h| h.as_ref().map(|s| s.permission_revision.clone()))
+}
+
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct DesktopSettings {
@@ -45,6 +50,9 @@ pub struct DesktopSettings {
     /// The permission mode new sessions start in: `auto`, `bypass` or `ask` (see [`leeway_core::permission`]).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub permissions: Option<String>,
+    /// This host's own revision invalidates older chat-specific permission choices on a default change.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub permission_revision: Option<String>,
     /// The folder the last session was started in.
     pub last_workdir: Option<PathBuf>,
     /// What sessions do between turns and how long they're kept.
@@ -262,7 +270,11 @@ impl DesktopSettings {
         if let Some(old) = self.legacy_ui.clone().or_else(|| Self::kept_aside(home)) {
             v[OLD_WINDOW_CHOICES] = old;
         }
-        std::fs::write(Self::path(home), serde_json::to_string_pretty(&v)?)?;
+        use std::io::Write;
+        let mut tmp = tempfile::NamedTempFile::new_in(home)?;
+        tmp.write_all(&serde_json::to_vec_pretty(&v)?)?;
+        tmp.as_file().sync_all()?;
+        tmp.persist(Self::path(home))?;
         Ok(())
     }
 

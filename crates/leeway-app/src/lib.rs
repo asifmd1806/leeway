@@ -53,6 +53,7 @@ pub mod scheduler;
 pub mod schedules;
 pub mod secrets;
 pub mod settings;
+mod session_permissions;
 pub mod skill_copy;
 pub mod terminals;
 mod tool_view;

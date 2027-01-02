@@ -716,6 +716,7 @@ export interface Opened {
   history?: HistoryEntry[];
   workbenches?: string[];
   permission?: string;
+  permission_own?: boolean;
   forked_from?: ForkParent | null;
   thread_of?: ForkParent | null; // the session that started it, for a thread
   busy?: boolean; // a turn is running: it was still at work in the background
@@ -1039,6 +1040,7 @@ export type BackendEvent =
           reason?: string | null;
         }
       | { kind: "approval_done"; call_id?: string | null; approval_id?: string | null }
+      | { kind: "permission"; mode: string; own: boolean }
       | { kind: "report"; reports: HistoryEntry[] }
       | { kind: "plan"; plan: Plan | null }
       | { kind: "artifacts"; added: Artifact[] }

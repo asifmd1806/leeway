@@ -61,8 +61,8 @@ impl Backend {
     pub fn update_bot(&self, id: &str, e: bot::BotEdit) -> Res<BotRow> {
         let perm = e.permissions;
         let (p, _) = self.with_projects(|s| bot::edit(s, id, e))?;
-        if let Some(perm) = perm {
-            self.pool.set_project_mode(&p.id, perm.mode());
+        if perm.is_some() {
+            self.pool.permissions_changed();
         }
         // The hosts' copies, this one's or others' (their list of the other bots), follow.
         self.sync_host_bots();

@@ -118,6 +118,10 @@ pub enum UiEvent {
         call_id: Option<String>,
         allowed: bool,
     },
+    Permission {
+        mode: String,
+        own: bool,
+    },
     Session {
         id: String,
         title: Option<String>,
@@ -232,8 +236,8 @@ pub struct Shared {
     pub pending: Mutex<Option<PendingApproval>>,
     /// The permission mode in Settings ([`Mode::as_u8`]), followed mid-session too, until the session picks its own.
     pub approve: Arc<AtomicU8>,
-    /// The permission mode picked in the message box for this session. None follows the setting.
-    pub mode: Mutex<Option<Mode>>,
+    /// Explicit session policy and its underlying default, serialized with creation of a new chat.
+    pub(crate) permissions: Mutex<crate::session_permissions::State>,
     /// Suggest the next message after each turn (follows the setting).
     pub suggest: Arc<AtomicBool>,
     /// Have the model name the session after its first reply (follows the setting).
@@ -285,12 +289,56 @@ pub struct Moved {
 }
 
 impl Shared {
-    /// This session's permission mode: its own pick, else the setting.
+    fn global_mode(&self) -> Mode {
+        Mode::from_u8(self.approve.load(Ordering::SeqCst))
+    }
+
+    /// This session's permission mode: its own valid pick, else the current policy.
     pub fn mode(&self) -> Mode {
-        self.mode
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .unwrap_or_else(|| Mode::from_u8(self.approve.load(Ordering::SeqCst)))
+        self.permission_state().0
+    }
+
+    pub fn permission_state(&self) -> (Mode, bool) {
+        self.permissions.lock().unwrap_or_else(|e| e.into_inner()).mode(self.global_mode())
+    }
+
+    pub(crate) fn bind_permissions(&self, project: Option<&str>, session: Option<&Session>, inherited: Option<Mode>) -> anyhow::Result<()> {
+        self.permissions.lock().unwrap_or_else(|e| e.into_inner()).bind(project, session, self.global_mode(), inherited)
+    }
+
+    /// Serialize a pick with the first saved session identity, so it cannot be lost when the worker starts.
+    pub fn choose_permission(&self, mode: Mode) -> anyhow::Result<()> {
+        let mut permissions = self.permissions.lock().unwrap_or_else(|e| e.into_inner());
+        let id = self.session_id.lock().unwrap_or_else(|e| e.into_inner()).clone();
+        let session = match id {
+            Some(id) => Some(Session::find_exact(&Session::root(), &id).ok_or_else(|| anyhow::anyhow!("the conversation no longer exists"))?),
+            None => None,
+        };
+        permissions.choose(session.as_ref(), mode, self.global_mode())?;
+        drop(permissions);
+        self.emit_permission();
+        Ok(())
+    }
+
+    fn materialize_permission(&self, session: &Session, id: &str) -> anyhow::Result<()> {
+        let mut permissions = self.permissions.lock().unwrap_or_else(|e| e.into_inner());
+        permissions.materialize(session, self.global_mode())?;
+        *self.session_id.lock().unwrap_or_else(|e| e.into_inner()) = Some(id.to_string());
+        Ok(())
+    }
+
+    pub(crate) fn refresh_permission_policy(&self) {
+        self.permissions.lock().unwrap_or_else(|e| e.into_inner()).policy_changed(self.global_mode());
+        self.emit_permission();
+    }
+
+    pub(crate) fn restore_permission_after_open(&self) {
+        self.permissions.lock().unwrap_or_else(|e| e.into_inner()).restore_after_open(self.global_mode());
+    }
+
+    pub(crate) fn emit_permission(&self) {
+        let (mode, own) = self.permission_state();
+        (self.emit)(UiEvent::Permission { mode: mode.as_str().into(), own });
     }
 
     pub fn cancelled(&self) -> bool {
@@ -1131,8 +1179,13 @@ fn run(start: Start, rx: Receiver<Cmd>, shared: Arc<Shared>, make_registry: Regi
             })();
             match made {
                 Ok(mut a) => {
+                    if let Err(e) = shared.materialize_permission(&a.session, &a.meta.session_id) {
+                        emit(UiEvent::Error { message: format!("could not save session permission: {e:#}") });
+                        shared.busy.store(false, Ordering::SeqCst);
+                        after(&shared);
+                        continue;
+                    }
                     attach(&mut a, &shared);
-                    *shared.session_id.lock().unwrap_or_else(|e| e.into_inner()) = Some(a.meta.session_id.clone());
                     emit(UiEvent::Session {
                         id: a.meta.session_id.clone(),
                         title: Some(leeway_core::title::fallback(&text)),

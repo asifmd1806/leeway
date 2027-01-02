@@ -10,7 +10,7 @@ import { threadsChanged } from "../threads";
 import { meterText } from "../../lib/format";
 import { activityLine, toolActivity } from "../../lib/activity";
 import type { Artifact, BackendEvent, Opened } from "../../lib/types";
-import { showOpened, showModel, mainQueueKey, showSuggestion } from "./chat";
+import { showOpened, showModel, mainQueueKey, showPermission, showSuggestion } from "./chat";
 import { call } from "./helpers";
 import { refreshActivity } from "./layout";
 import { refreshProjects } from "./projects";
@@ -88,6 +88,9 @@ export function onEvent(ev: BackendEvent) {
   }
   if (ev.worker !== get().worker) return;
   switch (ev.kind) {
+    case "permission":
+      showPermission(ev.mode, ev.own);
+      break;
     case "model_call":
       // The model meter's turn identifies a real response; duplicate transport notification is not a new namespace.
       if (ev.turn != null && ev.turn === stream.responseTurn) break;

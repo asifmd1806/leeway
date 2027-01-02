@@ -16,6 +16,7 @@ import { useApp } from "@/store/app";
 import { KIND_NAME, workspaceArtifacts, sizeText, useArt } from "@/store/artifacts";
 import { workspaceMemoryFile, useWorkspaceMemory } from "@/store/projectMemory";
 import { SpaceToolIcon, type SpaceToolIconName } from "./SpaceToolIcon";
+import { useWorkspaceDockPosition } from "./useWorkspaceDockPosition";
 import "./space-workspace-dock.css";
 
 const tools = [
@@ -65,6 +66,7 @@ function WorkspaceTools({ project, hidden }: { project: SpaceRow; hidden: boolea
   const [open, setOpen] = useState<Tool | null>(null);
   const root = useRef<HTMLDivElement>(null);
   const panel = useRef<HTMLElement>(null);
+  const { grip } = useWorkspaceDockPosition(root, panel, open);
   const triggers = useRef<Partial<Record<Tool, HTMLButtonElement | null>>>({});
   const titleId = useId();
   const panelId = useId();
@@ -120,6 +122,7 @@ function WorkspaceTools({ project, hidden }: { project: SpaceRow; hidden: boolea
       onKeyDown={keyDown}
     >
       <div className="space-workspace-dock" role="group" aria-label="Space tools">
+        {grip}
         <Tip label="Space tools" side="left" delay={250}>
           <button
             type="button"

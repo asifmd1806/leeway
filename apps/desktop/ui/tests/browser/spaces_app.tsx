@@ -21,6 +21,7 @@ let fixtureUpdateError: string | null = null;
 let rejectInstall: ((err: Error) => void) | undefined;
 const updateProgress = new Set<(e: { payload: unknown }) => void>();
 const chromePlatform = new URLSearchParams(location.search).get("chrome");
+const rosterTesting = new URLSearchParams(location.search).has("bot-roster");
 const alphaTesting = new URLSearchParams(location.search).has("alphaxiv");
 const alphaPaper = (id: string, title: string, year?: number) => ({
   id,
@@ -72,7 +73,10 @@ const resizeWindow = () => {
 };
 if (chromePlatform) {
   const platform = chromePlatform === "windows" ? "Win32" : chromePlatform === "linux" ? "Linux x86_64" : "MacIntel";
-  Object.defineProperty(navigator, "platform", { configurable: true, get: () => platform });
+  Object.defineProperty(navigator, "platform", {
+    configurable: true,
+    get: () => platform,
+  });
 }
 const mockWindow = {
   label: "main",
@@ -101,7 +105,10 @@ const workspace = (id: string, name: string): WorkspaceRow => ({
   archived_chats: 0,
   last_active: 1,
 });
-const space = (id: string, name: string): SpaceRow => ({ ...workspace(id, name), primary_session_id: `primary-${id}` });
+const space = (id: string, name: string): SpaceRow => ({
+  ...workspace(id, name),
+  primary_session_id: `primary-${id}`,
+});
 const a = { ...space("northstar", "Project Northstar"), pinned: true };
 const b = space("notebook", "Research notebook");
 const remote: SpaceRow = {
@@ -129,8 +136,39 @@ const secondBot: Bot = {
   picture: { kind: "icon", name: "avatar-lumen" },
   workdir: { kind: "local", path: "/demo/lumen" },
 };
+const rosterBots: Bot[] = rosterTesting
+  ? [
+      bot,
+      secondBot,
+      {
+        ...secondBot,
+        id: "bot-scout",
+        name: "Scout",
+        purpose: "Working synthetic task",
+        chat: "scout-chat",
+        picture: { kind: "icon", name: "avatar-explorer" },
+      },
+      {
+        ...secondBot,
+        id: "bot-harbor",
+        name: "Harbor",
+        purpose: "Paused synthetic routines",
+        chat: "harbor-chat",
+        paused: true,
+      },
+      {
+        ...secondBot,
+        id: "bot-remote",
+        name: "Remote Observer",
+        purpose: "Unavailable remote host",
+        chat: "remote-chat",
+        offline: true,
+        workdir: { kind: "ssh", host: "remote", path: "/remote" },
+      },
+    ]
+  : [bot, secondBot];
 const legacy: Project = { ...workspace("legacy", "Legacy project") };
-const projects = [legacy, bot, secondBot];
+const projects = [legacy, ...rosterBots];
 let spaces = [a, b, remote, { ...space("archive", "Archived experiment"), archived: true }];
 const ordinary: SessionRow = {
   id: "ordinary",
@@ -151,13 +189,20 @@ const primary: SessionRow = {
   status: "idle",
   threads: 2,
 };
-const botRow = { ...ordinary, id: "bot-chat", title: "Atlas", space: undefined, project: bot.id, threads: 1 };
+const botRow = {
+  ...ordinary,
+  id: "bot-chat",
+  title: "Atlas",
+  space: undefined,
+  project: bot.id,
+  threads: 1,
+};
 const botTask = {
   ...ordinary,
   id: "bot-working",
   title: "Review integration tests",
   space: undefined,
-  project: bot.id,
+  project: rosterTesting ? "bot-scout" : bot.id,
   running: true,
 };
 const routine = {
@@ -224,15 +269,32 @@ let chats = [
   botRow,
   legacyRow,
   standaloneRow,
-  { ...ordinary, id: "space-run", schedule: "routine", title: "Scheduled Space task" },
+  {
+    ...ordinary,
+    id: "space-run",
+    schedule: "routine",
+    title: "Scheduled Space task",
+  },
 ];
-const browserRef = { name: "browser", origin: "builtin", path: "browser/SKILL.md" };
-const computerRef = { name: "computer-use", origin: "builtin", path: "computer-use/SKILL.md" };
+const browserRef = {
+  name: "browser",
+  origin: "builtin",
+  path: "browser/SKILL.md",
+};
+const computerRef = {
+  name: "computer-use",
+  origin: "builtin",
+  path: "computer-use/SKILL.md",
+};
 const resourceInventory = {
   skills: [
     browserRef,
     computerRef,
-    { name: "browser", origin: "project", path: "cwd/.leeway/skills/browser/SKILL.md" },
+    {
+      name: "browser",
+      origin: "project",
+      path: "cwd/.leeway/skills/browser/SKILL.md",
+    },
   ].map((r) => ({
     name: r.name,
     selection: r,
@@ -242,7 +304,14 @@ const resourceInventory = {
     model_invocation: true,
   })),
   plugins: [
-    { id: "github@fixture", name: "GitHub", marketplace: "Fixture", enabled: true, project_only: false, error: null },
+    {
+      id: "github@fixture",
+      name: "GitHub",
+      marketplace: "Fixture",
+      enabled: true,
+      project_only: false,
+      error: null,
+    },
   ],
 };
 const calls: { cmd: string; args: Record<string, unknown> }[] = [];
@@ -345,7 +414,7 @@ Object.assign(window, {
             return spaces.find((x) => x.id === args.id);
           }
           case "list_bots":
-            return [bot, secondBot];
+            return rosterBots;
           case "update_bot": {
             const updated = args.id === bot.id ? bot : args.id === secondBot.id ? secondBot : null;
             if (!updated || typeof args.paused !== "boolean") throw Error("Unexpected synthetic Bot update");
@@ -416,7 +485,11 @@ Object.assign(window, {
             };
           case "space_page":
           case "project_page": {
-            const scoped = args.args as { project?: string; space?: string; path?: string };
+            const scoped = args.args as {
+              project?: string;
+              space?: string;
+              path?: string;
+            };
             const owner = cmd === "space_page" ? scoped.space : scoped.project;
             if (!owner || (cmd === "space_page" && scoped.project) || (cmd === "project_page" && scoped.space))
               throw Error("Wrong scoped route");
@@ -439,7 +512,14 @@ Object.assign(window, {
                 chats: { sessions: 3, usd: 1.48 },
                 schedules:
                   owner === "bot"
-                    ? [{ id: "routine-1", name: "Repository status review", sessions: 1, usd: 0.64 }]
+                    ? [
+                        {
+                          id: "routine-1",
+                          name: "Repository status review",
+                          sessions: 1,
+                          usd: 0.64,
+                        },
+                      ]
                     : [],
                 bars: [],
                 models: [],
@@ -451,8 +531,18 @@ Object.assign(window, {
                 project_model: spaces.find((s) => s.id === owner)?.model || "fixture/local-model",
                 settings_model: "fixture-model",
                 models: [
-                  { value: "fixture/local-model", provider: "Local", model: "local-model", name: "Nova local" },
-                  { value: "fixture/other-model", provider: "Local", model: "other-model", name: "Other model" },
+                  {
+                    value: "fixture/local-model",
+                    provider: "Local",
+                    model: "local-model",
+                    name: "Nova local",
+                  },
+                  {
+                    value: "fixture/other-model",
+                    provider: "Local",
+                    model: "other-model",
+                    name: "Other model",
+                  },
                 ],
                 agents_md: {
                   path: "/demo/AGENTS.md",
@@ -462,7 +552,12 @@ Object.assign(window, {
                   text: "Synthetic instructions",
                 },
                 claude_md: null,
-                memory_md: { path: "/demo/MEMORY.md", exists: true, words: 2, tokens: 2 },
+                memory_md: {
+                  path: "/demo/MEMORY.md",
+                  exists: true,
+                  words: 2,
+                  tokens: 2,
+                },
               };
             return null;
           }
@@ -479,8 +574,16 @@ Object.assign(window, {
           case "slash_commands": {
             const space = spaces.find((s) => s.id === useApp.getState().spaceId);
             return [
-              { name: "undo", description: "Undo the last action", kind: "command" },
-              ...(space?.skills || []).map((s) => ({ name: s.name, description: "Attached skill", kind: s.origin })),
+              {
+                name: "undo",
+                description: "Undo the last action",
+                kind: "command",
+              },
+              ...(space?.skills || []).map((s) => ({
+                name: s.name,
+                description: "Attached skill",
+                kind: s.origin,
+              })),
             ];
           }
           case "space_creation_resources":
@@ -537,13 +640,21 @@ Object.assign(window, {
                     papers_truncated: true,
                     papers: [alphaPublic, alphaSecond, alphaPrivate],
                   },
-                  { id: "completed", name: "Completed", paper_count: 0, papers_truncated: false, papers: [] },
+                  {
+                    id: "completed",
+                    name: "Completed",
+                    paper_count: 0,
+                    papers_truncated: false,
+                    papers: [],
+                  },
                 ],
               };
             }
             if (action === "alphaxiv_search") {
               await new Promise((resolve) => setTimeout(resolve, input.query === "slow" ? 800 : 100));
-              return { papers: input.query === "missing" ? [] : [alphaPublic, alphaSecond] };
+              return {
+                papers: input.query === "missing" ? [] : [alphaPublic, alphaSecond],
+              };
             }
             if (action === "alphaxiv_import") {
               if (input.id === alphaSecond.id) await new Promise((resolve) => setTimeout(resolve, 350));
@@ -591,8 +702,18 @@ Object.assign(window, {
           case "list_workbenches":
             return {
               workbenches: [
-                { name: "dev", title: "DevBench", installed: true, summary: "Code and development tools" },
-                { name: "studio", title: "Studio", installed: true, summary: "Media and creative workflows" },
+                {
+                  name: "dev",
+                  title: "DevBench",
+                  installed: true,
+                  summary: "Code and development tools",
+                },
+                {
+                  name: "studio",
+                  title: "Studio",
+                  installed: true,
+                  summary: "Media and creative workflows",
+                },
                 ...(alphaTesting
                   ? [
                       {
@@ -625,7 +746,19 @@ Object.assign(window, {
           case "notifications":
             return { items: [], unread: 0 };
           case "voice_status":
-            return { listen: !!chromePlatform, models: [], voice: null, voices: [] };
+            return {
+              listen: !!chromePlatform,
+              models: [],
+              voice: null,
+              voices: [],
+            };
+          case "talk_start":
+            if (
+              !rosterTesting ||
+              !rosterBots.some((b) => b.id === args.bot && !b.offline && b.workdir.kind === "local")
+            )
+              throw Error("Unexpected synthetic voice request");
+            return null;
           case "session_spend":
             return chromePlatform ? toolbarSpend : null;
           case "configured_models":
@@ -633,16 +766,24 @@ Object.assign(window, {
           case "session_model_choices":
             return { worker: workerSerial, models: fixtureModels() };
           case "provider_models":
-            return { provider: "fixture", models: fixtureProvider.own_models || [] };
+            return {
+              provider: "fixture",
+              models: fixtureProvider.own_models || [],
+            };
           case "save_provider": {
             if (!modelTesting || args.name !== "fixture") throw Error("Unexpected provider edit");
             // A real disk/RPC save is asynchronous: reject a model check that races ahead of its save.
             await new Promise((resolve) => window.setTimeout(resolve, 80));
-            const entry = args.entry as { models?: Record<string, Omit<OwnModel, "id">>; picker?: string[] };
+            const entry = args.entry as {
+              models?: Record<string, Omit<OwnModel, "id">>;
+              picker?: string[];
+            };
             fixtureProvider = {
               ...fixtureProvider,
               ...(entry.models
-                ? { own_models: Object.entries(entry.models).map(([id, model]) => ({ id, ...model })) }
+                ? {
+                    own_models: Object.entries(entry.models).map(([id, model]) => ({ id, ...model })),
+                  }
                 : {}),
               ...(entry.picker ? { picker: entry.picker } : {}),
             };
@@ -651,10 +792,17 @@ Object.assign(window, {
           case "check_model":
             return args.model === "org/unavailable"
               ? { ok: false, error: "fixture model unavailable" }
-              : { ok: fixtureProvider.own_models?.some((m) => m.id === args.model) };
+              : {
+                  ok: fixtureProvider.own_models?.some((m) => m.id === args.model),
+                };
           case "set_model": {
             const [provider, ...parts] = String(args.model).split("/");
-            onEvent({ kind: "model", worker: workerSerial, provider, model: parts.join("/") });
+            onEvent({
+              kind: "model",
+              worker: workerSerial,
+              provider,
+              model: parts.join("/"),
+            });
             return null;
           }
           case "artifacts": {
@@ -680,7 +828,10 @@ Object.assign(window, {
                 ],
               };
             if (args.action === "text" && scoped.session === "bot-chat")
-              return { text: "Synthetic artifact evaluation findings", cut: false };
+              return {
+                text: "Synthetic artifact evaluation findings",
+                cut: false,
+              };
             return { artifacts: [] };
           }
           case "save_settings":
@@ -705,7 +856,9 @@ Object.assign(window, {
         updateProgress.add(fn);
         return () => updateProgress.delete(fn);
       },
-      emitTo: async () => {},
+      emitTo: async (label: string, event: string) => {
+        if (rosterTesting) calls.push({ cmd: "emit_to", args: { label, event } });
+      },
     },
     ...(chromePlatform && chromePlatform !== "web" ? { window: { getCurrentWindow: () => mockWindow } } : {}),
   },
@@ -717,6 +870,12 @@ const { useApp, newChatInSpace, onEvent, showPage } = await import("../../src/st
 const { applyUi, setUi, useUi } = await import("../../src/store/ui");
 const { useSched } = await import("../../src/store/schedules");
 const { useThreads } = await import("../../src/store/threads");
+if (rosterTesting) {
+  const { useIsland } = await import("../../src/store/talk");
+  Object.assign(window, {
+    fixtureTalkPhase: (bot: string | null, phase: "off" | "starting" | "live") => useIsland.setState({ bot, phase }),
+  });
+}
 applyUi();
 if (chromePlatform) setUi({ look: { ...useUi.getState().look, style: "glass", theme: "dark" } });
 const show = (p: WorkspaceRow | null, sessionId: string, title: string, owner: "space" | "project" = "space") =>
@@ -733,7 +892,12 @@ const show = (p: WorkspaceRow | null, sessionId: string, title: string, owner: "
     activityOpen: false,
     right: null,
     items: [
-      { id: 1, kind: "user", text: "Plan a small training run and compare two datasets.", level: "normal" },
+      {
+        id: 1,
+        kind: "user",
+        text: "Plan a small training run and compare two datasets.",
+        level: "normal",
+      },
       {
         id: 2,
         kind: "assistant",
@@ -746,7 +910,7 @@ useApp.setState({
   projects,
   spaces,
   chats,
-  bots: [bot, secondBot],
+  bots: rosterBots,
   sections: [],
   model: { provider: "fixture", model: "fixture-model" },
   ...(modelTesting ? { models: fixtureModels() } : {}),
@@ -790,13 +954,21 @@ Object.assign(window, {
     useApp.setState({ spend: toolbarSpend, navigation: "bots" });
   },
   fixtureCurrent: () => useApp.getState().sessionId,
-  fixtureOwner: () => ({ space: useApp.getState().spaceId, project: useApp.getState().projectId }),
+  fixtureOwner: () => ({
+    space: useApp.getState().spaceId,
+    project: useApp.getState().projectId,
+  }),
   fixtureWorker: () => useApp.getState().worker,
   fixtureBotOverview: () => showPage({ kind: "bots" }),
   fixturePaletteOpen: () => useApp.getState().palette,
   fixtureNewChat: () => newChatInSpace(a.id),
   fixturePersist: () =>
-    onEvent({ kind: "session", worker: useApp.getState().worker, id: "newly-saved", title: "Saved experiment" }),
+    onEvent({
+      kind: "session",
+      worker: useApp.getState().worker,
+      id: "newly-saved",
+      title: "Saved experiment",
+    }),
   fixtureReload: () => onEvent({ kind: "reload_session" }),
   fixtureShow: (id: string) => {
     if (id === "bot") show(bot, "bot-chat", "Atlas", "project");
@@ -813,7 +985,11 @@ Object.assign(window, {
           resizeWindow();
         },
         fixtureChromePanels: (sidebar: boolean, panel: boolean, maximizePanel = false) =>
-          useApp.setState({ sidebarOpen: sidebar, right: panel ? "workbench" : null, panelMaximized: maximizePanel }),
+          useApp.setState({
+            sidebarOpen: sidebar,
+            right: panel ? "workbench" : null,
+            panelMaximized: maximizePanel,
+          }),
       }
     : {}),
   fixtureAppearance: (appearance: "classic" | "glass") =>

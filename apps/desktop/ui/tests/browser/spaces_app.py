@@ -33,6 +33,90 @@ try:
         page = browser.new_page(viewport={"width": 1440, "height": 900}, reduced_motion="reduce")
         errors = []
         page.on("pageerror", lambda err: errors.append(err.stack or str(err)))
+        if os.environ.get("LEEWAY_BOT_ROSTER_ONLY"):
+            # Actual production App and actual shared voice/menu controls; calls never leave synthetic IPC.
+            page.goto(url + "?chrome=mac&bot-roster=1", wait_until="domcontentloaded", timeout=150000)
+            page.wait_for_function("typeof window.fixtureShow === 'function'")
+            rail = page.get_by_role("navigation", name="Leeway")
+            rail.get_by_role("button", name="Bots", exact=True).click()
+            roster = page.get_by_role("complementary", name="Bots list", exact=True)
+            atlas = roster.locator('[data-bot-row="bot"]')
+            lumen = roster.locator('[data-bot-row="bot-lumen"]')
+            scout = roster.locator('[data-bot-row="bot-scout"]')
+            harbor = roster.locator('[data-bot-row="bot-harbor"]')
+            remote_bot = roster.locator('[data-bot-row="bot-remote"]')
+            page.mouse.move(800, 500)
+            page.evaluate("document.activeElement?.blur()")
+            expect(atlas.get_by_role("img", name="Waiting on you")).to_have_count(1)
+            expect(scout.get_by_role("img", name="Running")).to_have_count(1)
+            expect(harbor.get_by_role("img", name="Routines paused")).to_have_count(1)
+            expect(remote_bot.get_by_role("img", name="Offline")).to_have_count(1)
+            expect(lumen.get_by_role("img")).to_have_count(0)
+            expect(roster.get_by_text("Software engineering", exact=True)).to_have_count(0)
+            expect(roster.get_by_text("Research and analysis", exact=True)).to_have_count(0)
+            def action_opacity(row):
+                return row.locator("[data-bot-actions]").evaluate("el => getComputedStyle(el).opacity")
+            assert action_opacity(lumen) == "0"
+            assert lumen.locator("[data-bot-actions]").evaluate("el => getComputedStyle(el).pointerEvents") == "none"
+            out = os.environ.get("LEEWAY_SCREENSHOTS")
+            if out:
+                page.screenshot(path=str(Path(out) / "bot-roster-default-glass.png"))
+            before = lumen.get_by_role("button", name="Open Lumen").bounding_box()
+            lumen.hover()
+            assert action_opacity(lumen) == "1"
+            expect(lumen.get_by_role("button", name="Start voice call with Lumen")).to_be_visible()
+            expect(lumen.get_by_role("button", name="More for Lumen")).to_be_visible()
+            assert lumen.get_by_role("button", name="Open Lumen").bounding_box() == before
+            if out:
+                page.screenshot(path=str(Path(out) / "bot-roster-hover.png"))
+            selected = page.evaluate("fixtureCurrent()")
+            worker = page.evaluate("fixtureWorker()")
+            lumen.get_by_role("button", name="Start voice call with Lumen").click()
+            page.wait_for_function("fixtureCalls().some(c => c.cmd === 'talk_start' && c.args.bot === 'bot-lumen')")
+            assert page.evaluate("fixtureCurrent()") == selected and page.evaluate("fixtureWorker()") == worker
+            page.evaluate("fixtureTalkPhase('bot-lumen', 'live')")
+            lumen.get_by_role("button", name="End voice call with Lumen").click()
+            page.wait_for_function("fixtureCalls().some(c => c.cmd === 'emit_to' && c.args.label === 'island' && c.args.event === 'leeway://talk-stop')")
+            page.evaluate("fixtureTalkPhase(null, 'off')")
+            assert page.evaluate("fixtureWorker()") == worker
+            # Keyboard focus reveals actions, including when mouse is elsewhere.
+            page.mouse.move(800, 500)
+            lumen.get_by_role("button", name="Open Lumen").focus()
+            assert action_opacity(lumen) == "1"
+            page.keyboard.press("Tab")
+            expect(lumen.get_by_role("button", name="Start voice call with Lumen")).to_be_focused()
+            page.keyboard.press("Tab")
+            expect(lumen.get_by_role("button", name="More for Lumen")).to_be_focused()
+            page.keyboard.press("Enter")
+            expect(page.get_by_role("menuitem", name="Pause", exact=True)).to_be_visible()
+            expect(page.get_by_role("menuitem", name="Tasks", exact=True)).to_be_visible()
+            page.keyboard.press("Escape")
+            expect(page.get_by_role("menu")).to_have_count(0)
+            # Right-click uses the same menu and does not open the underlying chat.
+            atlas.get_by_role("button", name="Open Atlas").click(button="right")
+            expect(page.get_by_role("menuitem", name="Pause", exact=True)).to_be_visible()
+            expect(page.get_by_role("menuitem", name="Make primary", exact=True)).to_be_visible()
+            if out:
+                page.screenshot(path=str(Path(out) / "bot-roster-context-menu.png"))
+            page.keyboard.press("Escape")
+            assert page.evaluate("fixtureCurrent()") == selected and page.evaluate("fixtureWorker()") == worker
+            remote_bot.hover()
+            expect(remote_bot.get_by_role("button", name="Start voice call with Remote Observer")).to_have_count(0)
+            expect(remote_bot.get_by_role("button", name="More for Remote Observer")).to_be_visible()
+            page.set_viewport_size({"width": 760, "height": 720})
+            page.evaluate("fixtureAppearance('classic')")
+            page.mouse.move(600, 400)
+            page.evaluate("document.activeElement?.blur()")
+            assert action_opacity(lumen) == "0"
+            assert lumen.bounding_box()["width"] <= roster.bounding_box()["width"]
+            if out:
+                page.screenshot(path=str(Path(out) / "bot-roster-narrow-classic.png"))
+            lumen.get_by_role("button", name="Open Lumen").click()
+            page.wait_for_function("fixtureCurrent() === 'bot-lumen-chat'")
+            assert not errors, errors
+            browser.close()
+            print("PASS: actual Bot roster compact status, stable hover actions, voice start/end synthetic IPC, keyboard menu, right-click, remote gate, narrow Classic and normal chat selection.")
+            sys.exit(0)
         if os.environ.get("LEEWAY_MODEL_PICKER_ONLY"):
             # Real Settings provider page, real manual-model form, real composer selector. Only the
             # provider RPC is synthetic (including an asynchronous save and a failed model check).
@@ -536,15 +620,17 @@ try:
         expect(dock).to_have_count(0)
         expect(page.get_by_role("button", name="Tasks", exact=True)).to_be_visible()
         expect(page.locator(".bot-settings-grid")).to_have_count(0)
+        roster.get_by_role("button", name="Open Atlas", exact=True).hover()
         roster.get_by_role("button", name="More for Atlas", exact=True).click()
         expect(page.get_by_role("menuitem", name="Settings", exact=True)).to_have_count(0)
         expect(page.get_by_role("menuitem", name="Make primary", exact=True)).to_be_visible()
         original_bot_worker = page.evaluate("fixtureWorker()")
         page.get_by_role("menuitem",name="Pause",exact=True).click()
-        expect(roster.get_by_role("button",name="Open Atlas",exact=True).get_by_text("paused",exact=True)).to_be_visible()
+        # Paused routines don't erase the bot's real waiting/running state. The same menu reflects pause/resume.
+        roster.get_by_role("button",name="Open Atlas",exact=True).hover()
         roster.get_by_role("button",name="More for Atlas",exact=True).click()
+        expect(page.get_by_role("menuitem",name="Resume",exact=True)).to_be_visible()
         page.get_by_role("menuitem",name="Resume",exact=True).click()
-        expect(roster.get_by_role("button",name="Open Atlas",exact=True).get_by_text("paused",exact=True)).to_have_count(0)
         assert page.evaluate("fixtureCurrent() === 'bot-chat' && fixtureWorker() === "+str(original_bot_worker))
         assert page.evaluate("JSON.stringify(fixtureCalls().filter(c => c.cmd === 'update_bot').map(c => c.args)) === JSON.stringify([{id:'bot',paused:true},{id:'bot',paused:false}])")
         if out:

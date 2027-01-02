@@ -437,7 +437,12 @@ export interface Project extends WorkspaceRow {
   section?: string | null;
 }
 
-export type Space = WorkspaceFields;
+export interface SpaceSkillRef {
+  name: string;
+  origin: string;
+  path: string;
+}
+export type Space = WorkspaceFields & { skills?: SpaceSkillRef[] };
 
 export interface SpaceRow extends Space, WorkspaceRow {
   primary_session_id?: string | null;

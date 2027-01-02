@@ -27,6 +27,10 @@ pub struct Space {
     pub mcp_servers: Map<String, Value>,
     #[serde(default)]
     pub plugins: Vec<String>,
+    #[serde(default)]
+    pub skills: Vec<crate::skills::SpaceSkillRef>,
+    #[serde(default)]
+    pub resource_version: u64,
     pub network: Option<leeway_sandbox::Network>,
     #[serde(default)]
     pub media: Map<String, Value>,
@@ -42,6 +46,15 @@ impl Space {
     pub fn apply(&self, config: &mut crate::Config) -> anyhow::Result<()> {
         let memory = self.memory_dir().ok_or_else(|| anyhow::anyhow!("invalid Space identity"))?;
         anyhow::ensure!(self.workdir.is_local(), "the Space is on another computer");
+        // Do not inherit optional resources from home/session config. The user's
+        // provider, sandbox, approvals and repository instructions remain intact.
+        config.plugins.clear();
+        config.mcp_servers.clear();
+        config.hooks = None;
+        config.workbenches = Some(self.workbench.iter().cloned().collect());
+        config.space_skills = self.skills.clone();
+        config.space_skill_root = self.workdir.local_path().map(Path::to_path_buf);
+        config.space_resource_version = self.resource_version;
         config.project_mcp_servers = self.mcp_servers.clone();
         config.project_plugins = self.plugins.clone();
         config.project = None;
@@ -149,6 +162,36 @@ pub fn default_path() -> PathBuf {
     crate::config::home().join("spaces.json")
 }
 
+/// Cross-process ownership/resource change claim. Shared by CLI, desktop workers and schedule execution.
+pub fn claim(id: &str, exclusive: bool) -> anyhow::Result<std::fs::File> {
+    claim_at(&crate::config::home(), id, exclusive)
+}
+
+pub fn claim_at(home: &std::path::Path, id: &str, removing: bool) -> anyhow::Result<std::fs::File> {
+    anyhow::ensure!(Space::valid_id(id), "invalid Space owner");
+    let exists = || -> anyhow::Result<()> {
+        let store = Spaces::load(&home.join("spaces.json"))?;
+        anyhow::ensure!(store.get(id).is_some_and(|s| s.workdir.is_local()), "the Space no longer exists or is on another computer");
+        Ok(())
+    };
+    exists()?;
+    let dir = home.join(".space-execution");
+    std::fs::create_dir_all(&dir)?;
+    anyhow::ensure!(std::fs::symlink_metadata(&dir)?.is_dir(), "invalid Space execution directory");
+    let path = dir.join(format!("{id}.lock"));
+    if let Ok(meta) = std::fs::symlink_metadata(&path) {
+        anyhow::ensure!(meta.is_file(), "invalid Space execution lock");
+    }
+    let lock = std::fs::OpenOptions::new().read(true).write(true).create(true).truncate(false).open(path)?;
+    if removing {
+        lock.try_lock().map_err(|_| anyhow::anyhow!("Finish or stop this Space's active conversations before changing or removing it."))?;
+    } else {
+        lock.try_lock_shared().map_err(|_| anyhow::anyhow!("The Space is being changed or removed; try again."))?;
+    }
+    exists()?;
+    Ok(lock)
+}
+
 impl Spaces {
     pub fn load(path: &Path) -> anyhow::Result<Self> {
         Self::check_store_path(path)?;
@@ -224,6 +267,8 @@ impl Spaces {
             model: None,
             mcp_servers: Map::new(),
             plugins: Vec::new(),
+            skills: Vec::new(),
+            resource_version: 0,
             network: None,
             media: Map::new(),
             generation: false,
@@ -250,6 +295,7 @@ impl Spaces {
                 !self.spaces.iter().any(|x| x.id != id && !x.archived && x.workdir.same_place(&w)),
                 "the working folder already has a Space"
             );
+            anyhow::ensure!(s.workdir.same_place(&w), "a Space's working folder cannot be changed");
             s.workdir = w;
         }
         if let Some(src) = edit.sources {
@@ -353,6 +399,7 @@ impl Spaces {
         anyhow::ensure!(entry.is_object() && (has("command") || has("url")), "an MCP server needs a command or a url");
         let i = self.index(id)?;
         self.spaces[i].mcp_servers.insert(name.into(), entry);
+        self.spaces[i].resource_version = self.spaces[i].resource_version.saturating_add(1);
         self.spaces[i].updated = now();
         Ok(self.spaces[i].clone())
     }
@@ -360,6 +407,7 @@ impl Spaces {
     pub fn remove_mcp_server(&mut self, id: &str, name: &str) -> anyhow::Result<Space> {
         let i = self.index(id)?;
         anyhow::ensure!(self.spaces[i].mcp_servers.remove(name.trim()).is_some(), "no such MCP server");
+        self.spaces[i].resource_version = self.spaces[i].resource_version.saturating_add(1);
         self.spaces[i].updated = now();
         Ok(self.spaces[i].clone())
     }
@@ -368,12 +416,31 @@ impl Spaces {
         let i = self.index(id)?;
         let plugin = plugin.trim().to_string();
         self.spaces[i].plugins.retain(|p| p != &plugin);
+        self.spaces[i].resource_version = self.spaces[i].resource_version.saturating_add(1);
         if on {
             self.spaces[i].plugins.push(plugin);
             self.spaces[i].plugins.sort();
         }
         self.spaces[i].updated = now();
         Ok(self.spaces[i].clone())
+    }
+
+    pub fn set_resources(&mut self, id: &str, mut skills: Vec<crate::skills::SpaceSkillRef>, mut plugins: Vec<String>) -> anyhow::Result<Space> {
+        let i = self.index(id)?;
+        skills.sort();
+        skills.dedup();
+        anyhow::ensure!(skills.iter().map(|s| &s.name).collect::<BTreeSet<_>>().len() == skills.len(),
+            "choose only one source for a skill name");
+        plugins.sort();
+        plugins.dedup();
+        let s = &mut self.spaces[i];
+        if s.skills != skills || s.plugins != plugins {
+            s.skills = skills;
+            s.plugins = plugins;
+            s.resource_version = s.resource_version.saturating_add(1);
+            s.updated = now();
+        }
+        Ok(s.clone())
     }
 
     pub fn plugin_used(&self, plugin: &str, except: Option<&str>) -> bool {
@@ -399,6 +466,7 @@ impl Spaces {
     pub fn set_generation(&mut self, id: &str, on: bool) -> anyhow::Result<Space> {
         let i = self.index(id)?;
         self.spaces[i].generation = on;
+        self.spaces[i].resource_version = self.spaces[i].resource_version.saturating_add(1);
         self.spaces[i].updated = now();
         Ok(self.spaces[i].clone())
     }

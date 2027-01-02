@@ -89,7 +89,9 @@ function WorkspacePage({
   useEffect(() => void refreshSchedules(), []);
 
   const q = query.trim().toLowerCase();
-  const mine = chats.filter((c) => (isSpace ? c.space === p.id : c.project === p.id) && c.id !== primaryId);
+  const mine = chats.filter(
+    (c) => (isSpace ? c.space === p.id && !c.schedule : c.project === p.id) && c.id !== primaryId,
+  );
   const archivedCount = mine.filter((c) => c.archived).length;
   const rows = mine
     .filter((c) => (which === "all" ? true : which === "archived" ? c.archived : !c.archived))

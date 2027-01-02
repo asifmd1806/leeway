@@ -150,7 +150,7 @@ try:
         dock.get_by_role("button", name="Space settings", exact=True).click()
         settings = page.get_by_role("dialog", name="Project Northstar settings", exact=True)
         expect(settings.get_by_text("/demo/A", exact=True)).to_be_visible()
-        expect(settings.get_by_role("heading", name="Model defaults", exact=True)).to_be_visible()
+        expect(settings.get_by_role("button", name="Models", exact=True)).to_be_visible()
         expect(page.locator(".space-workspace-panel")).to_have_count(0)
         page.keyboard.press("Escape")
         expect(settings).to_have_count(0)

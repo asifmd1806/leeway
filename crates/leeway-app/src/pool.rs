@@ -221,7 +221,7 @@ impl Pool {
             let mut r = base(config, cwd, Use::Session)?;
             // The bundled browser skill is already in the core registry. Preserve the existing
             // owner-scoped browser command/profile boundary; guidance alone grants no tool access.
-            if config.project.is_some() || config.space.is_some() {
+            if config.project.is_some() {
                 r.add_environment(Arc::new(leeway_browser::skill::Command));
             }
             // A project with media generation on gets the media tools and skill; a Studio project has them already.
@@ -351,6 +351,13 @@ impl Pool {
         }
         all.extend(self.bg.lock().unwrap_or_else(|e| e.into_inner()).values().map(|o| o.shared.clone()));
         all
+    }
+
+    /// A live voice connection can execute commands outside a text turn.
+    pub(crate) fn space_has_voice(&self, id: &str) -> bool {
+        let views = self.views.lock().unwrap_or_else(|e| e.into_inner());
+        let bg = self.bg.lock().unwrap_or_else(|e| e.into_inner());
+        views.values().chain(bg.values()).any(|o| o.space.as_deref() == Some(id) && o.shared.voice.load(Ordering::SeqCst))
     }
 
     /// The sessions with a turn running in this program now, and each one's permission mode.

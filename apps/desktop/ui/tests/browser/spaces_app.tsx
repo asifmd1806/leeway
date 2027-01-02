@@ -1,6 +1,16 @@
 // Test the actual App mounting points and the typed Space routes with a synthetic local backend.
 import "../../src/styles/index.css";
-import type { Bot, Opened, Project, ProviderInfo, SpaceRow, WorkspaceRow, SessionRow, Settings, OwnModel } from "../../src/lib/types";
+import type {
+  Bot,
+  Opened,
+  Project,
+  ProviderInfo,
+  SpaceRow,
+  WorkspaceRow,
+  SessionRow,
+  Settings,
+  OwnModel,
+} from "../../src/lib/types";
 
 // Opt-in window chrome simulation. Production transport computes the platform before App imports.
 // The ordinary fixture still has synthetic IPC but no AppWindow, exactly as before.
@@ -159,7 +169,33 @@ const standaloneRow = {
   space: undefined,
   project: undefined,
 };
-let chats = [ordinary, primary, botRow, legacyRow, standaloneRow];
+let chats = [
+  ordinary,
+  primary,
+  botRow,
+  legacyRow,
+  standaloneRow,
+  { ...ordinary, id: "space-run", schedule: "routine", title: "Scheduled Space task" },
+];
+const browserRef = { name: "browser", origin: "builtin", path: "browser/SKILL.md" };
+const computerRef = { name: "computer-use", origin: "builtin", path: "computer-use/SKILL.md" };
+const resourceInventory = {
+  skills: [
+    browserRef,
+    computerRef,
+    { name: "browser", origin: "project", path: "cwd/.leeway/skills/browser/SKILL.md" },
+  ].map((r) => ({
+    name: r.name,
+    selection: r,
+    description: "Bundled skill",
+    from: "Built-in",
+    kind: "builtin",
+    model_invocation: true,
+  })),
+  plugins: [
+    { id: "github@fixture", name: "GitHub", marketplace: "Fixture", enabled: true, project_only: false, error: null },
+  ],
+};
 const calls: { cmd: string; args: Record<string, unknown> }[] = [];
 let workerSerial = 0;
 // Opt-in provider fixture: exercise the actual Settings add-model flow and the live composer's picker.
@@ -181,7 +217,9 @@ let fixtureProvider: ProviderInfo = {
 };
 const fixtureModels = () =>
   (fixtureProvider.picker || []).map((id) => ({
-    value: `fixture/${id}`, provider: "fixture", model: id,
+    value: `fixture/${id}`,
+    provider: "fixture",
+    model: id,
     name: fixtureProvider.own_models?.find((m) => m.id === id)?.name || undefined,
   }));
 const opened = (
@@ -230,7 +268,7 @@ Object.assign(window, {
             const edit = args.edit as Partial<SpaceRow>;
             const updated = spaces.find((x) => x.id === args.id);
             if (!updated) throw Error("Unknown synthetic Space");
-            spaces = spaces.map((x) => x.id === args.id ? { ...x, ...edit } : x);
+            spaces = spaces.map((x) => (x.id === args.id ? { ...x, ...edit } : x));
             return spaces.find((x) => x.id === args.id);
           }
           case "list_bots":
@@ -337,12 +375,21 @@ Object.assign(window, {
             if (args.action === "context")
               return {
                 model: "fixture-model",
-                project_model: "",
+                project_model: spaces.find((s) => s.id === owner)?.model || "fixture/local-model",
                 settings_model: "fixture-model",
-                models: [],
-                agents_md: { path: "/demo/AGENTS.md", exists: false, words: 0, tokens: 0, text: "" },
+                models: [
+                  { value: "fixture/local-model", provider: "Local", model: "local-model", name: "Nova local" },
+                  { value: "fixture/other-model", provider: "Local", model: "other-model", name: "Other model" },
+                ],
+                agents_md: {
+                  path: "/demo/AGENTS.md",
+                  exists: true,
+                  words: 2,
+                  tokens: 3,
+                  text: "Synthetic instructions",
+                },
                 claude_md: null,
-                memory_md: null,
+                memory_md: { path: "/demo/MEMORY.md", exists: true, words: 2, tokens: 2 },
               };
             return null;
           }
@@ -357,9 +404,43 @@ Object.assign(window, {
           case "space_at":
             return null;
           case "space_creation_resources":
-            return { skills: [], plugins: [], configured_plugins: [] };
+            return resourceInventory;
+          case "space_resource_inventory": {
+            const row = spaces.find((s) => s.id === args.id);
+            if (!row || row.offline) throw Error("Unavailable");
+            return {
+              ...resourceInventory,
+              selected_skills: row.skills || [],
+              selected_plugins: row.plugins || [],
+              selected_mcp_servers: {},
+            };
+          }
+          case "update_space_resources": {
+            const row = spaces.find((s) => s.id === args.id);
+            if (!row || row.offline) throw Error("Unavailable");
+            Object.assign(row, { skills: args.skills, plugins: args.plugins });
+            return row;
+          }
+          case "space_mcp":
+            return [
+              {
+                name: "GitHub",
+                from: "space",
+                enabled: true,
+                signs_in: false,
+                connection: { state: "connected" },
+                entry: { url: "https://fixture.invalid/mcp" },
+              },
+            ];
           case "list_workbenches":
-            return { workbenches: [], dir: "/demo/benches" };
+            return {
+              workbenches: [
+                { name: "dev", title: "DevBench", installed: true, summary: "Code and development tools" },
+                { name: "studio", title: "Studio", installed: true, summary: "Media and creative workflows" },
+                { name: "unknown", title: "Uninstalled", installed: false },
+              ],
+              dir: "/demo/benches",
+            };
           case "create_space_with_resources": {
             const draft = args.draft as {
               name: string;
@@ -393,7 +474,9 @@ Object.assign(window, {
             const entry = args.entry as { models?: Record<string, Omit<OwnModel, "id">>; picker?: string[] };
             fixtureProvider = {
               ...fixtureProvider,
-              ...(entry.models ? { own_models: Object.entries(entry.models).map(([id, model]) => ({ id, ...model })) } : {}),
+              ...(entry.models
+                ? { own_models: Object.entries(entry.models).map(([id, model]) => ({ id, ...model })) }
+                : {}),
               ...(entry.picker ? { picker: entry.picker } : {}),
             };
             return fixtureInfo();
@@ -533,7 +616,6 @@ Object.assign(window, {
           useApp.setState({ sidebarOpen: sidebar, right: panel ? "workbench" : null, panelMaximized: maximizePanel }),
       }
     : {}),
-  fixtureTheme: (theme: "light" | "dark") => setUi({ look: { ...useUi.getState().look, theme } }),
   fixtureAppearance: (appearance: "classic" | "glass") =>
     setUi({ look: { ...useUi.getState().look, style: appearance } }),
   fixtureTheme: (theme: "light" | "dark") => setUi({ look: { ...useUi.getState().look, theme } }),

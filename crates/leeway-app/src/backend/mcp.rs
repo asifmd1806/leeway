@@ -89,8 +89,7 @@ impl Backend {
     fn space_mcp_config(&self, id: &str) -> Res<(Config, PathBuf)> {
         let s = self.load_space(id)?;
         let cwd = s.workdir.local_path().ok_or("Space resources are on another computer")?.to_path_buf();
-        let mut cfg = self.new_config(&DesktopSettings::load(&home()), &cwd).map_err(err)?;
-        apply_new_space_context(&mut cfg, &s).map_err(err)?;
+        let cfg = session_config_scoped(&self.registry, &DesktopSettings::load(&home()), &cwd, Some(&s)).map_err(err)?;
         Ok((cfg, cwd))
     }
 
@@ -107,11 +106,13 @@ impl Backend {
         match action {
             "list" => {}
             "add" => {
+                let _claim = self.space_resource_change(id)?;
                 let name = required("name")?.replace(' ', "-");
                 let entry = args.get("entry").cloned().ok_or("add needs entry")?;
                 self.with_spaces(|all| all.set_mcp_server(id, &name, entry).map(|_| ()))?;
             }
             "remove" => {
+                let _claim = self.space_resource_change(id)?;
                 self.with_spaces(|all| {
                     all.remove_mcp_server(id, required("name").map_err(anyhow::Error::msg)?).map(|_| ())
                 })?;

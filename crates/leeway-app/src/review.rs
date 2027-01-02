@@ -171,7 +171,7 @@ pub fn run(backend: &Backend, action: &str, args: &Value) -> Res<Value> {
             repo.can_commit(&a.message, a.amend).map_err(e)?;
             // The commit hooks run around it (see [`leeway_core::git::commit_hooks`]); a PreCommit hook can stop it.
             let source = git::commit_hooks::FROM_GIT_PANEL;
-            let hooks = backend.open_session_hooks();
+            let hooks = backend.open_session_hooks()?;
             let mut said: Vec<String> = vec![];
             if let Some(h) = &hooks {
                 let r = h.fire("PreCommit", source, &repo.pre_commit_fields(source, Some(&a.message), a.amend, a.push));

@@ -100,7 +100,7 @@ impl Backend {
                 archived: false,
                 view: None,
                 workbenches,
-                models: self.model_choices(&config.provider, &config.model, &dir),
+                models: self.model_choices_in(&config.provider, &config.model, &dir, config.space.as_deref()),
                 source_dirs: config.source_dirs.iter().map(|d| d.display().to_string()).collect(),
                 permission: String::new(),
                 forked_from: None,
@@ -344,7 +344,7 @@ impl Backend {
                 archived: if meta.space.is_some() { spaces.is_archived(sid) } else { store.is_archived(sid) },
                 view: if meta.space.is_some() { spaces.view_of(sid) } else { store.view_of(sid) }.map(str::to_string),
                 workbenches: catalog().active(&config),
-                models: self.model_choices(&config.provider, &config.model, &workdir),
+                models: self.model_choices_in(&config.provider, &config.model, &workdir, config.space.as_deref()),
                 source_dirs: crate::worktrees::folders(&config).iter().map(|d| d.display().to_string()).collect(),
                 permission: String::new(),
                 forked_from: ForkParent::of(meta.forked_from.as_deref()),
@@ -392,7 +392,7 @@ impl Backend {
             archived: if meta.space.is_some() { spaces.is_archived(sid) } else { store.is_archived(sid) },
             view: if meta.space.is_some() { spaces.view_of(sid) } else { store.view_of(sid) }.map(str::to_string),
             workbenches: o.workbenches.clone(),
-            models: self.model_choices(&config.provider, &config.model, &o.workdir()),
+            models: self.model_choices_in(&config.provider, &config.model, &o.workdir(), config.space.as_deref()),
             source_dirs: o.sources().iter().map(|d| d.display().to_string()).collect(),
             permission: o.shared.mode().as_str().to_string(),
             forked_from: ForkParent::of(meta.forked_from.as_deref()),
@@ -410,10 +410,10 @@ impl Backend {
     pub(super) fn switch_to(&self, value: &str) -> Res<worker::Switch> {
         let s = DesktopSettings::load(&home());
         let cwd = s.last_workdir.unwrap_or_else(|| PathBuf::from("."));
-        self.switch_to_at(value, &cwd, false)
+        self.switch_to_at(value, &cwd, false, None)
     }
 
-    pub(super) fn switch_to_at(&self, value: &str, cwd: &Path, picker: bool) -> Res<worker::Switch> {
+    pub(super) fn switch_to_at(&self, value: &str, cwd: &Path, picker: bool, space: Option<&str>) -> Res<worker::Switch> {
         let (provider, model) = value
             .trim()
             .split_once('/')
@@ -421,7 +421,8 @@ impl Backend {
             .filter(|(p, m)| !p.is_empty() && !m.is_empty())
             .ok_or_else(|| format!("{value:?} is not provider/model"))?;
         let s = DesktopSettings::load(&home());
-        let cfg = self.new_config(&s, cwd).map_err(err)?;
+        let space = space.map(|id| self.load_space(id)).transpose()?;
+        let cfg = session_config_scoped(&self.registry, &s, cwd, space.as_ref()).map_err(err)?;
         let probe = (self.registry)(&cfg, cwd, Use::Probe).map_err(err)?;
         let factory = probe.provider_factory(&provider).ok_or_else(|| format!("unknown provider {provider:?}"))?;
         // A worker may predate this provider or its edited endpoint settings. Carry just the selected
@@ -503,11 +504,14 @@ impl Backend {
         if let Some(r) = self.open_host_call("slash_commands", json!({})) {
             return on_host::typed(r);
         }
-        let (config, workdir) = {
+        let (mut config, workdir) = {
             let open = self.pool.open();
             let open = open.as_ref().ok_or("no session is open")?;
-            (open.config.clone(), open.workdir())
+            ((*open.config).clone(), open.workdir())
         };
+        let owner = config.space.clone();
+        let _claim = owner.as_deref().map(|id| worker::space_claim(id, false)).transpose().map_err(err)?;
+        if let Some(id) = owner.as_deref() { self.load_space(id)?.apply(&mut config).map_err(err)?; }
         let mut out = vec![
             json!({"name": "undo", "description": "Take back the last message and the file changes after it", "kind": "command"}),
             json!({"name": "compact", "description": "Summarize the older part of the conversation now", "kind": "command"}),

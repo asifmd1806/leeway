@@ -2,10 +2,10 @@
 // update it: check for a newer release, then install it, which starts Leeway again (see store/update.ts).
 
 import { Button } from "@/components/ui/button";
-import { useUpdate } from "@/store/update";
+import { canInstall, isInstalling, useUpdate } from "@/store/update";
 
 export function Version({ version }: { version: string }) {
-  const { offered, step, check, install } = useUpdate();
+  const { offered, available, step, check, install } = useUpdate();
   return (
     <div className="flex flex-col items-start gap-1 px-5 pb-4 text-[11.5px] text-text-3 max-[720px]:hidden">
       <div>Leeway {version}</div>
@@ -18,16 +18,17 @@ export function Version({ version }: { version: string }) {
               {step.error}
             </div>
           )}
-          {(step.kind === "idle" || step.kind === "latest" || step.kind === "failed") && (
+          {step.kind !== "checking" && !isInstalling(step) && (
             <Button variant="link" className="text-[11.5px]" onClick={() => void check()}>
               Check for updates
             </Button>
           )}
-          {step.kind === "found" && (
+          {available && canInstall(step) && (
             <Button size="sm" variant="primary" onClick={() => void install()}>
-              Install {step.version}
+              {step.kind === "failed" ? "Retry install" : "Install"} {available.version}
             </Button>
           )}
+          {available && canInstall(step) && <div>Installing restarts Leeway.</div>}
           {step.kind === "downloading" && (
             <div>
               Downloading {step.version}

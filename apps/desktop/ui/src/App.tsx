@@ -31,6 +31,7 @@ import { cycleDetail, openSettings, toggleActivity, toggleSidebar, useApp } from
 import { panelShortcut } from "@/lib/shortcuts";
 import { IS_MAC } from "@/lib/transport";
 import { toggleFilesTab, toggleTerminalTab } from "@/store/workbench";
+import { startUpdateMonitor } from "@/store/update";
 
 // Panels and drawers slide in this long, easing out (the same curve as the CSS animations in index.css). With Reduce
 // motion they move in no time at all.
@@ -38,6 +39,7 @@ const slide = { type: "tween", duration: 0.2, ease: [0.2, 0, 0, 1] } as const;
 const still = { duration: 0 } as const;
 
 export function App() {
+  useEffect(startUpdateMonitor, []);
   const sidebarOpen = useApp((s) => s.sidebarOpen);
   const showRight = usePanelShown();
   // A maximised side panel takes the chat and its toolbar's place, but the window controls stay visible.

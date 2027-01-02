@@ -14,6 +14,12 @@ import type {
 
 // Opt-in window chrome simulation. Production transport computes the platform before App imports.
 // The ordinary fixture still has synthetic IPC but no AppWindow, exactly as before.
+const updateMode = new URLSearchParams(location.search).get("update");
+let fixtureUpdateNotes: string | null =
+  "Synthetic release notes for browser verification.\n• Space settings and resource selection\n• Model picker refresh\n• Quieter conversation activity";
+let fixtureUpdateError: string | null = null;
+let rejectInstall: ((err: Error) => void) | undefined;
+const updateProgress = new Set<(e: { payload: unknown }) => void>();
 const chromePlatform = new URLSearchParams(location.search).get("chrome");
 let fullscreen = false;
 let maximized = false;
@@ -253,6 +259,19 @@ const fixtureInfo = () => ({
 });
 Object.assign(window, {
   fixtureCalls: () => calls,
+  fixtureUpdateProgress: (payload: unknown) => {
+    for (const fn of updateProgress) fn({ payload });
+  },
+  fixtureUpdateReject: (message: string) => {
+    rejectInstall?.(Error(message));
+    rejectInstall = undefined;
+  },
+  fixtureUpdateCheckError: (message: string | null) => {
+    fixtureUpdateError = message;
+  },
+  fixtureUpdateNotes: (notes: string | null) => {
+    fixtureUpdateNotes = notes;
+  },
   __TAURI__: {
     core: {
       invoke: async (command: string, payload: { cmd?: string; args?: Record<string, unknown> }) => {
@@ -260,6 +279,17 @@ Object.assign(window, {
         const args = command === "call" ? payload.args || {} : (payload as Record<string, unknown>);
         calls.push({ cmd: cmd || "", args });
         switch (cmd) {
+          case "update_offered":
+            return updateMode === "1";
+          case "update_check":
+            if (updateMode !== "1") throw Error("Updater unavailable in this fixture");
+            if (fixtureUpdateError) throw Error(fixtureUpdateError);
+            return { version: "0.1.309", notes: fixtureUpdateNotes };
+          case "update_install":
+            if (updateMode !== "1" || args?.version !== "0.1.309") throw Error("Unexpected install request");
+            return new Promise<void>((_, reject) => {
+              rejectInstall = reject;
+            });
           case "list_projects":
             return projects;
           case "list_spaces":
@@ -539,7 +569,14 @@ Object.assign(window, {
         }
       },
     },
-    event: { listen: async () => () => {}, emitTo: async () => {} },
+    event: {
+      listen: async (name: string, fn: (e: { payload: unknown }) => void) => {
+        if (name !== "leeway://update") return () => {};
+        updateProgress.add(fn);
+        return () => updateProgress.delete(fn);
+      },
+      emitTo: async () => {},
+    },
     ...(chromePlatform && chromePlatform !== "web" ? { window: { getCurrentWindow: () => mockWindow } } : {}),
   },
 });

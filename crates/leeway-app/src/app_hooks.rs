@@ -16,17 +16,26 @@ pub struct AppHooks {
     cwd: PathBuf,
     session_id: String,
     session: Option<Session>,
+    _space_claim: Option<std::fs::File>,
 }
 
 impl AppHooks {
     /// The hooks of `session` (when there is one), which runs in `workdir` with `config`. None when the hooks can't
     /// be read, such as when a plugin in the settings is missing.
-    pub fn new(registry: &BaseRegistry, config: &Config, workdir: &Path, session: Option<Session>) -> Option<AppHooks> {
-        let r = match registry(config, workdir, Use::Probe) {
+    pub fn new(registry: &BaseRegistry, config: &Config, workdir: &Path, session: Option<Session>) -> anyhow::Result<Option<AppHooks>> {
+        let mut config = config.clone();
+        let owner = config.space.clone();
+        let _space_claim = owner.as_deref().map(|id| leeway_core::space::claim(id, false)).transpose()?;
+        if let Some(id) = owner.as_deref() {
+            let spaces = leeway_core::space::Spaces::load(&leeway_core::space::default_path())?;
+            spaces.get(id).ok_or_else(|| anyhow::anyhow!("the Space no longer exists"))?.apply(&mut config)?;
+        }
+        let r = match registry(&config, workdir, Use::Probe) {
             Ok(r) => r,
             Err(e) => {
                 tracing::warn!(target: "hooks", "could not read the hooks for {}: {e:#}", workdir.display());
-                return None;
+                if owner.is_some() { return Err(e); }
+                return Ok(None);
             }
         };
         let session_id = session.as_ref().and_then(|s| s.load_meta().ok()).map(|m| m.session_id).unwrap_or_default();
@@ -38,7 +47,7 @@ impl AppHooks {
             effort: config.reasoning_effort.clone().filter(|e| !e.is_empty()),
             ..HookInfo::default()
         };
-        Some(AppHooks { hooks: r.hooks().to_vec(), info, cwd: workdir.to_path_buf(), session_id, session })
+        Ok(Some(AppHooks { hooks: r.hooks().to_vec(), info, cwd: workdir.to_path_buf(), session_id, session, _space_claim }))
     }
 
     /// Whether any hook runs for `event`.

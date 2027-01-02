@@ -2,6 +2,7 @@
 //! working folder.
 
 use super::*;
+use crate::item::ToolStatus;
 
 impl Agent {
     /// Follow the registry's permission gate for one tool call (see [`crate::permission`]). Returns why the call
@@ -13,7 +14,7 @@ impl Agent {
         call: &mut Asking<'_>,
         harmless: bool,
         asks_first: Option<String>,
-    ) -> Option<String> {
+    ) -> Option<(ToolStatus, String)> {
         use crate::permission::Mode;
         use crate::shell_check::Kind;
         let (name, args) = (call.name, call.args.clone());
@@ -56,7 +57,7 @@ impl Agent {
     /// may change the call's arguments); otherwise `Notification` hooks hear of it and the person is asked. When the
     /// Auto mode check had flagged the call and it ends refused, `PermissionDenied` hooks run, and may tell the model
     /// it may try again. Returns why the call may not run, or None to run it.
-    pub(super) fn ask_person(&mut self, call: &mut Asking<'_>, reason: Option<&str>) -> Option<String> {
+    pub(super) fn ask_person(&mut self, call: &mut Asking<'_>, reason: Option<&str>) -> Option<(ToolStatus, String)> {
         let name = call.name;
         let fields = json!({"tool_name": name, "tool_input": call.args, "permission_suggestions": []});
         let r = self.moment("PermissionRequest", name, fields);
@@ -64,8 +65,11 @@ impl Agent {
             Some(Permission::Allow) => {
                 if let Some(new) = r.updated_input {
                     if let Some(problem) = invalid_arguments(call.spec, &new) {
-                        return Some(format!(
+                        return Some((
+                            ToolStatus::Blocked,
+                            format!(
                             "a PermissionRequest hook changed the arguments to ones the tool can't take ({problem})"
+                        ),
                         ));
                     }
                     let logged: Value =
@@ -81,28 +85,34 @@ impl Agent {
                 if r.stop_turn.is_some() {
                     self.stop_cause = Some("permission_denied");
                 }
-                return Some(format!("{} {why}", r.permission_source.as_deref().unwrap_or("[hook]")));
+                return Some((
+                    ToolStatus::Blocked,
+                    format!("{} {why}", r.permission_source.as_deref().unwrap_or("[hook]")),
+                ));
             }
             _ => {}
         }
         let Some(gate) = self.registry.gate() else {
-            return Some("nobody can be asked here".into());
+            return Some((ToolStatus::Blocked, "nobody can be asked here".into()));
         };
         self.notify("permission_prompt", "Permission needed", &format!("Leeway needs your permission to use {name}"));
         let t0 = now();
-        let answer = gate.ask(name, call.args, reason);
+        let answer = gate.ask_call_status(name, call.args, reason, Some(call.call_id));
         self.trace.done("permission.wait", t0, now(), json!({"leeway.allowed": answer.is_none()}));
-        let refused = answer?;
+        let (status, refused) = answer?;
         if !call.flagged {
-            return Some(refused);
+            return Some((status, refused));
         }
         let reason = reason.unwrap_or_default();
         let fields = json!({"tool_name": name, "tool_input": call.args, "tool_use_id": call.call_id, "reason": reason});
         let r = self.moment("PermissionDenied", name, fields);
         if r.retry && !reason.starts_with(crate::permission::COULDNT_CHECK) {
-            return Some(format!("{refused}\n\nA PermissionDenied hook says you may try this tool call again."));
+            return Some((
+                status,
+                format!("{refused}\n\nA PermissionDenied hook says you may try this tool call again."),
+            ));
         }
-        Some(refused)
+        Some((status, refused))
     }
 
     /// The Auto mode's model check of one call: its verdict, or why it couldn't judge the call (starting with
@@ -150,10 +160,11 @@ impl Agent {
     ///   session; with the policy set to refuse, in Bypass, or with nobody there, the call is refused.
     pub(super) fn confine(
         &mut self,
+        call_id: &str,
         name: &str,
         args: &Value,
         env: &crate::tool::ToolEnv,
-    ) -> Result<(Option<crate::sandbox::Confine>, bool), String> {
+    ) -> Result<(Option<crate::sandbox::Confine>, bool), (ToolStatus, String)> {
         use crate::permission::Mode;
         use crate::sandbox::sb;
         let policy = crate::sandbox::effective(&self.config, self.registry.net_limits());
@@ -164,12 +175,13 @@ impl Agent {
         let can_ask = gate.as_ref().is_some_and(|g| g.mode() != Mode::Bypass);
         if args.get(OUTSIDE_SANDBOX).and_then(Value::as_bool) == Some(true) {
             if policy.escape == sb::Escape::Never {
-                return Err("the sandbox settings don't let commands run outside it".into());
+                return Err((ToolStatus::Blocked, "the sandbox settings don't let commands run outside it".into()));
             }
             let Some(gate) = gate.filter(|_| can_ask) else {
-                return Err(
-                    "commands can't leave the sandbox without the person's yes, and nobody can be asked here".into()
-                );
+                return Err((
+                    ToolStatus::Blocked,
+                    "commands can't leave the sandbox without the person's yes, and nobody can be asked here".into(),
+                ));
             };
             let why = "It asks to run outside the sandbox, with no limits on files or network.";
             self.notify(
@@ -177,8 +189,8 @@ impl Agent {
                 "Permission needed",
                 &format!("Leeway needs your permission to run {name} outside the sandbox"),
             );
-            if let Some(reason) = gate.ask(name, args, Some(why)) {
-                return Err(reason);
+            if let Some(denial) = gate.ask_call_status(name, args, Some(why), Some(call_id)) {
+                return Err(denial);
             }
             self.session.journal("sandbox_escape", json!({"tool": name, "args": args}));
             return Ok((None, true));
@@ -190,13 +202,22 @@ impl Agent {
             Ok(backend) => {
                 let vars = crate::sandbox::vars(&self.config, &self.workdir, &self.session.dir, env);
                 let resolved = vars.resolve(&policy);
-                Ok((Some(crate::sandbox::Confine::start(resolved, backend.clone())?), false))
+                Ok((
+                    Some(
+                        crate::sandbox::Confine::start(resolved, backend.clone())
+                            .map_err(|e| (ToolStatus::Blocked, e))?,
+                    ),
+                    false,
+                ))
             }
             Err(problem) => {
                 let gate = gate.filter(|_| can_ask && policy.if_unavailable == sb::Unavailable::Ask);
                 let Some(gate) = gate else {
                     let fix = problem.fix.as_deref().map(|f| format!(" {f}")).unwrap_or_default();
-                    return Err(format!("the sandbox can't start here ({}).{fix}", problem.reason));
+                    return Err((
+                        ToolStatus::Blocked,
+                        format!("the sandbox can't start here ({}).{fix}", problem.reason),
+                    ));
                 };
                 let why = format!(
                     "The sandbox can't start here ({}). Run commands without it for the rest of this session?",
@@ -207,8 +228,8 @@ impl Agent {
                     "Permission needed",
                     &format!("Leeway needs your permission to run {name} without the sandbox"),
                 );
-                if let Some(reason) = gate.ask(name, args, Some(&why)) {
-                    return Err(reason);
+                if let Some(denial) = gate.ask_call_status(name, args, Some(&why), Some(call_id)) {
+                    return Err(denial);
                 }
                 self.sandbox_waived = true;
                 self.session.journal("sandbox_waived", json!({"reason": problem.reason}));

@@ -150,7 +150,7 @@ mod tests {
         let items = vec![
             Item::user_text("<context>\n<environment>big</environment>\n</context>\n\nFix the build"),
             Item::ToolCall { call_id: "c".into(), name: "bash".into(), arguments: "{}".into() },
-            Item::ToolResult { call_id: "c".into(), output: "lots of output".into() },
+            Item::ToolResult { call_id: "c".into(), output: "lots of output".into(), outcome: None, duration_s: None },
             Item::Assistant { text: "Fixed the import.".into() },
         ];
         assert_eq!(excerpt(&items, 6_000), "Person: Fix the build\n\nAgent: Fixed the import.");
@@ -169,7 +169,7 @@ mod tests {
     }
     #[test]
     fn title_keeps_its_cap_parser_and_empty_short_circuit() {
-        use crate::testing::{ScriptedProvider, reply};
+        use crate::testing::{reply, ScriptedProvider};
         let p = ScriptedProvider::new(vec![reply("Title: **修复登录**"), reply("NONE")]);
         let items = [Item::user_text("Fix login")];
         let cfg = crate::Config { stream: true, max_output_tokens: Some(2048), ..Default::default() };
@@ -183,5 +183,4 @@ mod tests {
         assert_eq!(calls[1].max_output_tokens, Some(20));
         assert!(calls.iter().all(|c| !c.stream));
     }
-
 }

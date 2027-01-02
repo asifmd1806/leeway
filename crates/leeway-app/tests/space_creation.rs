@@ -67,7 +67,7 @@ fn local_space_creation_scopes_and_validates_resources() {
     assert!(call("space_creation_resources", json!({"workdir": ssh})).unwrap_err().contains("not available"));
     assert_eq!(probes.load(std::sync::atomic::Ordering::Relaxed), initial_probes);
     let draft = json!({"name": "Space", "workdir": folder(&work)});
-    for rejected in [disabled.as_str(), global.as_str(), broken.as_str(), "missing"] {
+    for rejected in [disabled.as_str(), broken.as_str(), "missing"] {
         assert!(call("create_space_with_resources", json!({"draft": draft, "plugins": [rejected]})).is_err());
         assert_eq!(call("list_spaces", json!({})).unwrap(), json!([]));
     }
@@ -78,9 +78,31 @@ fn local_space_creation_scopes_and_validates_resources() {
         json!({"draft": {"name": "Bot", "kind": "bot", "workdir": folder(&work)}, "plugins": []})
     )
     .is_err());
-    let created =
-        call("create_space_with_resources", json!({"draft": draft, "plugins": [eligible, eligible]})).unwrap();
-    assert_eq!(created["plugins"], json!([eligible]));
+    let skill = inventory["skills"].as_array().unwrap().iter().find(|r| r["name"] == "workspace-skill").unwrap()["selection"].clone();
+    let wrong = json!({"name":"workspace-skill", "origin":"project", "path":"cwd/.leeway/skills/elsewhere/SKILL.md"});
+    assert!(call("create_space_with_resources", json!({"draft":draft, "skills":[wrong]})).is_err());
+    let created = call("create_space_with_resources", json!({"draft": draft, "plugins": [eligible, eligible, global], "skills": [skill]})).unwrap();
+    let mut expected = vec![eligible.clone(), global.clone()];
+    expected.sort();
+    assert_eq!(created["plugins"], json!(expected));
+    assert_eq!(created["skills"], json!([skill]));
+    let attached = call("space_resource_inventory", json!({"id":created["id"]})).unwrap();
+    assert_eq!(attached["selected_skills"], json!([skill]));
+    assert_eq!(attached["selected_plugins"], json!(expected));
+    let claimed = leeway_core::space::claim(created["id"].as_str().unwrap(), false).unwrap();
+    assert!(call("update_space_resources", json!({"id":created["id"], "skills":[], "plugins":[]})).is_err());
+    drop(claimed);
+    call("update_space_resources", json!({"id":created["id"], "skills":[skill], "plugins":[eligible]})).unwrap();
+    assert!(store.find_installed(&global).unwrap().enabled);
+    assert!(!store.find_installed(&global).unwrap().project_only);
+    // An unavailable selected ref can be retained and removed without substitution.
+    std::fs::remove_file(work.join(".leeway/skills/workspace-skill/SKILL.md")).unwrap();
+    call("update_space_resources", json!({"id":created["id"], "skills":[skill], "plugins":[eligible]})).unwrap();
+    let saved_config = leeway_core::space::Spaces::load(&leeway_core::space::default_path()).unwrap();
+    let space = saved_config.get(created["id"].as_str().unwrap()).unwrap();
+    let mut cfg = leeway_core::Config::default();
+    space.apply(&mut cfg).unwrap();
+    assert!(Registry::core(&cfg, &work).skills(&work).is_empty());
     assert!(created["primary_session_id"].is_string());
     let saved = call("list_spaces", json!({})).unwrap();
     assert_eq!(call("list_projects", json!({})).unwrap(), json!([]));

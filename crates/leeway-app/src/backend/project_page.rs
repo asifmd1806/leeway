@@ -111,6 +111,11 @@ impl Backend {
 
     pub fn space_page(&self, action: &str, args: Value) -> Res<Value> {
         let id = args.get("space").and_then(Value::as_str).ok_or("space_page needs space")?;
+        let _claim = if matches!(action, "media_generation" | "media_pick") {
+            Some(self.space_resource_change(id)?)
+        } else {
+            Some(worker::space_claim(id, false).map_err(err)?)
+        };
         let space = self.load_space(id)?;
         self.workspace_page(PageScope::Space(&space), action, args)
     }
@@ -211,7 +216,14 @@ impl Backend {
                 let (what, value) =
                     (s("slot")?, args.get("value").and_then(Value::as_str).unwrap_or("").trim().to_string());
                 let (provider, model) = value.split_once('/').unwrap_or((value.as_str(), ""));
-                let (cfg, probe) = self.probe_config()?;
+                let (cfg, probe) = match p {
+                    PageScope::Space(_) => {
+                        let cfg = self.project_config(p, &dir)?;
+                        let probe = (self.registry)(&cfg, &dir, Use::Probe).map_err(err)?;
+                        (cfg, probe)
+                    }
+                    PageScope::Project(_) => self.probe_config()?,
+                };
                 leeway_workbench_studio::media::check_pick(&cfg, &what, provider)?;
                 let listed = self.added_providers(&cfg, &probe);
                 match p {
@@ -347,7 +359,8 @@ impl Backend {
     fn page_context(&self, p: PageScope<'_>, dir: &Path) -> Res<Value> {
         let cfg = self.project_config(p, dir)?;
         let s = DesktopSettings::load(&home());
-        let base = self.new_config(&s, dir).map_err(err)?;
+        let space = match p { PageScope::Space(s) => Some(s), _ => None };
+        let base = session_config_scoped(&self.registry, &s, dir, space).map_err(err)?;
         let activity = self.preview_activity(&cfg, dir).unwrap_or(Value::Null);
         let agents_md = project_agents_md(dir);
         // Leeway reads AGENTS.md only; a CLAUDE.md beside it is often a link to it, and then it is the same file.
@@ -362,7 +375,7 @@ impl Backend {
             "model": format!("{}/{}", cfg.provider, cfg.model),
             "project_model": p.model(),
             "settings_model": format!("{}/{}", base.provider, base.model),
-            "models": self.configured_models(dir),
+            "models": self.choices_checked(None, dir, space.map(|s| s.id.as_str()))?,
             "activity": activity,
             "agents_md": file_facts(&agents_md),
             "claude_md": claude_md,
@@ -501,12 +514,17 @@ fn page_run(p: PageScope<'_>, chat: &str, run: &str) -> Res<Value> {
             Item::Assistant { text } => steps.push(json!({"kind": "assistant", "text": cut(&text)})),
             Item::ToolCall { call_id, name, arguments } => {
                 names.insert(call_id, name.clone());
-                steps.push(json!({"kind": "call", "name": name, "text": cut(&arguments)}));
+                let args: Value = serde_json::from_str(&arguments).unwrap_or(Value::Null);
+                let safe = crate::tool_view::args(&name, &args);
+                steps.push(json!({"kind": "call", "name": name, "text": cut(&safe.to_string())}));
             }
-            Item::ToolResult { call_id, output } => {
-                steps.push(json!({"kind": "result", "name": names.get(&call_id), "text": cut(&output)}));
+            Item::ToolResult { call_id, output, outcome, duration_s } => {
+                let safe = crate::tool_view::output(leeway_core::util::strip_output_header(&output));
+                steps.push(json!({"kind": "result", "name": names.get(&call_id), "text": cut(&safe), "outcome": outcome.unwrap_or_default(), "duration_s": duration_s}));
             }
-            Item::Note { text } => steps.push(json!({"kind": "note", "text": cut(&text)})),
+            Item::Note { text } => {
+                steps.push(json!({"kind": "note", "text": cut(&leeway_log::redact::ui_text(&text))}))
+            }
             Item::Reasoning { .. } => {}
         }
     }

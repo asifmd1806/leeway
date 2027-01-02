@@ -3,7 +3,10 @@
 Leeway ships two original interaction skills. They are searchable by task and load on demand, visible in Settings >
 Skills, the slash menu, and `leeway skills` / `leeway skills search`. The installed default catalog is lowest priority;
 user, workspace and enabled plugin/workbench skills can override a name. Each host uses its own installed catalog and
-local overrides. This does not copy files from another machine or enable any tool.
+local overrides. This does not copy files from another machine or enable any tool. Spaces are the exception to
+automatic attachment: both bundled skills remain discoverable in the creation or Settings catalog, and must be
+explicitly selected for that Space. Choosing browser grants the existing scoped command when its selected skill is
+available; choosing computer-use is guidance, not a native desktop-control capability.
 
 - `browser`: semantic DOM/ref-first workflow for Leeway's existing owner-scoped browser command, bounded waits/recovery,
   tabs and SPA freshness, visible evidence, download verification, and limits (no frame-switch or coordinate input command).

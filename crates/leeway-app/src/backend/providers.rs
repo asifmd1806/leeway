@@ -9,7 +9,12 @@ impl Backend {
     /// that is ready to use (its key is saved or in the environment, or the ChatGPT account is signed in). Cloud
     /// providers need their own settings, so they appear only from those lists. The session's own model comes first.
     pub fn model_choices(&self, provider: &str, model: &str, cwd: &Path) -> Vec<ModelChoice> {
-        self.choices(Some(ModelChoice::new(provider, model)), cwd)
+        self.model_choices_in(provider, model, cwd, None)
+    }
+
+    pub(super) fn model_choices_in(&self, provider: &str, model: &str, cwd: &Path, space: Option<&str>) -> Vec<ModelChoice> {
+        let own = ModelChoice::new(provider, model);
+        self.choices_checked(Some(own.clone()), cwd, space).unwrap_or_else(|_| vec![own])
     }
 
     /// Only the models of providers the person set up, for an override such as a project's model.
@@ -44,7 +49,7 @@ impl Backend {
     }
 
     pub(super) fn choices(&self, own: Option<ModelChoice>, cwd: &Path) -> Vec<ModelChoice> {
-        self.choices_checked(own.clone(), cwd).unwrap_or_else(|_| own.into_iter().collect())
+        self.choices_checked(own.clone(), cwd, None).unwrap_or_else(|_| own.into_iter().collect())
     }
 
     /// Re-read the configured picker for the open worker on its own host. A refresh never opens or changes a
@@ -59,13 +64,14 @@ impl Backend {
             (open.id, open.space.clone(), open.workdir())
         };
         let _claim = space.as_deref().map(|id| worker::space_claim(id, false)).transpose().map_err(err)?;
-        Ok(json!({"worker": worker, "models": self.choices_checked(None, &cwd)?}))
+        Ok(json!({"worker": worker, "models": self.choices_checked(None, &cwd, space.as_deref())?}))
     }
 
-    fn choices_checked(&self, own: Option<ModelChoice>, cwd: &Path) -> Res<Vec<ModelChoice>> {
+    pub(super) fn choices_checked(&self, own: Option<ModelChoice>, cwd: &Path, space: Option<&str>) -> Res<Vec<ModelChoice>> {
         let s = DesktopSettings::load(&home());
         let mut out: Vec<ModelChoice> = own.into_iter().collect();
-        let cfg = self.new_config(&s, cwd).map_err(err)?;
+        let space = space.map(|id| self.load_space(id)).transpose()?;
+        let cfg = session_config_scoped(&self.registry, &s, cwd, space.as_ref()).map_err(err)?;
         let probe = (self.registry)(&cfg, cwd, Use::Probe).map_err(err)?;
         let names = probe.provider_names();
         let entries = catalog::provider_entries(&cfg);
@@ -391,8 +397,13 @@ impl Backend {
         if let Some(r) = self.open_host_call("set_model", json!({"model": value})) {
             return on_host::typed(r);
         }
-        let cwd = self.pool.open().as_ref().ok_or("no session is open")?.workdir();
-        let switch = self.switch_to_at(value, &cwd, true)?;
+        let (cwd, space) = {
+            let slot = self.pool.open();
+            let open = slot.as_ref().ok_or("no session is open")?;
+            (open.workdir(), open.space.clone())
+        };
+        let _claim = space.as_deref().map(|id| worker::space_claim(id, false)).transpose().map_err(err)?;
+        let switch = self.switch_to_at(value, &cwd, true, space.as_deref())?;
         self.command(Cmd::SetModel(switch))
     }
 

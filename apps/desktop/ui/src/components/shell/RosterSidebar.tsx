@@ -28,7 +28,8 @@ export function RosterSidebar({ kind }: { kind: Roster }) {
   const [archiveOpen, setArchiveOpen] = useState(false);
   const q = query.trim().toLowerCase();
   const matchingSpaces = spaces.filter(
-    (p) => !q || matches(p.name, q) || chats.some((c) => c.space === p.id && matches(c.title || c.id, q)),
+    (p) =>
+      !q || matches(p.name, q) || chats.some((c) => c.space === p.id && !c.schedule && matches(c.title || c.id, q)),
   );
   const archivedSpaces = matchingSpaces.filter((p) => p.archived);
   const title = kind === "spaces" ? "Spaces" : "Bots";
@@ -169,7 +170,7 @@ function SpaceRow({ project: p, query }: { project: SpaceRecord; query: string }
       </div>
       {expanded && (
         <div className="flex flex-col gap-px">
-          <SpacePrimaryRow p={p} visible={expanded} />
+          <SpacePrimaryRow p={p} />
           {nested.slice(0, more || query ? undefined : 5).map(({ row, depth }) => (
             <ChatRow key={row.id} row={row} indent depth={depth} />
           ))}

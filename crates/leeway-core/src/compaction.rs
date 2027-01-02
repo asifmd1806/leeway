@@ -194,7 +194,7 @@ mod tests {
         Item::ToolCall { call_id: id.into(), name: "bash".into(), arguments: "{}".into() }
     }
     fn result(id: &str, n: usize) -> Item {
-        Item::ToolResult { call_id: id.into(), output: "x".repeat(n) }
+        Item::ToolResult { call_id: id.into(), output: "x".repeat(n), outcome: None, duration_s: None }
     }
 
     #[test]

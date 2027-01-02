@@ -15,7 +15,7 @@ use leeway_core::{Agent, Config, Event};
 use serde::Serialize;
 use serde_json::Value;
 use std::path::PathBuf;
-use std::sync::atomic::{AtomicBool, AtomicU8, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU8, AtomicU64, Ordering};
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
@@ -43,14 +43,20 @@ pub enum UiEvent {
         from: Option<String>,
     },
     ToolStart {
+        call_id: String,
         name: String,
         args: Value,
         output_path: String,
     },
     ToolEnd {
+        call_id: String,
         name: String,
         ok: bool,
         output: String,
+        outcome: leeway_core::item::ToolStatus,
+        duration_s: Option<f64>,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        evidence: Option<crate::tool_view::Evidence>,
     },
     /// `verbose`: a note the harness wrote for the model, shown only in the Verbose view.
     Note {
@@ -99,11 +105,17 @@ pub enum UiEvent {
     },
     /// A tool call waits for the person. `reason` is the Auto mode's check (None in the Ask mode).
     Approval {
+        approval_id: String,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        call_id: Option<String>,
         tool: String,
         args: Value,
         reason: Option<String>,
     },
     ApprovalDone {
+        approval_id: String,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        call_id: Option<String>,
         allowed: bool,
     },
     Session {
@@ -165,27 +177,40 @@ impl From<&Event> for UiEvent {
             Event::ModelCall { turn } => UiEvent::ModelCall { turn: *turn },
             Event::Delta { text, reasoning } => UiEvent::Delta { text: text.clone(), reasoning: *reasoning },
             Event::Assistant { text } => UiEvent::Assistant { text: text.clone() },
-            Event::ToolStart { name, args, output_path } => UiEvent::ToolStart {
+            Event::ToolStart { call_id, name, args, output_path } => UiEvent::ToolStart {
+                call_id: call_id.clone(),
                 name: name.clone(),
-                args: args.clone(),
+                args: crate::tool_view::args(name, args),
                 output_path: output_path.display().to_string(),
             },
-            Event::ToolEnd { name, ok, output } => {
-                UiEvent::ToolEnd { name: name.clone(), ok: *ok, output: output.clone() }
+            Event::ToolEnd { call_id, name, ok, output, outcome, duration_s } => UiEvent::ToolEnd {
+                call_id: call_id.clone(),
+                name: name.clone(),
+                ok: *ok,
+                output: crate::tool_view::output(output),
+                outcome: *outcome,
+                duration_s: *duration_s,
+                evidence: crate::tool_view::evidence(name, output, *outcome),
+            },
+            Event::Note { text } => {
+                UiEvent::Note { text: leeway_log::redact::ui_text(text), verbose: crate::history::verbose_note(text) }
             }
-            Event::Note { text } => UiEvent::Note { text: text.clone(), verbose: crate::history::verbose_note(text) },
             Event::Retry { reason, wait_s, attempt } => {
-                UiEvent::Retry { reason: reason.clone(), wait_s: *wait_s, attempt: *attempt }
+                UiEvent::Retry { reason: leeway_log::redact::ui_text(reason), wait_s: *wait_s, attempt: *attempt }
             }
             Event::TranscriptEdit { before, after, .. } => UiEvent::TranscriptEdit { before: *before, after: *after },
             Event::Spend { report } => UiEvent::Spend { spend: report.clone() },
             Event::Report { text } => UiEvent::Report { reports: crate::history::reports(text) },
             Event::Plan { plan } => UiEvent::Plan { plan: plan.clone() },
             Event::Artifacts { added } => UiEvent::Artifacts { added: added.clone() },
-            Event::Hook { event, runs, messages } => {
-                UiEvent::Hook { event: event.clone(), runs: runs.clone(), messages: messages.clone() }
+            Event::Hook { event, runs, messages } => UiEvent::Hook {
+                event: event.clone(),
+                runs: runs.iter().map(crate::tool_view::hook_run).collect(),
+                messages: messages.iter().map(|m| leeway_log::redact::ui_text(m)).collect(),
+            },
+            Event::HookStatus { text } => {
+                UiEvent::HookStatus { text: text.as_deref().map(leeway_log::redact::ui_text) }
             }
-            Event::HookStatus { text } => UiEvent::HookStatus { text: text.clone() },
             Event::Worktree { workdir, branch, .. } => {
                 UiEvent::Worktree { workdir: workdir.display().to_string(), branch: branch.clone() }
             }
@@ -204,7 +229,7 @@ pub struct Shared {
     /// The turn is being handed to another program: a wait for the person's yes ends, to be asked there.
     pub handing_over: AtomicBool,
     /// The answer channel of a tool call waiting for approval.
-    pub pending: Mutex<Option<Sender<bool>>>,
+    pub pending: Mutex<Option<PendingApproval>>,
     /// The permission mode in Settings ([`Mode::as_u8`]), followed mid-session too, until the session picks its own.
     pub approve: Arc<AtomicU8>,
     /// The permission mode picked in the message box for this session. None follows the setting.
@@ -238,6 +263,14 @@ pub struct Shared {
     /// background session go then).
     pub after: Mutex<Option<Box<dyn Fn() + Send + Sync>>>,
     pub emit: Emit,
+}
+
+/// The identity and answer channel are one lock-protected pending request. A stale card cannot
+/// answer a different request merely because it belongs to the same worker.
+pub struct PendingApproval {
+    approval_id: String,
+    call_id: Option<String>,
+    sender: Sender<bool>,
 }
 
 /// Where a session moved to while open (see [`Shared::moved`]).
@@ -298,8 +331,31 @@ impl Shared {
 
     /// Answer the tool call waiting for approval. Returns whether one was waiting.
     pub fn answer(&self, allow: bool) -> bool {
-        match self.pending.lock().unwrap_or_else(|e| e.into_inner()).take() {
-            Some(tx) => tx.send(allow).is_ok(),
+        self.answer_call(allow, None)
+    }
+
+    /// An ID-aware client must answer exactly the request it saw. Compare the identity and take
+    /// the sender under the same lock; legacy callers and internal cancellation may omit it.
+    pub fn answer_call(&self, allow: bool, expected: Option<&str>) -> bool {
+        self.answer_request(allow, expected, None)
+    }
+
+    // Provider call ids are scoped to their model response. An approval id is unique per actual gate request,
+    // so a stale card cannot authorize a different invocation even when a provider reuses call_0.
+    pub fn answer_request(&self, allow: bool, expected_call: Option<&str>, expected_approval: Option<&str>) -> bool {
+        let mut pending = self.pending.lock().unwrap_or_else(|e| e.into_inner());
+        if let Some(id) = expected_call {
+            if pending.as_ref().and_then(|p| p.call_id.as_deref()) != Some(id) {
+                return false;
+            }
+        }
+        if let Some(id) = expected_approval {
+            if pending.as_ref().map(|p| p.approval_id.as_str()) != Some(id) {
+                return false;
+            }
+        }
+        match pending.take() {
+            Some(p) => p.sender.send(allow).is_ok(),
             None => false,
         }
     }
@@ -337,20 +393,53 @@ impl Gate for AppGate {
     }
 
     fn ask(&self, tool: &str, args: &Value, reason: Option<&str>) -> Option<String> {
+        self.ask_status(tool, args, reason).map(|(_, reason)| reason)
+    }
+
+    fn ask_status(
+        &self,
+        tool: &str,
+        args: &Value,
+        reason: Option<&str>,
+    ) -> Option<(leeway_core::item::ToolStatus, String)> {
+        self.ask_call_status(tool, args, reason, None)
+    }
+
+    fn ask_call_status(
+        &self,
+        tool: &str,
+        args: &Value,
+        reason: Option<&str>,
+        call_id: Option<&str>,
+    ) -> Option<(leeway_core::item::ToolStatus, String)> {
+        use leeway_core::item::ToolStatus;
+        static NEXT_APPROVAL: AtomicU64 = AtomicU64::new(1);
+        let approval_id =
+            format!("{}-{}", leeway_core::util::new_session_id(), NEXT_APPROVAL.fetch_add(1, Ordering::Relaxed));
         let (tx, rx) = mpsc::channel();
-        *self.shared.pending.lock().unwrap_or_else(|e| e.into_inner()) = Some(tx);
+        *self.shared.pending.lock().unwrap_or_else(|e| e.into_inner()) = Some(PendingApproval {
+            approval_id: approval_id.clone(),
+            call_id: call_id.map(str::to_string),
+            sender: tx,
+        });
         // Said in the session's folder too, so every window can count what waits on the person.
         let session = self.shared.session();
         if let Some(s) = &session {
             let what = args.get("description").or_else(|| args.get("command")).and_then(Value::as_str).unwrap_or("");
             s.mark_waiting(&leeway_core::session::Waiting {
                 tool: tool.to_string(),
-                what: what.chars().take(160).collect(),
-                reason: reason.map(str::to_string),
+                what: leeway_log::redact::ui_text(what).chars().take(160).collect(),
+                reason: reason.map(leeway_log::redact::ui_text),
                 since: leeway_core::util::now(),
             });
         }
-        let ev = UiEvent::Approval { tool: tool.to_string(), args: args.clone(), reason: reason.map(str::to_string) };
+        let ev = UiEvent::Approval {
+            approval_id: approval_id.clone(),
+            call_id: call_id.map(str::to_string),
+            tool: tool.to_string(),
+            args: crate::tool_view::args(tool, args),
+            reason: reason.map(leeway_log::redact::ui_text),
+        };
         *self.shared.asking.lock().unwrap_or_else(|e| e.into_inner()) = serde_json::to_value(&ev).ok();
         (self.shared.emit)(ev);
         let answer = loop {
@@ -359,7 +448,7 @@ impl Gate for AppGate {
                 Err(RecvTimeoutError::Timeout)
                     if !self.shared.cancelled() && !self.shared.handing_over.load(Ordering::SeqCst) =>
                 {
-                    continue
+                    continue;
                 }
                 Err(_) => break None,
             }
@@ -369,16 +458,23 @@ impl Gate for AppGate {
         if let Some(s) = &session {
             s.clear_waiting();
         }
-        (self.shared.emit)(UiEvent::ApprovalDone { allowed: answer == Some(true) });
+        (self.shared.emit)(UiEvent::ApprovalDone {
+            approval_id,
+            call_id: call_id.map(str::to_string),
+            allowed: answer == Some(true),
+        });
         match answer {
             Some(true) => None,
-            Some(false) => Some("the person declined this tool call in the app".into()),
-            None if self.shared.handing_over.load(Ordering::SeqCst) => Some(
+            Some(false) => Some((ToolStatus::Declined, "the person declined this tool call in the app".into())),
+            None if self.shared.handing_over.load(Ordering::SeqCst) => Some((
+                ToolStatus::NotRun,
                 "Leeway was updated while this waited for the person's yes; it was not run. Call it again to ask \
                  again."
                     .into(),
-            ),
-            None => Some("the person interrupted the turn before approving this tool call".into()),
+            )),
+            None => {
+                Some((ToolStatus::Cancelled, "the person interrupted the turn before approving this tool call".into()))
+            }
         }
     }
 }
@@ -465,6 +561,7 @@ pub struct Switch {
     pub pricing_per_token: Option<leeway_core::meter::Pricing>,
     pub context_window: Option<u64>,
     fresh: Option<FreshProvider>,
+    space_revision: Option<u64>,
 }
 
 #[derive(Clone)]
@@ -495,6 +592,7 @@ impl Switch {
             pricing_per_token: if same_model { c.pricing_per_token } else { None },
             context_window: if same_model { c.context_window } else { None },
             fresh: None,
+            space_revision: config.space.as_ref().map(|_| config.space_resource_version),
         }
     }
 
@@ -550,6 +648,8 @@ pub fn spawn(start: Start, shared: Arc<Shared>, make_registry: RegistryFn) -> Se
 
 /// Open an existing session as the CLI's `--resume` does: the person's config.json, then the session's own.
 pub fn open_agent(session: Session, make_registry: &RegistryFn) -> anyhow::Result<Agent> {
+    let owner = session.load_meta()?.space;
+    let _claim = owner.as_deref().map(|id| space_claim(id, false)).transpose()?;
     let (config, workdir) = resume_config(&session)?;
     crate::worktrees::restore(&config)?;
     let registry = make_registry(&config, &workdir)?;
@@ -642,33 +742,9 @@ pub(crate) fn require_active_owner(m: &leeway_core::session::Meta) -> anyhow::Re
 /// ownership *after* acquiring it: a remove racing a queued turn either wins
 /// before any work starts, or is refused while that turn owns a shared claim.
 pub(crate) fn space_claim(id: &str, removing: bool) -> anyhow::Result<std::fs::File> {
-    space_claim_at(&leeway_core::config::home(), id, removing)
+    leeway_core::space::claim(id, removing)
 }
 
-fn space_claim_at(home: &std::path::Path, id: &str, removing: bool) -> anyhow::Result<std::fs::File> {
-    anyhow::ensure!(leeway_core::space::Space::valid_id(id), "invalid Space owner");
-    let exists = || -> anyhow::Result<()> {
-        let store = leeway_core::space::Spaces::load(&home.join("spaces.json"))?;
-        anyhow::ensure!(store.get(id).is_some_and(|s| s.workdir.is_local()), "the Space no longer exists or is on another computer");
-        Ok(())
-    };
-    exists()?;
-    let dir = home.join(".space-execution");
-    std::fs::create_dir_all(&dir)?;
-    anyhow::ensure!(std::fs::symlink_metadata(&dir)?.is_dir(), "invalid Space execution directory");
-    let path = dir.join(format!("{id}.lock"));
-    if let Ok(meta) = std::fs::symlink_metadata(&path) {
-        anyhow::ensure!(meta.is_file(), "invalid Space execution lock");
-    }
-    let lock = std::fs::OpenOptions::new().read(true).write(true).create(true).truncate(false).open(path)?;
-    if removing {
-        lock.try_lock().map_err(|_| anyhow::anyhow!("Finish or stop this Space's active conversations before removing it."))?;
-    } else {
-        lock.try_lock_shared().map_err(|_| anyhow::anyhow!("The Space is being removed; try again if it remains available."))?;
-    }
-    exists()?;
-    Ok(lock)
-}
 
 /// Start the agent of a session the window already shows (see [`Start::Open`]): the window hears of a history the
 /// start changed, and of a start that failed. The session is kept for another try when the next message comes.
@@ -735,7 +811,8 @@ pub fn add_session_info(
     });
     let space = space.map(|id| {
         let name = leeway_core::space::Spaces::load(&leeway_core::space::default_path())
-            .ok().and_then(|all| all.get(id).map(|s| s.name.clone()));
+            .ok()
+            .and_then(|all| all.get(id).map(|s| s.name.clone()));
         serde_json::json!({"id": id, "name": name})
     });
     obj.insert(
@@ -792,16 +869,19 @@ fn run(start: Start, rx: Receiver<Cmd>, shared: Arc<Shared>, make_registry: Regi
     // A new session starts its tools (MCP servers above all, which can take seconds) while the person types, so the
     // first message doesn't wait for them. The model can still change before then; the tools don't depend on it.
     // Keep explicit model-pick factories that arrived after the new session snapshot.
-    // We cannot replace the warm tool/MCP registry or block the picker waiting for it.
+    // Standalone/Bot warming is unchanged. Space resources can change while a chat is
+    // empty, so do not start a Space MCP/registry until its first claimed command.
     let mut warm_providers = std::collections::BTreeMap::new();
-    let mut warm = pending.as_ref().map(|(config, workdir, _)| {
+    let mut warm = pending.as_ref().filter(|(config, _, _)| config.space.is_none()).map(|(config, workdir, _)| {
         let (make, config, workdir) = (make_registry.clone(), config.clone(), workdir.clone());
         std::thread::Builder::new().name("leeway-session-tools".into()).spawn(move || make(&config, &workdir))
     });
     for cmd in rx {
         // Keep the shared claim alive through the entire command, including queued
         // follow-up turns and post-turn model calls, not just the initial check.
-        let owner = agent.as_ref().and_then(|a| a.meta.space.clone())
+        let owner = agent
+            .as_ref()
+            .and_then(|a| a.meta.space.clone())
             .or_else(|| pending.as_ref().and_then(|(config, _, _)| config.space.clone()));
         let owner = match (owner, &reopen) {
             (None, Some((session, _))) => match session.load_meta() {
@@ -819,6 +899,40 @@ fn run(start: Start, rx: Receiver<Cmd>, shared: Arc<Shared>, make_registry: Regi
                 continue;
             }
         };
+        // Refresh retained idle workers and pending chats under the same claim as execution.
+        // A failed rebind is a failed command, never a fallback to stale tools.
+        let refresh = (|| -> anyhow::Result<()> {
+            if let Some(a) = agent.as_mut() {
+                if let Some(id) = a.config.space.as_deref() {
+                    let store = leeway_core::space::Spaces::load(&leeway_core::space::default_path())?;
+                    let space = store.get(id).ok_or_else(|| anyhow::anyhow!("the Space no longer exists"))?;
+                    if space.resource_version != a.config.space_resource_version {
+                        let mut cfg = a.config.clone();
+                        space.apply(&mut cfg)?;
+                        let reg = make_registry(&cfg, a.workdir())?;
+                        a.rebind_space_resources(cfg, reg)?;
+                        publish_activity(a, &shared);
+                    }
+                }
+            }
+            if let Some((cfg, _, _)) = pending.as_mut() {
+                if let Some(id) = cfg.space.as_deref() {
+                    let store = leeway_core::space::Spaces::load(&leeway_core::space::default_path())?;
+                    let space = store.get(id).ok_or_else(|| anyhow::anyhow!("the Space no longer exists"))?;
+                    if cfg.space_resource_version != space.resource_version {
+                        warm_providers.clear();
+                    }
+                    space.apply(cfg)?;
+                }
+            }
+            Ok(())
+        })();
+        if let Err(e) = refresh {
+            emit(UiEvent::Error { message: format!("could not refresh Space resources: {e:#}") });
+            shared.busy.store(false, Ordering::SeqCst);
+            after(&shared);
+            continue;
+        }
         if agent.is_none() {
             if let Some((session, shown)) = reopen.take() {
                 agent = open_shown(&session, shown, &shared, &make_registry);
@@ -924,6 +1038,14 @@ fn run(start: Start, rx: Receiver<Cmd>, shared: Arc<Shared>, make_registry: Regi
                 }
             }
             Cmd::SetModel(switch) => {
+                let revision = agent.as_ref().map(|a| &a.config).or_else(|| pending.as_ref().map(|(cfg,_,_)| cfg))
+                    .and_then(|c| c.space.as_ref().map(|_| c.space_resource_version));
+                if switch.space_revision != revision {
+                    emit(UiEvent::Error { message: "Space resources changed; select the model again.".into() });
+                    idle(&agent, &shared);
+                    after(&shared);
+                    continue;
+                }
                 match (agent.as_mut(), pending.as_mut()) {
                     (Some(a), _) => {
                         let cfg = switched(&a.config, &switch);

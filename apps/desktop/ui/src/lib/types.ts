@@ -437,7 +437,12 @@ export interface Project extends WorkspaceRow {
   section?: string | null;
 }
 
-export type Space = WorkspaceFields;
+export interface SpaceSkillRef {
+  name: string;
+  origin: string;
+  path: string;
+}
+export type Space = WorkspaceFields & { skills?: SpaceSkillRef[]; resource_version?: number };
 
 export interface SpaceRow extends Space, WorkspaceRow {
   primary_session_id?: string | null;
@@ -628,6 +633,10 @@ export interface ModelChoice {
   unlisted?: boolean;
 }
 
+export type ToolEvidence =
+  { kind: "thread" | "artifact"; id: string } | { kind: "tests"; exit_code: number } | { kind: "routine_proposal" };
+export type ToolOutcome = "succeeded" | "failed" | "blocked" | "declined" | "cancelled" | "not_run" | "unknown";
+
 export interface HistoryEntry {
   kind: "user" | "from_parent" | "report" | "assistant" | "thinking" | "note" | "status" | "tool";
   text?: string;
@@ -641,6 +650,10 @@ export interface HistoryEntry {
   name?: string;
   args?: unknown;
   output?: string;
+  outcome?: ToolOutcome;
+  evidence?: ToolEvidence;
+  call_id?: string;
+  duration_s?: number | null;
 }
 
 // A file kept in a session's artifacts folder: an image, a video, a recording, a PDF, a page or any other file.
@@ -707,6 +720,8 @@ export interface Opened {
   thread_of?: ForkParent | null; // the session that started it, for a thread
   busy?: boolean; // a turn is running: it was still at work in the background
   asking?: {
+    approval_id?: string | null;
+    call_id?: string | null;
     tool: string;
     args: unknown;
     reason?: string | null;
@@ -730,6 +745,8 @@ export interface Plan {
 // What a running turn is doing now: the tool it runs, with its arguments shortened, or no tool while it waits for
 // the model (see lib/activity.ts).
 export interface Doing {
+  response_turn?: number | null;
+  call_id?: string | null;
   tool?: string | null;
   args?: unknown;
 }
@@ -1002,15 +1019,26 @@ export type BackendEvent =
       | { kind: "delta"; text: string; reasoning?: boolean }
       | { kind: "assistant"; text: string }
       | { kind: "sent"; text: string; from?: string }
-      | { kind: "tool_start"; name: string; args: unknown }
-      | { kind: "tool_end"; name: string; ok: boolean; output: string }
+      | { kind: "tool_start"; name: string; args: unknown; call_id?: string }
+      | {
+          kind: "tool_end";
+          name: string;
+          ok: boolean;
+          output: string;
+          outcome?: ToolOutcome;
+          evidence?: ToolEvidence;
+          call_id?: string;
+          duration_s?: number | null;
+        }
       | {
           kind: "approval";
+          approval_id?: string | null;
+          call_id?: string | null;
           tool: string;
           args: unknown;
           reason?: string | null;
         }
-      | { kind: "approval_done" }
+      | { kind: "approval_done"; call_id?: string | null; approval_id?: string | null }
       | { kind: "report"; reports: HistoryEntry[] }
       | { kind: "plan"; plan: Plan | null }
       | { kind: "artifacts"; added: Artifact[] }

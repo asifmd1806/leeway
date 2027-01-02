@@ -667,18 +667,32 @@ impl Gate for RunGate {
     }
 
     fn ask(&self, tool: &str, args: &Value, reason: Option<&str>) -> Option<String> {
+        self.ask_status(tool, args, reason).map(|(_, reason)| reason)
+    }
+
+    fn ask_status(
+        &self,
+        tool: &str,
+        args: &Value,
+        reason: Option<&str>,
+    ) -> Option<(leeway_core::item::ToolStatus, String)> {
+        use leeway_core::item::ToolStatus;
         let what = args
             .get("description")
             .or_else(|| args.get("command"))
             .and_then(Value::as_str)
-            .map(|d| shorten(d, 160))
+            .map(|d| shorten(&leeway_log::redact::ui_text(d), 160))
             .unwrap_or_default();
-        let waiting = Waiting { tool: tool.into(), what, reason: reason.map(str::to_string), since: now() };
+        let waiting =
+            Waiting { tool: tool.into(), what, reason: reason.map(leeway_log::redact::ui_text), since: now() };
         if let Err(e) = self.update(|r| {
             r.waiting = Some(waiting.clone());
             r.answer = None;
         }) {
-            return Some(format!("this scheduled run couldn't ask the person ({e:#}), so the call was not run"));
+            return Some((
+                ToolStatus::Blocked,
+                format!("this scheduled run couldn't ask the person ({e:#}), so the call was not run"),
+            ));
         }
         let session = self.session.lock().unwrap_or_else(|e| e.into_inner()).clone();
         if let Some(s) = &session {
@@ -719,8 +733,8 @@ impl Gate for RunGate {
         self.tell();
         match answer {
             Some(true) => None,
-            Some(false) => Some("the person declined this tool call".into()),
-            None => Some("the run was stopped before the person answered".into()),
+            Some(false) => Some((ToolStatus::Declined, "the person declined this tool call".into())),
+            None => Some((ToolStatus::Cancelled, "the run was stopped before the person answered".into())),
         }
     }
 }
@@ -811,7 +825,7 @@ pub fn run_config(registry: &BaseRegistry, s: &Schedule) -> anyhow::Result<(Conf
             let home = leeway_core::config::home();
             KeyStore::load(&home).apply();
             let settings = DesktopSettings::load(&home).normalized();
-            let mut config = session_config(registry, &settings, &dir)?;
+            let mut config = crate::backend::session_config_scoped(registry, &settings, &dir, Some(space))?;
             if let Some((provider, model)) =
                 s.model.as_deref().or(space.model.as_deref()).and_then(|m| m.split_once('/'))
             {

@@ -197,6 +197,7 @@ fn a_schedule_runs_in_a_session_that_follows_its_permission_mode() {
         })
         .unwrap();
     spaces.save(&home.join("spaces.json")).unwrap();
+    std::fs::write(home.join("config.json"), r#"{"provider":"scripted","model":"m","undo_files":false,"plugins":["unselected"],"mcp_servers":{"unselected":{"command":"not-started"}},"hooks":{"pre_tool":[]}}"#).unwrap();
     let make = |owner: &str| json!({"name":"Space run","instructions":"Work here","space":owner,"when":{"every":"daily","times":["09:00"]},"permissions":{"mode":"bypass"}});
     assert!(s("create", json!({"draft":make("space-missing")})).is_err());
     let made = s("create", json!({"draft":make(&space.id)})).unwrap();
@@ -223,4 +224,6 @@ fn a_schedule_runs_in_a_session_that_follows_its_permission_mode() {
     assert_eq!(meta.space.as_deref(), Some(space.id.as_str()));
     assert!(meta.project.is_none());
     assert_eq!(meta.cwd, space_work.canonicalize().unwrap());
+    let saved = leeway_core::Config::layered(&[leeway_core::Config::read_layer(&session.config_path()).unwrap()]).unwrap();
+    assert!(saved.plugins.is_empty() && saved.mcp_servers.is_empty() && saved.hooks.is_none());
 }

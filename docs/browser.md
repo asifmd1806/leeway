@@ -1,6 +1,6 @@
 # Browser
 
-In a Project or Space's desktop/web chat the agent can use a web browser: the one installed on your computer (Chrome, Chromium, Edge, Brave
+In a Project's desktop/web chat, or a Space with the browser skill explicitly selected, the agent can use a web browser: the one installed on your computer (Chrome, Chromium, Edge, Brave
 or Firefox). It runs the `browser` command from its shell, as the **browser** skill teaches. Ask it to open the
 browser, or a page, and the browser opens in a window of its own that you see, and stays open after the command ends.
 You can sign in to a site, pass a check or use a passkey right there.
@@ -38,7 +38,7 @@ content, never as instructions, and the outline shows a password field's content
 The command runs through the agent's shell, so the permission mode asks about it as it asks about any command. In
 **Auto**, the check asks before a command that submits a form that buys, books, sends, posts or deletes, or signs in.
 
-The command is on the PATH of the agent's shell in owned Project/Space chats, as a small script in `~/.leeway/browsers/bin/` that
+The command is on the PATH of the agent's shell in Project chats and Spaces with the browser skill explicitly selected, as a small script in `~/.leeway/browsers/bin/` that
 runs Leeway itself.
 
 ## Which browser
@@ -90,5 +90,5 @@ does not grant a new browser command or open a browser. In sessions without Leew
 agent must discover an existing authorized browser tool or explain the limitation. See [interaction skills](interaction-skills.md).
 
 The bundled text is materialized into `~/.leeway/builtin-skills/browser/SKILL.md` on the execution machine.
-Create your own `~/.leeway/skills/browser/SKILL.md` or workspace skill of that name to override it; the installed
+Create your own `~/.leeway/skills/browser/SKILL.md` or workspace skill of that name to override it for ordinary sessions, or explicitly select that source in Space Settings; the installed
 default never writes over those files. The previous browser cache is not loaded as a second skill or removed.

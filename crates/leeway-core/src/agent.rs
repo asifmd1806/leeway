@@ -122,14 +122,18 @@ pub enum Event {
         text: String,
     },
     ToolStart {
+        call_id: String,
         name: String,
         args: Value,
         output_path: PathBuf,
     },
     ToolEnd {
+        call_id: String,
         name: String,
         ok: bool,
         output: String,
+        outcome: item::ToolStatus,
+        duration_s: Option<f64>,
     },
     Note {
         text: String,
@@ -301,6 +305,16 @@ impl Drop for DoneSignal {
 
 impl Drop for Agent {
     fn drop(&mut self) {
+        // Never run a detached Space plugin's SessionEnd hook from a retained
+        // worker. The shared claim also protects an allowed hook through completion.
+        let _claim = if let Some(id) = self.config.space.as_deref() {
+            let Ok(claim) = crate::space::claim(id, false) else { return };
+            let Ok(store) = crate::space::Spaces::load(&crate::space::default_path()) else { return };
+            if !store.get(id).is_some_and(|s| s.resource_version == self.config.space_resource_version) {
+                return;
+            }
+            Some(claim)
+        } else { None };
         self.end_session("other");
     }
 }
@@ -478,6 +492,39 @@ impl Agent {
     /// Tell the model something with the next call (as a harness note).
     pub fn add_note(&mut self, text: impl Into<String>) {
         self.notes.push(text.into());
+    }
+
+    /// Rebind an idle Space worker to a fresh explicitly selected registry without
+    /// dropping the conversation, observer, permissions, cancel/steer handles or transcript.
+    /// The caller owns the shared Space claim for this operation and subsequent execution.
+    pub fn rebind_space_resources(&mut self, mut config: Config, mut registry: Registry) -> anyhow::Result<()> {
+        anyhow::ensure!(config.space.is_some() && config.workspace_owner()? == self.meta.workspace_owner()?,
+            "Space session ownership mismatch");
+        config.workdir = Some(self.workdir.clone());
+        let provider = registry.provider(&config)?;
+        install_subagent(&mut registry, &config, &self.workdir);
+        crate::thread::install(&mut registry, &config, &self.meta);
+        if self.meta.thread_of.is_some() {
+            registry.try_add_tools(vec![Arc::new(task_lifecycle::TaskOutcomeTool(self.task_turn.clone()))])?;
+        }
+        crate::plan::install(&mut registry, &config);
+        crate::artifact::install(&mut registry, &config, &self.session.dir);
+        if self.meta.requires_worktree && crate::review::in_git_repo(&self.workdir) {
+            registry.add_tool(Arc::new(crate::worktree::CreateWorktree));
+        }
+        self.pricing = model_details(&mut config);
+        self.config = config;
+        self.registry = registry;
+        self.provider = provider;
+        // Start newly selected hooks on the next turn; do not carry environment or
+        // run a removed hook. Historical transcript/results remain unchanged.
+        self.hooks_live = false;
+        self.hooks_started = false;
+        self.hook_env.clear();
+        self.hook_stop = None;
+        self.stop_continuations = 0;
+        self.refresh_system_prompt();
+        Ok(())
     }
 
     /// Switch to another provider, model or other setting mid-session, from the app's model picker. The new
@@ -751,7 +798,8 @@ impl Agent {
                 self.notes.push(render("session/transcript-unreadable.md.jinja", context! { error => e }));
                 self.saved = raw;
             }
-            Ok(edited) => {
+            Ok(mut edited) => {
+                item::preserve_tool_observations(&self.items[..self.saved_len.min(self.items.len())], &mut edited);
                 let before = self.saved_len;
                 let after = edited.len();
                 self.items = edited;
@@ -1337,7 +1385,25 @@ impl Agent {
 
     fn interrupted(&mut self) -> anyhow::Result<(RunStatus, String)> {
         for call_id in item::open_calls(&self.items) {
-            self.items.push(Item::ToolResult { call_id, output: INTERRUPTED.into() });
+            if let Some(name) = self.items.iter().rev().find_map(|i| match i {
+                Item::ToolCall { call_id: id, name, .. } if *id == call_id => Some(name.clone()),
+                _ => None,
+            }) {
+                self.observe(Event::ToolEnd {
+                    call_id: call_id.clone(),
+                    name,
+                    ok: false,
+                    output: INTERRUPTED.into(),
+                    outcome: item::ToolStatus::Cancelled,
+                    duration_s: None,
+                });
+            }
+            self.items.push(Item::ToolResult {
+                call_id,
+                output: INTERRUPTED.into(),
+                outcome: Some(item::ToolStatus::Cancelled),
+                duration_s: None,
+            });
         }
         self.notes.push(render("session/interrupted.md.jinja", ()));
         self.session.journal("interrupt", json!({}));
@@ -1468,7 +1534,7 @@ impl Agent {
             }
             self.flush_notes();
             let turn = self.meta.meter.turn;
-            self.session.mark_doing(&crate::session::Doing::default());
+            self.session.mark_doing(&crate::session::Doing::model_response(turn));
             self.observe(Event::ModelCall { turn });
             let resp = match self.call_model() {
                 Ok(r) => r,
@@ -1560,14 +1626,30 @@ impl Agent {
                 }
                 if self.hook_stop.is_some() {
                     // A hook ended the turn: the calls after it don't run.
+                    let output = format!("{name}: not run: a hook ended the turn");
+                    self.observe(Event::ToolEnd {
+                        call_id: call_id.clone(),
+                        name: name.clone(),
+                        ok: false,
+                        output: output.clone(),
+                        outcome: item::ToolStatus::NotRun,
+                        duration_s: None,
+                    });
                     self.items.push(Item::ToolResult {
                         call_id: call_id.clone(),
-                        output: format!("{name}: not run: a hook ended the turn"),
+                        output,
+                        outcome: Some(item::ToolStatus::NotRun),
+                        duration_s: None,
                     });
                     continue;
                 }
-                let output = self.run_tool(k + 1, call_id, name, arguments);
-                self.items.push(Item::ToolResult { call_id: call_id.clone(), output });
+                let (output, outcome, duration_s) = self.run_tool(k + 1, call_id, name, arguments);
+                self.items.push(Item::ToolResult {
+                    call_id: call_id.clone(),
+                    output,
+                    outcome: Some(outcome),
+                    duration_s,
+                });
                 if name == crate::plan::TOOL {
                     self.plan_idle = 0;
                     self.observe(Event::Plan { plan: self.plan() });

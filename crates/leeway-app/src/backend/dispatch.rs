@@ -167,6 +167,10 @@ impl Backend {
         struct Answer {
             worker: u64,
             allow: bool,
+            #[serde(default)]
+            call_id: Option<String>,
+            #[serde(default)]
+            approval_id: Option<String>,
         }
         #[derive(Deserialize)]
         struct TermOpen {
@@ -419,9 +423,22 @@ impl Backend {
                     draft: leeway_core::space::Draft,
                     #[serde(default)]
                     plugins: Vec<String>,
+                    #[serde(default)]
+                    skills: Vec<leeway_core::skills::SpaceSkillRef>,
                 }
                 let a: A = arg(&args)?;
-                out(self.create_space_with_resources(a.draft, a.plugins)?)
+                out(self.create_space_with_resources(a.draft, a.plugins, a.skills)?)
+            }
+            "space_resource_inventory" => self.space_resource_inventory(&arg::<Id>(&args)?.id),
+            "update_space_resources" => {
+                #[derive(Deserialize)]
+                struct A {
+                    id: String,
+                    skills: Vec<leeway_core::skills::SpaceSkillRef>,
+                    plugins: Vec<String>,
+                }
+                let a: A = arg(&args)?;
+                out(self.update_space_resources(&a.id, a.skills, a.plugins)?)
             }
             "space_at" => {
                 #[derive(Deserialize)]
@@ -748,7 +765,7 @@ impl Backend {
             "interrupt" => out(self.interrupt()?),
             "answer_approval" => {
                 let a: Answer = arg(&args)?;
-                out(self.answer_approval(a.worker, a.allow)?)
+                out(self.answer_approval_request(a.worker, a.allow, a.call_id.as_deref(), a.approval_id.as_deref())?)
             }
             "hook_stats" => {
                 let a: ReplyRef = arg(&args)?;

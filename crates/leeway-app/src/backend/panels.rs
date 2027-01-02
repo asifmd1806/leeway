@@ -3,6 +3,9 @@
 
 use super::*;
 
+#[path = "alphaxiv.rs"]
+mod alphaxiv;
+
 impl Backend {
     /// Show one of the open session's folders in the file manager (see [`crate::reveal`]). Desktop only: it is not
     /// among [`Backend::call`]'s commands, so the web app's server can't be asked for it.
@@ -160,6 +163,34 @@ impl Backend {
                     })
                     .collect();
                 Ok(json!({"papers": papers}))
+            }
+            "alphaxiv_folders" => self.alphaxiv_read(None),
+            "alphaxiv_search" => self.alphaxiv_read(Some(&s("query"))),
+            "alphaxiv_import" => {
+                let arxiv = alphaxiv::public_arxiv_id(&id)
+                    .ok_or("Only a public arXiv paper can be imported here. Open other papers on alphaXiv.")?;
+                let owner = pin_owner()?;
+                // Preserve existing hand-edited metadata, PDF and notes; no remote writes.
+                if let Some(p) = lib::papers(&home).into_iter().find(|p| p.arxiv.eq_ignore_ascii_case(&arxiv)) {
+                    // The UI labels an existing paper Open, not Pin.
+                    return Ok(json!({"paper": paper(&p), "added": false}));
+                }
+                let mut d = lib::lookup(&lib::Ref::Arxiv(arxiv.clone()))?;
+                d.url = format!("https://www.alphaxiv.org/abs/{arxiv}");
+                let (p, fresh) = lib::import_alphaxiv(&home, d, Some(owner.as_str()).filter(|v| !v.is_empty()))?;
+                let p = if fresh {
+                    match lib::fetch_arxiv_pdf(&arxiv) {
+                        Ok(bytes) => {
+                            lib::set_pdf_if_missing(&home, &p.id, &bytes).or_else(|_| lib::get(&home, &p.id))?
+                        }
+                        // Keep metadata when the public PDF cannot be fetched. Re-read
+                        // the record in case the person edited or removed it meanwhile.
+                        Err(_) => lib::get(&home, &p.id)?,
+                    }
+                } else {
+                    p
+                };
+                Ok(json!({"paper": paper(&p), "added": fresh}))
             }
             "lookup" => {
                 let r = s("ref");

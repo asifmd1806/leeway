@@ -567,6 +567,13 @@ Its views:
   The tab's ⋯ menu copies its BibTeX or `\cite{key}`, edits its details, adds or replaces its PDF and removes it.
   **+** adds a paper: an arXiv or alphaXiv link, an arXiv id or a DOI fills in the title, authors, year and journal
   (from arXiv or Crossref), and an arXiv paper's PDF is fetched; or type the details and choose a PDF.
+  The **alphaXiv** source browses your saved folders and finds named papers through the
+  [alphaXiv MCP API](https://www.alphaxiv.org/docs/mcp), using the existing Settings > Research
+  key or sign-in on the computer that owns the Library. Open any result on alphaXiv, or
+  import a public arXiv paper (metadata and PDF when available) into **My Library** with its
+  usual citation, pin, and note controls. Existing local papers, PDFs and notes are preserved.
+  The remote folder view shows up to 50 papers per folder, with truncation indicated.
+  There is no background synchronization, remote folder editing, paper upload or publishing.
 - **Experiments**: the project's experiments (an `experiments` view, which the app draws itself). An experiment
   belongs to the project, not to one chat, so every chat in the project can read and change it. It is a page of
   [canvas](canvas.md) blocks (the question and setup as facts, a table of runs, the results so far) with a status:

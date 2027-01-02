@@ -21,6 +21,49 @@ let fixtureUpdateError: string | null = null;
 let rejectInstall: ((err: Error) => void) | undefined;
 const updateProgress = new Set<(e: { payload: unknown }) => void>();
 const chromePlatform = new URLSearchParams(location.search).get("chrome");
+const alphaTesting = new URLSearchParams(location.search).has("alphaxiv");
+const alphaPaper = (id: string, title: string, year?: number) => ({
+  id,
+  title,
+  year: year ?? null,
+  arxiv: year ? id : null,
+  url: `https://www.alphaxiv.org/abs/${id}`,
+});
+const alphaPublic = alphaPaper("2412.09871", "Byte Latent Transformer: Patches Scale Better Than Tokens", 2024);
+const alphaSecond = alphaPaper("2412.11738", "A Research Notebook on Efficient Language Models", 2024);
+const alphaPrivate = alphaPaper("fixture-private", "My reading notes (private)");
+let alphaMode = "connected";
+type FixturePaper = {
+  id: string;
+  title: string;
+  authors: string[];
+  year: number;
+  arxiv: string;
+  key: string;
+  venue: string;
+  source: string;
+  added: number;
+  pdf: boolean;
+  pins: string[];
+  notes: number;
+};
+const alphaLocal: FixturePaper[] = [
+  {
+    id: "arxiv-2412.00001",
+    title: "Existing local paper",
+    authors: ["A. Researcher"],
+    year: 2024,
+    arxiv: "2412.00001",
+    key: "researcher2024local",
+    venue: "arXiv",
+    source: "arxiv",
+    added: 1,
+    pdf: false,
+    pins: [],
+    notes: 0,
+  },
+];
+
 let fullscreen = false;
 let maximized = false;
 const resizeListeners = new Set<() => void>();
@@ -455,7 +498,11 @@ Object.assign(window, {
           case "update_space_resources": {
             const row = spaces.find((s) => s.id === args.id);
             if (!row || row.offline) throw Error("Unavailable");
-            Object.assign(row, { skills: args.skills, plugins: args.plugins, resource_version: (row.resource_version || 0) + 1 });
+            Object.assign(row, {
+              skills: args.skills,
+              plugins: args.plugins,
+              resource_version: (row.resource_version || 0) + 1,
+            });
             return row;
           }
           case "space_mcp":
@@ -469,11 +516,94 @@ Object.assign(window, {
                 entry: { url: "https://fixture.invalid/mcp" },
               },
             ];
+          case "library": {
+            if (!alphaTesting) return { papers: [] };
+            const action = args.action;
+            const input = (args.args || {}) as Record<string, unknown>;
+            if (action === "list") return { papers: alphaLocal.slice() };
+            if (action === "notes") return [];
+            if (action === "alphaxiv_folders") {
+              await new Promise((resolve) => setTimeout(resolve, 120));
+              if (alphaMode === "auth") throw Error("Connect alphaXiv in Settings > Research, then try again.");
+              if (alphaMode === "offline")
+                throw Error("Could not reach alphaXiv or complete the request. Check the connection and retry.");
+              if (alphaMode === "empty") return { folders: [] };
+              return {
+                folders: [
+                  {
+                    id: "reading",
+                    name: "Reading",
+                    paper_count: 52,
+                    papers_truncated: true,
+                    papers: [alphaPublic, alphaSecond, alphaPrivate],
+                  },
+                  { id: "completed", name: "Completed", paper_count: 0, papers_truncated: false, papers: [] },
+                ],
+              };
+            }
+            if (action === "alphaxiv_search") {
+              await new Promise((resolve) => setTimeout(resolve, input.query === "slow" ? 800 : 100));
+              return { papers: input.query === "missing" ? [] : [alphaPublic, alphaSecond] };
+            }
+            if (action === "alphaxiv_import") {
+              if (input.id === alphaSecond.id) await new Promise((resolve) => setTimeout(resolve, 350));
+              const existing = alphaLocal.find((p) => p.arxiv === input.id);
+              if (existing) return { paper: existing, added: false };
+              const remote = [alphaPublic, alphaSecond].find((p) => p.arxiv === input.id);
+              if (!remote) throw Error("Invalid public paper");
+              const p = {
+                id: `arxiv-${remote.id}`,
+                title: remote.title,
+                authors: ["A. Author"],
+                year: remote.year || 2024,
+                arxiv: remote.id,
+                key: "author2024paper",
+                venue: "arXiv",
+                source: "alphaxiv",
+                added: 2,
+                pdf: false,
+                pins: ["space:northstar"],
+                notes: 0,
+              };
+              alphaLocal.push(p);
+              return { paper: p, added: true };
+            }
+            return null;
+          }
+          case "open_link":
+            return null;
+          case "workbench_settings":
+            return {
+              title: "Research",
+              name: "research",
+              mcp: [
+                {
+                  name: "alphaxiv",
+                  title: "alphaXiv",
+                  signed_in: false,
+                  signs_in: true,
+                  url: "https://api.alphaxiv.org/mcp/v1",
+                  api_key_url: "https://alphaxiv.org/docs/mcp",
+                },
+              ],
+              choices: [],
+            };
           case "list_workbenches":
             return {
               workbenches: [
                 { name: "dev", title: "DevBench", installed: true, summary: "Code and development tools" },
                 { name: "studio", title: "Studio", installed: true, summary: "Media and creative workflows" },
+                ...(alphaTesting
+                  ? [
+                      {
+                        name: "research",
+                        title: "Research",
+                        installed: true,
+                        mcp_servers: ["alphaxiv"],
+                        summary: "Research",
+                      },
+                    ]
+                  : []),
                 { name: "unknown", title: "Uninstalled", installed: false },
               ],
               dir: "/demo/benches",
@@ -622,6 +752,32 @@ useApp.setState({
   ...(modelTesting ? { models: fixtureModels() } : {}),
 });
 show(a, primary.id, "Primary conversation");
+if (alphaTesting) {
+  const { useWb } = await import("../../src/store/workbench");
+  useWb.setState({
+    session: [
+      {
+        name: "research",
+        title: "Research",
+        panels: [
+          { id: "library", title: "Library", view: "library" },
+          { id: "experiments", title: "Experiments", view: "experiments" },
+          { id: "papers", title: "Papers", view: "list" },
+        ],
+      },
+    ],
+    order: [],
+    active: null,
+  });
+  useApp.setState({ right: "workbench" });
+  setUi({ look: { ...useUi.getState().look, style: "glass", theme: "dark" } });
+  Object.assign(window, {
+    fixtureAlphaMode: (mode: string) => {
+      alphaMode = mode;
+    },
+  });
+}
+
 useSched.setState({
   list: [routine as unknown as import("../../src/lib/types").Schedule],
   loaded: true,

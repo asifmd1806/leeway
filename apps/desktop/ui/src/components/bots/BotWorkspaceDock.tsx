@@ -5,6 +5,7 @@ import { BotRoutines } from "@/components/bots/BotViews";
 import { BotSettings } from "@/components/bots/BotSettings";
 import { ProjectArtifacts } from "@/components/pages/ProjectArtifacts";
 import { ProjectUsage } from "@/components/pages/ProjectUsage";
+import { SpaceToolIcon } from "@/components/spaces/SpaceToolIcon";
 import { useWorkspaceDockPosition } from "@/components/spaces/useWorkspaceDockPosition";
 import { Button } from "@/components/ui/button";
 import { Dialog } from "@/components/ui/dialog";
@@ -14,9 +15,14 @@ import { useApp } from "@/store/app";
 import { toast } from "@/store/toast";
 import "@/components/spaces/space-workspace-dock.css";
 
+function CanvasIcon({ className }: { className?: string }) {
+  return <SpaceToolIcon name="canvas" className={`${className || ""} bot-canvas-icon`} />;
+}
+
 const tools = [
   { id: "routines", label: "Routines", icon: CalendarClock, color: "skills" },
   { id: "memory", label: "Memory", icon: Brain, color: "memory" },
+  { id: "canvas", label: "Canvas", icon: CanvasIcon, color: "canvas" },
   { id: "artifacts", label: "Artifacts", icon: Package, color: "artifacts" },
   { id: "usage", label: "Usage", icon: ChartNoAxesColumn, color: "canvas" },
   { id: "settings", label: "Settings", icon: Settings, color: "settings" },
@@ -39,6 +45,8 @@ export function BotWorkspaceDock({ bot }: { bot: Bot }) {
   const panelId = useId();
   const current = tools.find((t) => t.id === open);
   const isModal = modalTool(open);
+  // A host change can retain the bot ID. Remount its resource view so no old host rows or pending requests survive.
+  const resourceKey = JSON.stringify([bot.id, bot.workdir.kind, bot.workdir.host, bot.workdir.path]);
   const close = () => {
     if (open === "memory" && dirty) {
       toast("Save or cancel the memory edit before closing.");
@@ -102,14 +110,16 @@ export function BotWorkspaceDock({ bot }: { bot: Bot }) {
           tabIndex={-1}
           id={panelId}
           aria-labelledby={titleId}
-          className={`space-workspace-panel bot-workspace-panel ${open === "memory" || open === "artifacts" ? "bot-workspace-panel--wide" : ""}`}
+          className={`space-workspace-panel bot-workspace-panel ${open === "memory" || open === "artifacts" || open === "canvas" ? "bot-workspace-panel--wide" : ""}`}
         >
           <header className="flex shrink-0 items-center gap-2.5">
             <span className="space-workspace-heading-icon">
               <current.icon className={`space-tool-icon space-tool-icon--${current.color}`} aria-hidden />
             </span>
             <div className="min-w-0 flex-1">
-              <div className="truncate text-[10px] uppercase tracking-[0.07em] text-text-3">{bot.name}</div>
+              {open !== "canvas" && (
+                <div className="truncate text-[10px] uppercase tracking-[0.07em] text-text-3">{bot.name}</div>
+              )}
               <h2 id={titleId} className="m-0 text-[20px] font-[650] leading-tight tracking-[-.03em]">
                 {current.label}
               </h2>
@@ -138,8 +148,14 @@ export function BotWorkspaceDock({ bot }: { bot: Bot }) {
                 )}
                 <BotMemory b={bot} onEditingChange={setDirty} compact />
               </>
-            ) : open === "artifacts" ? (
-              <ProjectArtifacts p={bot} scope={{ project: bot.id }} compact />
+            ) : open === "canvas" || open === "artifacts" ? (
+              <ProjectArtifacts
+                key={`${resourceKey}:${open}`}
+                p={bot}
+                scope={{ project: bot.id }}
+                compact
+                collection={open === "canvas" ? "canvas" : "files"}
+              />
             ) : (
               <ProjectUsage project={bot.id} who="bot" />
             )}

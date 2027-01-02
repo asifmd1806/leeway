@@ -31,7 +31,14 @@ export interface CanvasBlock {
   text?: string;
   tone?: Tone;
   lang?: string;
-  items?: { id?: string; text?: string; state?: State; evidence?: string; label?: string; value?: string }[];
+  items?: {
+    id?: string;
+    text?: string;
+    state?: State;
+    evidence?: string;
+    label?: string;
+    value?: string;
+  }[];
   columns?: string[];
   rows?: string[][];
   artifact?: string;
@@ -53,7 +60,10 @@ export interface CanvasPage {
 }
 
 export function canvasPage(session: string, id: string): Promise<CanvasPage> {
-  return invoke<CanvasPage>("artifacts", { action: "canvas", args: { session, id } });
+  return invoke<CanvasPage>("artifacts", {
+    action: "canvas",
+    args: { session, id },
+  });
 }
 
 const KIND_LABEL: Record<string, string> = {
@@ -64,7 +74,17 @@ const KIND_LABEL: Record<string, string> = {
   doc: "Document",
 };
 
-export function CanvasBody({ a, session, onFail }: { a: Artifact; session: string; onFail: () => void }) {
+export function CanvasBody({
+  a,
+  session,
+  onFail,
+  onOpenMedia,
+}: {
+  a: Artifact;
+  session: string;
+  onFail: () => void;
+  onOpenMedia?: (session: string, id: string) => void;
+}) {
   const [page, setPage] = useState<CanvasPage | null>(null);
   useEffect(() => {
     let live = true;
@@ -92,7 +112,7 @@ export function CanvasBody({ a, session, onFail }: { a: Artifact; session: strin
         {page.blocks.map((b) => (
           <section key={b.id} data-block={b.id} className="flex flex-col gap-1.5">
             {b.title && <h2 className="m-0 text-[13px] font-semibold text-text">{b.title}</h2>}
-            <BlockBody b={b} />
+            <BlockBody b={b} onOpenMedia={onOpenMedia} />
           </section>
         ))}
       </div>
@@ -100,7 +120,7 @@ export function CanvasBody({ a, session, onFail }: { a: Artifact; session: strin
   );
 }
 
-export function BlockBody({ b }: { b: CanvasBlock }) {
+export function BlockBody({ b, onOpenMedia }: { b: CanvasBlock; onOpenMedia?: (session: string, id: string) => void }) {
   switch (b.type) {
     case "markdown":
       return (
@@ -157,7 +177,7 @@ export function BlockBody({ b }: { b: CanvasBlock }) {
     case "plan":
       return <PlanSteps steps={b.steps || []} />;
     default:
-      return <MediaBlock b={b} />;
+      return <MediaBlock b={b} onOpenMedia={onOpenMedia} />;
   }
 }
 
@@ -326,21 +346,17 @@ function Table({ columns, rows }: { columns: string[]; rows: string[][] }) {
   );
 }
 
-function MediaBlock({ b }: { b: CanvasBlock }) {
+function MediaBlock({ b, onOpenMedia }: { b: CanvasBlock; onOpenMedia?: (session: string, id: string) => void }) {
   const m = b.media;
   const [failed, setFailed] = useState(false);
   if (!m || m.gone || !b.artifact) return <Missing b={b} />;
   const src = mediaUrl(m.session, b.artifact);
+  const open = () => (onOpenMedia ? onOpenMedia(m.session, b.artifact!) : openArtifactTab(b.artifact!));
   const caption = b.caption && <figcaption className="text-[12px] text-text-3">{b.caption}</figcaption>;
   if (b.type === "image" && m.kind === "image" && !failed)
     return (
       <figure className="m-0 flex flex-col gap-1.5">
-        <button
-          type="button"
-          onClick={() => openArtifactTab(b.artifact!)}
-          className="block self-start"
-          aria-label={`Open ${m.title}`}
-        >
+        <button type="button" onClick={open} className="block self-start" aria-label={`Open ${m.title}`}>
           <img
             src={src}
             alt={b.caption || m.title}
@@ -375,7 +391,7 @@ function MediaBlock({ b }: { b: CanvasBlock }) {
     <figure className="m-0 flex flex-col gap-1.5">
       <button
         type="button"
-        onClick={() => openArtifactTab(b.artifact!)}
+        onClick={open}
         className="flex items-center gap-2.5 self-start rounded-[6px] border border-border bg-surface px-3 py-2 text-left hover:bg-surface-2"
       >
         <span className="text-text-3 [&>svg]:size-4">{kindIcon(m.kind)}</span>

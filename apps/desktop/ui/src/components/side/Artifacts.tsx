@@ -32,6 +32,7 @@ import { Tip } from "@/components/ui/tip";
 import { cn } from "@/lib/cn";
 import { CAN_OPEN_FOLDERS, mediaUrl } from "@/lib/transport";
 import type { Artifact, ArtifactKind, MediaJob, ProjectArtifact } from "@/lib/types";
+import { ownArtifact } from "@/lib/artifactCollections";
 import { call, resume, useApp } from "@/store/app";
 import { toast } from "@/store/toast";
 import {
@@ -313,12 +314,21 @@ export function timeText(secs: number): string {
 // `a` is the open chat's own artifact, or another chat's (a ProjectArtifact), which can be looked at but not removed.
 // A box over the foot of the preview sends the changes the person wants to the conversation that made it (`ask`; off
 // where that conversation shows beside it).
-export function ArtifactView({ a, ask = true }: { a: Artifact | ProjectArtifact; ask?: boolean }) {
-  const mine = useArt((s) => s.list.some((x) => x.id === a.id));
-  const ownSession = useArt((s) => s.session);
-  const session = mine && ownSession ? ownSession : a.made_by.session;
+export function ArtifactView({
+  a,
+  ask = true,
+  allowRemove = true,
+  onOpenCanvasMedia,
+}: {
+  a: Artifact | ProjectArtifact;
+  ask?: boolean;
+  allowRemove?: boolean;
+  onOpenCanvasMedia?: (session: string, id: string) => void;
+}) {
+  const mine = useArt((s) => ownArtifact(a, s.session, s.list));
+  const session = a.made_by.session;
   const chat = "chat" in a && !mine ? a.chat : null;
-  const missing = useArt((s) => s.missing.includes(a.id));
+  const missing = useArt((s) => s.session === session && s.missing.includes(a.id));
   const gone = mine ? missing : "gone" in a && a.gone;
   const open = useApp((s) => s.sessionId === a.made_by.session);
   const [failed, setFailed] = useState(false);
@@ -328,7 +338,7 @@ export function ArtifactView({ a, ask = true }: { a: Artifact | ProjectArtifact;
   const canvas = a.kind === "canvas";
   const outside = (a.kind === "file" && !text) || failed || gone;
   const host = useChatHost();
-  const editable = useAddsToEdit(a, gone);
+  const editable = useAddsToEdit(a, gone) && allowRemove;
   return (
     <div className="flex h-full min-h-0 flex-col">
       <div className="flex items-center gap-2 border-b border-border px-3 py-1.5">
@@ -410,7 +420,7 @@ export function ArtifactView({ a, ask = true }: { a: Artifact | ProjectArtifact;
             </Tip>
           </>
         )}
-        {mine && (
+        {mine && allowRemove && (
           <Tip label="Remove from artifacts">
             <Button
               variant="ghost"
@@ -433,7 +443,7 @@ export function ArtifactView({ a, ask = true }: { a: Artifact | ProjectArtifact;
           {outside ? (
             <Outside a={a} session={session} gone={gone} failed={failed} />
           ) : canvas ? (
-            <CanvasBody a={a} session={session} onFail={() => setFailed(true)} />
+            <CanvasBody a={a} session={session} onFail={() => setFailed(true)} onOpenMedia={onOpenCanvasMedia} />
           ) : text ? (
             <TextBody a={a} session={session} onFail={() => setFailed(true)} />
           ) : a.kind === "image" ? (
@@ -503,7 +513,10 @@ function AskChanges({ a, session }: { a: Artifact; session: string }) {
     if (!said || busy) return;
     setBusy(true);
     try {
-      await call("send_to_session", { id: session, text: `About “${a.title}” (artifact ${a.id}): ${said}` });
+      await call("send_to_session", {
+        id: session,
+        text: `About “${a.title}” (artifact ${a.id}): ${said}`,
+      });
       setText("");
       toast("Sent to the chat that made it.");
     } catch (err) {
@@ -592,7 +605,11 @@ function TextBody({ a, session, onFail }: { a: Artifact; session: string; onFail
       ) : md ? (
         <div className="mx-auto max-w-[760px] font-chat text-[14px] leading-[1.6]">
           <MarkdownFiles.Provider
-            value={{ root: 0, dir: parentDir(a.source), open: (root, path) => void openMediaTab(root, path) }}
+            value={{
+              root: 0,
+              dir: parentDir(a.source),
+              open: (root, path) => void openMediaTab(root, path),
+            }}
           >
             <Markdown text={got.text} />
           </MarkdownFiles.Provider>

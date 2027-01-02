@@ -316,3 +316,8 @@
   --space-tool-skills: #aac0e4;
   --space-tool-settings: #c5b2e2;
 }
+
+/* Canvas uses the same notebook-and-pen glyph as Spaces, in the current neutral palette. */
+.bot-workspace-tools .bot-canvas-icon {
+  color: var(--text-2);
+}

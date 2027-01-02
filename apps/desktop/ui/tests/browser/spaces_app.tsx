@@ -4,6 +4,7 @@ import type {
   Bot,
   Opened,
   Project,
+  ProjectArtifact,
   ProviderInfo,
   SpaceRow,
   WorkspaceRow,
@@ -15,6 +16,48 @@ import type {
 // Opt-in window chrome simulation. Production transport computes the platform before App imports.
 // The ordinary fixture still has synthetic IPC but no AppWindow, exactly as before.
 const updateMode = new URLSearchParams(location.search).get("update");
+const canvasTesting = new URLSearchParams(location.search).has("botcanvas");
+let canvasHost = "local";
+let canvasHold = false;
+let releaseCanvasList: (() => void) | undefined;
+const canvasRows = (project = "bot"): ProjectArtifact[] => {
+  const now = Math.floor(Date.now() / 1000);
+  const row = (
+    session: string,
+    id: string,
+    kind: "canvas" | "file",
+    title: string,
+    chat: string,
+    age: number,
+    task = false,
+  ) => ({
+    id,
+    kind,
+    title,
+    source: "/demo/" + id,
+    mime: "text/markdown",
+    size: 1024,
+    made_by: { session, ...(task ? { thread_of: "bot-chat" } : {}) },
+    turn: 1,
+    how: "saved",
+    created: now - age,
+    updated: now - age,
+    hash: session + id,
+    chat,
+    gone: false,
+  });
+  if (project === "bot-lumen") return [row("bot-lumen-chat", "lumen", "canvas", "Lumen research", "Lumen", 3600)];
+  if (canvasHost === "remote") return [row("bot-chat", "remote-only", "canvas", "Remote host checklist", "Atlas", 60)];
+  return [
+    row("bot-chat", "shared-canvas", "canvas", "Release readiness", "Atlas", 720),
+    row("bot-working", "shared-canvas", "canvas", "Release readiness", "Review integration tests", 120, true),
+    row("bot-chat", "handoff", "canvas", "Test handoff", "Atlas", 3600),
+    row("bot-chat", "notes", "canvas", "Navigation notes", "Atlas", 86400),
+    row("bot-chat", "linked-file", "file", "Main test log", "Atlas", 30),
+    row("bot-working", "linked-file", "file", "Task test log", "Review integration tests", 20, true),
+  ];
+};
+
 let fixtureUpdateNotes: string | null =
   "Synthetic release notes for browser verification.\n• Space settings and resource selection\n• Model picker refresh\n• Quieter conversation activity";
 let fixtureUpdateError: string | null = null;
@@ -355,7 +398,13 @@ const opened = (
   provider: "fixture",
   model: "fixture-model",
   ...(modelTesting ? { models: fixtureModels() } : {}),
-  history: [],
+  history:
+    canvasTesting && id === "bot-chat"
+      ? [
+          { kind: "user", text: "Save the release notes as canvases." },
+          { kind: "assistant", text: "I’ve prepared the release canvases. The checklist includes test status." },
+        ]
+      : [],
   workbenches: [],
   permission: "ask",
 });
@@ -806,7 +855,97 @@ Object.assign(window, {
             return null;
           }
           case "artifacts": {
-            const scoped = args.args as { project?: string; session?: string };
+            const scoped = args.args as { project?: string; session?: string; id?: string };
+            if (canvasTesting) {
+              if (args.action === "project" && (scoped.project === "bot" || scoped.project === "bot-lumen")) {
+                const rows = canvasRows(scoped.project);
+                if (canvasHold && scoped.project === "bot") {
+                  canvasHold = false;
+                  await new Promise<void>((resolve) => {
+                    releaseCanvasList = resolve;
+                  });
+                }
+                return { artifacts: rows };
+              }
+              if (args.action === "canvas") {
+                const row = [...canvasRows(), ...canvasRows("bot-lumen")].find(
+                  (a) => a.made_by.session === scoped.session && a.id === scoped.id,
+                );
+                if (!row || row.kind !== "canvas") throw Error("Unknown synthetic canvas identity");
+                const task = scoped.session === "bot-working";
+                const blocks =
+                  scoped.id === "shared-canvas"
+                    ? [
+                        {
+                          id: "checks",
+                          type: "checklist",
+                          v: 1,
+                          title: "Checks",
+                          items: [
+                            {
+                              text: task ? "Task-native smoke pending" : "Main build and typecheck",
+                              state: task ? "todo" : "done",
+                            },
+                            { text: "Keyboard navigation and focus", state: "done" },
+                            { text: "Native verification", state: "todo" },
+                          ],
+                        },
+                        {
+                          id: "summary",
+                          type: "table",
+                          v: 1,
+                          title: "Verification summary",
+                          columns: ["Suite", "Result"],
+                          rows: [
+                            ["UI regressions", "Passed"],
+                            ["Native smoke", "Pending"],
+                          ],
+                        },
+                        {
+                          id: "link",
+                          type: "file",
+                          v: 1,
+                          title: "Evidence",
+                          artifact: "linked-file",
+                          media: {
+                            session: scoped.session,
+                            kind: "file",
+                            title: task ? "Task test log" : "Main test log",
+                            mime: "text/markdown",
+                            gone: false,
+                          },
+                        },
+                      ]
+                    : [
+                        {
+                          id: "notes",
+                          type: "markdown",
+                          v: 1,
+                          text: "# " + row.title + "\nNavigation and review notes.",
+                        },
+                      ];
+                return {
+                  id: row.id,
+                  title: row.title,
+                  kind: "report",
+                  version: 2,
+                  blocks,
+                  created: row.created,
+                  updated: row.updated,
+                  chat: row.chat,
+                };
+              }
+              if (args.action === "text" && scoped.id === "linked-file") {
+                return {
+                  text:
+                    scoped.session === "bot-working"
+                      ? "Synthetic task-only test evidence"
+                      : "Synthetic main-only test evidence",
+                  cut: false,
+                };
+              }
+            }
+
             if (args.action === "project" && scoped.project === "bot")
               return {
                 artifacts: [
@@ -876,6 +1015,7 @@ if (rosterTesting) {
     fixtureTalkPhase: (bot: string | null, phase: "off" | "starting" | "live") => useIsland.setState({ bot, phase }),
   });
 }
+const { useArt } = await import("../../src/store/artifacts");
 applyUi();
 if (chromePlatform) setUi({ look: { ...useUi.getState().look, style: "glass", theme: "dark" } });
 const show = (p: WorkspaceRow | null, sessionId: string, title: string, owner: "space" | "project" = "space") =>
@@ -949,6 +1089,32 @@ useSched.setState({
 });
 useThreads.setState({ waiting: [attention] });
 Object.assign(window, {
+  fixtureCanvasOwn: () => {
+    if (!canvasTesting) return;
+    useArt.setState({
+      session: "bot-chat",
+      list: canvasRows().filter((a) => a.made_by.session === "bot-chat"),
+      missing: [],
+    });
+  },
+  fixtureCanvasHost: (mode: "local" | "remote" | "offline") => {
+    if (!canvasTesting) return;
+    canvasHost = mode === "offline" ? "remote" : mode;
+    const workdir =
+      mode === "local"
+        ? { kind: "local", path: "/demo/atlas" }
+        : { kind: "ssh", host: "synthetic-host", path: "/demo/remote-atlas" };
+    const update = (p: Project) => (p.id === bot.id ? { ...p, workdir, offline: mode === "offline" } : p);
+    useApp.setState((state) => ({ bots: state.bots.map(update) as Bot[], projects: state.projects.map(update) }));
+  },
+  fixtureHoldCanvas: () => {
+    canvasHold = true;
+  },
+  fixtureCanvasPending: () => !!releaseCanvasList,
+  fixtureReleaseCanvas: () => {
+    releaseCanvasList?.();
+    releaseCanvasList = undefined;
+  },
   fixtureShowToolbarBot: () => {
     show(bot, "bot-chat", "Atlas", "project");
     useApp.setState({ spend: toolbarSpend, navigation: "bots" });

@@ -1,10 +1,9 @@
 //! The Security workbench: a security engagement is a normal Leeway project, and the workbench adds what bounds the
 //! work. The engagement ([`engagement`]), the assessments and the findings ([`assessments`]) are Markdown files in the
-//! project folder that the agent writes with its own file tools, as the workbench's skills say; the Engagement and
-//! Assessments panels show them, and Leeway stops any call that names a target the engagement lists as out of
-//! scope, in every approval mode ([`guard`]). Reports ([`reports`]) pull them in. The vulnerability database
-//! ([`vulndb`]) lists known vulnerabilities and pointers to public exploits by product and version, shared by every
-//! security project.
+//! project folder that the agent records with bounded local review tools; the Engagement and
+//! Assessments panels show them; Security blocks network and arbitrary execution tool calls in every approval
+//! mode ([`guard`]). Reports ([`reports`]) pull them in. The vulnerability database ([`vulndb`])
+//! lists reference metadata shared by every security project.
 //!
 //! It adds no testing, recon, scanning or exploitation tools.
 
@@ -13,6 +12,7 @@ pub mod assessments;
 pub mod engagement;
 pub mod guard;
 pub mod reports;
+pub mod review_input;
 pub mod scope;
 pub mod tools;
 pub mod vulndb;
@@ -32,14 +32,13 @@ pub struct Security;
 impl Workbench for Security {
     fn about(&self) -> About {
         About::new(NAME, "Security")
-            .description("Keep a security engagement's targets, scope, rules of engagement, assessments and reports, with a database of known vulnerabilities")
+            .description("Review explicitly scoped local source, configuration and prepared evidence with assessment and reporting workflows")
             .summary(
-                "Keep a security engagement, its assessments and its findings as Markdown files in the project, reports \
-                 that pull them in, and a database of known vulnerabilities and public exploits by product and version. \
-                 Leeway stops any call that names a target the engagement lists as out of scope, in every approval mode.",
+                "Offline defensive review of explicitly listed local inputs, with evidence-aware assessment, remediation, reports \
+                 and vulnerability reference metadata. Arbitrary execution and network tool calls are blocked.",
             )
-            .version("0.1.1")
-            .starters(&["Set up the engagement for ", "Read the engagement and plan the first day's work", "Which targets haven't been assessed yet?"])
+            .version("0.2.0")
+            .starters(&["Plan a defensive review of my prepared source files", "Review selected dependency manifests", "Summarize evidence and remediation priorities"])
     }
 
     fn panels(&self) -> Vec<Panel> {
@@ -62,6 +61,14 @@ impl Workbench for Security {
             ("skills/assessment/SKILL.md", include_str!("../skills/assessment/SKILL.md")),
             ("skills/report/SKILL.md", include_str!("../skills/report/SKILL.md")),
             ("skills/vulnerabilities/SKILL.md", include_str!("../skills/vulnerabilities/SKILL.md")),
+            ("skills/defensive-scope/SKILL.md", include_str!("../skills/defensive-scope/SKILL.md")),
+            ("skills/secure-code-review/SKILL.md", include_str!("../skills/secure-code-review/SKILL.md")),
+            ("skills/dependency-review/SKILL.md", include_str!("../skills/dependency-review/SKILL.md")),
+            ("skills/access-policy-review/SKILL.md", include_str!("../skills/access-policy-review/SKILL.md")),
+            ("skills/configuration-review/SKILL.md", include_str!("../skills/configuration-review/SKILL.md")),
+            ("skills/data-handling-review/SKILL.md", include_str!("../skills/data-handling-review/SKILL.md")),
+            ("skills/incident-log-review/SKILL.md", include_str!("../skills/incident-log-review/SKILL.md")),
+            ("skills/remediation-retest/SKILL.md", include_str!("../skills/remediation-retest/SKILL.md")),
         ]
     }
 
@@ -69,7 +76,7 @@ impl Workbench for Security {
         for t in self.tools() {
             registry.add_tool(t);
         }
-        registry.add_hook(Arc::new(guard::Guard { home: None }));
+        registry.add_hook(Arc::new(guard::Guard));
         add_files(registry, NAME, dir);
         Ok(())
     }
@@ -85,7 +92,8 @@ mod tests {
         assert_eq!(s.about().name, NAME);
         assert_eq!(s.panels().len(), 4);
         assert!(s.panels().iter().all(|p| p.view.app_drawn()));
-        assert_eq!(s.tools().len(), 8);
+        assert_eq!(s.tools().len(), 10);
+        assert_eq!(s.files().len(), 13);
         assert!(s.files().iter().any(|(p, _)| *p == "skills/engagement/SKILL.md"));
         assert!(s.files().iter().any(|(p, _)| *p == "skills/assessment/SKILL.md"));
         assert!(s.files().iter().any(|(p, _)| *p == "skills/report/SKILL.md"));

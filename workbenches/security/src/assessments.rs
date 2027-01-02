@@ -103,12 +103,21 @@ fn body(text: &str) -> &str {
 }
 
 fn md_files(d: &Path) -> Vec<PathBuf> {
+    // Never follow linked note directories or files. The user may have an
+    // old or untrusted workspace with links; live reports must not read them.
+    let regular_dir = |p: &Path| std::fs::symlink_metadata(p).is_ok_and(|m| m.is_dir() && !m.file_type().is_symlink());
+    if !regular_dir(d) || !d.parent().is_some_and(regular_dir) {
+        return vec![];
+    }
     let mut v: Vec<PathBuf> = std::fs::read_dir(d)
         .into_iter()
         .flatten()
         .flatten()
         .map(|e| e.path())
-        .filter(|p| p.is_file() && p.extension().is_some_and(|x| x.eq_ignore_ascii_case("md")))
+        .filter(|p| {
+            std::fs::symlink_metadata(p).is_ok_and(|m| m.is_file() && !m.file_type().is_symlink())
+                && p.extension().is_some_and(|x| x.eq_ignore_ascii_case("md"))
+        })
         .collect();
     v.sort();
     v.truncate(MAX_FILES);

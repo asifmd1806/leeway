@@ -1,7 +1,6 @@
 import { workspaceKey } from "@/lib/workspace";
 // The Security workbench's Engagement (view "engagement", the app's own; store/security.ts): the project's
-// engagement.md as a page. Edit opens the file; the agent writes it too, and Leeway stops any of its tool calls that
-// names a target the file lists as out of scope.
+// engagement.md as a page. Edit opens the file for the person to define authorized offline review inputs.
 import { Pencil, Plus } from "lucide-react";
 import { useEffect, type ReactNode } from "react";
 import { Button } from "@/components/ui/button";

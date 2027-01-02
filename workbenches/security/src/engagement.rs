@@ -1,7 +1,7 @@
 //! A project's engagement: one Markdown file, `engagement.md`, in the project folder. The person and the agent both
 //! write it, as the engagement skill says: how the work is done, the targets with a little about each, what is out of
 //! scope, and the rules. Leeway reads two lists from it, the bullets under `## Targets` and under `## Out of scope`:
-//! the scope guardrail ([`crate::guard`]) stops any call that names something out of scope, and the Assessments
+//! the offline review tools ([`crate::review_input`]) use these explicit file lists, and the Assessments
 //! panel lays out coverage by target.
 //!
 //! A bullet is the target first, then an optional kind in brackets, then notes after a colon:
@@ -17,7 +17,7 @@ use std::path::{Path, PathBuf};
 pub const FILE: &str = "engagement.md";
 
 /// What a new engagement starts as.
-pub const TEMPLATE: &str = "# Engagement\n\nClient: · Dates: · Testing window:\n\n## How we engage\n\n\n## Targets\n\n\n## Out of scope\n\n\n## Rules\n\n";
+pub const TEMPLATE: &str = "# Engagement\n\nOwner: · Source version: · Review date:\n\n## How we engage\n\n\n## Targets\n\n\n## Out of scope\n\n\n## Rules\n\n";
 
 /// One target, from a bullet of `## Targets` (in scope) or `## Out of scope`.
 #[derive(Clone, Debug, Default, PartialEq, serde::Serialize, serde::Deserialize)]
@@ -112,7 +112,11 @@ pub fn parse(text: &str) -> Engagement {
 
 /// The engagement in project folder `workdir`; an empty one when the file isn't there.
 pub fn read(workdir: &Path) -> Engagement {
-    parse(&std::fs::read_to_string(workdir.join(FILE)).unwrap_or_default())
+    let p = workdir.join(FILE);
+    if !std::fs::symlink_metadata(&p).is_ok_and(|m| m.is_file() && !m.file_type().is_symlink()) {
+        return Engagement::default();
+    }
+    parse(&std::fs::read_to_string(p).unwrap_or_default())
 }
 
 /// Write the template to `workdir`'s engagement file, unless there is one.

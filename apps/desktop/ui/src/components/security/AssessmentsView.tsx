@@ -307,13 +307,17 @@ function Table({
 function Row({ w, a, open, onToggle }: { w: Work; a: Assessment; open: boolean; onToggle: () => void }) {
   const fs = findingsOf(w, a.id);
   return (
-    <div className="border-b border-border last:border-b-0">
+    <div className={cn("border-b border-border last:border-b-0", open && "bg-surface/50")}>
       <button
         type="button"
         role="row"
         aria-expanded={open}
         onClick={onToggle}
-        className={cn(COLS, "w-full items-start px-3 py-2 text-left hover:bg-surface", open && "bg-surface")}
+        className={cn(
+          COLS,
+          "w-full items-start px-3 py-2 text-left",
+          open ? "hover:bg-surface/30" : "hover:bg-surface",
+        )}
       >
         <span role="cell" className="col-start-1 row-start-1 pt-px font-code text-[12px] text-text-3">
           {a.id}
@@ -346,7 +350,7 @@ function Row({ w, a, open, onToggle }: { w: Work; a: Assessment; open: boolean; 
 
 function Detail({ w, a, fs }: { w: Work; a: Assessment; fs: Finding[] }) {
   return (
-    <div className="flex flex-col gap-3 border-t border-border px-3 pb-3 pt-2.5">
+    <div className="flex flex-col gap-3 px-3 pb-3 pt-2.5">
       {!!fs.length && (
         <div className="flex flex-col gap-1.5">
           <Caption>Findings</Caption>

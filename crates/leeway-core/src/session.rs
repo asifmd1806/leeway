@@ -85,8 +85,8 @@ pub struct Meta {
     /// is listed under.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub worktree_of: Option<PathBuf>,
-    /// New project/bot/Dev sessions receive independent-worktree guidance in their prompt.
-    /// Absent in older sessions, which keep their existing working context.
+    /// Persisted independent-worktree guidance for non-Space sessions. Space policy derives from the
+    /// actual session role; legacy Space flags cannot force ordinary chats to change checkouts.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub requires_worktree: bool,
 }

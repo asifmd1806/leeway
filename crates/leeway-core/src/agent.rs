@@ -364,8 +364,8 @@ impl Agent {
         }
         crate::plan::install(&mut registry, &config);
         crate::artifact::install(&mut registry, &config, &session.dir);
-        let isolated = meta.requires_worktree && crate::review::in_git_repo(&workdir);
-        if isolated {
+        let policy = crate::system_prompt::worktree_policy(&config, Some(&meta), false);
+        if policy.offers_tool() && crate::review::in_git_repo(&workdir) {
             registry.add_tool(Arc::new(crate::worktree::CreateWorktree));
         }
         let raw_prompt = match std::fs::read_to_string(session.prompt_path()) {
@@ -509,7 +509,9 @@ impl Agent {
         }
         crate::plan::install(&mut registry, &config);
         crate::artifact::install(&mut registry, &config, &self.session.dir);
-        if self.meta.requires_worktree && crate::review::in_git_repo(&self.workdir) {
+        if crate::system_prompt::worktree_policy(&config, Some(&self.meta), self.subagent.is_some()).offers_tool()
+            && crate::review::in_git_repo(&self.workdir)
+        {
             registry.add_tool(Arc::new(crate::worktree::CreateWorktree));
         }
         self.pricing = model_details(&mut config);
@@ -633,7 +635,8 @@ impl Agent {
         let git_repository = crate::review::in_git_repo(&self.workdir);
         let mut tool_available = git_repository
             && self.registry.tools().iter().any(|t| t.spec().name == crate::worktree::CREATE_TOOL && t.offered());
-        if self.meta.requires_worktree && git_repository && !tool_available {
+        let policy = crate::system_prompt::worktree_policy(&self.config, Some(&self.meta), self.subagent.is_some());
+        if policy.offers_tool() && git_repository && !tool_available {
             self.registry.add_tool(Arc::new(crate::worktree::CreateWorktree));
             tool_available = true;
         }
@@ -663,7 +666,7 @@ impl Agent {
             crate::system_prompt::WorktreeContext::new(
                 git_repository,
                 tool_available,
-                self.meta.requires_worktree,
+                policy,
                 self.config.worktree.as_ref(),
                 &self.meta.session_id,
                 self.subagent.as_ref().map(|s| s.parent_session.as_str()),

@@ -125,9 +125,9 @@ impl Backend {
         use leeway_core::activity::{self, Inputs};
         use leeway_core::system_prompt::{self, BotContext, WorktreeContext};
         let mut registry = (self.registry)(config, dir, Use::Probe).ok()?;
-        let independent = system_prompt::independent_worktree(config);
+        let policy = system_prompt::worktree_policy(config, None, false);
         let git_repository = leeway_core::review::in_git_repo(dir);
-        if independent && git_repository && !registry.tools().iter().any(|t|
+        if policy.offers_tool() && git_repository && !registry.tools().iter().any(|t|
             t.spec().name == leeway_core::worktree::CREATE_TOOL && t.offered()
         ) {
             registry.add_tool(std::sync::Arc::new(leeway_core::worktree::CreateWorktree));
@@ -143,7 +143,7 @@ impl Backend {
             &names,
             config.bot.as_ref().map(|b| BotContext::new(b, false)),
             None,
-            WorktreeContext::new(git_repository, tool_available, independent, config.worktree.as_ref(), "", None),
+            WorktreeContext::new(git_repository, tool_available, policy, config.worktree.as_ref(), "", None),
         );
         let meter = leeway_core::meter::Meter::default();
         let mut a = activity::build(Inputs {

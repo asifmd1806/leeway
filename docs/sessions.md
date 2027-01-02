@@ -141,6 +141,11 @@ the agent to make one with its `git_create_worktree` tool before it changes any 
 each other and each one's changes and commits show apart. Until then, and in a folder that isn't in a git
 repository, the session works in the project's folder.
 
+A human-owned Space is different: its Primary and ordinary conversations use the selected folder's existing
+checkout for normal edits, even with Dev selected. Worktrees are opt-in when the person explicitly requests
+isolation; an existing tracked worktree keeps its checkout, and independently delegated coding tasks retain
+isolation guidance. No existing branches or worktrees are moved by changing this default.
+
 - `git_create_worktree` makes the worktree at `WORKTREES/REPOSITORY/BRANCH` (a `/` in the branch becomes `-`), on the
   new branch the agent names, from the commit the project's folder is on, and the session works there from its next
   step on. WORKTREES is **Settings > Session > Worktrees folder** (`~/.leeway/worktrees` when empty). A session on an

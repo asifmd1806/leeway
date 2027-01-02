@@ -19,5 +19,10 @@ Before independent code-changing work, call `{{ tool }}` to establish this task'
 Read-only inspection and test-only tasks may stay in the original checkout. For a genuinely empty remote or unborn local repository, initialize its first branch and push it before making remote-based worktrees. If the remote is unavailable or the project folder is missing from the selected base, report the tool's error instead of silently starting from stale local HEAD. A repository with no remote uses its local base, as reported by the tool.
 After the tool succeeds, inspect and use its recorded working directory. Do not modify the original checkout or copy uncommitted changes from it by accident; clarify if the task actually requires those changes.
 </worktree_policy>
+{% elif direct_space %}
+<worktree_policy>
+This is an ordinary human-owned Space conversation. Use the selected working folder and its existing checkout directly for normal file and code changes. Do not create or switch branches or worktrees merely because the work changes code, or because the Dev workbench is selected. Coordinate with other work in this checkout and preserve the person's existing changes.
+Only when the person explicitly requests an isolated checkout, use `{{ tool }}` to establish a tracked worktree. Never create or switch to a worktree with bash. A separate delegated independent coding task retains its own isolation policy.
+</worktree_policy>
 {% endif %}
 {% endif %}

@@ -578,9 +578,13 @@ mod tests {
         let root = tempfile::tempdir().unwrap();
         let (w, _) = make(r.path(), root.path(), "owner", None).unwrap().unwrap();
         let policy_note = |repo, tool, independent, current, session_id, parent_id| {
+            use crate::system_prompt::WorktreePolicy;
+            let policy = if independent { WorktreePolicy::Independent } else { WorktreePolicy::Ordinary };
             crate::system_prompt::SystemPrompt {
                 base_prompt: Some(""),
-                worktree: crate::system_prompt::WorktreeContext::new(repo, tool, independent, current, session_id, parent_id),
+                worktree: crate::system_prompt::WorktreeContext::new(
+                    repo, tool, policy, current, session_id, parent_id,
+                ),
                 ..Default::default()
             }
             .render()

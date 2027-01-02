@@ -44,8 +44,11 @@ try:
         message.fill("A draft that must stay intact")
         memory.click()
         dlg = page.get_by_role("dialog", name="Memory")
+        expect(dlg.locator(":scope > footer")).to_have_count(0)
         entry = dlg.get_by_role("button", name="experiment-constraints.md", exact=False)
         expect(entry).to_be_visible()
+        expect(dlg.get_by_text("Scope: this Space", exact=False)).to_have_count(0)
+        expect(dlg.get_by_text("2 shared entries", exact=True)).to_be_visible()
         assert dlg.bounding_box()["x"] < dock.bounding_box()["x"]
         assert not page.evaluate("fixtureCalls().some(c => c.cmd === 'space_page' && c.args.action === 'memory_read')")
         entry.click()
@@ -250,6 +253,7 @@ try:
         botdock.get_by_role("button", name="Memory", exact=True).click()
         botmem = page.get_by_role("dialog", name="Memory", exact=True)
         expect(botmem).to_have_attribute("aria-modal", "false")
+        expect(botmem.locator(":scope > footer")).to_have_count(0)
         assert botmem.bounding_box()["x"] < botdock.bounding_box()["x"]
         expect(botmem.get_by_text("Fixed token budget for bot")).to_be_visible()
         if out:

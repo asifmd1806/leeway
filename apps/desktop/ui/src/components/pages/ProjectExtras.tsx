@@ -141,7 +141,7 @@ export function ProjectPlugins({ p, scope }: ResourceProps) {
                     <span className="flex items-center gap-1.5 font-medium">
                       <span className="truncate">{r.name}</span>
                       {r.version && <span className="text-[12px] font-normal text-text-3">{r.version}</span>}
-                      <Tag>{r.project ? (scope.space !== undefined ? "this Space" : "this project") : "all chats"}</Tag>
+                      {scope.space === undefined && <Tag>{r.project ? "this project" : "all chats"}</Tag>}
                       {r.error && <Tag>error</Tag>}
                     </span>
                     {s?.description && <span className="truncate text-[12.5px] text-text-2">{s.description}</span>}

@@ -201,7 +201,6 @@ function WorkspaceTools({ project, hidden }: { project: SpaceRow; hidden: boolea
               <SpaceSkillsPanel project={project} />
             )}
           </div>
-          <footer className="shrink-0 pt-3 text-[11px] text-text-3">Esc closes · No change to the conversation</footer>
         </section>
       )}
     </div>
@@ -211,7 +210,7 @@ function WorkspaceTools({ project, hidden }: { project: SpaceRow; hidden: boolea
 const hubDescriptions: Record<ResourceTool, string> = {
   canvas: "Shared documents",
   artifacts: "Files kept by Space chats",
-  memory: "Space-scoped entries",
+  memory: "Saved notes",
   skills: "Resource inventory",
   settings: "Execution & defaults",
 };
@@ -279,7 +278,7 @@ function SpaceMemoryPanel({ project }: { project: SpaceRow }) {
         <>
           <div className="flex flex-wrap items-center gap-2">
             <span className="flex-1 text-[11px] text-text-3">
-              {plural(files.length, "shared entry", "shared entries")} · Scope: this Space
+              {plural(files.length, "shared entry", "shared entries")}
             </span>
             <Button
               size="sm"
@@ -417,8 +416,7 @@ function SpaceArtifactsPanel({ project, canvas }: { project: SpaceRow; canvas: b
     <>
       {error && <Note>Could not refresh resources: {error}</Note>}
       <Note>
-        {plural(all.length, canvas ? "shared document" : "artifact", canvas ? "shared documents" : "artifacts")} ·
-        Space-scoped
+        {plural(all.length, canvas ? "shared document" : "artifact", canvas ? "shared documents" : "artifacts")}
       </Note>
       {all.length ? (
         <SearchBox value={query} onChange={setQuery} label={canvas ? "Search canvases" : "Search artifacts"} />
@@ -518,7 +516,6 @@ function SpaceSkillsPanel({ project }: { project: SpaceRow }) {
     return <Note>Skills & plugins inventory is not available for this remote machine in the current version.</Note>;
   return (
     <div className="flex min-w-0 flex-col gap-3">
-      <Note>Resources used by this Space's chats. This view does not change permissions.</Note>
       <h3 className="m-0 text-[15px] font-semibold">Skills</h3>
       <ProjectSkills p={project} scope={{ space: project.id }} />
       <h3 className="m-0 text-[15px] font-semibold">Plugins</h3>

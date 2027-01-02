@@ -26,6 +26,7 @@ fn default_skills_are_listed_and_searchable_in_the_cli_without_project_files() {
     assert!(listed.contains("browser:") && listed.contains("computer-use:"), "{listed}");
     for (query, name) in [("browser web tabs", "browser"), ("computer desktop screenshot input", "computer-use")] {
         let found: Value = serde_json::from_str(&run(&["skills", "search", query, "--all", "--json"])).unwrap();
+        assert_eq!(found["hits"][0]["name"], name, "{found}");
         let row = found["hits"].as_array().unwrap().iter().find(|r| r["name"] == name).unwrap();
         assert_eq!(row["source"], "built-in");
         assert!(row["path"].as_str().unwrap().contains("builtin-skills"));

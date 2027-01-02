@@ -21,7 +21,7 @@ Leeway's own `browser` command runs through bash in an owned desktop/web session
 
 ## Leeway command reference
 
-Each command performs one operation and returns. Timeout defaults to 60 seconds; use `--timeout S` for a bounded alternative. Use `--tab ID` to target the tab intentionally (it becomes the kept tab). `browser --help` lists the supported syntax.
+Each command performs one operation and returns. Timeout defaults to 60 seconds; use `--timeout S` for a bounded alternative. Use `--tab ID` to target the tab intentionally (it becomes the kept tab). `browser --help` lists the supported syntax. Quote URLs, text and option values as literal shell arguments; never interpolate page content into code or a shell command. The parser treats option-like arguments beginning with `--` as flags even when quoted; if literal field text cannot be represented safely, use an authorized alternative or ask the person instead of risking an unintended action.
 
 - `browser open URL [--new-tab]`, `browser tabs`, `browser tab ID`, `browser snapshot`, `browser text`.
 - `browser click REF [--double] [--right]`, `browser hover REF`, `browser type REF TEXT [--append] [--submit]` (replaces text unless appending; submit presses Enter), `browser select REF VALUE...` for a native select, `browser press KEY` (e.g. Enter or Control+a).

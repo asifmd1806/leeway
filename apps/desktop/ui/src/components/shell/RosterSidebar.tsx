@@ -1,18 +1,24 @@
-import { ChevronRight, Folder, Home, Pin, Plus, Search, Star } from "lucide-react";
+import { ChevronRight, CircleOff, Folder, Hand, Home, LoaderCircle, Pause, Pin, Plus, Search } from "lucide-react";
 import { useState } from "react";
+import { VoiceCallAction } from "@/components/talk/VoiceCallButton";
 import { BotPicture } from "@/components/bots/BotPicture";
 import { openBotDialog, BotMenu } from "@/components/pages/BotsPage";
 import { openSpaceDialog, SpaceMenu } from "@/components/pages/ProjectMenu";
+import { useOverviewSessions } from "@/components/pages/RosterOverviews";
 import { Button } from "@/components/ui/button";
 import { Tag } from "@/components/ui/misc";
 import { ResizeHandle } from "@/components/ui/resize-handle";
 import { Tip } from "@/components/ui/tip";
 import { cn } from "@/lib/cn";
-import type { Bot, SpaceRow as SpaceRecord, SessionRow } from "@/lib/types";
+import type { Bot, SpaceRow as SpaceRecord } from "@/lib/types";
 import { newChatInSpace, openBot, openSpacePrimary, showPage, toggleCollapsed, useApp } from "@/store/app";
+import { botRosterStatus } from "@/lib/botRosterStatus";
 import { usePanelWidth } from "@/store/panelWidth";
 import { ChatRow, nestForks, SpacePrimaryRow } from "./Sidebar";
-import { StatusMark } from "./SessionRow";
+import { useRowMenu } from "./SessionRow";
+import { useSched } from "@/store/schedules";
+import { useVoiceReady } from "@/store/talk";
+import { useThreads } from "@/store/threads";
 
 export type Roster = "spaces" | "bots";
 const matches = (text: string, q: string) => text.toLowerCase().includes(q);
@@ -80,12 +86,11 @@ export function RosterSidebar({ kind }: { kind: Roster }) {
           <Home className="size-[15px] text-text-2" />
           Overview
         </button>
-        {kind === "spaces"
-          ? matchingSpaces.filter((p) => !p.archived).map((p) => <SpaceRow key={p.id} project={p} query={q} />)
-          : bots
-              .filter((b) => !b.archived && (!q || matches(b.name, q) || matches(b.purpose, q)))
-              .sort((a, b) => Number(!!b.primary) - Number(!!a.primary))
-              .map((b) => <BotRow key={b.id} bot={b} />)}
+        {kind === "spaces" ? (
+          matchingSpaces.filter((p) => !p.archived).map((p) => <SpaceRow key={p.id} project={p} query={q} />)
+        ) : (
+          <BotRows bots={bots} query={q} />
+        )}
         {kind === "spaces" && !!archivedSpaces.length && (
           <div className="mt-2 flex flex-col gap-px">
             <button
@@ -198,13 +203,56 @@ function SpaceRow({ project: p, query }: { project: SpaceRecord; query: string }
   );
 }
 
-function BotRow({ bot: b }: { bot: Bot }) {
+// One shared inventory read (also used by the overview), not a request or voice capability probe per bot.
+function BotRows({ bots, query }: { bots: Bot[]; query: string }) {
+  const { result } = useOverviewSessions();
+  const chats = useApp((s) => s.chats);
+  const running = useApp((s) => s.running);
+  const busy = useApp((s) => (s.busy ? s.sessionId : null));
+  const open = useApp((s) => (s.page ? null : s.sessionId));
+  const waiting = useThreads((s) => s.waiting);
+  const schedules = useSched((s) => s.list);
+  const voiceReady = useVoiceReady();
+  // The ordinary sidebar list can contain newer main-chat status/seen information than the task snapshot.
+  const sessions = new Map((result ?? []).map((row) => [row.id, row]));
+  for (const row of chats) sessions.set(row.id, row);
+  const rows = [...sessions.values()];
+  return bots
+    .filter((b) => !b.archived && (!query || matches(b.name, query) || matches(b.purpose, query)))
+    .sort((a, b) => Number(!!b.primary) - Number(!!a.primary))
+    .map((bot) => (
+      <BotRow
+        key={bot.id}
+        bot={bot}
+        status={botRosterStatus(bot, rows, running, waiting, schedules, busy, open)}
+        canCall={voiceReady && bot.workdir.kind === "local" && !bot.offline}
+      />
+    ));
+}
+
+type BotStatus = ReturnType<typeof botRosterStatus>;
+
+function BotRow({ bot: b, status, canCall }: { bot: Bot; status: BotStatus; canCall: boolean }) {
   const selected = useApp((s) => (!s.page && s.projectId === b.id) || (s.page?.kind === "bot" && s.page.id === b.id));
-  const row = useApp((s) => s.chats.find((c) => c.id === b.chat));
+  const menu = useRowMenu();
+  const label =
+    status === "waiting"
+      ? "Waiting on you"
+      : status === "running"
+        ? "Running"
+        : status === "paused"
+          ? "Routines paused"
+          : status === "offline"
+            ? "Offline"
+            : status === "unseen"
+              ? "New since you last looked"
+              : "";
   return (
     <div
+      data-bot-row={b.id}
+      onContextMenu={menu.onContextMenu}
       className={cn(
-        "group flex min-w-0 items-center gap-1 rounded-sm px-2 py-1.5 hover:bg-surface-2",
+        "group flex min-w-0 items-center gap-1 rounded-sm px-2 py-1 hover:bg-surface-2",
         selected && "bg-surface-2",
       )}
     >
@@ -213,26 +261,56 @@ function BotRow({ bot: b }: { bot: Bot }) {
         aria-label={`Open ${b.name}`}
         aria-current={selected || undefined}
         onClick={() => (b.offline ? showPage({ kind: "bot", id: b.id }) : void openBot(b.id).catch(() => {}))}
-        className="flex min-w-0 flex-1 items-center gap-2 text-left"
-        title={b.purpose}
+        className="flex min-w-0 flex-1 items-center gap-2 rounded-sm text-left"
+        title={label ? `${b.name} · ${label}` : b.name}
       >
         <BotPicture name={b.name} picture={b.picture} dim={b.paused || b.offline} size="pick" />
-        <span className="flex min-w-0 flex-1 flex-col gap-0.5">
-          <span className="flex items-center gap-1">
-            <span className="min-w-0 truncate text-[13px] font-medium">{b.name}</span>
-            {b.primary && <Star aria-label="Primary bot" className="size-3 shrink-0 fill-current text-text-2" />}
-          </span>
-          <span className="truncate text-[10.5px] text-text-3">{b.purpose}</span>
-        </span>
-        {b.offline ? (
-          <Tag>offline</Tag>
-        ) : b.paused ? (
-          <Tag>paused</Tag>
-        ) : (
-          b.chat && <StatusMark row={row ?? ({ id: b.chat } as SessionRow)} />
-        )}
+        <span className="min-w-0 flex-1 truncate text-[13px] font-medium">{b.name}</span>
       </button>
-      <BotMenu b={b} />
+      {/* The status and the two separate actions share a fixed slot, so names never jump on hover. Keyboard
+          users can tab to each action (focus reveals the slot); an open portal menu keeps its trigger visible. */}
+      <div className="relative flex h-8 w-[58px] shrink-0 items-center justify-end">
+        {status && (
+          <span
+            role="img"
+            aria-label={label}
+            title={label}
+            className={cn(
+              "flex size-7 items-center justify-center text-text-3 group-hover:opacity-0 group-focus-within:opacity-0",
+              menu.open && "opacity-0",
+            )}
+          >
+            {status === "waiting" ? (
+              <Hand className="size-[14px] text-text" />
+            ) : status === "running" ? (
+              <LoaderCircle className="size-[14px] animate-spin motion-reduce:animate-none" />
+            ) : status === "paused" ? (
+              <Pause className="size-[14px]" />
+            ) : status === "offline" ? (
+              <CircleOff className="size-[14px]" />
+            ) : (
+              <span className="size-[7px] rounded-full bg-unseen" />
+            )}
+          </span>
+        )}
+        <div
+          data-bot-actions
+          className={cn(
+            "absolute inset-0 flex items-center justify-end gap-0.5",
+            menu.open
+              ? "opacity-100"
+              : "pointer-events-none opacity-0 group-hover:pointer-events-auto group-hover:opacity-100 group-focus-within:pointer-events-auto group-focus-within:opacity-100",
+          )}
+        >
+          {canCall && <VoiceCallAction bot={b.id} name={b.name} className="size-7 p-1 [&_svg]:size-[14px]" />}
+          <BotMenu
+            b={b}
+            open={menu.open}
+            onOpenChange={menu.onOpenChange}
+            className="m-0 size-7 p-1 [&_svg]:size-[15px]"
+          />
+        </div>
+      </div>
     </div>
   );
 }

@@ -8,15 +8,25 @@ import { endTalking, startTalking, useTalkPhase, useVoiceReady } from "@/store/t
 
 export function VoiceCallButton({ bot }: { bot: string }) {
   const ready = useVoiceReady();
+  return ready ? <VoiceCallAction bot={bot} /> : null;
+}
+
+// The roster probes microphone capability once, then uses the same action for each eligible local bot.
+export function VoiceCallAction({ bot, name, className }: { bot: string; name?: string; className?: string }) {
   const phase = useTalkPhase(bot);
-  if (!ready) return null;
   const on = phase === "starting" || phase === "live";
   const label =
     phase === "starting"
-      ? "Cancel voice call"
+      ? name
+        ? `Cancel voice call with ${name}`
+        : "Cancel voice call"
       : on
-        ? "End voice call"
-        : "Start voice call (conversation saved in chat)";
+        ? name
+          ? `End voice call with ${name}`
+          : "End voice call"
+        : name
+          ? `Start voice call with ${name}`
+          : "Start voice call (conversation saved in chat)";
   return (
     <Tip label={label}>
       <Button
@@ -25,8 +35,11 @@ export function VoiceCallButton({ bot }: { bot: string }) {
         variant={on ? "outline" : "ghost"}
         aria-label={label}
         aria-pressed={on}
-        onClick={() => void (on ? endTalking() : startTalking(bot))}
-        className={cn(!on && "text-text-2", phase === "live" && "mic-live")}
+        onClick={(e) => {
+          e.stopPropagation();
+          void (on ? endTalking() : startTalking(bot));
+        }}
+        className={cn(!on && "text-text-2", phase === "live" && "mic-live", className)}
       >
         {phase === "starting" ? <LoaderCircle className="animate-spin" /> : on ? <PhoneOff /> : <Phone />}
       </Button>

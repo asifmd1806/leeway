@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { AlertCircle, CalendarClock, ChevronRight, MessageSquare, Play } from "lucide-react";
 import { BotPicture } from "@/components/bots/BotPicture";
 import { Button } from "@/components/ui/button";
+import { ownsBotWait } from "@/lib/botRosterStatus";
 import { ago } from "@/lib/format";
 import { invoke } from "@/lib/transport";
 import type { Bot, SessionRow, WaitingItem } from "@/lib/types";
@@ -42,7 +43,22 @@ const Row = ({
 
 // The overview needs thread rows too; the ordinary conversation list intentionally excludes them.
 // One bounded existing list operation on mount / running or waiting ID changes (not a poll per bot).
-function useOverviewSessions() {
+const pendingOverview = new Map<string, Promise<SessionRow[]>>();
+
+// The overview and roster may mount in the same render. Coalesce the identical in-flight read.
+function overviewSessions(key: string) {
+  const existing = pendingOverview.get(key);
+  if (existing) return existing;
+  const request = invoke<SessionRow[]>("list_sessions", {
+    include_threads: true,
+    include_archived: false,
+    limit: 5000,
+  }).finally(() => pendingOverview.delete(key));
+  pendingOverview.set(key, request);
+  return request;
+}
+
+export function useOverviewSessions() {
   const running = useApp((s) => s.running);
   const waiting = useThreads((s) => s.waiting);
   const changed = [...running, ...waiting.map((w) => w.session)].sort().join("\n");
@@ -50,7 +66,7 @@ function useOverviewSessions() {
   const [failed, setFailed] = useState(false);
   useEffect(() => {
     let live = true;
-    invoke<SessionRow[]>("list_sessions", { include_threads: true, include_archived: false, limit: 5000 })
+    overviewSessions(changed)
       .then((rows) => {
         if (live) {
           setResult(rows);
@@ -93,13 +109,7 @@ const ownerOf = (
   rows: SessionRow[],
   bots: Bot[],
   schedules: ReturnType<typeof useSched.getState>["list"],
-) =>
-  bots.find(
-    (b) =>
-      (!!b.chat && (b.chat === w.session || b.chat === w.thread_of?.id)) ||
-      b.id === rows.find((r) => r.id === w.session || r.id === w.thread_of?.id)?.project ||
-      b.id === schedules.find((s) => s.id === w.schedule_id)?.bot,
-  );
+) => bots.find((b) => ownsBotWait(b, w, rows, schedules));
 
 export function BotOverview() {
   const bots = useApp((s) => s.bots);

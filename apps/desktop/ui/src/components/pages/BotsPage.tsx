@@ -2,6 +2,7 @@ import { Ellipsis, ListChecks, Pause, Play, Plus, Star, Trash2 } from "lucide-re
 import { Button } from "@/components/ui/button";
 import { Menu, MenuContent, MenuItem, MenuSep, MenuTrigger } from "@/components/ui/menu";
 import { Tip } from "@/components/ui/tip";
+import { cn } from "@/lib/cn";
 import type { Bot } from "@/lib/types";
 import { call, refreshProjects, removeBot, setPrimaryBot, useApp } from "@/store/app";
 import { PageHead, PageWrap } from "./common";
@@ -24,17 +25,27 @@ export function BotsPage() {
   );
 }
 
-export function BotMenu({ b }: { b: Bot }) {
+export function BotMenu({
+  b,
+  open,
+  onOpenChange,
+  className,
+}: {
+  b: Bot;
+  open?: boolean;
+  onOpenChange?: (open: boolean) => void;
+  className?: string;
+}) {
   return (
     <span className="contents" onClick={(e) => e.stopPropagation()}>
-      <Menu>
+      <Menu open={open} onOpenChange={onOpenChange}>
         <Tip label="More">
           <MenuTrigger asChild>
             <Button
               variant="ghost"
               size="icon"
               aria-label={`More for ${b.name}`}
-              className="-my-1 -mr-1.5 p-1"
+              className={cn("-my-1 -mr-1.5 p-1", className)}
               onKeyDown={(e) => e.stopPropagation()}
             >
               <Ellipsis />

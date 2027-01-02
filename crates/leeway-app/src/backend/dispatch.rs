@@ -167,6 +167,10 @@ impl Backend {
         struct Answer {
             worker: u64,
             allow: bool,
+            #[serde(default)]
+            call_id: Option<String>,
+            #[serde(default)]
+            approval_id: Option<String>,
         }
         #[derive(Deserialize)]
         struct TermOpen {
@@ -761,7 +765,7 @@ impl Backend {
             "interrupt" => out(self.interrupt()?),
             "answer_approval" => {
                 let a: Answer = arg(&args)?;
-                out(self.answer_approval(a.worker, a.allow)?)
+                out(self.answer_approval_request(a.worker, a.allow, a.call_id.as_deref(), a.approval_id.as_deref())?)
             }
             "hook_stats" => {
                 let a: ReplyRef = arg(&args)?;

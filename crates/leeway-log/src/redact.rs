@@ -64,6 +64,31 @@ pub fn text(text: &str) -> String {
     shapes().replace_all(&out, "[redacted]").into_owned()
 }
 
+/// Redaction for execution details in the app, in addition to known secrets and token shapes.
+/// Hide credential assignments, request headers, URL userinfo and private key blocks; preserve
+/// the surrounding diagnostic/action target. Arbitrary output is still sensitive: the app shows
+/// it only on request and never uses it as proof of a side effect.
+pub fn ui_text(input: &str) -> String {
+    static PATTERNS: OnceLock<Vec<(Regex, &'static str)>> = OnceLock::new();
+    let patterns = PATTERNS.get_or_init(|| {
+        [
+            (r"(?is)-----BEGIN (?:[A-Z0-9]+ )*PRIVATE KEY-----.*?-----END (?:[A-Z0-9]+ )*PRIVATE KEY-----", "[redacted private key]"),
+            (r"(?i)(https?://)[^/\s@]+@", "${1}[redacted]@"),
+            // Header values may contain spaces; retain the header name but not the value.
+            (r#"(?im)(\b(?:authorization|proxy-authorization|cookie|set-cookie|x-api-key)\s*:\s*)[^\r\n'"]+"#, "${1}[redacted]"),
+            // Include env-style names (e.g. OPENAI_API_KEY), command options, JSON and query keys.
+            (r#"(?i)(\b(?:[a-z0-9_-]*[_-])?(?:api[_-]?key|access[_-]?token|refresh[_-]?token|token|password|passwd|passphrase|client[_-]?secret|secret|private[_-]?key|credential)["']?\s*(?:=|:)\s*)(?:"[^"\r\n]*"|'[^'\r\n]*'|[^\s&,;}]+)"#, "${1}[redacted]"),
+            (r#"(?i)(--(?:[a-z0-9_-]*[_-])?(?:api[_-]?key|access[_-]?token|refresh[_-]?token|token|password|passwd|passphrase|client[_-]?secret|secret|private[_-]?key|credential)\s+)(?:"[^"\r\n]*"|'[^'\r\n]*'|[^\s;,]+)"#, "${1}[redacted]"),
+            (r#"(?i)(?:--user|-u)\s+(?:"[^"\r\n]*:[^"\r\n]*"|'[^'\r\n]*:[^'\r\n]*'|[^\s:]+:[^\s]+)"#, "--user [redacted]"),
+        ].into_iter().map(|(p, replacement)| (Regex::new(p).expect("valid redaction pattern"), replacement)).collect()
+    });
+    let mut out = text(input);
+    for (pattern, replacement) in patterns {
+        out = pattern.replace_all(&out, *replacement).into_owned();
+    }
+    out
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

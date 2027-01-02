@@ -145,7 +145,7 @@ fn default_interaction_skills_are_visible_and_owned_browser_capability_stays_sco
     // Previous tool results remain in the transcript. The detached skill call itself
     // must fail and the real request config must no longer contain the attached ref.
     let result = requests[7].iter().find_map(|i| match i {
-        leeway_core::item::Item::ToolResult { call_id, output } if call_id == "detached" => Some(output),
+        leeway_core::item::Item::ToolResult { call_id, output, .. } if call_id == "detached" => Some(output),
         _ => None,
     }).unwrap();
     assert!(!result.contains("Use the Space's chosen policy."), "{result}");

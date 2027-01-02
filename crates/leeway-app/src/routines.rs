@@ -61,7 +61,7 @@ pub fn suggested(items: &[Item]) -> Vec<Value> {
     let shown: std::collections::HashSet<&str> = items
         .iter()
         .filter_map(|it| match it {
-            Item::ToolResult { call_id, output }
+            Item::ToolResult { call_id, output, .. }
                 if leeway_core::util::strip_output_header(output).starts_with(SHOWN) =>
             {
                 Some(call_id.as_str())

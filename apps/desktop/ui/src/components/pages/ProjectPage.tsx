@@ -25,6 +25,7 @@ import {
 import { BackButton } from "./common";
 import { ProjectAgents } from "./ProjectAgents";
 import { ProjectArtifacts } from "./ProjectArtifacts";
+import { SpaceResourceSettings } from "@/components/dialogs/SpaceResources";
 import { ContextCard, MediaCard, ProjectMemoryTab, ProjectPlugins, ProjectSkills } from "./ProjectExtras";
 import { openProjectDialog, openSpaceDialog, ProjectMenu, SpaceMenu } from "./ProjectMenu";
 import { McpServers } from "@/components/dialogs/ProjectSettingsDialog";
@@ -194,13 +195,13 @@ function WorkspacePage({
           ) : show === "agents" ? (
             <ProjectAgents p={p} scope={scope} />
           ) : show === "skills" ? (
-            <ProjectSkills p={p} scope={scope} />
+            isSpace ? <SpaceResourceSettings project={p as SpaceRow} only="skills" /> : <ProjectSkills p={p} scope={scope} />
           ) : show === "mcp" ? (
             <section aria-label="MCP servers" className="flex min-w-0 flex-col gap-2.5">
               <McpServers scope={scope} />
             </section>
           ) : show === "plugins" ? (
-            <ProjectPlugins p={p} scope={scope} />
+            isSpace ? <SpaceResourceSettings project={p as SpaceRow} only="plugins" /> : <ProjectPlugins p={p} scope={scope} />
           ) : show === "memory" ? (
             <ProjectMemoryTab p={p} scope={scope} />
           ) : show === "usage" ? (

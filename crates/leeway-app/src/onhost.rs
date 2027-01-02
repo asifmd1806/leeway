@@ -162,6 +162,7 @@ impl OnHost {
     /// Make an answer or an event from host `key` the window's: worker ids, project ids, and the sessions it names
     /// noted as the host's. A project the host has that this computer doesn't becomes none.
     pub fn localize(&self, key: &str, v: &mut Value) {
+        crate::tool_view::remote_ui(v);
         match v {
             Value::Array(items) => items.iter_mut().for_each(|i| self.localize(key, i)),
             Value::Object(o) => {

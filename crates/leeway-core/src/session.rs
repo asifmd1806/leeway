@@ -22,11 +22,11 @@
 //! .state/transcript.last_good.json   the last transcript the API accepted
 //! ```
 
-use crate::hooks::{reply_key, HookStats};
+use crate::hooks::{HookStats, reply_key};
 use crate::meter::Meter;
 use crate::util::now;
 use serde::{Deserialize, Serialize};
-use serde_json::{json, Value};
+use serde_json::{Value, json};
 use std::io::Write;
 use std::path::{Path, PathBuf};
 
@@ -153,8 +153,15 @@ pub struct Waiting {
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Doing {
+    /// The model-response meter turn (not the user's whole turn). This lets a reopened window distinguish
+    /// a later response reusing call_0 from a completed earlier response.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub response_turn: Option<u64>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub tool: Option<String>,
+    /// The actual provider call ID, absent for old saved sessions or while waiting for the model.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub call_id: Option<String>,
     #[serde(skip_serializing_if = "Value::is_null")]
     pub args: Value,
 }
@@ -163,7 +170,19 @@ impl Doing {
     /// Running `tool` with `args`. Long text in the arguments (a file's new contents, say) is cut short: only the
     /// start of a path, command or address is needed to say what the call does.
     pub fn tool(tool: &str, args: &Value) -> Doing {
-        Doing { tool: Some(tool.to_string()), args: shorten(args, 0) }
+        Doing { tool: Some(tool.to_string()), args: shorten(args, 0), ..Self::default() }
+    }
+
+    pub fn tool_call(tool: &str, args: &Value, call_id: &str) -> Doing {
+        Doing { call_id: Some(call_id.to_string()), ..Self::tool(tool, args) }
+    }
+
+    pub fn model_response(turn: u64) -> Doing {
+        Doing { response_turn: Some(turn), ..Self::default() }
+    }
+
+    pub fn in_response(self, turn: u64) -> Doing {
+        Doing { response_turn: Some(turn), ..self }
     }
 }
 
@@ -247,8 +266,13 @@ impl Session {
         });
         let requires_worktree = crate::system_prompt::independent_worktree(config);
         let meta = Meta {
-            session_id: id, cwd: cwd.to_path_buf(), worktree_of, requires_worktree,
-            project: config.project.clone(), space: config.space.clone(), ..Meta::default()
+            session_id: id,
+            cwd: cwd.to_path_buf(),
+            worktree_of,
+            requires_worktree,
+            project: config.project.clone(),
+            space: config.space.clone(),
+            ..Meta::default()
         };
         s.save_meta(&meta)?;
         Ok(s)
@@ -868,12 +892,17 @@ mod tests {
     fn what_a_turn_does_shows_only_while_it_runs() {
         let root = tempfile::tempdir().unwrap();
         let s = Session::create(root.path(), root.path(), &crate::Config::default()).unwrap();
-        s.mark_doing(&Doing::tool("bash", &json!({"command": "ls"})));
+        s.mark_doing(&Doing::tool_call("bash", &json!({"command": "ls"}), "call-1").in_response(7));
         assert_eq!(s.doing(), None);
         let guard = s.mark_running().expect("mark");
         assert_eq!(s.doing().and_then(|d| d.tool), Some("bash".to_string()));
-        s.mark_doing(&Doing::default());
-        assert_eq!(s.doing(), Some(Doing::default()));
+        assert_eq!(s.doing().and_then(|d| d.call_id), Some("call-1".to_string()));
+        assert_eq!(s.doing().and_then(|d| d.response_turn), Some(7));
+        let legacy = serde_json::from_value::<Doing>(json!({"tool":"bash","args":{}})).unwrap();
+        assert_eq!(legacy.call_id, None);
+        assert_eq!(legacy.response_turn, None);
+        s.mark_doing(&Doing::model_response(8));
+        assert_eq!(s.doing(), Some(Doing::model_response(8)));
         drop(guard);
         // Long text in the arguments is cut short; the command or path stays.
         let d = Doing::tool("files__write_file", &json!({"path": "a.md", "content": "x".repeat(5000)}));

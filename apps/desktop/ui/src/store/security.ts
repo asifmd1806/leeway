@@ -34,12 +34,19 @@ interface Sec {
   error: string | null;
 }
 
-export const useSec = create<Sec>(() => ({ engagement: null, project: "", error: null }));
+export const useSec = create<Sec>(() => ({
+  engagement: null,
+  project: "",
+  error: null,
+}));
 
 const project = () => workspaceKey(useApp.getState());
 
 const sec = <T>(action: string, args: Record<string, unknown> = {}) =>
-  invoke<T>("security", { action, args: { ...args, ...(workspaceScope(useApp.getState()) ?? {}) } });
+  invoke<T>("security", {
+    action,
+    args: { ...args, ...(workspaceScope(useApp.getState()) ?? {}) },
+  });
 
 let gen = 0;
 export async function loadEngagement() {
@@ -112,7 +119,11 @@ interface Asm {
   error: string | null;
 }
 
-export const useAsm = create<Asm>(() => ({ work: null, project: "", error: null }));
+export const useAsm = create<Asm>(() => ({
+  work: null,
+  project: "",
+  error: null,
+}));
 
 let agen = 0;
 export async function loadAssessments() {
@@ -170,7 +181,12 @@ interface Rep {
   error: string | null;
 }
 
-export const useRep = create<Rep>(() => ({ list: null, pages: {}, project: "", error: null }));
+export const useRep = create<Rep>(() => ({
+  list: null,
+  pages: {},
+  project: "",
+  error: null,
+}));
 
 let rgen = 0;
 export async function loadReports() {
@@ -251,7 +267,13 @@ export interface Vuln {
   affected?: VulnRange[];
   references?: VulnLink[];
   exploits?: VulnExploit[];
-  known_exploited?: { cve: string; name?: string; added?: string; due?: string; ransomware?: boolean };
+  known_exploited?: {
+    cve: string;
+    name?: string;
+    added?: string;
+    due?: string;
+    ransomware?: boolean;
+  };
   notes?: string;
   checked?: number;
   source?: string;
@@ -274,6 +296,8 @@ export interface VulnStatus {
   sources: VulnSource[];
   running: boolean;
   step?: string;
+  phase?: "downloading" | "processing" | "indexing";
+  downloaded?: number;
 }
 
 export interface VulnQuery {
@@ -302,6 +326,8 @@ type Vul = {
   empty: boolean;
   found: { entries: Vuln[]; total: number; products: string[] } | null;
   searching: boolean;
+  refreshing: boolean;
+  refreshCompleted: number;
   error: string | null;
 };
 
@@ -311,17 +337,43 @@ export const useVul = create<Vul>(() => ({
   empty: false,
   found: null,
   searching: false,
+  refreshing: false,
+  refreshCompleted: 0,
   error: null,
 }));
 
+let vulnStatusGeneration = 0;
+let vulnStatusReading = false;
+let vulnStatusReload = false;
 export async function loadVulnStatus() {
+  if (useVul.getState().refreshing) return;
+  if (vulnStatusReading) {
+    vulnStatusReload = true;
+    return;
+  }
+  vulnStatusReading = true;
+  const mine = ++vulnStatusGeneration;
   try {
-    const r = await sec<{ status: VulnStatus; products: { key: string; count: number }[]; empty: boolean }>(
-      "vulns_status",
-    );
-    useVul.setState({ status: r.status, products: r.products, empty: r.empty, error: null });
+    const r = await sec<{
+      status: VulnStatus;
+      products: { key: string; count: number }[];
+      empty: boolean;
+    }>("vulns_status");
+    if (mine === vulnStatusGeneration)
+      useVul.setState({
+        status: r.status,
+        products: r.products,
+        empty: r.empty,
+        error: null,
+      });
   } catch (e) {
-    useVul.setState({ error: String(e) });
+    if (mine === vulnStatusGeneration) useVul.setState({ error: String(e) });
+  } finally {
+    vulnStatusReading = false;
+    if (vulnStatusReload) {
+      vulnStatusReload = false;
+      void loadVulnStatus();
+    }
   }
 }
 
@@ -357,8 +409,27 @@ export async function writeVuln(change: VulnChange, add: boolean) {
 }
 
 export async function updateVulns() {
-  const r = await sec<{ status: VulnStatus }>("vulns_update");
-  useVul.setState({ status: r.status });
+  if (useVul.getState().refreshing || useVul.getState().status?.running) return;
+  const mine = ++vulnStatusGeneration;
+  useVul.setState({ refreshing: true, error: null });
+  let finished = false;
+  try {
+    const r = await sec<{ status: VulnStatus }>("vulns_update");
+    if (mine === vulnStatusGeneration) {
+      finished = !r.status.running;
+      useVul.setState((s) => ({
+        status: r.status,
+        // An immediate completion has no running-to-idle transition for the view to observe.
+        refreshCompleted: s.refreshCompleted + (finished ? 1 : 0),
+      }));
+    }
+  } catch (e) {
+    if (mine === vulnStatusGeneration) useVul.setState({ error: String(e) });
+  } finally {
+    useVul.setState({ refreshing: false });
+    // A small import can finish before the command returns. Refresh the list even without a running -> idle poll.
+    if (finished) void loadVulnStatus();
+  }
 }
 
 // Vulnerability catalog is intentionally machine-wide, but engagement, reports

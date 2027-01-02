@@ -25,7 +25,12 @@ import {
 import { Severity } from "./AssessmentsView";
 
 const ALL = "all";
-const SOURCE_LABEL: Record<string, string> = { nvd: "NVD", github: "GitHub", kev: "CISA KEV", exploitdb: "ExploitDB" };
+const SOURCE_LABEL: Record<string, string> = {
+  nvd: "NVD",
+  github: "GitHub",
+  kev: "CISA KEV",
+  exploitdb: "ExploitDB",
+};
 
 export function VulnsView() {
   const status = useVul((s) => s.status);
@@ -33,6 +38,8 @@ export function VulnsView() {
   const found = useVul((s) => s.found);
   const searching = useVul((s) => s.searching);
   const error = useVul((s) => s.error);
+  const refreshing = useVul((s) => s.refreshing);
+  const refreshCompleted = useVul((s) => s.refreshCompleted);
   const products = useVul((s) => s.products);
   const [query, setQuery] = useState("");
   const [version, setVersion] = useState("");
@@ -47,16 +54,18 @@ export function VulnsView() {
   // While an update runs, read its progress, and search again when it's done.
   const running = !!status?.running;
   const was = useRef(running);
+  const lastCompletion = useRef(refreshCompleted);
   useEffect(() => {
     if (!running) {
-      if (was.current) void run();
+      if (was.current || lastCompletion.current !== refreshCompleted) void run();
       was.current = false;
+      lastCompletion.current = refreshCompleted;
       return;
     }
     was.current = true;
     const t = setInterval(() => void loadVulnStatus(), 1500);
     return () => clearInterval(t);
-  }, [running]);
+  }, [running, refreshCompleted]);
 
   const q: VulnQuery = {
     query,
@@ -127,19 +136,27 @@ export function VulnsView() {
             ]}
           />
         </div>
-        <Sources status={status} />
+        <Sources status={status} refreshing={refreshing} empty={empty && browsing} />
       </div>
       <div className="@container/vl min-h-0 flex-1 overflow-y-auto px-3 pb-3">
-        {error && <p className="mb-2 text-[12.5px] text-[var(--change-del)]">{error}</p>}
+        {error && (
+          <p role="alert" className="mb-2 text-[12.5px] text-[var(--change-del)]">
+            {error}
+          </p>
+        )}
         {empty && browsing ? (
           <div className="flex flex-col items-start gap-3 pt-2">
             <Empty>
               The database is empty. Update now reads NVD, GitHub's advisories, CISA's known exploited list and
               ExploitDB's index.
             </Empty>
-            <Button size="sm" disabled={running} onClick={() => void updateVulns()}>
-              {running ? <LoaderCircle className="animate-spin" /> : <RefreshCw />}{" "}
-              {running ? "Updating" : "Update now"}
+            <Button size="sm" disabled={running || refreshing} onClick={() => void updateVulns()}>
+              {running || refreshing ? <LoaderCircle className="animate-spin" /> : <RefreshCw />}{" "}
+              {running || refreshing
+                ? "Updating"
+                : status?.step || status?.sources.some((s) => s.error)
+                  ? "Retry update"
+                  : "Update now"}
             </Button>
           </div>
         ) : browsing ? (
@@ -207,30 +224,66 @@ function caption(total: number, shown: number, query: string, version: string) {
 }
 
 // When each source was read, and Update now.
-function Sources({ status }: { status: VulnStatus | null }) {
+function Sources({ status, refreshing, empty }: { status: VulnStatus | null; refreshing: boolean; empty: boolean }) {
   if (!status) return null;
   const running = status.running;
   const read = status.sources.filter((s) => s.updated > 0);
   const failed = status.sources.filter((s) => s.error);
   const partial = status.sources.filter((s) => s.partial && !s.error);
+  const interrupted = !running && status.step;
   const last = read.length ? Math.min(...read.map((s) => s.updated)) : 0;
+  const phase =
+    status.phase === "downloading"
+      ? "Downloading"
+      : status.phase === "processing"
+        ? "Processing"
+        : status.phase === "indexing"
+          ? "Indexing"
+          : "Reading";
+  const nvdCount = status.sources.find((s) => s.name === "nvd")?.count ?? 0;
   return (
     <div className="flex flex-col gap-1">
       <div className="flex items-start gap-1.5 text-[12px] leading-[18px] text-text-3 [&_svg]:mt-[2px] [&_svg]:size-3.5">
-        {running ? <LoaderCircle className="shrink-0 animate-spin" /> : <RefreshCw className="shrink-0" />}
-        <span className="min-w-0 flex-1">
-          {running
-            ? `Reading ${status.step || "the sources"}`
-            : read.length
-              ? `${read.map((s) => SOURCE_LABEL[s.name]).join(", ")} · updated ${when(last)}`
-              : "Not read yet"}
+        {running || refreshing ? (
+          <LoaderCircle className="shrink-0 animate-spin" />
+        ) : (
+          <RefreshCw className="shrink-0" />
+        )}
+        <span role="status" className="min-w-0 flex-1">
+          {refreshing
+            ? "Starting update"
+            : running
+              ? `${phase} ${status.step || "the sources"}`
+              : read.length
+                ? `${read.map((s) => SOURCE_LABEL[s.name]).join(", ")} · updated ${when(last)}`
+                : interrupted || failed.length
+                  ? "Update interrupted"
+                  : nvdCount > 0
+                    ? "Catalog partly indexed"
+                    : "Not read yet"}
+          {running && status.downloaded && status.phase === "downloading" ? (
+            <span className="ml-1.5">· {formatDownload(status.downloaded)} received</span>
+          ) : null}
+          {running && nvdCount > 0 ? (
+            <span className="ml-1.5">· {nvdCount.toLocaleString()} NVD entries indexed</span>
+          ) : null}
         </span>
-        {!running && read.length > 0 && (
-          <button type="button" className="shrink-0 text-text-2 hover:text-text" onClick={() => void updateVulns()}>
-            Update now
+        {!running && !empty && (
+          <button
+            type="button"
+            disabled={refreshing}
+            className="shrink-0 text-text-2 hover:text-text disabled:opacity-50"
+            onClick={() => void updateVulns()}
+          >
+            {interrupted || failed.length ? "Retry update" : "Update now"}
           </button>
         )}
       </div>
+      {interrupted && (
+        <p role="alert" className="text-[12px] text-[var(--change-del)] [overflow-wrap:anywhere]">
+          {status.step}
+        </p>
+      )}
       {!running &&
         failed.map((s) => (
           <p key={s.name} className="text-[12px] text-[var(--change-del)] [overflow-wrap:anywhere]">
@@ -240,17 +293,26 @@ function Sources({ status }: { status: VulnStatus | null }) {
       {!running &&
         partial.map((s) => (
           <p key={s.name} className="text-[12px] text-text-3">
-            {SOURCE_LABEL[s.name]} read in part. The next update carries on.
+            {SOURCE_LABEL[s.name]} read in part. Update again to finish.
           </p>
         ))}
     </div>
   );
 }
 
+function formatDownload(bytes: number) {
+  return bytes >= 1024 * 1024
+    ? `${(bytes / (1024 * 1024)).toFixed(1)} MB`
+    : `${Math.max(1, Math.round(bytes / 1024))} KB`;
+}
+
 function when(t: number) {
   const d = new Date(t * 1000);
   const today = new Date();
-  const time = d.toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" });
+  const time = d.toLocaleTimeString(undefined, {
+    hour: "numeric",
+    minute: "2-digit",
+  });
   if (d.toDateString() === today.toDateString()) return `today ${time}`;
   return d.toLocaleDateString(undefined, {
     day: "numeric",
@@ -578,7 +640,10 @@ function Editor({ v, onClose, onSaved }: { v: Vuln | null; onClose: () => void; 
       notes: notes.trim(),
       references: lines(refs).map((url) => ({ url })),
       exploits: [
-        ...lines(edb).map((x) => ({ source: "exploitdb", id: x.replace(/^EDB-/i, "") })),
+        ...lines(edb).map((x) => ({
+          source: "exploitdb",
+          id: x.replace(/^EDB-/i, ""),
+        })),
         ...lines(msf).map((x) => ({ source: "metasploit", id: x })),
       ],
     };
@@ -599,7 +664,12 @@ function Editor({ v, onClose, onSaved }: { v: Vuln | null; onClose: () => void; 
     label: string,
     value: string,
     set: (s: string) => void,
-    opts: { ref?: typeof first; mono?: boolean; placeholder?: string; disabled?: boolean } = {},
+    opts: {
+      ref?: typeof first;
+      mono?: boolean;
+      placeholder?: string;
+      disabled?: boolean;
+    } = {},
   ) => (
     <label className="flex min-w-0 flex-col gap-1.5">
       <span className="text-[12.5px] text-text-2">{label}</span>
@@ -649,7 +719,12 @@ function Editor({ v, onClose, onSaved }: { v: Vuln | null; onClose: () => void; 
     >
       <div className="flex flex-col gap-3">
         <div className="grid grid-cols-2 gap-3">
-          {field("CVE", id, setId, { ref: first, mono: true, placeholder: "CVE-2024-0001", disabled: !!v })}
+          {field("CVE", id, setId, {
+            ref: first,
+            mono: true,
+            placeholder: "CVE-2024-0001",
+            disabled: !!v,
+          })}
           <label className="flex min-w-0 flex-col gap-1.5">
             <span className="text-[12.5px] text-text-2">Severity</span>
             <Select

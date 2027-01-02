@@ -38,6 +38,9 @@ const MAX_KEYS: usize = 40;
 /// (NVD's file of changes covers the last eight days).
 const FULL_AFTER_DAYS: f64 = 7.0;
 const FIRST_YEAR: i32 = 2002;
+// A real reading or processing phase publishes progress; an abandoned lease must not disable Retry for hours.
+const STALE_REFRESH_SECONDS: f64 = 600.0;
+const PROGRESS_INTERVAL: std::time::Duration = std::time::Duration::from_secs(5);
 
 /// The database's folder.
 pub fn dir(home: &Path) -> PathBuf {
@@ -278,6 +281,10 @@ fn is_zero(f: &f64) -> bool {
     *f == 0.0
 }
 
+fn is_zero_u64(n: &u64) -> bool {
+    *n == 0
+}
+
 impl Vuln {
     /// The NVD page for a CVE.
     pub fn nvd_url(&self) -> String {
@@ -516,56 +523,42 @@ fn after_release(w: &str) -> bool {
 
 /// Compares two versions the way people read them: 1.10 is after 1.9, 3.0rc1 is before 3.0, 8.2p1 is after 8.2.
 pub fn compare(a: &str, b: &str) -> Ordering {
-    let (a, b) = (parts(a), parts(b));
-    let n = a.len().max(b.len());
-    for i in 0..n {
-        let c = match (a.get(i), b.get(i)) {
+    fn normalized(v: &str) -> Vec<Part> {
+        let mut p = Vec::new();
+        // Treat omitted trailing zeros in each numeric run as equivalent (including before a suffix).
+        // Thus 3.0rc1 < 3.0 == 3 and equal versions have the same relation to any third version.
+        for part in parts(v) {
+            if matches!(part, Part::Word(_)) {
+                while p.last() == Some(&Part::Num(0)) {
+                    p.pop();
+                }
+            }
+            p.push(part);
+        }
+        while p.last() == Some(&Part::Num(0)) {
+            p.pop();
+        }
+        p
+    }
+    // A fixed ordering makes the pairwise relation transitive: prerelease, release, numeric,
+    // postrelease. Comparing two words lexically without first comparing their class creates
+    // cycles (e.g. "rc" < "final" numerically but "rc" > "final" lexically).
+    fn rank(p: Option<&Part>) -> u8 {
+        match p {
+            Some(Part::Word(w)) if !after_release(w) => 0,
+            None => 1,
+            Some(Part::Num(_)) => 2,
+            Some(Part::Word(_)) => 3,
+        }
+    }
+    let (a, b) = (normalized(a), normalized(b));
+    for i in 0..a.len().max(b.len()) {
+        let (x, y) = (a.get(i), b.get(i));
+        let c = rank(x).cmp(&rank(y)).then_with(|| match (x, y) {
             (Some(Part::Num(x)), Some(Part::Num(y))) => x.cmp(y),
             (Some(Part::Word(x)), Some(Part::Word(y))) => x.cmp(y),
-            (Some(Part::Num(_)), Some(Part::Word(y))) => {
-                if after_release(y) {
-                    Ordering::Less
-                } else {
-                    Ordering::Greater
-                }
-            }
-            (Some(Part::Word(x)), Some(Part::Num(_))) => {
-                if after_release(x) {
-                    Ordering::Greater
-                } else {
-                    Ordering::Less
-                }
-            }
-            (Some(Part::Num(x)), None) => {
-                if *x == 0 && a[i..].iter().all(|p| *p == Part::Num(0)) {
-                    Ordering::Equal
-                } else {
-                    Ordering::Greater
-                }
-            }
-            (None, Some(Part::Num(y))) => {
-                if *y == 0 && b[i..].iter().all(|p| *p == Part::Num(0)) {
-                    Ordering::Equal
-                } else {
-                    Ordering::Less
-                }
-            }
-            (Some(Part::Word(x)), None) => {
-                if after_release(x) {
-                    Ordering::Greater
-                } else {
-                    Ordering::Less
-                }
-            }
-            (None, Some(Part::Word(y))) => {
-                if after_release(y) {
-                    Ordering::Less
-                } else {
-                    Ordering::Greater
-                }
-            }
-            (None, None) => Ordering::Equal,
-        };
+            _ => Ordering::Equal,
+        });
         if c != Ordering::Equal {
             return c;
         }
@@ -993,6 +986,12 @@ pub struct Status {
     /// What the running update is reading.
     #[serde(skip_serializing_if = "String::is_empty")]
     pub step: String,
+    /// Current phase of an NVD feed; omitted for other sources and older catalog records.
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub phase: String,
+    /// Compressed bytes actually read from the current NVD feed.
+    #[serde(skip_serializing_if = "is_zero_u64")]
+    pub downloaded: u64,
     #[serde(skip_serializing_if = "is_zero")]
     pub started: f64,
     /// When the last update finished, whatever came of it.
@@ -1036,9 +1035,16 @@ pub fn status(home: &Path) -> Result<Status, String> {
 fn status_in(db: &Connection) -> Result<Status, String> {
     let mut s: Status = store::meta(db, "status")?;
     let lease: RefreshLease = store::meta(db, "refresh_lease")?;
-    if s.running && (lease.token.is_empty() || now() - lease.heartbeat > 7200.0) {
+    if s.running && (lease.token.is_empty() || now() - lease.heartbeat > STALE_REFRESH_SECONDS) {
         s.running = false;
-        s.step.clear();
+        s.step = if s.step.is_empty() {
+            "The catalog refresh stopped reporting progress. Update again to retry.".into()
+        } else {
+            format!("The catalog refresh stopped reporting progress at {}. Update again to retry.", s.step)
+        };
+        s.phase.clear();
+        s.downloaded = 0;
+        s.started = 0.0;
     }
     for name in SOURCES {
         if !s.sources.iter().any(|x| x.name == name) {
@@ -1732,9 +1738,12 @@ pub struct Web;
 impl Fetch for Web {
     fn get(&self, url: &str) -> Result<Box<dyn Read + Send>, String> {
         let agent = if ["http://127.0.0.1", "http://localhost"].iter().any(|p| url.starts_with(p)) {
-            ureq::AgentBuilder::new().timeout_read(std::time::Duration::from_secs(120)).build()
+            ureq::AgentBuilder::new()
+                .timeout(std::time::Duration::from_secs(300))
+                .timeout_read(std::time::Duration::from_secs(120))
+                .build()
         } else {
-            leeway_providers::http::agent_for(url, None, Some(120))
+            leeway_providers::http::agent_for(url, Some(300), Some(120))
         };
         match agent.get(url).set("User-Agent", "Leeway").call() {
             Ok(r) => Ok(Box::new(r.into_reader())),
@@ -1745,9 +1754,12 @@ impl Fetch for Web {
 
     fn page(&self, url: &str, token: Option<&str>) -> Result<github::Page, String> {
         let agent = if ["http://127.0.0.1", "http://localhost"].iter().any(|p| url.starts_with(p)) {
-            ureq::AgentBuilder::new().timeout_read(std::time::Duration::from_secs(120)).build()
+            ureq::AgentBuilder::new()
+                .timeout(std::time::Duration::from_secs(300))
+                .timeout_read(std::time::Duration::from_secs(120))
+                .build()
         } else {
-            leeway_providers::http::agent_for(url, None, Some(120))
+            leeway_providers::http::agent_for(url, Some(300), Some(120))
         };
         let mut req = agent
             .get(url)
@@ -1777,8 +1789,69 @@ impl Fetch for Web {
     }
 }
 
-fn gz(r: Box<dyn Read + Send>) -> impl Read {
-    flate2::read::GzDecoder::new(r)
+// Report actual bytes received rather than a timer pretending that a stalled request is advancing.
+struct ProgressReader<R, F> {
+    inner: R,
+    report: F,
+    bytes: u64,
+    last: std::time::Instant,
+}
+
+impl<R: Read, F: FnMut(u64) -> Result<(), String>> Read for ProgressReader<R, F> {
+    fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
+        let n = self.inner.read(buf)?;
+        self.bytes = self.bytes.saturating_add(n as u64);
+        if n > 0 && self.last.elapsed() >= PROGRESS_INTERVAL {
+            (self.report)(self.bytes).map_err(std::io::Error::other)?;
+            self.last = std::time::Instant::now();
+        }
+        Ok(n)
+    }
+}
+
+fn read_nvd_refresh(
+    home: &Path,
+    token: &str,
+    st: &mut Status,
+    fetch: &dyn Fetch,
+    url: &str,
+    label: String,
+) -> Result<Vec<Vuln>, String> {
+    st.step = label;
+    st.phase = "downloading".into();
+    st.downloaded = 0;
+    let save = |st: &Status| publish(home, token, |db| store::put_meta(db, "status", st));
+    save(st)?;
+    let mut reader = ProgressReader {
+        inner: fetch.get(url)?,
+        report: |n| {
+            st.downloaded = n;
+            save(st)
+        },
+        bytes: 0,
+        last: std::time::Instant::now(),
+    };
+    let feed: NvdFeed = serde_json::from_reader(BufReader::new(flate2::read::GzDecoder::new(&mut reader)))
+        .map_err(|e| format!("NVD's feed isn't the JSON it should be: {e}"))?;
+    let bytes = reader.bytes;
+    drop(reader);
+    st.downloaded = bytes;
+    st.phase = "processing".into();
+    save(st)?;
+    let mut list = Vec::new();
+    let mut last = std::time::Instant::now();
+    for item in feed.vulnerabilities {
+        if let Some(v) = item.cve.into_vuln() {
+            list.push(v);
+        }
+        if last.elapsed() >= PROGRESS_INTERVAL {
+            save(st)?;
+            last = std::time::Instant::now();
+        }
+    }
+    st.phase = "indexing".into();
+    save(st)?;
+    Ok(list)
 }
 
 /// Whether an update is running in this process.
@@ -1794,7 +1867,7 @@ pub fn updating() -> bool {
 pub fn due(home: &Path) -> Result<bool, String> {
     let st = status(home)?;
     let after = if st.source(github::NAME).partial { 3600.0 } else { 86400.0 };
-    Ok(st.filled() && !st.running && !updating() && now() - st.tried > after)
+    Ok(st.filled() && !st.running && !updating() && st.step.is_empty() && now() - st.tried > after)
 }
 
 /// This year, for [`update`].
@@ -1819,6 +1892,9 @@ fn begin_update(home: &Path) -> Result<Option<(String, Status)>, String> {
         let token = leeway_core::util::new_session_id();
         let lease = RefreshLease { token: token.clone(), heartbeat: now() };
         st.running = true;
+        st.step.clear();
+        st.phase.clear();
+        st.downloaded = 0;
         st.started = now();
         store::put_meta(db, "refresh_lease", &lease)?;
         store::put_meta(db, "status", &st)?;
@@ -1888,11 +1964,17 @@ fn finish_update(home: &Path, token: &str, st: &Status) -> Result<(), String> {
 }
 
 fn run_leased(home: &Path, fetch: &dyn Fetch, year_now: i32, token: &str, st: Status) -> Result<Status, String> {
-    let result = run(home, fetch, year_now, token, st);
+    // A malformed or unexpected feed must not strand the durable running flag. Unwind drops any in-progress
+    // SQLite transaction; previously published records remain intact. The app panic hook records diagnostics.
+    let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| run(home, fetch, year_now, token, st)))
+        .unwrap_or_else(|_| Err("The catalog refresh stopped unexpectedly. Update again to retry.".into()));
     if let Err(e) = &result {
         if let Ok(mut st) = status(home) {
             st.running = false;
             st.step = e.clone();
+            st.phase.clear();
+            st.downloaded = 0;
+            st.started = 0.0;
             st.tried = now();
             let _ = finish_update(home, token, &st);
         }
@@ -1903,6 +1985,8 @@ fn run_leased(home: &Path, fetch: &dyn Fetch, year_now: i32, token: &str, st: St
 fn run(home: &Path, fetch: &dyn Fetch, year_now: i32, token: &str, mut st: Status) -> Result<Status, String> {
     let step = |st: &mut Status, s: String| -> Result<(), String> {
         st.step = s;
+        st.phase.clear();
+        st.downloaded = 0;
         publish(home, token, |db| store::put_meta(db, "status", st))
     };
 
@@ -1914,15 +1998,32 @@ fn run(home: &Path, fetch: &dyn Fetch, year_now: i32, token: &str, mut st: Statu
         if full {
             let years: Vec<i32> = (FIRST_YEAR..=year_now).collect();
             for (i, y) in years.iter().enumerate() {
-                step(&mut st, format!("NVD {y} ({} of {})", i + 1, years.len()))?;
-                let list = read_nvd(gz(fetch.get(&format!("{base}/nvdcve-2.0-{y}.json.gz"))?))?;
-                publish(home, token, |db| store::nvd_year(db, *y, &list))?;
+                let label = format!("NVD {y} ({} of {})", i + 1, years.len());
+                let list =
+                    read_nvd_refresh(home, token, &mut st, fetch, &format!("{base}/nvdcve-2.0-{y}.json.gz"), label)?;
+                publish(home, token, |db| {
+                    store::nvd_year(db, *y, &list)?;
+                    nvd.count = store::nvd_count(db)?;
+                    st.set(nvd.clone());
+                    store::put_meta(db, "status", &st)
+                })?;
             }
         } else {
             for feed in ["modified", "recent"] {
-                step(&mut st, format!("NVD's {feed} changes"))?;
-                let list = read_nvd(gz(fetch.get(&format!("{base}/nvdcve-2.0-{feed}.json.gz"))?))?;
-                publish(home, token, |db| store::nvd_changes(db, &list))?;
+                let list = read_nvd_refresh(
+                    home,
+                    token,
+                    &mut st,
+                    fetch,
+                    &format!("{base}/nvdcve-2.0-{feed}.json.gz"),
+                    format!("NVD's {feed} changes"),
+                )?;
+                publish(home, token, |db| {
+                    store::nvd_changes(db, &list)?;
+                    nvd.count = store::nvd_count(db)?;
+                    st.set(nvd.clone());
+                    store::put_meta(db, "status", &st)
+                })?;
             }
         }
         Ok(())
@@ -1989,6 +2090,8 @@ fn run(home: &Path, fetch: &dyn Fetch, year_now: i32, token: &str, mut st: Statu
     st.set(x);
     st.running = false;
     st.step.clear();
+    st.phase.clear();
+    st.downloaded = 0;
     st.started = 0.0;
     st.tried = now();
     finish_update(home, token, &st)?;
@@ -2093,6 +2196,132 @@ pub(crate) mod tests {
         assert!(!a.covers("1.1"));
         assert_eq!(a.versions(), "1.2 to before 3.5.0");
         assert_eq!(a.fixed_in(), "3.5.0");
+    }
+
+    #[test]
+    fn version_comparison_is_transitive_for_mixed_cpe_versions() {
+        let versions = [
+            "", "0", "1", "1.0", "1.00.0", "1.0rc", "1.0.1", "1rc", "1rc1", "1rc1.0", "1final", "1ga", "1p", "1p1",
+            "1build", "1alpha", "1z", "1.2", "1.10", "1.0.0rc1", "8.2p1", "8.2", "v8.2.0", "3.0rc1", "3.0", "3.1", "*",
+            "-",
+        ];
+        for a in versions {
+            for b in versions {
+                assert_eq!(compare(a, b), compare(b, a).reverse(), "{a:?} vs {b:?}");
+                for c in versions {
+                    if compare(a, b) != Ordering::Greater && compare(b, c) != Ordering::Greater {
+                        assert_ne!(compare(a, c), Ordering::Greater, "cycle {a:?} <= {b:?} <= {c:?}");
+                    }
+                }
+            }
+        }
+        // This is the same production squeeze path that panicked during the first NVD annual feed.
+        let list = versions
+            .iter()
+            .cycle()
+            .take(80)
+            .map(|v| Affected {
+                vendor: "fixture".into(),
+                product: "catalog".into(),
+                version: (*v).into(),
+                ..Default::default()
+            })
+            .collect();
+        let squeezed = squeeze(list);
+        assert!(!squeezed.is_empty());
+    }
+
+    #[test]
+    fn panic_releases_refresh_and_retry_keeps_committed_data() {
+        let _turn = UPDATES.lock().unwrap_or_else(|e| e.into_inner());
+        struct PanicFetch;
+        impl Fetch for PanicFetch {
+            fn get(&self, _: &str) -> Result<Box<dyn Read + Send>, String> {
+                panic!("synthetic unexpected feed decoder failure")
+            }
+        }
+        struct Fixture<'a> {
+            home: &'a Path,
+            observed: Mutex<Vec<(String, String, usize)>>,
+        }
+        impl Fetch for Fixture<'_> {
+            fn get(&self, url: &str) -> Result<Box<dyn Read + Send>, String> {
+                if url.ends_with(".json.gz") {
+                    let st = status(self.home);
+                    let count = st.source("nvd").count;
+                    self.observed.lock().unwrap().push((st.step, st.phase, count));
+                    let year = url.rsplit('-').next().unwrap().trim_end_matches(".json.gz");
+                    let json = serde_json::json!({"vulnerabilities":[{"cve":{
+                        "id":format!("CVE-{year}-1234"), "vulnStatus":"Analyzed",
+                        "descriptions":[{"lang":"en","value":"Synthetic catalog entry"}],
+                        "configurations":[{"nodes":[{"cpeMatch":[{"vulnerable":true,
+                            "criteria":"cpe:2.3:a:fixture:catalog:1.0:*:*:*:*:*:*:*"}]}]}]
+                    }}]});
+                    let mut gzip = flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::fast());
+                    gzip.write_all(json.to_string().as_bytes()).unwrap();
+                    return Ok(Box::new(std::io::Cursor::new(gzip.finish().unwrap())));
+                }
+                Err("synthetic source unavailable".into())
+            }
+        }
+        let home = tempfile::tempdir().unwrap();
+        let h = home.path();
+        fill(h, &[NVD], KEV, EXPLOITDB).unwrap();
+        // Make NVD request a full update, with existing rows still present.
+        store::write(h, |db| {
+            let mut st = status_in(db)?;
+            let mut nvd = st.source("nvd");
+            nvd.updated = 0.0;
+            st.set(nvd);
+            store::put_meta(db, "status", &st)
+        })
+        .unwrap();
+        assert!(update(h, &PanicFetch, 2003).unwrap_err().contains("stopped unexpectedly"));
+        let failed = status(h);
+        assert!(!failed.running);
+        assert!(failed.step.contains("stopped unexpectedly"));
+        assert!(failed.phase.is_empty());
+        assert!(!updating());
+        assert_eq!(failed.source("nvd").count, 4);
+        assert!(get(h, "CVE-2020-11022").is_ok());
+
+        let f = Fixture { home: h, observed: Mutex::new(Vec::new()) };
+        let done = update(h, &f, 2003).unwrap();
+        let progress = f.observed.lock().unwrap();
+        assert_eq!(progress[0], ("NVD 2002 (1 of 2)".into(), "downloading".into(), 4));
+        assert_eq!(progress[1], ("NVD 2003 (2 of 2)".into(), "downloading".into(), 5));
+        assert_eq!(done.source("nvd").count, 6);
+        assert!(done.step.is_empty() && done.phase.is_empty() && !done.running);
+        assert_eq!(done.downloaded, 0);
+    }
+
+    #[test]
+    fn old_abandoned_lease_is_retryable_without_erasing_rows() {
+        let _turn = UPDATES.lock().unwrap_or_else(|e| e.into_inner());
+        let home = tempfile::tempdir().unwrap();
+        let h = home.path();
+        fill(h, &[NVD], KEV, EXPLOITDB).unwrap();
+        let (old, _) = begin_update(h).unwrap().unwrap();
+        store::write(h, |db| {
+            let mut st = status_in(db)?;
+            st.step = "NVD 2002 (1 of 26)".into();
+            store::put_meta(db, "status", &st)?;
+            // Legacy lease format from the installed release.
+            store::put_meta(db, "refresh_lease", &RefreshLease { token: old.clone(), heartbeat: now() - 1500.0 })
+        })
+        .unwrap();
+        let stale = status(h);
+        assert!(!stale.running);
+        assert!(stale.step.contains("NVD 2002 (1 of 26)"));
+        assert!(stale.step.contains("retry"));
+        assert_eq!(stale.source("nvd").count, 4);
+        assert!(!due(h).unwrap());
+        let (new, state) = begin_update(h).unwrap().unwrap();
+        assert_ne!(old, new);
+        assert!(state.running && state.step.is_empty());
+        assert!(publish(h, &old, |_| Ok(())).is_err());
+        assert!(get(h, "CVE-2020-11022").is_ok());
+        finish_update(h, &new, &Status::default()).unwrap();
     }
 
     #[test]

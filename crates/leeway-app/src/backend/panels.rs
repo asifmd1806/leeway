@@ -26,7 +26,9 @@ impl Backend {
     pub(crate) fn open_session_hooks(&self) -> Res<Option<crate::app_hooks::AppHooks>> {
         let (config, workdir, id) = {
             let open = self.pool.open();
-            let Some(open) = open.as_ref() else { return Ok(None); };
+            let Some(open) = open.as_ref() else {
+                return Ok(None);
+            };
             (open.config.clone(), open.workdir(), open.session_id())
         };
         let session = id.and_then(|id| Session::find_exact(&Session::root(), &id));
@@ -380,8 +382,7 @@ impl Backend {
                 if vdb::due(&home)? {
                     vdb::start(home.clone())?;
                 }
-                let mut st = vdb::status(&home)?;
-                st.running = st.running || vdb::updating();
+                let st = vdb::status(&home)?;
                 let products: Vec<Value> =
                     vdb::products(&home, 12)?.into_iter().map(|(k, n)| json!({"key": k, "count": n})).collect();
                 Ok(json!({"status": st, "products": products, "empty": vdb::is_empty(&home)?}))
@@ -405,8 +406,10 @@ impl Backend {
             }
             "vulns_update" => {
                 let started = vdb::start(home.clone())?;
-                let mut st = vdb::status(&home)?;
-                st.running = st.running || started || vdb::updating();
+                let st = vdb::status(&home)?;
+                if !started && !st.running && vdb::updating() {
+                    return Err("The previous catalog refresh is still finishing. Try again shortly.".into());
+                }
                 Ok(json!({"status": st}))
             }
             other => Err(format!("unknown security action {other:?}")),

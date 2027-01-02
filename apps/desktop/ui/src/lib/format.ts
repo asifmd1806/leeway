@@ -183,22 +183,4 @@ export async function copyText(text: string): Promise<void> {
   }
 }
 
-// Anything but `command` and `description` is shown as JSON in the Verbose view.
-export function extraArgs(args: unknown): string {
-  if (!args || typeof args !== "object") return "";
-  const rest = Object.keys(args).filter((k) => k !== "command" && k !== "description");
-  return rest.length ? JSON.stringify(args, null, 2) : "";
-}
-
-export function describeArgs(args: unknown): string {
-  if (args && typeof args === "object") {
-    const a = args as Record<string, unknown>;
-    if (typeof a.description === "string" && a.description) return a.description;
-    if (typeof a.command === "string") return a.command;
-    const s = JSON.stringify(args);
-    return s === "{}" ? "" : s;
-  }
-  return String(args ?? "");
-}
-
 export const meterText = (line: string) => (line || "").replace(/^\[harness\] /, "");

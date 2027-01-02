@@ -63,8 +63,10 @@ pub fn to_input(items: &[Item]) -> Vec<Value> {
                 "content": [{"type": "output_text", "text": text}]})),
             Item::ToolCall { call_id, name, arguments } => Some(json!({"type": "function_call", "call_id": call_id,
                 "name": name, "arguments": arguments})),
-            Item::ToolResult { call_id, output } => Some(json!({"type": "function_call_output", "call_id": call_id,
-                "output": output})),
+            Item::ToolResult { call_id, output, .. } => {
+                Some(json!({"type": "function_call_output", "call_id": call_id,
+                "output": output}))
+            }
             Item::Note { text } => Some(json!({"type": "message", "role": "developer",
                 "content": [{"type": "input_text", "text": text}]})),
             Item::Reasoning { provider, data } if provider == NAME && data.get("encrypted_content").is_some() => {
@@ -267,7 +269,12 @@ mod tests {
                 ],
             },
             Item::ToolCall { call_id: "c1".into(), name: "bash".into(), arguments: "{\"command\":\"ls\"}".into() },
-            Item::ToolResult { call_id: "c1".into(), output: "a\n[exit 0, 0.0s]".into() },
+            Item::ToolResult {
+                call_id: "c1".into(),
+                output: "a\n[exit 0, 0.0s]".into(),
+                outcome: None,
+                duration_s: None,
+            },
             Item::note("[harness] turn 1"),
             Item::Reasoning { provider: "anthropic".into(), data: json!({"type": "thinking"}) },
         ];

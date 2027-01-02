@@ -35,7 +35,10 @@ impl ContextManager for TrimOldToolOutput {
             }
         }
         (trimmed > 0).then(|| {
-            leeway_prompts::render("session/tool-results-shortened.md.jinja", leeway_prompts::context! { count => trimmed })
+            leeway_prompts::render(
+                "session/tool-results-shortened.md.jinja",
+                leeway_prompts::context! { count => trimmed },
+            )
         })
     }
 }
@@ -47,8 +50,8 @@ mod tests {
     #[test]
     fn trims_only_old_results_over_threshold() {
         let mut items = vec![
-            Item::ToolResult { call_id: "a".into(), output: "x".repeat(100) },
-            Item::ToolResult { call_id: "b".into(), output: "y".repeat(100) },
+            Item::ToolResult { call_id: "a".into(), output: "x".repeat(100), outcome: None, duration_s: None },
+            Item::ToolResult { call_id: "b".into(), output: "y".repeat(100), outcome: None, duration_s: None },
         ];
         let p = TrimOldToolOutput { threshold_tokens: 10, keep_recent: 1, keep_chars: 10 };
         let quiet = Meter { last_context_tokens: 5, ..Default::default() };
@@ -66,8 +69,10 @@ mod tests {
             Item::ToolResult {
                 call_id: "a".into(),
                 output: format!("{header}\nrunning 412 tests\n{}\ntest result: FAILED", "x".repeat(5000)),
+                outcome: None,
+                duration_s: None,
             },
-            Item::ToolResult { call_id: "b".into(), output: "recent".into() },
+            Item::ToolResult { call_id: "b".into(), output: "recent".into(), outcome: None, duration_s: None },
         ];
         let p = TrimOldToolOutput { threshold_tokens: 10, keep_recent: 1, keep_chars: 200 };
         let busy = Meter { last_context_tokens: 50, ..Default::default() };

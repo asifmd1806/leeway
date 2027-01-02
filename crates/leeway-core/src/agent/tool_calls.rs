@@ -1,9 +1,16 @@
 //! Running one tool call the model made, with its trace.
 
 use super::*;
+use crate::item::ToolStatus;
 
 impl Agent {
-    pub(super) fn run_tool(&mut self, k: usize, call_id: &str, name: &str, arguments: &str) -> String {
+    pub(super) fn run_tool(
+        &mut self,
+        k: usize,
+        call_id: &str,
+        name: &str,
+        arguments: &str,
+    ) -> (String, ToolStatus, Option<f64>) {
         let depth = self.trace.depth();
         self.trace.open(format!("execute_tool {name}"), crate::trace::INTERNAL);
         self.trace.set("gen_ai.operation.name", "execute_tool");
@@ -12,7 +19,19 @@ impl Agent {
         let args: String = crate::trace::redact(arguments).chars().take(crate::trace::ARGS_MAX).collect();
         self.trace.set("gen_ai.tool.call.arguments", args);
         self.task_call_started(name);
-        let out = self.run_tool_steps(k, call_id, name, arguments);
+        let (out, outcome, duration_s) = self.run_tool_steps(k, call_id, name, arguments);
+        self.session.journal(
+            "tool_outcome",
+            json!({"call_id": call_id, "tool": name, "outcome": outcome, "duration_s": duration_s}),
+        );
+        self.observe(Event::ToolEnd {
+            call_id: call_id.into(),
+            name: name.into(),
+            ok: outcome.succeeded(),
+            output: crate::util::strip_output_header(&out).to_string(),
+            outcome,
+            duration_s,
+        });
         self.task_call_finished(name);
         // A tracked worktree move takes effect as soon as its tool finishes. A following tool in this
         // response batch uses the recorded checkout too; no inspection/classification of its command.
@@ -20,16 +39,31 @@ impl Agent {
         self.trace.close_to(depth + 1);
         self.trace.set("leeway.output_chars", out.chars().count());
         self.trace.close_to(depth);
-        out
+        (out, outcome, duration_s)
     }
 
-    pub(super) fn run_tool_steps(&mut self, k: usize, call_id: &str, name: &str, arguments: &str) -> String {
+    pub(super) fn run_tool_steps(
+        &mut self,
+        k: usize,
+        call_id: &str,
+        name: &str,
+        arguments: &str,
+    ) -> (String, ToolStatus, Option<f64>) {
         self.meta.meter.tool_calls += 1;
-        let args: Value = match serde_json::from_str(if arguments.trim().is_empty() { "{}" } else { arguments }) {
+        let output_path = self.session.outputs_dir().join(format!("t{:03}_c{k}.txt", self.meta.meter.turn));
+        let parsed = serde_json::from_str(if arguments.trim().is_empty() { "{}" } else { arguments });
+        // Every attempted call gets a correlated start and terminal event, even if validation rejects it.
+        self.observe(Event::ToolStart {
+            call_id: call_id.into(),
+            name: name.into(),
+            args: parsed.as_ref().cloned().unwrap_or(Value::Null),
+            output_path: output_path.clone(),
+        });
+        let args: Value = match parsed {
             Ok(v) => v,
             Err(e) => {
                 self.trace.fail("bad_request", "arguments are not valid JSON");
-                return format!("{name}: arguments are not valid JSON ({e})");
+                return (format!("{name}: arguments are not valid JSON ({e})"), ToolStatus::NotRun, None);
             }
         };
         // The journal keeps what the model asked for, with secrets taken out.
@@ -38,19 +72,18 @@ impl Agent {
         self.session.journal("tool_call", json!({"tool": name, "args": logged}));
         let Some(tool) = self.registry.tools().iter().find(|t| t.spec().name == name).cloned() else {
             self.trace.fail("bad_request", "unknown tool");
-            return format!("unknown tool {name}");
+            return (format!("unknown tool {name}"), ToolStatus::NotRun, None);
         };
         if !tool.offered() {
             self.trace.fail("bad_request", "tool turned off");
-            return format!("{name} is turned off now; nothing was run");
+            return (format!("{name} is turned off now; nothing was run"), ToolStatus::NotRun, None);
         }
         if let Some(problem) = invalid_arguments(&tool.spec(), &args) {
             self.trace.fail("bad_request", &problem);
-            return problem;
+            return (problem, ToolStatus::NotRun, None);
         }
-        let output_path = self.session.outputs_dir().join(format!("t{:03}_c{k}.txt", self.meta.meter.turn));
-        self.session.mark_doing(&crate::session::Doing::tool(name, &logged));
-        self.observe(Event::ToolStart { name: name.into(), args: args.clone(), output_path: output_path.clone() });
+        self.session
+            .mark_doing(&crate::session::Doing::tool_call(name, &logged, call_id).in_response(self.meta.meter.turn));
         let sid = self.hook_session();
         let wd = self.workdir.clone();
         let mut info = self.hook_info();
@@ -70,8 +103,7 @@ impl Agent {
             }
             self.trace.fail("tool_blocked", &reason);
             self.session.journal("tool_blocked", json!({"tool": name, "reason": reason}));
-            self.observe(Event::ToolEnd { name: name.into(), ok: false, output: out.clone() });
-            return out;
+            return (out, ToolStatus::Blocked, None);
         }
         let mut args = args;
         let spec = tool.spec();
@@ -80,8 +112,7 @@ impl Agent {
                 let out =
                     format!("{name}: blocked: a hook changed the arguments to ones the tool can't take ({problem})");
                 self.trace.fail("tool_blocked", &out);
-                self.observe(Event::ToolEnd { name: name.into(), ok: false, output: out.clone() });
-                return out;
+                return (out, ToolStatus::Blocked, None);
             }
             let logged: Value =
                 serde_json::from_str(&crate::trace::redact(&new.to_string())).unwrap_or_else(|_| new.clone());
@@ -94,14 +125,17 @@ impl Agent {
         }
         env.vars.extend(self.hook_env.iter().cloned());
         let (sandbox, asked) = if tool.runs_commands() {
-            match self.confine(name, &args, &env) {
+            match self.confine(call_id, name, &args, &env) {
                 Ok(c) => c,
-                Err(reason) => {
+                Err((status, reason)) => {
                     let out = format!("{name}: not run: {reason}");
                     self.trace.fail("declined", &reason);
                     self.session.journal("tool_declined", json!({"tool": name, "reason": reason}));
-                    self.observe(Event::ToolEnd { name: name.into(), ok: false, output: out.clone() });
-                    return out;
+                    return (
+                        out,
+                        if self.cancel.load(Ordering::SeqCst) { ToolStatus::Cancelled } else { status },
+                        None,
+                    );
                 }
             }
         } else {
@@ -122,7 +156,10 @@ impl Agent {
                         &mut Asking { name, args: &mut args, spec: &spec, call_id, flagged: false },
                         Some(&why),
                     ),
-                    None => Some(format!("a hook asks for the person's approval and nobody can be asked here: {why}")),
+                    None => Some((
+                        ToolStatus::Blocked,
+                        format!("a hook asks for the person's approval and nobody can be asked here: {why}"),
+                    )),
                 }
             }
             _ => {
@@ -134,12 +171,11 @@ impl Agent {
                 )
             }
         };
-        if let Some(reason) = decided {
+        if let Some((status, reason)) = decided {
             let out = format!("{name}: not run: {reason}");
             self.trace.fail("declined", &reason);
             self.session.journal("tool_declined", json!({"tool": name, "reason": reason}));
-            self.observe(Event::ToolEnd { name: name.into(), ok: false, output: out.clone() });
-            return out;
+            return (out, if self.cancel.load(Ordering::SeqCst) { ToolStatus::Cancelled } else { status }, None);
         }
         // A tool that commits goes through the commit hooks, as the git panel's commits do.
         let commit = self.pending_commit(tool.as_ref(), &args);
@@ -149,8 +185,7 @@ impl Agent {
                 let out = format!("{name}: not run: a PreCommit hook stopped the commit: {reason}");
                 self.trace.fail("tool_blocked", &reason);
                 self.session.journal("tool_blocked", json!({"tool": name, "reason": reason, "event": "PreCommit"}));
-                self.observe(Event::ToolEnd { name: name.into(), ok: false, output: out.clone() });
-                return out;
+                return (out, ToolStatus::Blocked, None);
             }
             context.extend(r.additional_context.iter().map(|c| format!("PreCommit hook additional context:\n{c}")));
         }
@@ -249,14 +284,25 @@ impl Agent {
             !tool.harmless(&args),
             &output,
         );
-        self.observe(Event::ToolEnd { name: name.into(), ok, output: output.clone() });
+        let outcome = if after.block.is_some()
+            || after.stop_turn.is_some()
+            || output.lines().any(|l| l.starts_with(crate::sandbox::sb::report::BLOCKED))
+        {
+            ToolStatus::Blocked
+        } else if ok {
+            ToolStatus::Succeeded
+        } else if self.cancel.load(Ordering::SeqCst) {
+            ToolStatus::Cancelled
+        } else {
+            ToolStatus::Failed
+        };
         // The model's copy starts with where the full output is kept, so the path survives any later shortening.
         let header = crate::util::output_header(&output_path);
         let mut shown = if output.is_empty() { header } else { format!("{header}\n{output}") };
         for c in &context {
             shown.push_str(&format!("\n\n{c}"));
         }
-        shown
+        (shown, outcome, Some(dur))
     }
 }
 

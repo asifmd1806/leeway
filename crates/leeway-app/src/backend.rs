@@ -920,7 +920,13 @@ pub(crate) fn session_config_scoped(registry: &BaseRegistry, s: &DesktopSettings
     // Where git_create_worktree makes worktrees: Settings > Session > Worktrees folder (an SSH host's own there).
     cfg.worktrees_folder = s.session.worktrees.clone();
     // Apply the explicit Space policy before *any* registry/provider probe.
-    if let Some(space) = space { apply_new_space_context(&mut cfg, space)?; }
+    if let Some(space) = space {
+        apply_new_space_context(&mut cfg, space)?;
+        // This is a new session or a probe, not a resumed tracked checkout. Neither machine-wide
+        // configuration nor a previous chat may override this selected working directory.
+        cfg.workdir = Some(workdir.to_path_buf());
+        cfg.worktree = None;
+    }
     let picked = s.provider.is_some() || home_layer.get("provider").is_some();
     if !picked {
         // Nobody picked a provider: Leeway's own default stands only when it can be used. Otherwise new sessions

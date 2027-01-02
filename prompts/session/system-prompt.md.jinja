@@ -53,7 +53,7 @@
 {% include "session/coordinator.md.jinja" %}
 {{ "\n" -}}
 {% endif %}
-{% with git_repository=prompt.worktree.git_repository, tool_available=prompt.worktree.tool_available, independent_session=prompt.worktree.independent_session, helper=prompt.worktree.helper, has_worktree=prompt.worktree.has_worktree, owns_worktree=prompt.worktree.owns_worktree, parent_owns_worktree=prompt.worktree.parent_owns_worktree, branch=prompt.worktree.branch, checkout=prompt.worktree.checkout, tool=worktree_tool %}
+{% with git_repository=prompt.worktree.git_repository, tool_available=prompt.worktree.tool_available, independent_session=prompt.worktree.independent_session, direct_space=prompt.worktree.direct_space, helper=prompt.worktree.helper, has_worktree=prompt.worktree.has_worktree, owns_worktree=prompt.worktree.owns_worktree, parent_owns_worktree=prompt.worktree.parent_owns_worktree, branch=prompt.worktree.branch, checkout=prompt.worktree.checkout, tool=worktree_tool %}
 {% set policy %}{% include "session/worktree-policy.md.jinja" %}{% endset %}
 {% if policy | trim %}
 {{ "\n\n" -}}

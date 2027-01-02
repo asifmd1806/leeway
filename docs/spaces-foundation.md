@@ -12,7 +12,7 @@ Some explicit Project APIs and `projects.json` remain for autonomous Bots and ex
 
 ## Primary lifecycle
 
-A local Space reserves its own deterministic Primary session ID. Opening creates it once under a cross-process reservation and subsequently reopens that same session. It cannot adopt another session with the reserved name. Nothing is sent, no paid model request made and no background agent started merely by opening it. Failure to open does not create another Space.
+A local Space reserves its own deterministic Primary session ID. Opening creates it once under a cross-process reservation and subsequently reopens that same session. It cannot adopt another session with the reserved name. Nothing is sent, no paid model request made and no background agent started merely by opening it. Failure to open does not create another Space. Primary and ordinary conversations work directly in the selected working folder, including with Dev installed. Only an explicit request for isolation invokes the tracked worktree tool. Existing tracked worktrees are left intact and continue from their own checkout. Independent delegated coding tasks still follow their isolation policy.
 
 The Primary has a scoped built-in Coordinator prompt with the Space's objective, normal approvals and existing thread tools. It is not a Bot and does not enroll or assume Bot authority. Informational messages need not create background tasks. Ordinary sessions and copied conversations retain their Space identity but not the Primary role. Primary archive/delete guards protect the reservation while the Space exists. Removing a Space leaves its data and sessions on disk without silently reclassifying them.
 

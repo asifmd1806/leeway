@@ -72,6 +72,100 @@ pub fn standard_sources(cwd: &Path, project: bool) -> Vec<Arc<dyn SkillSource>> 
     ]
 }
 
+/// Stable, machine-bound identity for an explicitly selected Space skill. The path is
+/// logical and relative to the catalog source, never an arbitrary caller-supplied file path.
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, serde::Serialize, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SpaceSkillRef {
+    pub name: String,
+    pub origin: String,
+    pub path: String,
+}
+
+/// Discovery lists all selectable identities, not the name-merged default inventory.
+/// A Space only receives those references that can still be resolved exactly.
+pub fn space_catalog(home: &Path, workdir: &Path) -> Vec<(SpaceSkillRef, Skill)> {
+    space_catalog_filtered(home, workdir, None)
+}
+
+fn space_catalog_filtered(home: &Path, workdir: &Path, selected: Option<&[SpaceSkillRef]>) -> Vec<(SpaceSkillRef, Skill)> {
+    let mut out = vec![];
+    let cwd = workdir.canonicalize().unwrap_or_else(|_| workdir.to_path_buf());
+    if selected.is_none_or(|refs| refs.iter().any(|r| r.origin == "builtin")) {
+    for skill in builtin::BuiltinSkillSource::new(home).skills(&cwd) {
+        if let Ok(path) = skill.path.strip_prefix(home.join(builtin::DIRECTORY)) {
+            out.push((SpaceSkillRef { name: skill.name.clone(), origin: "builtin".into(),
+                path: path.to_string_lossy().replace('\\', "/") }, skill));
+        }
+    }
+    }
+    let canonical_home = home.canonicalize().unwrap_or_else(|_| home.to_path_buf());
+    let mut roots = vec![("yours", "".to_string(), canonical_home.join("skills"))];
+    // Folder::checked already persisted a canonical working folder. If it was
+    // replaced by a symlink, don't follow it into a different workspace.
+    let workspace_unchanged = cwd == workdir && cwd.is_dir();
+    let repository = workspace_unchanged.then(|| git_root(&cwd)).flatten();
+    for (prefix, root) in [("repo", repository), ("cwd", workspace_unchanged.then(|| cwd.clone()))] {
+        let Some(root) = root else { continue };
+        if prefix == "repo" && root == cwd { continue; }
+        let prefix = if prefix == "repo" {
+            // The original folder anchors this ancestor distance. Do not resolve a
+            // selected repository skill from a different (new) repository root.
+            let Ok(relative) = cwd.strip_prefix(&root) else { continue; };
+            format!("repo-{}", relative.components().count())
+        } else { prefix.to_string() };
+        for dir in [".agents", ".leeway"] {
+            let rel = format!("{dir}/skills");
+            roots.push(("project", format!("{prefix}/{rel}/"), root.join(dir).join("skills")));
+        }
+    }
+    for (origin, prefix, root) in roots {
+        // Do not attach a link that could later point at an unrelated skill or outside its declared root.
+        if root.canonicalize().ok().as_ref() != Some(&root) { continue; }
+        let Ok(entries) = std::fs::read_dir(&root) else { continue };
+        for entry in entries.flatten() {
+            let file = entry.path().join("SKILL.md");
+            if !entry.file_type().is_ok_and(|m| m.is_dir()) ||
+                !std::fs::symlink_metadata(&file).is_ok_and(|m| m.is_file()) { continue; }
+            let Ok(rel) = file.strip_prefix(&root) else { continue };
+            let Some(rel) = rel.to_str() else { continue };
+            let path = format!("{prefix}{}", rel.replace('\\', "/"));
+            // A runtime lookup does not even parse unselected local skill content.
+            if selected.is_some_and(|refs| !refs.iter().any(|r| r.origin == origin && r.path == path)) { continue; }
+            let Some(skill) = read_skill(&file, file.clone()) else { continue };
+            out.push((SpaceSkillRef { name: skill.name.clone(), origin: origin.to_string(), path }, skill));
+        }
+    }
+    out.sort_by(|(a,_),(b,_)| a.cmp(b));
+    out
+}
+
+#[derive(Clone, Debug)]
+pub struct SpaceSkillSource {
+    pub home: PathBuf,
+    pub workdir: PathBuf,
+    pub selected: Vec<SpaceSkillRef>,
+}
+
+impl SkillSource for SpaceSkillSource {
+    fn skills(&self, _cwd: &Path) -> Vec<Skill> {
+        if self.selected.is_empty() { return vec![]; }
+        space_catalog_filtered(&self.home, &self.workdir, Some(&self.selected)).into_iter()
+            .filter_map(|(reference, skill)| self.selected.contains(&reference).then_some(skill)).collect()
+    }
+}
+
+/// Preserve explicit source identity when a selected plugin/workbench also supplies the name.
+pub(crate) struct ExceptSkills {
+    pub source: Arc<dyn SkillSource>,
+    pub names: Vec<String>,
+}
+impl SkillSource for ExceptSkills {
+    fn skills(&self, cwd: &Path) -> Vec<Skill> {
+        self.source.skills(cwd).into_iter().filter(|s| !self.names.contains(&s.name)).collect()
+    }
+}
+
 /// Skills found in a list of directories; a later directory's skill replaces an earlier one with the same name.
 #[derive(Clone, Debug, Default)]
 pub struct DirSkillSource {
@@ -250,7 +344,8 @@ pub fn origin(path: &Path, home: &Path, cwd: &Path) -> (&'static str, String) {
     if path.starts_with(home.join(builtin::DIRECTORY)) {
         return ("builtin", String::new());
     }
-    if path.starts_with(home.join("skills")) {
+    if path.starts_with(home.join("skills")) ||
+        home.canonicalize().ok().is_some_and(|h| path.starts_with(h.join("skills"))) {
         return ("yours", String::new());
     }
     if let Some(w) = first(home.join("workbenches")) {
@@ -353,6 +448,35 @@ mod tests {
         assert_eq!(m["x"], "q");
         assert!(!m.contains_key("body"));
         assert!(front_matter("no front matter").is_empty());
+    }
+
+    #[test]
+    fn space_skill_references_are_explicit_and_never_resolve_to_same_named_other_source() {
+        let tmp = tempfile::tempdir().unwrap();
+        let home = tmp.path().join("home");
+        let workdir = tmp.path().join("work");
+        let other = tmp.path().join("other");
+        for (root, desc) in [(home.join("skills"), "machine"), (workdir.join(".leeway/skills"), "workspace"),
+            (other.join(".leeway/skills"), "other")] {
+            std::fs::create_dir_all(root.join("same")).unwrap();
+            std::fs::write(root.join("same/SKILL.md"), format!("---\nname: same\ndescription: {desc}\n---\n")).unwrap();
+        }
+        let workdir = workdir.canonicalize().unwrap();
+        let catalog = space_catalog(&home, &workdir);
+        let selected = catalog.iter().find(|(r,_)| r.name == "same" && r.origin == "project").unwrap().0.clone();
+        let source = SpaceSkillSource { home: home.clone(), workdir: workdir.clone(), selected: vec![selected] };
+        let fallback = ExceptSkills { source: Arc::new(DirSkillSource { dirs: vec![home.join("skills")] }), names: vec!["same".into()] };
+        assert!(fallback.skills(&other).is_empty());
+        let found = source.skills(&other);
+        assert_eq!(found.len(), 1);
+        assert_eq!(found[0].description, "workspace");
+        std::fs::remove_file(workdir.join(".leeway/skills/same/SKILL.md")).unwrap();
+        assert!(source.skills(&other).is_empty());
+        #[cfg(unix)]
+        {
+            std::os::unix::fs::symlink(other.join(".leeway/skills/same/SKILL.md"), workdir.join(".leeway/skills/same/SKILL.md")).unwrap();
+            assert!(source.skills(&other).is_empty());
+        }
     }
 
     #[test]

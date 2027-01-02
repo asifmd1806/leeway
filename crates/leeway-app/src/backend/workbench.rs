@@ -78,6 +78,7 @@ impl Backend {
             "browse" => to(serde_json::to_value(store.browse(&s("name")?).map_err(e)?)),
             "install" if space.is_some() => {
                 let sid = space.as_deref().unwrap_or_default();
+                let _claim = self.space_resource_change(sid)?;
                 let r = store.install_scoped(&s("spec")?, &cwd, true).map_err(e)?;
                 self.with_spaces(|all| all.set_plugin(sid, &r.id, true))?;
                 to(serde_json::to_value(r))
@@ -113,22 +114,15 @@ impl Backend {
             "remove_from_space" => {
                 let sid = space.ok_or("remove_from_space needs space")?;
                 let id = s("id")?;
-                let used = self.with_spaces(|all| {
-                    all.set_plugin(&sid, &id, false)?;
-                    Ok(all.plugin_used(&id, None))
-                })?;
-                let bot_used = Projects::load(&project::default_path()).map_err(err)?.plugin_used(&id, None);
-                let removed =
-                    store.installed().map_err(e)?.into_iter().find(|r| r.id == id).is_some_and(|r| r.project_only)
-                        && !used
-                        && !bot_used;
-                if removed {
-                    store.uninstall(&id).map_err(e)?;
-                }
-                to(Ok(json!({"id": id, "uninstalled": removed})))
+                let _claim = self.space_resource_change(&sid)?;
+                self.with_spaces(|all| all.set_plugin(&sid, &id, false).map(|_| ()))?;
+                // Detach only: the installed plugin may be selected elsewhere, or selected later.
+                to(Ok(json!({"id": id, "uninstalled": false})))
             }
             "uninstall" => {
-                let id = store.uninstall(&s("id")?).map_err(e)?;
+                let requested = s("id")?;
+                let _claims = self.claim_plugin_spaces(&requested)?;
+                let id = store.uninstall(&requested).map_err(e)?;
                 // Projects that listed it go on without it.
                 let _ = self.with_projects(|p| {
                     let ids: Vec<String> =
@@ -148,17 +142,48 @@ impl Backend {
                 })?;
                 to(Ok(json!({"removed": id})))
             }
-            "update" => to(serde_json::to_value(store.update(&s("id")?, &cwd).map_err(e)?)),
+            "update" => {
+                let id = s("id")?;
+                let _claims = self.claim_plugin_spaces(&id)?;
+                let changed = store.update(&id, &cwd).map_err(e)?;
+                self.bump_plugin_spaces(&id)?;
+                to(serde_json::to_value(changed))
+            },
             "set_enabled" => {
                 let on = b("enabled").ok_or("set_enabled needs enabled")?;
-                to(Ok(json!({"id": store.set_enabled(&s("id")?, on).map_err(e)?.id()})))
+                let id = s("id")?;
+                let _claims = self.claim_plugin_spaces(&id)?;
+                let changed = store.set_enabled(&id, on).map_err(e)?;
+                self.bump_plugin_spaces(&id)?;
+                to(Ok(json!({"id": changed.id()})))
             }
             "allow_hooks" => {
                 let on = b("allowed").ok_or("allow_hooks needs allowed")?;
-                to(Ok(json!({"id": store.allow_hooks(&s("id")?, on).map_err(e)?.id()})))
+                let id = s("id")?;
+                let _claims = self.claim_plugin_spaces(&id)?;
+                let changed = store.allow_hooks(&id, on).map_err(e)?;
+                self.bump_plugin_spaces(&id)?;
+                to(Ok(json!({"id": changed.id()})))
             }
             other => Err(format!("unknown plugin action {other}")),
         }
+    }
+
+    fn claim_plugin_spaces(&self, plugin: &str) -> Res<Vec<std::fs::File>> {
+        let spaces = leeway_core::space::Spaces::load(&leeway_core::space::default_path()).map_err(err)?;
+        spaces.spaces.iter().filter(|s| s.workdir.is_local() && s.plugins.iter().any(|p| p == plugin))
+            .map(|s| self.space_resource_change(&s.id)).collect()
+    }
+
+    fn bump_plugin_spaces(&self, plugin: &str) -> Res<()> {
+        self.with_spaces(|all| {
+            for space in &mut all.spaces {
+                if space.plugins.iter().any(|p| p == plugin) {
+                    space.resource_version = space.resource_version.saturating_add(1);
+                }
+            }
+            Ok(())
+        })
     }
 
     /// Remove an installed workbench. Sessions that used it carry on without it.

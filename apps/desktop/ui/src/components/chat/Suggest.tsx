@@ -73,13 +73,19 @@ export function useSuggest(
   replace: (text: string) => void,
 ): Suggest {
   const worker = useApp((s) => s.worker);
+  const spaceRevision = useApp((s) => {
+    const space = s.spaces.find((p) => p.id === s.spaceId);
+    return space ? JSON.stringify([space.id, space.resource_version, space.skills, space.plugins]) : "";
+  });
+  const commandKey = JSON.stringify([worker, spaceRevision]);
   const [caret, setCaret] = useState(0);
   const [active, setActive] = useState(0);
   const [closed, setClosed] = useState<string | null>(null); // the word Escape closed the menu on
-  const [commands, setCommands] = useState<{ worker: number; at: number; list: SlashCommand[] } | null>(null);
+  const [commands, setCommands] = useState<{ key: string; at: number; list: SlashCommand[] } | null>(null);
   const [files, setFiles] = useState<{ query: string; list: Mention[]; roots: string[] } | null>(null);
   const [loading, setLoading] = useState(false);
   const seq = useRef(0);
+  const commandsSeq = useRef(0);
   const place = useRef<number | null>(null); // where the caret goes once a pick is in the box
 
   const trigger = useMemo(() => triggerAt(draft, Math.min(caret, draft.length)), [draft, caret]);
@@ -93,15 +99,17 @@ export function useSuggest(
   // The slash menu's list, per session, read again when the menu opens after a while (a plugin may have come).
   const loadCommands = useCallback(() => {
     if (!worker) return;
+    const n = ++commandsSeq.current;
     invoke<SlashCommand[]>("slash_commands")
-      .then((list) => setCommands({ worker, at: Date.now(), list }))
-      .catch(() => setCommands({ worker, at: Date.now(), list: [] }));
-  }, [worker]);
+      .then((list) => { if (n === commandsSeq.current) setCommands({ key: commandKey, at: Date.now(), list }); })
+      .catch(() => { if (n === commandsSeq.current) setCommands({ key: commandKey, at: Date.now(), list: [] }); });
+  }, [worker, commandKey]);
   useEffect(() => {
     setCommands(null);
-    setFiles(null);
     loadCommands();
+    return () => { commandsSeq.current += 1; };
   }, [loadCommands]);
+  useEffect(() => { setFiles(null); }, [worker]);
   const slashOpen = open && trigger?.kind === "slash";
   useEffect(() => {
     if (slashOpen && commands && Date.now() - commands.at > 15000) loadCommands();
@@ -132,7 +140,7 @@ export function useSuggest(
     if (!open || !trigger) return [];
     if (trigger.kind === "slash") {
       const q = trigger.query.toLowerCase();
-      const list = commands?.worker === worker ? commands.list : [];
+      const list = commands?.key === commandKey ? commands.list : [];
       return list
         .map((cmd, i) => ({ cmd, i, r: rank(cmd, q) }))
         .filter((x) => x.r > 0)
@@ -141,7 +149,7 @@ export function useSuggest(
         .map(({ cmd }) => ({ key: `/${cmd.name}`, kind: "slash" as const, cmd }));
     }
     return (files?.list || []).map((m) => ({ key: `${m.root}:${m.path}`, kind: "at" as const, m }));
-  }, [open, trigger, commands, worker, files]);
+  }, [open, trigger, commands, commandKey, files]);
 
   // A new list starts at its first row.
   const listKey = rows.map((r) => r.key).join("\n");

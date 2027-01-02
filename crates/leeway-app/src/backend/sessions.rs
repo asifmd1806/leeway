@@ -546,7 +546,7 @@ impl Backend {
             thread_of: ForkParent::of(meta.thread_of.as_deref()),
             project: meta.project.clone(),
             space: meta.space.clone(),
-            models: self.model_choices(&provider, &model, &cwd),
+            models: self.model_choices_in(&provider, &model, &cwd, meta.space.as_deref()),
             provider,
             model,
             permission: self.pool.mode_of(&meta.session_id).as_str().to_string(),
@@ -565,7 +565,8 @@ impl Backend {
         let saved: Value =
             std::fs::read(session.config_path()).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default();
         let cwd = saved.get("workdir").and_then(Value::as_str).map(PathBuf::from).unwrap_or_else(|| session.dir.clone());
-        let switch = self.switch_to_at(value, &cwd, true)?;
+        let _claim = meta.space.as_deref().map(|id| worker::space_claim(id, false)).transpose().map_err(err)?;
+        let switch = self.switch_to_at(value, &cwd, true, meta.space.as_deref())?;
         let sid = meta.session_id;
         if self.pool.live(&sid).is_some_and(|(_, shared)| shared.busy.load(Ordering::SeqCst)) {
             return Err("a turn is still running; wait for it or press Stop".into());

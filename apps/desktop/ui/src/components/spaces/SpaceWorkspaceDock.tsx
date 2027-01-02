@@ -1,7 +1,7 @@
 import { ChevronRight, X } from "lucide-react";
 import { useEffect, useId, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import { openSpaceSettings, useProjectSettings } from "@/components/dialogs/ProjectSettingsDialog";
-import { ProjectPlugins, ProjectSkills } from "@/components/pages/ProjectExtras";
+import { SpaceResourceSettings } from "@/components/dialogs/SpaceResources";
 import { SearchBox } from "@/components/pages/common";
 import { ArtifactView, kindIcon, timeText } from "@/components/side/Artifacts";
 import { FileDialog, type OpenFile } from "@/components/side/FileDialog";
@@ -510,16 +510,7 @@ function SpaceArtifactCard({ a, onOpen }: { a: ProjectArtifact; onOpen: (trigger
 }
 
 function SpaceSkillsPanel({ project }: { project: SpaceRow }) {
-  // Current backend's local inventory endpoints reject SSH projects. Do not present this machine's
-  // resource list as if the Space used it. Remote inventory needs its own host-aware API.
-  if (project.workdir.kind !== "local")
-    return <Note>Skills & plugins inventory is not available for this remote machine in the current version.</Note>;
-  return (
-    <div className="flex min-w-0 flex-col gap-3">
-      <h3 className="m-0 text-[15px] font-semibold">Skills</h3>
-      <ProjectSkills p={project} scope={{ space: project.id }} />
-      <h3 className="m-0 text-[15px] font-semibold">Plugins</h3>
-      <ProjectPlugins p={project} scope={{ space: project.id }} />
-    </div>
-  );
+  if (project.workdir.kind !== "local" || project.offline)
+    return <Note>Connect the Space's machine to manage its resources.</Note>;
+  return <SpaceResourceSettings project={project} />;
 }

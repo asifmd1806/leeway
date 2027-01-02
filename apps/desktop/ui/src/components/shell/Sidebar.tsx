@@ -5,13 +5,11 @@ import { Menu, MenuCheck, MenuContent, MenuTrigger } from "@/components/ui/menu"
 import { ResizeHandle } from "@/components/ui/resize-handle";
 import { Tip } from "@/components/ui/tip";
 import { Reveal } from "@/components/ui/reveal";
-import { taskLabel, taskOutcomeDetail } from "@/lib/botTasks";
 import { cn } from "@/lib/cn";
 import type { SpaceRow, SessionRow } from "@/lib/types";
 import { standaloneChats } from "@/lib/standaloneChats";
 import { newChatInFolder, openSpacePrimary, renameRow, resume, toggleCollapsed, useApp } from "@/store/app";
 import { useSched } from "@/store/schedules";
-import { useSessionTasks } from "@/store/sessionThreads";
 import { usePanelWidth } from "@/store/panelWidth";
 import { ChatMenu, InlineName, StatusMark, useRowMenu } from "./SessionRow";
 
@@ -212,14 +210,11 @@ function Heading({
 
 // The reserved primary is a distinct row, not a Bot or an ordinary conversation. The
 // backend supplies its ID; no session is created or polled simply for displaying a Space.
-export function SpacePrimaryRow({ p, visible }: { p: SpaceRow; visible: boolean }) {
+export function SpacePrimaryRow({ p }: { p: SpaceRow }) {
   const row = useApp((s) => s.chats.find((c) => c.id === p.primary_session_id));
   const selected = useApp((s) => !s.page && !!p.primary_session_id && s.sessionId === p.primary_session_id);
-  const active = useApp((s) => !s.page && s.spaceId === p.id);
-  const [expanded, setExpanded] = useState(true);
   const [opening, setOpening] = useState(false);
   const id = p.primary_session_id;
-  const tasks = useSessionTasks(visible && active && expanded && row && id ? id : null);
   // A remote Space remains usable as an ordinary project; don't substitute a local coordinator.
   if (!id && p.workdir.kind !== "ssh") return null;
   const unavailable = !id || !!p.offline;
@@ -239,16 +234,6 @@ export function SpacePrimaryRow({ p, visible }: { p: SpaceRow; visible: boolean 
       <div className={cn("flex min-w-0 items-center gap-1 rounded-sm pr-1", selected && "bg-surface-2")}>
         <button
           type="button"
-          aria-label={expanded ? "Hide primary background tasks" : "Show primary background tasks"}
-          aria-expanded={expanded}
-          className="p-1 text-text-3 hover:text-text"
-          onClick={() => setExpanded(!expanded)}
-          disabled={!row || !id || unavailable}
-        >
-          <ChevronRight className={cn("size-3", expanded && row && "rotate-90")} />
-        </button>
-        <button
-          type="button"
           aria-current={selected || undefined}
           aria-label={`Open primary conversation in ${p.name}`}
           disabled={unavailable || opening}
@@ -258,7 +243,7 @@ export function SpacePrimaryRow({ p, visible }: { p: SpaceRow; visible: boolean 
               : "Open the stable Coordinator conversation"
           }
           onClick={() => void open()}
-          className="flex min-w-0 flex-1 items-center gap-1.5 rounded-sm py-1.5 text-left text-[12px] text-text-2 hover:text-text disabled:opacity-60"
+          className="flex min-w-0 flex-1 items-center gap-1.5 rounded-sm py-1.5 pl-4 text-left text-[12px] text-text-2 hover:text-text disabled:opacity-60"
         >
           <span className="min-w-0 flex-1 truncate">Primary conversation</span>
           <span className="shrink-0 rounded-full border border-border px-1.5 text-[9px] leading-4 text-text-3">
@@ -267,24 +252,6 @@ export function SpacePrimaryRow({ p, visible }: { p: SpaceRow; visible: boolean 
           {row && <StatusMark row={row} />}
         </button>
       </div>
-      {visible && active && expanded && tasks.tasks.length > 0 && (
-        <div className="ml-3 flex flex-col border-l border-border pl-2">
-          {tasks.tasks.map((task) => (
-            <button
-              key={task.id}
-              type="button"
-              title={taskOutcomeDetail(task) || task.last || task.title}
-              className="flex min-w-0 items-center gap-1 rounded-sm px-1 py-1.5 text-left hover:bg-surface-2"
-              onClick={() => void resume(task.id).catch(() => {})}
-            >
-              <span className="min-w-0 flex-1 truncate text-[11px] text-text-2">{task.title}</span>
-              <span className="shrink-0 rounded-md border border-border px-1 text-[9px] text-text-3">
-                {taskLabel(task)}
-              </span>
-            </button>
-          ))}
-        </div>
-      )}
     </div>
   );
 }

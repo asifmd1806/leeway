@@ -23,14 +23,14 @@ impl Backend {
     }
 
     /// The hooks of the open session, for the events the app runs itself (see [`crate::app_hooks`]).
-    pub(crate) fn open_session_hooks(&self) -> Option<crate::app_hooks::AppHooks> {
+    pub(crate) fn open_session_hooks(&self) -> Res<Option<crate::app_hooks::AppHooks>> {
         let (config, workdir, id) = {
             let open = self.pool.open();
-            let open = open.as_ref()?;
+            let Some(open) = open.as_ref() else { return Ok(None); };
             (open.config.clone(), open.workdir(), open.session_id())
         };
         let session = id.and_then(|id| Session::find_exact(&Session::root(), &id));
-        crate::app_hooks::AppHooks::new(&self.registry, &config, &workdir, session)
+        crate::app_hooks::AppHooks::new(&self.registry, &config, &workdir, session).map_err(err)
     }
 
     /// The Dev workbench's review panel: branches, the files that differ between two sides and one file's diff.

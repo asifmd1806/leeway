@@ -1,6 +1,9 @@
 import "../../src/styles/index.css";
 import type { SpaceRow, ProjectArtifact } from "../../src/lib/types";
 
+const localSkill = { name: "Local skill", origin: "project", path: "cwd/.leeway/skills/local/SKILL.md" };
+const otherSkill = { name: "Unselected skill", origin: "builtin", path: "other/SKILL.md" };
+let selectedSkills = [localSkill];
 const project = (id: string): SpaceRow => ({
   id,
   name: id === "A" ? "Project Northstar" : id === "B" ? "Second Space" : id,
@@ -16,6 +19,9 @@ const project = (id: string): SpaceRow => ({
   chats: 1,
   archived_chats: 0,
   last_active: 0,
+  skills: id === "A" ? selectedSkills : [],
+  plugins: id === "A" ? ["test"] : [],
+  resource_version: 1,
 });
 const contents = new Map<string, string>([
   [
@@ -84,24 +90,6 @@ Object.assign(window, {
             contents.set(`${id}/${args.path}`, String(args.text));
             return [];
           }
-          if (outer.action === "skills")
-            return {
-              skills: [
-                {
-                  name: "Local skill",
-                  description: "Inventory from A",
-                  kind: "project",
-                  role: "skill",
-                  path: "/demo/a/SKILL.md",
-                  from: "project",
-                  model_invocation: true,
-                },
-              ],
-            };
-          if (outer.action === "plugins")
-            return {
-              plugins: [{ id: "test", name: "Space plugin", marketplace: "Local", enabled: true, project: true }],
-            };
           if (outer.action === "context")
             return {
               model: "model",
@@ -112,6 +100,20 @@ Object.assign(window, {
               claude_md: null,
               memory_md: null,
             };
+        }
+        if (cmd === "space_resource_inventory") {
+          const id = String(outer.id);
+          return {
+            skills: [localSkill, otherSkill].map((selection) => ({
+              name: selection.name, selection, kind: selection.origin, from: "", description: "", model_invocation: true,
+            })),
+            plugins: [
+              { id: "test", name: "Space plugin", marketplace: "Local", enabled: true, project_only: true, error: null },
+              { id: "unselected", name: "Unselected plugin", marketplace: "Local", enabled: true, project_only: false, error: null },
+            ],
+            selected_skills: id === "A" ? selectedSkills : [],
+            selected_plugins: id === "A" ? ["test"] : [],
+          };
         }
         if (cmd === "artifacts") {
           if (outer.action === "space")
@@ -175,6 +177,10 @@ function Fixture() {
         sessionId: `${id}-session`,
       });
       setID(id);
+    },
+    fixtureDetachSkill: () => {
+      selectedSkills = [];
+      useApp.setState((s) => ({ spaces: s.spaces.map((p) => p.id === "A" ? { ...p, skills: [], resource_version: 2 } : p) }));
     },
     fixtureConnectivity: (id: string, offline: boolean) =>
       useApp.setState((s) => ({

@@ -419,9 +419,22 @@ impl Backend {
                     draft: leeway_core::space::Draft,
                     #[serde(default)]
                     plugins: Vec<String>,
+                    #[serde(default)]
+                    skills: Vec<leeway_core::skills::SpaceSkillRef>,
                 }
                 let a: A = arg(&args)?;
-                out(self.create_space_with_resources(a.draft, a.plugins)?)
+                out(self.create_space_with_resources(a.draft, a.plugins, a.skills)?)
+            }
+            "space_resource_inventory" => self.space_resource_inventory(&arg::<Id>(&args)?.id),
+            "update_space_resources" => {
+                #[derive(Deserialize)]
+                struct A {
+                    id: String,
+                    skills: Vec<leeway_core::skills::SpaceSkillRef>,
+                    plugins: Vec<String>,
+                }
+                let a: A = arg(&args)?;
+                out(self.update_space_resources(&a.id, a.skills, a.plugins)?)
             }
             "space_at" => {
                 #[derive(Deserialize)]

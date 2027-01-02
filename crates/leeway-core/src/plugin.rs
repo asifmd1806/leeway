@@ -37,6 +37,9 @@ pub struct Registry {
     /// `disable_all_hooks` is on: hooks the person set up are left out (see [`Registry::add_hook`]).
     hooks_off: bool,
     skill_sources: Vec<Arc<dyn SkillSource>>,
+    // An explicit Space skill name is reserved for that selected source, not
+    // silently substituted by a workbench/plugin skill when the file is missing.
+    space_skill_names: Vec<String>,
     providers: BTreeMap<String, Arc<dyn ProviderFactory>>,
     context_managers: Vec<Arc<dyn ContextManager>>,
     environments: Vec<Arc<dyn Environment>>,
@@ -75,8 +78,17 @@ impl Registry {
             hooks.label = "config.json hooks".into();
             r.add_hook(Arc::new(hooks));
         }
-        for source in standard_sources(cwd, config.load_project_files) {
-            r.add_skill_source(source);
+        if config.space.is_some() {
+            if let Some(root) = &config.space_skill_root {
+                r.add_skill_source(Arc::new(crate::skills::SpaceSkillSource {
+                    home: crate::config::home(), workdir: root.clone(), selected: config.space_skills.clone(),
+                }));
+            }
+            r.space_skill_names = config.space_skills.iter().map(|s| s.name.clone()).collect();
+        } else {
+            for source in standard_sources(cwd, config.load_project_files) {
+                r.add_skill_source(source);
+            }
         }
         r
     }
@@ -193,6 +205,9 @@ impl Registry {
     }
 
     pub fn add_skill_source(&mut self, source: Arc<dyn SkillSource>) -> &mut Self {
+        let source: Arc<dyn SkillSource> = if self.space_skill_names.is_empty() { source } else {
+            Arc::new(crate::skills::ExceptSkills { source, names: self.space_skill_names.clone() })
+        };
         self.skill_sources.push(source);
         self
     }

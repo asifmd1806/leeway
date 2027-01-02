@@ -811,7 +811,7 @@ pub fn run_config(registry: &BaseRegistry, s: &Schedule) -> anyhow::Result<(Conf
             let home = leeway_core::config::home();
             KeyStore::load(&home).apply();
             let settings = DesktopSettings::load(&home).normalized();
-            let mut config = session_config(registry, &settings, &dir)?;
+            let mut config = crate::backend::session_config_scoped(registry, &settings, &dir, Some(space))?;
             if let Some((provider, model)) =
                 s.model.as_deref().or(space.model.as_deref()).and_then(|m| m.split_once('/'))
             {

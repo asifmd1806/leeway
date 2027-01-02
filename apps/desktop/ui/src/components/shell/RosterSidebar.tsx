@@ -23,10 +23,14 @@ export function RosterSidebar({ kind }: { kind: Roster }) {
   const bots = useApp((s) => s.bots);
   const page = useApp((s) => s.page);
   const chats = useApp((s) => s.chats);
-  const filter = useApp((s) => s.projectFilter);
   const width = usePanelWidth((s) => s.widths.sessions);
   const [query, setQuery] = useState("");
+  const [archiveOpen, setArchiveOpen] = useState(false);
   const q = query.trim().toLowerCase();
+  const matchingSpaces = spaces.filter(
+    (p) => !q || matches(p.name, q) || chats.some((c) => c.space === p.id && matches(c.title || c.id, q)),
+  );
+  const archivedSpaces = matchingSpaces.filter((p) => p.archived);
   const title = kind === "spaces" ? "Spaces" : "Bots";
   const add = kind === "spaces" ? () => openSpaceDialog(null) : openBotDialog;
   const overview = page?.kind === (kind === "spaces" ? "all" : "bots");
@@ -53,28 +57,15 @@ export function RosterSidebar({ kind }: { kind: Roster }) {
         <input
           type="search"
           value={query}
-          onChange={(e) => setQuery(e.target.value)}
+          onChange={(e) => {
+            setQuery(e.target.value);
+            setArchiveOpen(!!e.target.value.trim());
+          }}
           aria-label={`Search ${title}`}
           placeholder={`Search ${title.toLowerCase()}`}
           className="min-w-0 flex-1 border-0 bg-transparent py-[5px] text-[13px] text-text outline-none"
         />
       </label>
-      {kind === "spaces" && (
-        <label className="mx-3.5 flex items-center gap-2 text-[11px] text-text-3">
-          Show
-          <select
-            aria-label="Which Spaces"
-            value={filter}
-            onChange={(e) => useApp.setState({ projectFilter: e.target.value as typeof filter })}
-            className="min-w-0 flex-1 rounded-sm border border-border bg-bg px-2 py-1 text-text"
-          >
-            <option value="active">Active</option>
-            <option value="all">All</option>
-            <option value="pinned">Pinned</option>
-            <option value="archived">Archived</option>
-          </select>
-        </label>
-      )}
       <nav aria-label={title} className="flex min-h-0 flex-1 flex-col gap-px overflow-y-auto px-2 pb-4">
         <button
           type="button"
@@ -89,20 +80,25 @@ export function RosterSidebar({ kind }: { kind: Roster }) {
           Overview
         </button>
         {kind === "spaces"
-          ? spaces
-              .filter(
-                (p) =>
-                  filter === "all" ||
-                  (filter === "archived" ? p.archived : !p.archived && (filter !== "pinned" || p.pinned)),
-              )
-              .filter(
-                (p) => !q || matches(p.name, q) || chats.some((c) => c.space === p.id && matches(c.title || c.id, q)),
-              )
-              .map((p) => <SpaceRow key={p.id} project={p} query={q} />)
+          ? matchingSpaces.filter((p) => !p.archived).map((p) => <SpaceRow key={p.id} project={p} query={q} />)
           : bots
               .filter((b) => !b.archived && (!q || matches(b.name, q) || matches(b.purpose, q)))
               .sort((a, b) => Number(!!b.primary) - Number(!!a.primary))
               .map((b) => <BotRow key={b.id} bot={b} />)}
+        {kind === "spaces" && !!archivedSpaces.length && (
+          <div className="mt-2 flex flex-col gap-px">
+            <button
+              type="button"
+              aria-expanded={archiveOpen}
+              onClick={() => setArchiveOpen(!archiveOpen)}
+              className="flex items-center gap-1 rounded-sm px-2 py-1.5 text-left text-[12px] font-medium text-text-3 hover:bg-surface-2 hover:text-text"
+            >
+              <ChevronRight className={cn("size-3", archiveOpen && "rotate-90")} />
+              Archived
+            </button>
+            {archiveOpen && archivedSpaces.map((p) => <SpaceRow key={p.id} project={p} query={q} />)}
+          </div>
+        )}
         {kind === "spaces" && !spaces.length && <p className="m-2 text-[12px] text-text-3">No Spaces yet.</p>}
         {kind === "bots" && !bots.length && <p className="m-2 text-[12px] text-text-3">No bots yet.</p>}
       </nav>

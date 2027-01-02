@@ -124,7 +124,10 @@ export function Composer({ side }: { side?: SideBox } = {}) {
 
   const off = !worker;
   return (
-    <footer className={cn("flex shrink-0 flex-col items-center pb-3 pt-1.5", side ? "px-3" : "px-6")}>
+    <footer
+      data-workspace-composer={side ? undefined : ""}
+      className={cn("flex shrink-0 flex-col items-center pb-3 pt-1.5", side ? "px-3" : "px-6")}
+    >
       <div className="flex w-full max-w-[calc(var(--measure)*var(--size-chat))] flex-col gap-1.5">
         <QueueList queueKey={key} busy={busy} off={off} now={now} />
         <form

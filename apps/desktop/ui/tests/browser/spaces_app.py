@@ -79,6 +79,115 @@ try:
             browser.close()
             print("PASS: actual provider Settings adds both checked models, rejects unavailable model, refreshes existing session picker and switches without losing the worker or draft.")
             sys.exit(0)
+        # Production App, real dock movement. Only its backend is synthetic.
+        page.goto(url, wait_until="domcontentloaded", timeout=150000)
+        space_tools = page.get_by_role("group", name="Space tools")
+        expect(space_tools).to_be_visible(timeout=90000)
+        grip = space_tools.get_by_role("button", name="Move workspace tools")
+        frame = page.locator(".space-workspace-tools")
+        composer = page.locator("[data-workspace-composer]")
+        def inside_frame(item):
+            # ResizeObserver performs the synchronous CSS update before paint.
+            page.evaluate("new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))")
+            bounds, safe = item.bounding_box(), frame.bounding_box()
+            assert bounds["y"] >= safe["y"] - 1
+            assert bounds["y"] + bounds["height"] <= safe["y"] + safe["height"] + 1, (bounds, safe)
+            assert bounds["y"] + bounds["height"] <= composer.bounding_box()["y"] + 1
+        def assert_position(item, fraction):
+            inside_frame(item)
+            bounds, safe = item.bounding_box(), frame.bounding_box()
+            travel = safe["height"] - bounds["height"]
+            if travel > 2:
+                assert abs(bounds["y"] - safe["y"] - travel * float(fraction)) <= 2, (bounds, safe, fraction)
+        def move_grip(dy):
+            box = grip.bounding_box()
+            x, y = box["x"] + box["width"]/2, box["y"] + box["height"]/2
+            page.mouse.move(x, y)
+            page.mouse.down()
+            page.mouse.move(x, y + dy, steps=8)
+            page.mouse.up()
+        initial = space_tools.bounding_box()
+        safe = frame.bounding_box()
+        assert abs(initial["y"] + initial["height"]/2 - safe["y"] - safe["height"]/2) < 3
+        move_grip(2)
+        assert abs(initial["y"] - space_tools.bounding_box()["y"]) < 1
+        move_grip(-130)
+        upper = space_tools.bounding_box()
+        assert upper["y"] < initial["y"] - 50
+        inside_frame(space_tools)
+        assert page.get_by_role("dialog").count() == 0
+        draft = page.get_by_role("combobox", name="Message")
+        draft.fill("Do not lose my chat draft")
+        space_tools.get_by_role("button", name="Memory", exact=True).click()
+        memory_panel = page.get_by_role("dialog", name="Memory", exact=True)
+        expect(memory_panel).to_be_visible()
+        inside_frame(memory_panel)
+        assert memory_panel.bounding_box()["x"] < upper["x"]
+        move_grip(150)
+        lower = space_tools.bounding_box()
+        assert lower["y"] > upper["y"] + 50
+        inside_frame(space_tools)
+        inside_frame(memory_panel)
+        expect(memory_panel).to_be_visible()
+        expect(draft).to_have_value("Do not lose my chat draft")
+        move_grip(-600)
+        inside_frame(space_tools)
+        inside_frame(memory_panel)
+        if os.environ.get("LEEWAY_SCREENSHOTS"):
+            page.screenshot(path=str(Path(os.environ["LEEWAY_SCREENSHOTS"]) / "space-dock-moved-with-memory.png"))
+        move_grip(180)
+        lower = space_tools.bounding_box()
+        grip.focus()
+        grip.press("ArrowUp")
+        assert space_tools.bounding_box()["y"] < lower["y"] - 10
+        saved = page.evaluate("localStorage.getItem('leeway.workspace-dock.position')")
+        page.set_viewport_size({"width": 930, "height": 620})
+        inside_frame(space_tools)
+        inside_frame(memory_panel)
+        expect(memory_panel).to_be_visible()
+        if os.environ.get("LEEWAY_SCREENSHOTS"):
+            page.screenshot(path=str(Path(os.environ["LEEWAY_SCREENSHOTS"]) / "space-dock-narrow.png"))
+        page.set_viewport_size({"width": 1440, "height": 900})
+        page.get_by_role("navigation", name="Leeway").get_by_role("button", name="Bots", exact=True).click()
+        page.get_by_role("button", name="Open Atlas", exact=True).click()
+        bot_tools = page.get_by_role("group", name="Atlas tools")
+        expect(bot_tools).to_be_visible()
+        assert page.evaluate("localStorage.getItem('leeway.workspace-dock.position')") == saved
+        assert_position(bot_tools, saved)
+        grip = bot_tools.get_by_role("button", name="Move workspace tools")
+        move_grip(600)
+        inside_frame(bot_tools)
+        assert page.evaluate("localStorage.getItem('leeway.workspace-dock.position')") == "1"
+        bot_tools.get_by_role("button", name="Memory", exact=True).click()
+        bot_memory = page.get_by_role("dialog", name="Memory", exact=True)
+        expect(bot_memory).to_be_visible()
+        inside_frame(bot_memory)
+        bot_memory.get_by_role("button", name="Edit", exact=True).click()
+        edit = bot_memory.get_by_role("textbox", name="Edit experiment-constraints.md", exact=True)
+        edit.fill("Preserve my unsaved memory while moving tools")
+        move_grip(-75)
+        expect(edit).to_have_value("Preserve my unsaved memory while moving tools")
+        expect(edit).to_be_focused()
+        inside_frame(bot_memory)
+        if os.environ.get("LEEWAY_SCREENSHOTS"):
+            page.screenshot(path=str(Path(os.environ["LEEWAY_SCREENSHOTS"]) / "bot-dock-moved-with-memory.png"))
+        saved = page.evaluate("localStorage.getItem('leeway.workspace-dock.position')")
+        assert saved != "1"
+        page.reload(wait_until="domcontentloaded", timeout=150000)
+        expect(space_tools).to_be_visible(timeout=90000)
+        inside_frame(space_tools)
+        assert page.evaluate("localStorage.getItem('leeway.workspace-dock.position')") == saved
+        assert_position(space_tools, saved)
+        # Restore the clean initial app for all existing regressions.
+        space_tools.get_by_role("button", name="Move workspace tools").press("Home")
+        assert page.evaluate("localStorage.getItem('leeway.workspace-dock.position')") == "0.5"
+        assert_position(space_tools, 0.5)
+        assert not errors, errors
+        print("PASS: real App dock drag threshold, shared position, adjacent panels, resize, unsaved draft/edit, reload and keyboard reset.")
+        if os.environ.get("LEEWAY_DOCK_MOVE_ONLY"):
+            browser.close()
+            sys.exit(0)
+        page.evaluate("localStorage.removeItem('leeway.workspace-dock.position')")
         page.goto(url, wait_until="domcontentloaded", timeout=150000)
         dock = page.get_by_role("group", name="Space tools")
         expect(dock).to_be_visible(timeout=90000)
@@ -348,6 +457,7 @@ try:
         page.evaluate("fixtureNewChat()")
         assert page.evaluate("fixtureCurrent() === null")
         first_worker = page.evaluate("fixtureWorker()")
+        inside_frame(dock)  # the composer is centered in a new, empty chat
         memory.click()
         entry.click()
         viewer.get_by_role("button", name="Edit", exact=True).click()
@@ -361,6 +471,7 @@ try:
         message.press("Enter")
         page.wait_for_function("fixtureCalls().some(c => c.cmd === 'send_message' && c.args.text === 'First message in this new Space chat')")
         assert page.evaluate("fixtureCurrent() === null")
+        inside_frame(dock)  # first message returns composer to the chat foot
         memory.click()
         entry.click()
         viewer.get_by_role("button", name="Edit", exact=True).click()

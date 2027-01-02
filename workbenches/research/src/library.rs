@@ -238,10 +238,27 @@ fn same(list: &[Paper], d: &Details) -> Option<usize> {
 /// library (same arXiv id or DOI) is kept, and gets the PDF and the pin. Returns the paper and whether it was new.
 pub fn add(
     home: &Path,
+    d: Details,
+    source: &str,
+    pdf: Option<&[u8]>,
+    pin: Option<&str>,
+) -> Result<(Paper, bool), String> {
+    add_inner(home, d, source, pdf, pin, true)
+}
+
+/// Import from alphaXiv. A match (arXiv ID or DOI) is only opened, not changed.
+/// Keep the duplicate check and conditional insertion inside the same library lock.
+pub fn import_alphaxiv(home: &Path, d: Details, pin: Option<&str>) -> Result<(Paper, bool), String> {
+    add_inner(home, d, "alphaxiv", None, pin, false)
+}
+
+fn add_inner(
+    home: &Path,
     mut d: Details,
     source: &str,
     pdf: Option<&[u8]>,
     pin: Option<&str>,
+    update_existing: bool,
 ) -> Result<(Paper, bool), String> {
     d.title = d.title.split_whitespace().collect::<Vec<_>>().join(" ");
     d.authors = d
@@ -261,12 +278,14 @@ pub fn add(
     let (paper, fresh) = change(home, |list| {
         if let Some(i) = same(list, &d) {
             let p = &mut list[i];
-            if let Some(pin) = pin.filter(|p| !p.is_empty()) {
-                if !p.pins.iter().any(|x| x == pin) {
-                    p.pins.push(pin.to_string());
+            if update_existing {
+                if let Some(pin) = pin.filter(|p| !p.is_empty()) {
+                    if !p.pins.iter().any(|x| x == pin) {
+                        p.pins.push(pin.to_string());
+                    }
                 }
+                p.pdf |= pdf.is_some();
             }
-            p.pdf |= pdf.is_some();
             return Ok((p.clone(), false));
         }
         let taken: Vec<String> = list.iter().map(|p| p.key.clone()).collect();
@@ -324,11 +343,27 @@ pub fn set_pdf(home: &Path, id: &str, bytes: &[u8]) -> Result<Paper, String> {
     if !is_pdf(bytes) {
         return Err("that file isn't a PDF".into());
     }
-    get(home, id)?;
-    write_atomic(&pdf_path(home, id), bytes)?;
     change(home, |list| {
         let p = list.iter_mut().find(|p| p.id == id).ok_or_else(|| format!("{id:?} is not a paper in the library"))?;
+        write_atomic(&pdf_path(home, id), bytes)?;
         p.pdf = true;
+        Ok(p.clone())
+    })
+}
+
+/// Attach a downloaded PDF only if the paper has no PDF now. A concurrent user upload wins
+/// instead of being overwritten by an alphaXiv import.
+pub fn set_pdf_if_missing(home: &Path, id: &str, bytes: &[u8]) -> Result<Paper, String> {
+    valid_id(id)?;
+    if !is_pdf(bytes) {
+        return Err("that file isn't a PDF".into());
+    }
+    change(home, |list| {
+        let p = list.iter_mut().find(|p| p.id == id).ok_or_else(|| format!("{id:?} is not a paper in the library"))?;
+        if !p.pdf {
+            write_atomic(&pdf_path(home, id), bytes)?;
+            p.pdf = true;
+        }
         Ok(p.clone())
     })
 }
@@ -763,6 +798,41 @@ mod tests {
             year: Some(year),
             ..Details::default()
         }
+    }
+
+    #[test]
+    fn alpha_import_keeps_duplicate_pins_even_when_only_doi_matches() {
+        let home = tempfile::tempdir().unwrap();
+        let mut original = d("Edited original", &["Local author"], 2024);
+        original.doi = "10.1234/synthetic".into();
+        let (existing, _) = add(home.path(), original, "doi", None, Some("old")).unwrap();
+        let mut incoming = d("Remote title", &["Remote author"], 2024);
+        incoming.arxiv = "2412.09871".into();
+        incoming.doi = "10.1234/synthetic".into();
+        let (matched, fresh) = import_alphaxiv(home.path(), incoming.clone(), Some("other")).unwrap();
+        assert!(!fresh);
+        assert_eq!(matched, existing);
+        incoming.doi.clear();
+        let (fresh_paper, fresh) = import_alphaxiv(home.path(), incoming.clone(), Some("space:lab")).unwrap();
+        assert!(fresh);
+        assert_eq!(fresh_paper.pins, ["space:lab"]);
+        let (raced, fresh) = import_alphaxiv(home.path(), incoming, Some("space:other")).unwrap();
+        assert!(!fresh);
+        assert_eq!(raced, fresh_paper);
+    }
+
+    #[test]
+    fn conditional_pdf_attachment_never_replaces_an_explicit_pdf() {
+        let home = tempfile::tempdir().unwrap();
+        let original = b"%PDF-1.7\nuser selection";
+        let download = b"%PDF-1.7\ndownload";
+        let (paper, _) = add(home.path(), d("Paper", &[], 2024), "manual", None, None).unwrap();
+        set_pdf(home.path(), &paper.id, original).unwrap();
+        set_pdf_if_missing(home.path(), &paper.id, download).unwrap();
+        assert_eq!(std::fs::read(pdf_path(home.path(), &paper.id)).unwrap(), original);
+        let (paper, _) = add(home.path(), d("Other paper", &[], 2024), "manual", None, None).unwrap();
+        assert!(set_pdf_if_missing(home.path(), &paper.id, download).unwrap().pdf);
+        assert_eq!(std::fs::read(pdf_path(home.path(), &paper.id)).unwrap(), download);
     }
 
     #[test]

@@ -401,14 +401,17 @@ At the start of a session, the first message tells the model about:
 - **Instructions:** `~/.leeway/AGENTS.md`, then `AGENTS.md` in the git root and in the working directory, if present,
   then `AGENTS.md` in the git root of each source folder in `source_dirs` (or the folder itself, outside a
   repository). Each file is included up to 40,000 characters.
-- **Skills:** the skills found in `~/.leeway/skills/`, and in `.agents/skills/` or `.leeway/skills/` in the git root
-  and the working directory. The model is told only how many there are, and finds and loads one when its task needs
+- **Skills:** bundled `browser` and `computer-use`, then skills found in `~/.leeway/skills/`, and in
+  `.agents/skills/` or `.leeway/skills/` in the git root and the working directory. The model is told only how many there are, and finds and loads one when its task needs
   it (see [Finding a skill](#finding-a-skill)). Nothing else is loaded up front.
-- **The browser skill:** in a project's chat, Leeway's own `browser` skill (see
-  [Browser](browser.md#the-browser-skill)).
+- **Interaction skills:** [Browser](browser.md#the-browser-skill) and [Computer use](interaction-skills.md) are
+  default guidance, not new tool access. The native browser command remains available only in owner-scoped desktop/web
+  sessions; desktop input/screenshot tools must be provided by a configured authorized tool.
 
 `--no-project-files` (or `"load_project_files": false`) leaves out the project's `AGENTS.md` and skills, and keeps
-your own.
+your own and bundled skills. Built-ins are materialized from the installed version into a separate generated
+`~/.leeway/builtin-skills/` cache on the machine running the session. To customize one, create a skill with the same
+name in your own or workspace skills folder; built-ins never overwrite those directories.
 
 A skill is a directory with a `SKILL.md` that opens with front matter:
 
@@ -429,8 +432,7 @@ session here would see. Plugins can add skills from other places with a [skill s
 
 A session with at least one skill the model may use gets a `find_skills` tool, the skills counterpart of
 [`search_tools`](#finding-a-tool): the model gives the task in a few words and gets every skill that fits, best first
-(up to 10 unless it asks for more), each with where it comes from (your skills, the project, a plugin or the
-workbench), a match score, its description and its `SKILL.md`, or "No skill found". Then `load_skill` with the skill's
+(up to 10 unless it asks for more), each with where it comes from (built-in, your skills, the project, a plugin or the workbench), a match score, its description and its `SKILL.md`, or "No skill found". Then `load_skill` with the skill's
 name gives its `SKILL.md` in full and lists the other files in its folder with their sizes, the way `mcp schema`
 follows `mcp search`. An unknown name answers "No skill named X" with the closest names. Both tools read the skills
 again on each call, so a skill added during a session is found. Skills hidden with `disable-model-invocation` are

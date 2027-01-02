@@ -51,6 +51,11 @@ fn local_space_creation_scopes_and_validates_resources() {
     let initial_probes = probes.load(std::sync::atomic::Ordering::Relaxed);
     let inventory = call("space_creation_resources", json!({"workdir": folder(&work)})).unwrap();
     assert!(inventory["skills"].as_array().unwrap().iter().any(|r| r["name"] == "workspace-skill"));
+    for name in ["browser", "computer-use"] {
+        let rows: Vec<_> = inventory["skills"].as_array().unwrap().iter().filter(|r| r["name"] == name).collect();
+        assert_eq!(rows.len(), 1, "{inventory}");
+        assert_eq!(rows[0]["kind"], "builtin");
+    }
     let unrelated = call("space_creation_resources", json!({"workdir": folder(&other)})).unwrap();
     assert!(!unrelated["skills"].as_array().unwrap().iter().any(|r| r["name"] == "workspace-skill"));
     let row = |id: &str| inventory["plugins"].as_array().unwrap().iter().find(|r| r["id"] == id).unwrap();

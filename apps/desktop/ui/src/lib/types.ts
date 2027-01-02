@@ -806,7 +806,7 @@ export interface ForkParent {
 export interface SlashCommand {
   name: string;
   description: string;
-  kind: "command" | "yours" | "workbench" | "plugin" | "project" | "other";
+  kind: "command" | "builtin" | "yours" | "workbench" | "plugin" | "project" | "other";
   from?: string;
 }
 

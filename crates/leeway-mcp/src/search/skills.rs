@@ -66,6 +66,7 @@ pub struct SkillResults {
 /// Where a skill comes from, in words.
 pub fn source_of(skill: &Skill, home: &Path, cwd: &Path) -> String {
     match leeway_core::skills::origin(&skill.path, home, cwd) {
+        ("builtin", _) => "built-in".into(),
         ("yours", _) => "your skills".into(),
         ("project", _) => "project".into(),
         (kind, name) if !name.is_empty() => format!("{kind} {name}"),

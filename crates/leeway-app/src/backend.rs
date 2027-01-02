@@ -1380,7 +1380,7 @@ impl Backend {
     }
 
     /// Every skill a new session in the last working folder is told about, with where each comes from: the
-    /// person's own folder, a project's, a workbench or a plugin. For the window's Settings > Skills.
+    /// built-in catalog, person's own folder, a project's, a workbench or a plugin. For Settings > Skills.
     pub fn list_skills(&self) -> Res<Value> {
         if let Some(r) = self.open_host_call("list_skills", json!({})) {
             return on_host::typed(r);
@@ -1568,7 +1568,7 @@ fn check_dir(workdir: &str) -> Res<PathBuf> {
     p.canonicalize().map_err(err)
 }
 
-/// Where a skill's SKILL.md lives, as (kind, name): `yours` (~/.leeway/skills), `workbench`, `plugin` (installed
+/// Where a skill's SKILL.md lives, as (kind, name): `builtin`, `yours` (~/.leeway/skills), `workbench`, `plugin` (installed
 /// from a marketplace, or a plugin folder) or `project` (the working folder's `.agents` or `.leeway`).
 fn skill_origin(path: &Path, home: &Path, cwd: &Path) -> (&'static str, String) {
     leeway_core::skills::origin(path, home, cwd)
@@ -1626,6 +1626,7 @@ mod tests {
         let cwd = tmp.path().join("work");
         std::fs::create_dir_all(cwd.join(".agents/skills/a")).unwrap();
         let o = |p: PathBuf| skill_origin(&p, &home, &cwd);
+        assert_eq!(o(home.join("builtin-skills/browser/SKILL.md")), ("builtin", String::new()));
         assert_eq!(o(home.join("skills/a/SKILL.md")), ("yours", String::new()));
         assert_eq!(o(home.join("workbenches/dev/skills/a/SKILL.md")), ("workbench", "dev".into()));
         assert_eq!(

@@ -80,7 +80,7 @@ export function ProjectSkills({ scope }: ResourceProps) {
                 </span>
                 {k.description && <span className="line-clamp-2 text-[12.5px] text-text-2">{k.description}</span>}
               </span>
-              <Tag className="shrink-0">{k.from || k.kind}</Tag>
+              <Tag className="shrink-0">{k.from || (k.kind === "builtin" ? "Built-in" : k.kind)}</Tag>
             </li>
           ))}
         </List>

@@ -1,4 +1,4 @@
-// Settings > Skills: the skills every new session is told about, your own and those the plugins bring. A project's
+// Settings > Skills: the skills every new session is told about, including bundled defaults, your own and those the plugins bring. A project's
 // own skills (and its workbench's) are on that project's page, under Skills.
 import { Search } from "lucide-react";
 import { useEffect, useState } from "react";
@@ -16,7 +16,7 @@ type SkillRow = {
 };
 type Skills = { workdir: string; skills: SkillRow[]; dirs: string[] };
 
-const ORIGIN: Record<string, string> = { yours: "Yours", other: "Other" };
+const ORIGIN: Record<string, string> = { builtin: "Built-in", yours: "Yours", other: "Other" };
 
 const origin = (s: SkillRow) => s.from || ORIGIN[s.kind] || s.kind;
 

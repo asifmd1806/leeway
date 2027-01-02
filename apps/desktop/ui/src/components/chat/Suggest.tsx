@@ -236,6 +236,7 @@ export function useSuggest(
 // Where a row comes from, shown on its right; Leeway's own commands show nothing there.
 const KIND: Record<SlashCommand["kind"], string> = {
   command: "",
+  builtin: "Built-in skill",
   yours: "Your skill",
   workbench: "Workbench",
   plugin: "Plugin",

@@ -20,7 +20,7 @@ import { cn } from "@/lib/cn";
 import { ago } from "@/lib/format";
 import { invoke } from "@/lib/transport";
 import type { AppInfo, ModelDetail, ModelList, ProviderInfo } from "@/lib/types";
-import { useApp } from "@/store/app";
+import { refreshSessionModels, useApp } from "@/store/app";
 import { toast } from "@/store/toast";
 import type { Form } from "./form";
 import { providerName, providerStatus } from "./ModelPane";
@@ -124,19 +124,25 @@ export function ProviderPage({ p, info }: { p: ProviderInfo; info: AppInfo }) {
   // saved with what it does and costs.
   const addOwn = async (r: ManualRow) => {
     const id = r.id.trim();
+    if (r.kind === "chat") {
+      setTried(id);
+      if (picked.includes(id) || !(await checks.check(id))) return;
+    }
+    // Another model may have been saved while this one was being checked.
     const now = useApp.getState().info?.providers.find((x) => x.name === p.name) || p;
     const own = Object.fromEntries((now.own_models || []).map((m) => [m.id, ownEntry(m)]));
     const entry = { ...(own[id] || {}), ...ownEntry(fromRow(r)) };
-    if (r.kind !== "chat") return update({ models: { ...own, [id]: entry } });
-    setTried(id);
-    if (picked.includes(id) || !(await checks.check(id))) return;
-    await update({ models: { ...own, [id]: entry }, picker: [...pickerOf(now), id] });
+    await update({
+      models: { ...own, [id]: entry },
+      ...(r.kind === "chat" ? { picker: [...new Set([...pickerOf(now), id])] } : {}),
+    });
   };
   const remove = async () => {
     if (!confirm) return setConfirm(true);
     try {
       const next = await invoke<AppInfo>("remove_provider", { provider: p.name });
       useApp.setState({ info: next });
+      void refreshSessionModels();
       resetProviderPage();
       toast(`Removed ${providerName(p)}.`);
     } catch (e) {

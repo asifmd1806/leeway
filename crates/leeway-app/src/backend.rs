@@ -566,11 +566,14 @@ pub struct ModelChoice {
     /// The model's display name, where the provider or the person gave one.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub name: Option<String>,
+    /// The current session's model is kept visible even if it is no longer in the configured picker.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub unlisted: bool,
 }
 
 impl ModelChoice {
     pub fn new(provider: &str, model: &str) -> ModelChoice {
-        ModelChoice { value: format!("{provider}/{model}"), provider: provider.into(), model: model.into(), name: None }
+        ModelChoice { value: format!("{provider}/{model}"), provider: provider.into(), model: model.into(), name: None, unlisted: false }
     }
 }
 

@@ -54,6 +54,7 @@ export function ChatTab({ id, bare, about }: { id: string; bare?: boolean; about
   const [tick, setTick] = useState(0);
   const again = () => setTick((t) => t + 1);
   const started = useRef(0); // reads of the conversation started so far
+  const applied = useRef(0); // a slow poll cannot replace a newer catalog or view
   const [reads, setReads] = useState(0); // the number of the last read that came back
 
   useEffect(() => {
@@ -63,14 +64,19 @@ export function ChatTab({ id, bare, about }: { id: string; bare?: boolean; about
       // Read every few seconds: a failure shows in the tab, not as a toast each time.
       return invoke<SessionView>("read_session", { id })
         .then((v) => {
-          if (!live) return;
+          if (!live || n < applied.current) return;
+          applied.current = n;
           setView(v);
           setReads((r) => Math.max(r, n));
           setError("");
           if (v.title)
             useChatTitles.setState((s) => (s.titles[id] === v.title ? s : { titles: { ...s.titles, [id]: v.title! } }));
         })
-        .catch((e) => live && setError(String(e)));
+        .catch((e) => {
+          if (!live || n < applied.current) return;
+          applied.current = n;
+          setError(String(e));
+        });
     };
     void read();
     const timer = window.setInterval(read, 2500);
@@ -167,6 +173,7 @@ export function ChatTab({ id, bare, about }: { id: string; bare?: boolean; about
     model: view.model ? { provider: view.provider, model: view.model } : null,
     models: view.models,
     switching,
+    refreshModels: again,
     pickModel: (value) => {
       if (value === `${view.provider}/${view.model}`) return;
       setSwitching(true);

@@ -16,6 +16,7 @@ import { refreshActivity } from "./layout";
 import { refreshProjects } from "./projects";
 import { seenIfViewing, refreshSessions } from "./sessions";
 import { mcpHealth, refreshInfo } from "./settings";
+import { refreshSessionModels } from "./sessionModels";
 import { type TextItem, type ToolItem, useApp } from "./state";
 import {
   addItem,
@@ -51,6 +52,11 @@ export function onEvent(ev: BackendEvent) {
     if (info) set({ info: { ...info, chatgpt: ev.account } });
     if (ev.error) toast(`ChatGPT sign-in: ${ev.error}`, 8000);
     else toast(`Signed in to ChatGPT as ${ev.account.label}.`);
+    void refreshSessionModels();
+    return;
+  }
+  if (ev.kind === "session_models_changed") {
+    void refreshSessionModels();
     return;
   }
   if (ev.kind === "schedules") return onSchedulesEvent(ev);

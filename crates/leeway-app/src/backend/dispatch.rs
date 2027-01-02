@@ -519,6 +519,7 @@ impl Backend {
                 out(self.edit_message(a.message, &a.text, &a.new_text)?)
             }
             "set_model" => out(self.set_model(&arg::<ModelArg>(&args)?.model)?),
+            "session_model_choices" => self.session_model_choices(),
             "provider_models" => {
                 let a: ProviderModels = arg(&args)?;
                 self.provider_models(&a.provider, a.refresh)

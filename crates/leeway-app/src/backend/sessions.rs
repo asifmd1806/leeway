@@ -559,8 +559,14 @@ impl Backend {
         if let Some(key) = self.session_on_host(id) {
             return on_host::typed(self.host_call(&key, "set_session_model", json!({"id": id, "model": value})));
         }
-        let switch = self.switch_to(value)?;
-        let sid = Session::find(&Session::root(), id.trim()).map_err(err)?.load_meta().map_err(err)?.session_id;
+        let session = self.find_here(id)?;
+        let meta = session.load_meta().map_err(err)?;
+        worker::require_active_owner(&meta).map_err(err)?;
+        let saved: Value =
+            std::fs::read(session.config_path()).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default();
+        let cwd = saved.get("workdir").and_then(Value::as_str).map(PathBuf::from).unwrap_or_else(|| session.dir.clone());
+        let switch = self.switch_to_at(value, &cwd, true)?;
+        let sid = meta.session_id;
         if self.pool.live(&sid).is_some_and(|(_, shared)| shared.busy.load(Ordering::SeqCst)) {
             return Err("a turn is still running; wait for it or press Stop".into());
         }

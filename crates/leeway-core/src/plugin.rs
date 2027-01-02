@@ -202,6 +202,11 @@ impl Registry {
         self
     }
 
+    pub fn remove_provider(&mut self, name: &str) -> &mut Self {
+        self.providers.remove(name);
+        self
+    }
+
     pub fn add_context_manager(&mut self, m: Arc<dyn ContextManager>) -> &mut Self {
         self.context_managers.push(m);
         self

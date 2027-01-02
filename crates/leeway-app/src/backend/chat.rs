@@ -406,7 +406,14 @@ impl Backend {
     }
 
     /// The switch to `value` ("provider/model"), with the person's settings for its provider.
+    #[cfg(feature = "voice")]
     pub(super) fn switch_to(&self, value: &str) -> Res<worker::Switch> {
+        let s = DesktopSettings::load(&home());
+        let cwd = s.last_workdir.unwrap_or_else(|| PathBuf::from("."));
+        self.switch_to_at(value, &cwd, false)
+    }
+
+    pub(super) fn switch_to_at(&self, value: &str, cwd: &Path, picker: bool) -> Res<worker::Switch> {
         let (provider, model) = value
             .trim()
             .split_once('/')
@@ -414,13 +421,17 @@ impl Backend {
             .filter(|(p, m)| !p.is_empty() && !m.is_empty())
             .ok_or_else(|| format!("{value:?} is not provider/model"))?;
         let s = DesktopSettings::load(&home());
-        let cwd = s.last_workdir.clone().unwrap_or_else(|| PathBuf::from("."));
-        let cfg = self.new_config(&s, &cwd).map_err(err)?;
-        let probe = (self.registry)(&cfg, &cwd, Use::Probe).map_err(err)?;
-        if !probe.provider_names().contains(&provider) {
-            return Err(format!("unknown provider {provider:?}"));
-        }
-        Ok(worker::Switch::for_model(&cfg, &provider, &model))
+        let cfg = self.new_config(&s, cwd).map_err(err)?;
+        let probe = (self.registry)(&cfg, cwd, Use::Probe).map_err(err)?;
+        let factory = probe.provider_factory(&provider).ok_or_else(|| format!("unknown provider {provider:?}"))?;
+        // A worker may predate this provider or its edited endpoint settings. Carry just the selected
+        // provider's fresh definition, not the probe's tools, hooks or session policy.
+        let switch = worker::Switch::for_model(&cfg, &provider, &model);
+        Ok(if picker {
+            switch.with_provider(factory.clone(), cfg.providers.get(&provider).cloned())
+        } else {
+            switch
+        })
     }
 
     /// Hand `cmd` to the open session, unless a turn is running.

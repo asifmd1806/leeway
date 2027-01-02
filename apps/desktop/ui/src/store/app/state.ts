@@ -150,6 +150,8 @@ export interface AppState {
   busy: boolean;
   switching: boolean; // a model switch is on its way to the session
   models: ModelChoice[];
+  modelsLoading: boolean;
+  modelsError: boolean;
   model: { provider: string; model: string } | null;
   perm: Perm; // the open session's permission mode (the message box's permission picker)
   permOwn: boolean; // ...because it was picked for this session, not by following Settings > Session
@@ -216,6 +218,8 @@ export const useApp = create<AppState>(() => ({
   busy: false,
   switching: false,
   models: [],
+  modelsLoading: false,
+  modelsError: false,
   model: null,
   perm: "auto",
   permOwn: false,

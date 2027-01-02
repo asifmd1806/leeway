@@ -93,7 +93,10 @@ fn a_host_chat_forks_on_the_host() {
         json!({"name": "Shop", "workdir": {"kind": "ssh", "host": "testbox", "path": work}, "sources": []}),
     )
     .unwrap();
-    call("new_session", json!({"workdir": "", "project": shop["id"]})).unwrap();
+    let opened = call("new_session", json!({"workdir": "", "project": shop["id"]})).unwrap();
+    let choices = call("session_model_choices", json!({})).unwrap();
+    assert_eq!(choices["worker"], opened["worker"], "the host's worker ID is translated");
+    assert!(choices["models"].is_array());
     call("send_message", json!({"text": "one"})).unwrap();
     let sid = wait_turn(&rx).expect("the session's id");
     call("send_message", json!({"text": "two"})).unwrap();
@@ -218,6 +221,8 @@ fn a_host_chat_forks_on_the_host() {
 
     // While the host is away, the bookmark waits for it rather than reading as a removed chat.
     backend.remote_hosts().stop("testbox");
+    // An open remote chat cannot fall back to the local model catalog while away.
+    assert!(call("session_model_choices", json!({})).unwrap_err().contains("testbox"));
     let list = call("list_bookmarks", json!({})).unwrap();
     assert_eq!(
         (list[0]["exists"].as_bool(), list[0]["waiting_for"].as_str()),

@@ -464,6 +464,19 @@ pub struct Switch {
     pub request_extra: Option<Value>,
     pub pricing_per_token: Option<leeway_core::meter::Pricing>,
     pub context_window: Option<u64>,
+    fresh: Option<FreshProvider>,
+}
+
+#[derive(Clone)]
+struct FreshProvider {
+    factory: Arc<dyn leeway_core::provider::ProviderFactory>,
+    entry: Option<Value>,
+}
+
+impl std::fmt::Debug for FreshProvider {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("FreshProvider")
+    }
 }
 
 impl Switch {
@@ -481,7 +494,18 @@ impl Switch {
             request_extra: c.request_extra,
             pricing_per_token: if same_model { c.pricing_per_token } else { None },
             context_window: if same_model { c.context_window } else { None },
+            fresh: None,
         }
+    }
+
+    /// An explicit picker switch uses the selected provider's latest factory and model definitions.
+    pub(crate) fn with_provider(
+        mut self,
+        factory: Arc<dyn leeway_core::provider::ProviderFactory>,
+        entry: Option<Value>,
+    ) -> Self {
+        self.fresh = Some(FreshProvider { factory, entry });
+        self
     }
 }
 
@@ -496,6 +520,13 @@ pub fn switched(config: &Config, switch: &Switch) -> Config {
         c.request_extra = switch.request_extra.clone();
         c.pricing_per_token = switch.pricing_per_token.clone();
         c.context_window = switch.context_window;
+    }
+    if let Some(fresh) = &switch.fresh {
+        if let Some(entry) = &fresh.entry {
+            c.providers.insert(switch.provider.clone(), entry.clone());
+        } else {
+            c.providers.remove(&switch.provider);
+        }
     }
     c.model = switch.model.clone();
     c
@@ -760,6 +791,9 @@ fn run(start: Start, rx: Receiver<Cmd>, shared: Arc<Shared>, make_registry: Regi
     };
     // A new session starts its tools (MCP servers above all, which can take seconds) while the person types, so the
     // first message doesn't wait for them. The model can still change before then; the tools don't depend on it.
+    // Keep explicit model-pick factories that arrived after the new session snapshot.
+    // We cannot replace the warm tool/MCP registry or block the picker waiting for it.
+    let mut warm_providers = std::collections::BTreeMap::new();
     let mut warm = pending.as_ref().map(|(config, workdir, _)| {
         let (make, config, workdir) = (make_registry.clone(), config.clone(), workdir.clone());
         std::thread::Builder::new().name("leeway-session-tools".into()).spawn(move || make(&config, &workdir))
@@ -893,7 +927,28 @@ fn run(start: Start, rx: Receiver<Cmd>, shared: Arc<Shared>, make_registry: Regi
                 match (agent.as_mut(), pending.as_mut()) {
                     (Some(a), _) => {
                         let cfg = switched(&a.config, &switch);
-                        match a.registry.provider(&cfg).and_then(|p| a.reconfigure(cfg, p)) {
+                        let provider = match &switch.fresh {
+                            Some(fresh) => fresh.factory.create(&cfg),
+                            None => a.registry.provider(&cfg),
+                        };
+                        let result = provider.and_then(|p| {
+                            // The next subagent/tool snapshot also needs the newly added factory. Roll it
+                            // back if reconfigure (including PreModelSwitch hooks) rejects the change.
+                            let previous = a.registry.provider_factory(&switch.provider).cloned();
+                            if let Some(fresh) = &switch.fresh {
+                                a.registry.add_provider(&switch.provider, fresh.factory.clone());
+                            }
+                            let result = a.reconfigure(cfg, p);
+                            if result.is_err() && switch.fresh.is_some() {
+                                if let Some(factory) = previous {
+                                    a.registry.add_provider(&switch.provider, factory);
+                                } else {
+                                    a.registry.remove_provider(&switch.provider);
+                                }
+                            }
+                            result
+                        });
+                        match result {
                             Ok(()) => publish_activity(a, &shared),
                             Err(e) => {
                                 emit(UiEvent::Error { message: format!("could not switch to {}: {e:#}", switch.model) })
@@ -902,6 +957,9 @@ fn run(start: Start, rx: Receiver<Cmd>, shared: Arc<Shared>, make_registry: Regi
                         emit(UiEvent::Model { provider: a.config.provider.clone(), model: a.config.model.clone() });
                     }
                     (None, Some((config, _, _))) => {
+                        if let Some(fresh) = &switch.fresh {
+                            warm_providers.insert(switch.provider.clone(), fresh.factory.clone());
+                        }
                         *config = switched(config, &switch);
                         emit(UiEvent::Model { provider: config.provider.clone(), model: config.model.clone() });
                     }
@@ -938,10 +996,15 @@ fn run(start: Start, rx: Receiver<Cmd>, shared: Arc<Shared>, make_registry: Regi
                     session.save_meta(&leeway_core::session::Meta { project: project.clone(), ..meta })?;
                 }
                 let started = warm.take().and_then(|h| h.ok()).and_then(|h| h.join().ok()).and_then(Result::ok);
-                let registry = match started {
+                let mut registry = match started {
                     Some(r) => r,
                     None => make_registry(config, workdir)?,
                 };
+                // A provider added while this unsent conversation was warming may be absent from its registry.
+                // Apply only the selected factories; keep the prewarmed tools and session policy intact.
+                for (name, factory) in std::mem::take(&mut warm_providers) {
+                    registry.add_provider(name, factory);
+                }
                 Agent::new(config.clone(), session, registry)
             })();
             match made {

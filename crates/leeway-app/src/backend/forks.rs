@@ -8,7 +8,9 @@ impl Backend {
     pub fn hook_stats(&self, session_id: &str, reply_key: &str) -> Res<HookStatsReply> {
         if let Some(key) = self.session_on_host(session_id) {
             let args = json!({"session_id": session_id, "reply_key": reply_key});
-            return on_host::typed(self.host_call(&key, "hook_stats", args));
+            let mut reply: HookStatsReply = on_host::typed(self.host_call(&key, "hook_stats", args))?;
+            reply.runs = reply.runs.iter().map(crate::tool_view::hook_run).collect();
+            return Ok(reply);
         }
         let session = Session::find(&Session::root(), session_id.trim()).map_err(err)?;
         Ok(match session.hook_stats(reply_key.trim()) {
@@ -16,7 +18,7 @@ impl Backend {
                 found: true,
                 recorded: Some(at),
                 rows: stats.rows,
-                runs: session.hook_runs_of(reply_key.trim()),
+                runs: session.hook_runs_of(reply_key.trim()).iter().map(crate::tool_view::hook_run).collect(),
             },
             None => HookStatsReply { found: false, recorded: None, rows: vec![], runs: vec![] },
         })

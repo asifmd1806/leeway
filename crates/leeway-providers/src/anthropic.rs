@@ -75,7 +75,7 @@ pub fn to_messages(items: &[Item]) -> Vec<Value> {
                 messages
                     .push("assistant", vec![json!({"type": "tool_use", "id": call_id, "name": name, "input": input})]);
             }
-            Item::ToolResult { call_id, output } => {
+            Item::ToolResult { call_id, output, .. } => {
                 messages.push("user", vec![json!({"type": "tool_result", "tool_use_id": call_id, "content": output})])
             }
             Item::Note { text } => messages.push("user", vec![json!({"type": "text", "text": text})]),
@@ -353,7 +353,7 @@ mod tests {
             Item::Assistant { text: "Running.".into() },
             Item::ToolCall { call_id: "a".into(), name: "bash".into(), arguments: "{\"command\":\"ls\"}".into() },
             Item::note("[harness] status"),
-            Item::ToolResult { call_id: "a".into(), output: "x".into() },
+            Item::ToolResult { call_id: "a".into(), output: "x".into(), outcome: None, duration_s: None },
         ];
         let m = to_messages(&items);
         assert_eq!(m.len(), 3);

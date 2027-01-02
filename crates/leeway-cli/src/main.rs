@@ -1664,8 +1664,8 @@ fn show(ev: &Event, json_mode: bool, interactive: bool, st: &mut Shown) {
             Event::Delta { text, reasoning } => json!({"event": "delta", "text": text, "reasoning": reasoning}),
             Event::Assistant { text } => json!({"event": "assistant", "text": text}),
             Event::ToolStart { name, args, .. } => json!({"event": "tool_start", "tool": name, "args": args}),
-            Event::ToolEnd { name, ok, output } => {
-                json!({"event": "tool_end", "tool": name, "ok": ok, "output": output})
+            Event::ToolEnd { call_id, name, ok, output, outcome, duration_s } => {
+                json!({"event": "tool_end", "call_id": call_id, "tool": name, "ok": ok, "output": output, "outcome": outcome, "duration_s": duration_s})
             }
             Event::Note { text } => json!({"event": "note", "text": text}),
             Event::Retry { reason, wait_s, attempt } => {

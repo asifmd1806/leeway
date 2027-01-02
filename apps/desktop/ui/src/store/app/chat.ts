@@ -18,7 +18,17 @@ import { markSeen, refreshSessions, closeDeleted } from "./sessions";
 import { refreshSpend } from "./settings";
 import { invalidateSessionModels } from "./sessionModels";
 import { type ToolItem, useApp } from "./state";
-import { patchItem, addMessage, addTool, renderHistory, stream, resetStream, setBusy } from "./transcript";
+import {
+  patchItem,
+  addMessage,
+  addTool,
+  renderHistory,
+  latestTools,
+  restoreResponseScope,
+  stream,
+  resetStream,
+  setBusy,
+} from "./transcript";
 
 const set = useApp.setState;
 const get = useApp.getState;
@@ -64,10 +74,34 @@ export function showOpened(o: Opened) {
   showModel(o.provider, o.model);
   renderHistory(o.history || []);
   setBusy(!!o.busy);
+  restoreResponseScope(!!o.busy, o.doing?.response_turn);
   // A thread still at work in the background, waiting on a question: the question shows under its tool's card.
+  const activeName = o.asking?.tool ?? (o.busy ? o.doing?.tool : undefined);
+  const activeCallId = o.asking?.call_id || o.doing?.call_id || undefined;
+  if (activeName) {
+    // Never bind an approval to another queued call just because it has the same tool name.
+    const pending = latestTools().filter(
+      (it) =>
+        it.name === activeName &&
+        it.outcome === "unknown" &&
+        it.output == null &&
+        (!activeCallId || it.callId === activeCallId),
+    );
+    if (pending.length === 1) {
+      stream.openTool = pending[0].id;
+      patchItem(pending[0].id, { done: false, outcome: undefined, waiting: !!o.asking } as Partial<ToolItem>);
+    } else if (!o.asking && o.busy && o.doing?.tool) {
+      // The request can start after the last saved history. Keep its actual doing metadata as a live record;
+      // a later completed result will update it, not a same-ID completed record from an older response.
+      stream.openTool = addTool(o.doing.tool, o.doing.args ?? {}, undefined, false, undefined, activeCallId);
+    }
+  }
   if (o.asking) {
-    stream.openTool = addTool(o.asking.tool, o.asking.args);
+    if (!stream.openTool)
+      stream.openTool = addTool(o.asking.tool, o.asking.args, undefined, false, undefined, activeCallId);
     patchItem(stream.openTool, {
+      args: o.asking.args,
+      approvalId: o.asking.approval_id || undefined,
       waiting: true,
       reason: o.asking.reason || null,
     } as Partial<ToolItem>);

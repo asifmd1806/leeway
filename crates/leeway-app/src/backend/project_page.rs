@@ -514,12 +514,17 @@ fn page_run(p: PageScope<'_>, chat: &str, run: &str) -> Res<Value> {
             Item::Assistant { text } => steps.push(json!({"kind": "assistant", "text": cut(&text)})),
             Item::ToolCall { call_id, name, arguments } => {
                 names.insert(call_id, name.clone());
-                steps.push(json!({"kind": "call", "name": name, "text": cut(&arguments)}));
+                let args: Value = serde_json::from_str(&arguments).unwrap_or(Value::Null);
+                let safe = crate::tool_view::args(&name, &args);
+                steps.push(json!({"kind": "call", "name": name, "text": cut(&safe.to_string())}));
             }
-            Item::ToolResult { call_id, output } => {
-                steps.push(json!({"kind": "result", "name": names.get(&call_id), "text": cut(&output)}));
+            Item::ToolResult { call_id, output, outcome, duration_s } => {
+                let safe = crate::tool_view::output(leeway_core::util::strip_output_header(&output));
+                steps.push(json!({"kind": "result", "name": names.get(&call_id), "text": cut(&safe), "outcome": outcome.unwrap_or_default(), "duration_s": duration_s}));
             }
-            Item::Note { text } => steps.push(json!({"kind": "note", "text": cut(&text)})),
+            Item::Note { text } => {
+                steps.push(json!({"kind": "note", "text": cut(&leeway_log::redact::ui_text(&text))}))
+            }
             Item::Reasoning { .. } => {}
         }
     }

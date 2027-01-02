@@ -660,11 +660,19 @@ mod tests {
         assert_eq!(app.entries.last().unwrap().kind, Kind::Info);
         assert!(!app.entries.iter().any(|e| e.text == "void"));
         app.on_event(&Event::ToolStart {
+            call_id: "test".into(),
             name: "bash".into(),
             args: serde_json::json!({"command": "ls"}),
             output_path: "x".into(),
         });
-        app.on_event(&Event::ToolEnd { name: "bash".into(), ok: false, output: "boom".into() });
+        app.on_event(&Event::ToolEnd {
+            call_id: "test".into(),
+            name: "bash".into(),
+            ok: false,
+            output: "boom".into(),
+            outcome: leeway_core::item::ToolStatus::Failed,
+            duration_s: None,
+        });
         assert_eq!(app.entries[app.entries.len() - 2].text, "ls");
         assert_eq!(app.entries.last().unwrap().kind, Kind::Failed);
     }
@@ -733,6 +741,7 @@ mod tests {
         let mut app = App::new("gpt on openai".into(), "[harness] turn 1".into());
         app.push(Kind::User, "list the files");
         app.on_event(&Event::ToolStart {
+            call_id: "test".into(),
             name: "bash".into(),
             args: serde_json::json!({"command": "ls"}),
             output_path: "x".into(),

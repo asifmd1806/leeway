@@ -195,7 +195,6 @@ pub fn save_memory_file(dir: &Path, rel: &str, text: &str, create: bool) -> Resu
     Ok(())
 }
 
-
 #[derive(Clone, Debug, Serialize)]
 pub struct MemoryItem {
     #[serde(flatten)]
@@ -502,10 +501,7 @@ pub fn build(inp: Inputs<'_>) -> Activity {
         .iter()
         .map(|c| MemoryItem {
             change: c.clone(),
-            tokens: mem_dir
-                .as_ref()
-                .and_then(|d| read_memory_file(d, &c.path).ok())
-                .map(|t| estimate_tokens(&t)),
+            tokens: mem_dir.as_ref().and_then(|d| read_memory_file(d, &c.path).ok()).map(|t| estimate_tokens(&t)),
         })
         .collect();
     changes.sort_by(|a, b| b.change.at.total_cmp(&a.change.at));
@@ -566,7 +562,7 @@ fn loaded_skills(items: &[Item]) -> Vec<Piece> {
         .collect();
     let mut out: Vec<Piece> = vec![];
     for item in items {
-        let Item::ToolResult { call_id, output } = item else { continue };
+        let Item::ToolResult { call_id, output, .. } = item else { continue };
         if !calls.contains(call_id.as_str()) {
             continue;
         }
@@ -635,7 +631,7 @@ mod tests {
         let items = vec![
             Item::user_text(format!("{BLOCK}\n\nFix the bug")),
             Item::ToolCall { call_id: "a".into(), name: "bash".into(), arguments: "{\"command\":\"ls\"}".into() },
-            Item::ToolResult { call_id: "a".into(), output: "x".repeat(400) },
+            Item::ToolResult { call_id: "a".into(), output: "x".repeat(400), outcome: None, duration_s: None },
         ];
         let spec = |n: &str| ToolSpec { name: n.into(), description: "d".into(), parameters: json!({}) };
         let meter = Meter { last_context_tokens: 900, ..Default::default() };
@@ -685,14 +681,21 @@ mod tests {
         let items = vec![
             Item::user_text(format!("{block}\n\nFill the form")),
             Item::ToolCall { call_id: "a".into(), name: "load_skill".into(), arguments: "{\"name\":\"pdf\"}".into() },
-            Item::ToolResult { call_id: "a".into(), output: loaded.clone() },
+            Item::ToolResult { call_id: "a".into(), output: loaded.clone(), outcome: None, duration_s: None },
             Item::ToolCall { call_id: "b".into(), name: "load_skill".into(), arguments: "{\"name\":\"nope\"}".into() },
             Item::ToolResult {
                 call_id: "b".into(),
                 output: "No skill named nope. Use find_skills to search by task.".into(),
+                outcome: None,
+                duration_s: None,
             },
             Item::ToolCall { call_id: "c".into(), name: "bash".into(), arguments: "{}".into() },
-            Item::ToolResult { call_id: "c".into(), output: "Skill pdf (x), file /not/a/skill".into() },
+            Item::ToolResult {
+                call_id: "c".into(),
+                output: "Skill pdf (x), file /not/a/skill".into(),
+                outcome: None,
+                duration_s: None,
+            },
         ];
         let a = build(Inputs {
             session_id: None,

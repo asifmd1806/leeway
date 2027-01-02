@@ -1,7 +1,7 @@
 #![allow(clippy::unwrap_used)]
 
 use leeway_core::agent::NO_RESULT;
-use leeway_core::item::{Item, Part};
+use leeway_core::item::{Item, Part, ToolStatus};
 use leeway_core::plugin::Registry;
 use leeway_core::provider::ProviderError;
 use leeway_core::session::Session;
@@ -181,6 +181,41 @@ fn a_context_cap_that_cannot_be_kept_stops_the_turn() {
 }
 
 #[test]
+fn edited_transcript_cannot_turn_a_failed_tool_into_a_verified_success() {
+    if !enter("edited_transcript_cannot_turn_a_failed_tool_into_a_verified_success") {
+        return;
+    }
+    let f = fixture();
+    let (mut a, _p, session) =
+        agent(&f, json!({"status_line": false}), vec![call("c1", "bash", bash("exit 7")), reply("failed")]);
+    a.run("run a failing command").unwrap();
+    let original = session.items().unwrap();
+    assert!(original.iter().any(|i| matches!(i, Item::ToolResult { outcome: Some(ToolStatus::Failed), .. })));
+    let mut edited = original.clone();
+    let result = edited.iter_mut().find(|i| matches!(i, Item::ToolResult { .. })).unwrap();
+    if let Item::ToolResult { outcome, duration_s, .. } = result {
+        *outcome = Some(ToolStatus::Succeeded);
+        *duration_s = Some(999.0);
+    }
+    std::fs::write(session.transcript_path(), serde_json::to_vec(&json!({"items": edited})).unwrap()).unwrap();
+    a.load_transcript_if_edited("test edit");
+    assert!(a.items.iter().any(
+        |i| matches!(i, Item::ToolResult { outcome: Some(ToolStatus::Failed), duration_s: Some(d), .. } if *d != 999.0)
+    ));
+    let mut edited = a.items.clone();
+    let result = edited.iter_mut().find(|i| matches!(i, Item::ToolResult { .. })).unwrap();
+    if let Item::ToolResult { output, outcome, .. } = result {
+        *output = "made-up exit 0".into();
+        *outcome = Some(ToolStatus::Succeeded);
+    }
+    std::fs::write(session.transcript_path(), serde_json::to_vec(&json!({"items":edited})).unwrap()).unwrap();
+    a.load_transcript_if_edited("modified output");
+    assert!(a.items.iter().any(
+        |i| matches!(i, Item::ToolResult { output, outcome: None, duration_s: None, .. } if output == "made-up exit 0")
+    ));
+}
+
+#[test]
 fn model_edits_its_transcript_mid_turn() {
     if !enter("model_edits_its_transcript_mid_turn") {
         return;
@@ -324,6 +359,9 @@ fn command_hook_blocks_a_call() {
         })
         .collect();
     assert_eq!(results[0], "bash: blocked by hook: no deleting");
+    assert!(last
+        .iter()
+        .any(|i| matches!(i, Item::ToolResult { call_id, outcome: Some(ToolStatus::Blocked), .. } if call_id == "c1")));
     assert!(results[1].starts_with("fine\n"));
 }
 
@@ -362,6 +400,9 @@ fn bad_calls_get_explanations() {
         })
         .collect();
     assert_eq!(results[0], "unknown tool nope");
+    assert!(last
+        .iter()
+        .any(|i| matches!(i, Item::ToolResult { call_id, outcome: Some(ToolStatus::NotRun), .. } if call_id == "c1")));
     assert_eq!(
         results[1],
         r#"bash: missing or invalid argument(s) command; nothing was run. Received: {"description":"List files"}"#

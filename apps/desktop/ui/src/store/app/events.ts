@@ -24,6 +24,9 @@ import {
   addMessage,
   addTool,
   finishTool,
+  finishOutstandingTool,
+  latestTools,
+  restoreResponseScope,
   renderHistory,
   reportItem,
   stream,
@@ -86,8 +89,15 @@ export function onEvent(ev: BackendEvent) {
   if (ev.worker !== get().worker) return;
   switch (ev.kind) {
     case "model_call":
+      // The model meter's turn identifies a real response; duplicate transport notification is not a new namespace.
+      if (ev.turn != null && ev.turn === stream.responseTurn) break;
+      stream.responseTurn = ev.turn ?? null;
       if (!get().busy) setBusy(true);
       endStream();
+      finishOutstandingTool();
+      // A provider may generate call_0 again on this model response; it is not a replay of the previous response.
+      stream.responseFloor = get().items[get().items.length - 1]?.id ?? 0;
+      stream.reopenedPending.clear();
       set({ waiting: activityLine(null) });
       break;
     case "delta":
@@ -112,40 +122,121 @@ export function onEvent(ev: BackendEvent) {
       addMessage("user", ev.text);
       set((st) => ({ scrollDown: st.scrollDown + 1 }));
       break;
-    case "tool_start":
+    case "tool_start": {
+      const id = ev.call_id || undefined;
+      const same = id ? latestTools().filter((it) => it.callId === id && it.name === ev.name) : [];
+      // A duplicate start while the exact card is already active must not overwrite effective approval args
+      // or hide its waiting state. Actual unknown pending history may be revived only when unambiguous.
+      if (same.some((it) => it.id === stream.openTool && !it.done)) break;
+      const pending = same.filter((it) => !it.done || it.outcome === "unknown");
+      if (!pending.length && same.some((it) => it.done && it.outcome !== "unknown")) break;
+      const existing = pending.length === 1 ? pending[0] : undefined;
       set({ waiting: toolActivity(ev.name, ev.args) });
       endStream();
-      stream.openTool = addTool(ev.name, ev.args);
+      if (stream.openTool !== existing?.id) finishOutstandingTool();
+      if (existing) {
+        stream.openTool = existing.id;
+        patchItem(existing.id, { args: ev.args, done: false, outcome: undefined, waiting: false } as Partial<ToolItem>);
+      } else stream.openTool = addTool(ev.name, ev.args, undefined, false, undefined, id);
       break;
+    }
     case "tool_end":
-      if (stream.openTool) finishTool(stream.openTool, ev.ok, ev.output);
-      else addTool(ev.name, {}, ev.output, ev.ok);
-      stream.openTool = null;
+      {
+        const id = ev.call_id || undefined;
+        const latest = latestTools();
+        // Prefer the exact active invocation, then a single unambiguous response-local match. Never attach a result
+        // to a guessed queued or legacy record, even if a malformed provider emits duplicate IDs in one response.
+        const current = latest.find(
+          (it) =>
+            !it.done && it.id === stream.openTool && it.name === ev.name && (!id || !it.callId || it.callId === id),
+        );
+        const matches = id ? latest.filter((it) => it.callId === id && it.name === ev.name) : [];
+        const incomplete = matches.filter((it) => !it.done || it.outcome === "unknown");
+        const exact =
+          incomplete.length === 1 ? incomplete[0] : !incomplete.length && matches.length === 1 ? matches[0] : undefined;
+        const open = current ?? exact;
+        if (open) {
+          if (id) patchItem(open.id, { callId: id } as Partial<ToolItem>);
+          finishTool(open.id, ev.ok, ev.output, ev.outcome, ev.duration_s, ev.evidence);
+        } else addTool(ev.name, {}, ev.output, ev.ok, ev.outcome, id, ev.duration_s, ev.evidence);
+        if (open && stream.openTool === open.id) stream.openTool = null;
+        if (get().busy) set({ waiting: activityLine(null) });
+      }
       for (const fn of busyListeners) fn("tool_end");
       break;
     case "approval": {
+      const callId = ev.call_id || undefined;
+      const approvalId = ev.approval_id || undefined;
+      const latest = latestTools();
+      // Request IDs are unique even across reused provider call IDs. Ignore an actual stale approval replay.
+      if (approvalId && get().items.some((it) => it.kind === "tool" && it.approvalId === approvalId && it.done)) break;
+      const current = latest.find(
+        (it) =>
+          it.id === stream.openTool &&
+          !it.done &&
+          it.name === ev.tool &&
+          (!callId || !it.callId || it.callId === callId),
+      );
+      const matching = callId
+        ? latest.filter((it) => it.callId === callId && it.name === ev.tool && (!it.done || it.outcome === "unknown"))
+        : [];
+      const exact = matching.length === 1 ? matching[0] : undefined;
+      const active = current ?? exact;
+      // Only a legacy event without a unique approval request identity can be treated as a terminal replay by
+      // provider call ID. A new actual gate request must never vanish because its provider ID was reused.
+      if (
+        !approvalId &&
+        !active &&
+        callId &&
+        latest.some((it) => it.callId === callId && it.name === ev.tool && it.done && it.outcome !== "unknown")
+      )
+        break;
       stream.beforeAsk = get().waiting;
       set({ waiting: "Waiting for your answer" });
-      // The tool's card is already up (the loop announces a call before hooks see it): the question goes under it.
-      if (!stream.openTool) stream.openTool = addTool(ev.tool, ev.args);
+      stream.openTool = active?.id ?? addTool(ev.tool, ev.args, undefined, false, undefined, callId);
       patchItem(stream.openTool, {
+        ...(callId ? { callId } : {}),
+        approvalId,
+        approvalPending: approvalId && active?.approvalId === approvalId ? !!active.approvalPending : false,
+        args: ev.args,
+        done: false,
+        outcome: undefined,
         waiting: true,
         reason: ev.reason || null,
       } as Partial<ToolItem>);
       break;
     }
-    case "approval_done":
-      if (stream.openTool) patchItem(stream.openTool, { waiting: false } as Partial<ToolItem>);
-      if (get().busy) set({ waiting: stream.beforeAsk || activityLine(null) });
-      stream.beforeAsk = null;
+    case "approval_done": {
+      const callId = ev.call_id || undefined;
+      const approvalId = ev.approval_id || undefined;
+      const tool = latestTools().find((it) =>
+        approvalId
+          ? it.approvalId === approvalId
+          : callId && it.callId
+            ? it.callId === callId
+            : it.id === stream.openTool,
+      );
+      if (tool) patchItem(tool.id, { waiting: false, approvalPending: false } as Partial<ToolItem>);
+      if ((!approvalId && !callId) || tool?.id === stream.openTool) {
+        if (get().busy) set({ waiting: stream.beforeAsk || activityLine(null) });
+        stream.beforeAsk = null;
+      }
       break;
+    }
     case "note":
       addMessage("note", ev.text, ev.verbose ? "verbose" : "normal");
       break;
     case "hook":
       // What hooks said for the person (their messages, failures, why the turn stopped); each run is in the reply's
       // hook details.
-      for (const m of ev.messages) addMessage("note", m);
+      {
+        const stopped = ev.runs.some(
+          (r) =>
+            r.outcome === "blocked" || r.outcome === "failed" || r.outcome === "timeout" || r.outcome === "cancelled",
+        );
+        for (const m of ev.messages) addMessage(stopped ? "error" : "note", m);
+        if (stopped && !ev.messages.length && !stream.openTool) addMessage("error", "A hook could not complete.");
+      }
       break;
     case "hook_status":
       // A hook's statusMessage shows on the activity line while it runs, then the line goes back.
@@ -199,10 +290,42 @@ export function onEvent(ev: BackendEvent) {
       if (ev.id === get().sessionId && !get().renaming) set({ title: ev.title });
       void refreshSessions();
       break;
-    case "history":
+    case "history": {
       endStream();
+      const responseTurn = stream.responseTurn;
+      const active = get().items.find(
+        (it): it is ToolItem => it.kind === "tool" && it.id === stream.openTool && !it.done,
+      );
       renderHistory(ev.entries);
+      restoreResponseScope(get().busy, responseTurn);
+      stream.openTool = null;
+      // A snapshot refresh must not silently remove an outstanding approval. The current live request is the
+      // authoritative effective input; historical completed same-ID records are never selected.
+      if (active && get().busy) {
+        const pending = latestTools().filter(
+          (it) =>
+            it.name === active.name &&
+            it.outcome === "unknown" &&
+            it.output == null &&
+            (!active.callId || it.callId === active.callId),
+        );
+        stream.openTool =
+          pending.length === 1
+            ? pending[0].id
+            : addTool(active.name, active.args, undefined, false, undefined, active.callId);
+        patchItem(stream.openTool, {
+          args: active.args,
+          done: false,
+          outcome: undefined,
+          callId: active.callId,
+          approvalId: active.approvalId,
+          approvalPending: active.approvalPending,
+          waiting: active.waiting,
+          reason: active.reason,
+        } as Partial<ToolItem>);
+      }
       break;
+    }
     case "activity":
       set({ activity: ev.activity });
       break;
@@ -245,8 +368,23 @@ export function onEvent(ev: BackendEvent) {
 }
 
 export async function answerApproval(id: number, allow: boolean) {
-  patchItem(id, { waiting: false, declined: !allow } as Partial<ToolItem>);
-  await call("answer_approval", { worker: get().worker, allow });
+  const worker = get().worker;
+  const active = get().items.find((it): it is ToolItem => it.id === id && it.kind === "tool");
+  if (!active?.waiting || active.approvalPending || worker == null) return;
+  patchItem(id, { approvalPending: true } as Partial<ToolItem>);
+  try {
+    const accepted = await call<boolean>("answer_approval", {
+      worker,
+      allow,
+      ...(active.callId ? { call_id: active.callId } : {}),
+      ...(active.approvalId ? { approval_id: active.approvalId } : {}),
+    });
+    if (!accepted) toast("The answer was not accepted. Please try again if approval is still waiting.");
+    // Leave the approval visible until the backend's ApprovalDone or ToolEnd confirms it is no longer waiting.
+    if (!accepted && get().worker === worker) patchItem(id, { approvalPending: false } as Partial<ToolItem>);
+  } catch {
+    if (get().worker === worker) patchItem(id, { approvalPending: false } as Partial<ToolItem>);
+  }
 }
 
 // The artifacts store hears of files kept during a turn.

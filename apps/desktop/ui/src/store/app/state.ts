@@ -17,6 +17,8 @@ import type {
   Section,
   SessionRow,
   SpendReport,
+  ToolOutcome,
+  ToolEvidence,
 } from "../../lib/types";
 
 // ---- the transcript ------------------------------------------------------------------------------------------------
@@ -47,9 +49,15 @@ export interface ToolItem {
   name: string;
   args: unknown;
   output?: string;
+  outcome?: ToolOutcome;
+  evidence?: ToolEvidence;
+  callId?: string;
+  approvalId?: string;
+  duration?: number;
   ok: boolean;
   done: boolean;
   waiting: boolean;
+  approvalPending?: boolean;
   // Why the Auto mode's check asks about this call (none when the session asks about every call).
   reason?: string | null;
   declined?: boolean;

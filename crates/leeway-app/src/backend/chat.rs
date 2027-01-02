@@ -573,12 +573,33 @@ impl Backend {
 
     /// Allow or decline the tool call waiting for approval.
     pub fn answer_approval(&self, worker: u64, allow: bool) -> Res<bool> {
+        self.answer_approval_call(worker, allow, None)
+    }
+
+    pub fn answer_approval_call(&self, worker: u64, allow: bool, call_id: Option<&str>) -> Res<bool> {
+        self.answer_approval_request(worker, allow, call_id, None)
+    }
+
+    pub fn answer_approval_request(
+        &self,
+        worker: u64,
+        allow: bool,
+        call_id: Option<&str>,
+        approval_id: Option<&str>,
+    ) -> Res<bool> {
         if let Some((key, w)) = self.on_host.from_window(worker) {
-            return on_host::typed(self.host_call(&key, "answer_approval", json!({"worker": w, "allow": allow})));
+            let mut args = json!({"worker": w, "allow": allow});
+            if let Some(id) = call_id {
+                args["call_id"] = json!(id);
+            }
+            if let Some(id) = approval_id {
+                args["approval_id"] = json!(id);
+            }
+            return on_host::typed(self.host_call(&key, "answer_approval", args));
         }
         let open = self.pool.open();
         match open.as_ref() {
-            Some(o) if o.id == worker => Ok(o.shared.answer(allow)),
+            Some(o) if o.id == worker => Ok(o.shared.answer_request(allow, call_id, approval_id)),
             _ => Ok(false),
         }
     }

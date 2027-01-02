@@ -43,7 +43,7 @@ const workspace = (id: string, name: string): WorkspaceRow => ({
   last_active: 1,
 });
 const space = (id: string, name: string): SpaceRow => ({ ...workspace(id, name), primary_session_id: `primary-${id}` });
-const a = space("northstar", "Project Northstar");
+const a = { ...space("northstar", "Project Northstar"), pinned: true };
 const b = space("notebook", "Research notebook");
 const remote: SpaceRow = {
   ...space("remote", "Remote Space"),
@@ -72,7 +72,7 @@ const secondBot: Bot = {
 };
 const legacy: Project = { ...workspace("legacy", "Legacy project") };
 const projects = [legacy, bot, secondBot];
-let spaces = [a, b, remote];
+let spaces = [a, b, remote, { ...space("archive", "Archived experiment"), archived: true }];
 const ordinary: SessionRow = {
   id: "ordinary",
   title: "Dataset experiment",
@@ -196,6 +196,13 @@ Object.assign(window, {
             return projects;
           case "list_spaces":
             return spaces;
+          case "update_space": {
+            const edit = args.edit as Partial<SpaceRow>;
+            const updated = spaces.find((x) => x.id === args.id);
+            if (!updated) throw Error("Unknown synthetic Space");
+            spaces = spaces.map((x) => x.id === args.id ? { ...x, ...edit } : x);
+            return spaces.find((x) => x.id === args.id);
+          }
           case "list_bots":
             return [bot, secondBot];
           case "update_bot": {

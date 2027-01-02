@@ -139,7 +139,6 @@ export function BotWorkspaceDock({ bot }: { bot: Bot }) {
               <ProjectUsage project={bot.id} who="bot" />
             )}
           </div>
-          <footer className="shrink-0 pt-3 text-[11px] text-text-3">Esc closes · Return to the conversation</footer>
         </section>
       )}
       {current && isModal && (

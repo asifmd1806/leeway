@@ -97,6 +97,8 @@ fn a_host_chat_forks_on_the_host() {
     let choices = call("session_model_choices", json!({})).unwrap();
     assert_eq!(choices["worker"], opened["worker"], "the host's worker ID is translated");
     assert!(choices["models"].is_array());
+    assert_eq!(opened["permission"], "auto");
+    assert_eq!(call("set_permission", json!({"mode":"bypass"})).unwrap(), "bypass");
     call("send_message", json!({"text": "one"})).unwrap();
     let sid = wait_turn(&rx).expect("the session's id");
     call("send_message", json!({"text": "two"})).unwrap();
@@ -106,6 +108,7 @@ fn a_host_chat_forks_on_the_host() {
     let opened = call("fork_session", json!({"session_id": sid, "turn": 0, "reply_key": reply_key("First.")})).unwrap();
     let fork = opened["session_id"].as_str().unwrap().to_string();
     assert_ne!(fork, sid);
+    assert_eq!(opened["permission"], "auto", "a fork does not inherit its parent's selection");
     let s = said(&opened);
     assert!(s.contains(&"First.".into()) && !s.contains(&"Second.".into()) && !s.contains(&"two".into()), "{s:?}");
     assert!(!here.join("sessions").exists(), "nothing kept on this computer");
@@ -119,6 +122,9 @@ fn a_host_chat_forks_on_the_host() {
 
     // The original is as it was, and the sidebar lists the fork as the project's.
     let back = call("resume_session", json!({"id": sid})).unwrap();
+    assert_eq!(back["permission"], "bypass", "the originating host restores the chat's choice");
+    assert_eq!(back["permission_own"], true);
+    assert_eq!(call("read_session", json!({"id":sid})).unwrap()["permission"], "bypass");
     assert!(said(&back).contains(&"Second.".into()) && !said(&back).contains(&"three".into()));
     let rows = call("list_sessions", json!({"project":shop["id"]})).unwrap();
     let row =
@@ -219,8 +225,20 @@ fn a_host_chat_forks_on_the_host() {
     let opened = call("resume_session", json!({"id": sid})).unwrap();
     assert!(said(&opened).contains(&"Second.".into()));
 
+    // Stopping the child and observing the reader's EOF are separate operations.
+    // Wait for the fixture to actually report the host disconnected before checking
+    // the host-specific error; a first broken-pipe error is not the state under test.
+    let stop_host = || {
+        backend.remote_hosts().stop("testbox");
+        let deadline = std::time::Instant::now() + Duration::from_secs(5);
+        while backend.remote_hosts().relay("testbox").is_some() {
+            assert!(std::time::Instant::now() < deadline, "synthetic relay never disconnected");
+            std::thread::sleep(Duration::from_millis(10));
+        }
+    };
+
     // While the host is away, the bookmark waits for it rather than reading as a removed chat.
-    backend.remote_hosts().stop("testbox");
+    stop_host();
     // An open remote chat cannot fall back to the local model catalog while away.
     assert!(call("session_model_choices", json!({})).unwrap_err().contains("testbox"));
     let list = call("list_bookmarks", json!({})).unwrap();
@@ -229,4 +247,52 @@ fn a_host_chat_forks_on_the_host() {
         (Some(false), Some("testbox")),
         "{list}"
     );
+
+    // Keep the original desktop/offline case above independent of direct relay calls.
+    // The fixture's socket belongs to its disposable home and its stopped child is gone.
+    let restart_host = || {
+        match std::fs::remove_file(there.join("hostd.sock")) {
+            Ok(()) => {}
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+            Err(e) => panic!("{e}"),
+        }
+        backend.remote_hosts().adopt("testbox", host_command("serve_as_fork_host", &there)).unwrap();
+        backend.remote_hosts().relay("testbox").unwrap()
+    };
+
+    // Two connecting desktops may send different policy revisions. The relay must keep its own
+    // durable epoch, rather than letting an older desktop revision resurrect a revoked choice.
+    // Call the actual relay directly so the desktop's usual pre-open settings push does not mask this sequence.
+    let relay = restart_host();
+    let sync =
+        |revision: &str, mode: &str| {
+            relay.call("use_settings", json!({
+            "settings": {"permissions": mode, "permission_revision": revision, "session": {"titles": false}},
+            "config": {"provider":"scripted","model":"m","undo_files":false,"sandbox":{"enabled":false}},
+            "keys": {},
+        }), Duration::from_secs(30)).unwrap()
+        };
+    let open = || relay.call("resume_session", json!({"id":sid}), Duration::from_secs(30)).unwrap();
+    sync("desktop-revision-A", "auto");
+    assert_eq!(open()["permission"], "auto");
+    relay.call("set_permission", json!({"mode":"bypass"}), Duration::from_secs(30)).unwrap();
+    sync("desktop-revision-A", "auto");
+    assert_eq!(open()["permission"], "bypass", "an identical sync preserves the chat choice");
+    sync("desktop-revision-B", "ask");
+    assert_eq!(open()["permission"], "ask");
+    sync("desktop-revision-A", "auto");
+    assert_eq!(open()["permission"], "auto", "an older desktop must not restore a revoked bypass");
+    drop(relay);
+    let epoch = std::fs::read(there.join("relay-permission-policy.json")).unwrap();
+
+    // Restart the synthetic daemon; its local epoch mapping survives, but the revoked choice does not.
+    stop_host();
+    let relay = restart_host();
+    relay.call("use_settings", json!({
+        "settings": {"permissions": "auto", "permission_revision": "desktop-revision-A", "session":{"titles":false}},
+        "config": {"provider":"scripted","model":"m","undo_files":false,"sandbox":{"enabled":false}},
+        "keys": {},
+    }), Duration::from_secs(30)).unwrap();
+    assert_eq!(relay.call("resume_session", json!({"id":sid}), Duration::from_secs(30)).unwrap()["permission"], "auto");
+    assert_eq!(std::fs::read(there.join("relay-permission-policy.json")).unwrap(), epoch);
 }

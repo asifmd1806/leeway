@@ -175,7 +175,7 @@ impl Backend {
 /// What the host copy of bot `p` is set to: its name, purpose, picture, permission setting, model and whether it is
 /// paused, and the other bots.
 fn host_copy(p: &Project, b: &bot::Bot, theirs: &str, others: &[bot::Peer]) -> Value {
-    json!({"id": theirs, "name": p.name, "purpose": b.purpose, "picture": b.picture, "permissions": b.permissions,
+    json!({"id": theirs, "name": p.name, "purpose": b.purpose, "picture": b.picture, "permissions": b.permissions, "permission_revision": b.permission_revision,
            "paused": b.paused, "primary": b.primary, "model": p.model, "roster": others})
 }
 

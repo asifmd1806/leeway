@@ -136,8 +136,7 @@ pub(crate) struct Pool {
     pub titles: Arc<AtomicBool>,
     pub registry: BaseRegistry,
     pub sink: Sink,
-    /// Permission modes picked in the side panel for sessions with no worker yet: the next worker started for one
-    /// takes it.
+    /// Modes recorded for interrupted turns to carry on; transient and never a new explicit approval.
     picked: Mutex<HashMap<String, Mode>>,
     /// Workers let go (another session was shown, or a background one went idle) whose threads may not have ended
     /// yet: a session opened a moment ago may still be starting its agent, which writes into the session's folder.
@@ -187,7 +186,7 @@ impl Pool {
             handing_over: AtomicBool::new(false),
             pending: Mutex::new(None),
             approve: self.approve.clone(),
-            mode: Mutex::new(None),
+            permissions: Mutex::new(crate::session_permissions::State::default()),
             suggest: self.suggest.clone(),
             titles: self.titles.clone(),
             busy: AtomicBool::new(false),
@@ -519,7 +518,10 @@ impl Pool {
         bg: &HashMap<String, Arc<Open>>,
     ) -> Option<Mode> {
         let parent = found.load_meta().ok()?.thread_of?;
-        let pick = |o: &Arc<Open>| *o.shared.mode.lock().unwrap_or_else(|e| e.into_inner());
+        let pick = |o: &Arc<Open>| {
+            let (mode, own) = o.shared.permission_state();
+            own.then_some(mode)
+        };
         match shown(views, &parent) {
             Some(o) => pick(o),
             None => bg.get(&parent).and_then(pick),
@@ -532,45 +534,54 @@ impl Pool {
         if let Some((_, shared)) = self.live(session) {
             return shared.mode();
         }
-        if let Some(m) = self.picked.lock().unwrap_or_else(|e| e.into_inner()).get(session) {
-            return *m;
-        }
         let views = self.views.lock().unwrap_or_else(|e| e.into_inner());
         let bg = self.bg.lock().unwrap_or_else(|e| e.into_inner());
+        let global = Mode::from_u8(self.approve.load(Ordering::SeqCst));
         Session::find_exact(&Session::root(), session)
-            .and_then(|f| self.parent_mode(&f, &views, &bg))
-            .unwrap_or_else(|| Mode::from_u8(self.approve.load(Ordering::SeqCst)))
+            .and_then(|f| crate::session_permissions::saved_mode(&f, global, self.parent_mode(&f, &views, &bg)).ok())
+            .unwrap_or(Mode::Ask)
     }
 
-    /// A bot's permission setting changed: its sessions with a worker here follow it from their next tool call.
-    pub fn set_project_mode(&self, project: &str, mode: Mode) {
-        let set = |o: &Open| {
-            if o.project.as_deref() == Some(project) {
-                *o.shared.mode.lock().unwrap_or_else(|e| e.into_inner()) = Some(mode);
-            }
-        };
-        self.views.lock().unwrap_or_else(|e| e.into_inner()).values().for_each(|o| set(o));
-        self.bg.lock().unwrap_or_else(|e| e.into_inner()).values().for_each(|o| set(o));
-    }
-
-    /// Pick session `session`'s permission mode from its next tool call on: on its worker, or kept for the next one.
-    pub fn pick_mode(&self, session: &str, mode: Mode) {
-        match self.live(session) {
-            Some((_, shared)) => *shared.mode.lock().unwrap_or_else(|e| e.into_inner()) = Some(mode),
-            None => {
-                self.picked.lock().unwrap_or_else(|e| e.into_inner()).insert(session.to_string(), mode);
-            }
+    /// Global or bot settings changed. Report each worker's current effective mode without answering any pending question.
+    pub fn permissions_changed(&self) {
+        let views = self.views.lock().unwrap_or_else(|e| e.into_inner());
+        let bg = self.bg.lock().unwrap_or_else(|e| e.into_inner());
+        let workers: Vec<_> = views.values().chain(bg.values()).map(|o| o.shared.clone()).collect();
+        drop(bg);
+        drop(views);
+        for shared in workers {
+            shared.refresh_permission_policy();
         }
+    }
+
+    /// Save an explicit choice, even if this conversation currently has no worker.
+    pub fn choose_mode(&self, session: &Session, mode: Mode) -> anyhow::Result<()> {
+        let sid = session.load_meta()?.session_id;
+        let views = self.views.lock().unwrap_or_else(|e| e.into_inner());
+        let bg = self.bg.lock().unwrap_or_else(|e| e.into_inner());
+        let live = shown(&views, &sid).or_else(|| bg.get(&sid)).map(|o| o.shared.clone());
+        if let Some(shared) = live {
+            drop(bg);
+            drop(views);
+            shared.choose_permission(mode)
+        } else {
+            // Keep worker registration serialized with a pick for an inactive session.
+            crate::session_permissions::choose_saved(session, mode, Mode::from_u8(self.approve.load(Ordering::SeqCst)))
+        }
+    }
+
+    /// A previous in-flight turn's mode is transient; never save it as a fresh permission selection.
+    pub fn carry_mode(&self, session: &str, mode: Mode) {
+        self.picked.lock().unwrap_or_else(|e| e.into_inner()).insert(session.to_string(), mode);
     }
 
     /// A worker for `session`, opened from its folder.
     fn start(&self, session: Session, mode: Option<Mode>) -> anyhow::Result<Open> {
         let (id, shared) = self.shared();
         let make = self.registry_fn(shared.clone());
+        let meta = session.load_meta()?;
+        shared.bind_permissions(meta.project.as_deref(), Some(&session), mode)?;
         let agent = worker::open_agent(session, &make)?;
-        // A bot's sessions follow the bot's permission setting, unless a mode was picked for this one.
-        *shared.mode.lock().unwrap_or_else(|e| e.into_inner()) =
-            mode.or_else(|| bot_mode(agent.meta.project.as_deref()));
         *shared.session_id.lock().unwrap_or_else(|e| e.into_inner()) = Some(agent.meta.session_id.clone());
         let o = Open {
             id,

@@ -348,7 +348,7 @@ impl Backend {
                 continue;
             }
             if let Some(mode) = t["mode"].as_str().and_then(leeway_core::permission::Mode::parse) {
-                self.pool.pick_mode(session, mode);
+                self.pool.carry_mode(session, mode);
             }
             match self.pool.deliver(session, Cmd::CarryOn) {
                 Ok(true) => {
@@ -584,9 +584,11 @@ impl Backend {
         }
         let m = leeway_core::permission::Mode::parse(mode)
             .ok_or_else(|| format!("unknown permission mode {mode:?}; use auto, bypass or ask"))?;
-        let sid = Session::find(&Session::root(), id.trim()).map_err(err)?.load_meta().map_err(err)?.session_id;
-        self.pool.pick_mode(&sid, m);
-        Ok(self.pool.mode_of(&sid).as_str().to_string())
+        let session = self.find_here(id)?;
+        let meta = session.load_meta().map_err(err)?;
+        worker::require_active_owner(&meta).map_err(err)?;
+        self.pool.choose_mode(&session, m).map_err(err)?;
+        Ok(self.pool.mode_of(&meta.session_id).as_str().to_string())
     }
 
     /// The side panel's Edit in place, for session `id` (see [`Backend::edit_message`]).

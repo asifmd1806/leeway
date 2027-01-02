@@ -526,6 +526,9 @@ pub struct Opened {
     pub source_dirs: Vec<String>,
     /// The session's permission mode, `auto`, `bypass` or `ask` (the message box's permission picker).
     pub permission: String,
+    /// True when this chat follows a session or Bot policy rather than the global desktop default.
+    #[serde(default)]
+    pub permission_own: bool,
     /// The session it was forked from, for a fork.
     pub forked_from: Option<ForkParent>,
     /// The session that started it, for a thread (see [`leeway_core::thread`]).
@@ -1322,8 +1325,14 @@ impl Backend {
 
     pub fn save_settings(&self, settings: DesktopSettings, keys: BTreeMap<String, String>) -> Res<AppInfo> {
         let mut s = settings.normalized();
+        let previous = DesktopSettings::load(&home());
+        s.permission_revision = if s.permission_mode() != previous.permission_mode() {
+            Some(leeway_core::util::new_session_id())
+        } else {
+            previous.permission_revision
+        };
         if s.last_workdir.is_none() {
-            s.last_workdir = DesktopSettings::load(&home()).last_workdir;
+            s.last_workdir = previous.last_workdir;
         }
         if let Some(p) = &s.provider {
             // Check the provider and plugins before saving, so a typo does not break the next session. The check
@@ -1370,6 +1379,7 @@ impl Backend {
         leeway_log::set_keep_days(s.logs.keep_days);
         s.logs.apply_traces();
         self.approve.store(s.permission_mode().as_u8(), Ordering::SeqCst);
+        self.pool.permissions_changed();
         self.suggest.store(s.session.suggestions, Ordering::SeqCst);
         self.titles.store(s.session.titles, Ordering::SeqCst);
         self.archive_inactive(s.session.archive_after_days)?;

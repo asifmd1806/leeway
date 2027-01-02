@@ -132,11 +132,9 @@ impl Backend {
         for (key, relay) in relays {
             let args = args.clone();
             let sink = self.sink.clone();
-            std::thread::spawn(move || {
-                match relay.call("use_settings", args, WAIT) {
-                    Ok(_) => sink(json!({"kind": "session_models_changed"})),
-                    Err(e) => tracing::warn!(target: "hosts", "{key} didn't take the new settings: {e}"),
-                }
+            std::thread::spawn(move || match relay.call("use_settings", args, WAIT) {
+                Ok(_) => sink(json!({"kind": "session_models_changed"})),
+                Err(e) => tracing::warn!(target: "hosts", "{key} didn't take the new settings: {e}"),
             });
         }
     }
@@ -231,7 +229,8 @@ impl Backend {
         let action = args.get("action").and_then(Value::as_str).unwrap_or("");
         // A Space action is resolved by its own selected machine; the open Bot's host
         // cannot override it, even when that Bot was the previous active session.
-        if args.get("args").and_then(|a| a.get("space")).and_then(Value::as_str).is_some_and(|id| !id.trim().is_empty()) {
+        if args.get("args").and_then(|a| a.get("space")).and_then(Value::as_str).is_some_and(|id| !id.trim().is_empty())
+        {
             return None;
         }
         match cmd {
@@ -378,7 +377,11 @@ impl Backend {
 
     /// Explicit legacy Project rows still need their host counts; the default
     /// conversation roster never fetches those records as standalone chats.
-    pub(super) fn host_sessions_for_projects(&self, q: &SessionQuery, requested: Option<&[Project]>) -> Vec<SessionRow> {
+    pub(super) fn host_sessions_for_projects(
+        &self,
+        q: &SessionQuery,
+        requested: Option<&[Project]>,
+    ) -> Vec<SessionRow> {
         if q.space.is_some() || q.workdir.as_ref().is_some_and(|w| !w.trim().is_empty()) {
             return Vec::new();
         }
@@ -716,7 +719,9 @@ pub(crate) fn sync_projects(
 pub(crate) fn use_settings(backend: &Backend, args: &Value) -> Res<Value> {
     let settings: DesktopSettings =
         serde_json::from_value(args.get("settings").cloned().unwrap_or(Value::Null)).map_err(err)?;
-    let settings = settings.normalized();
+    let mut settings = settings.normalized();
+    let (revision, _policy_claim) = crate::session_permissions::relay_revision(&home(), &settings).map_err(err)?;
+    settings.permission_revision = Some(revision);
     leeway_core::config::set_home_layer(args.get("config").cloned());
     if let Some(keys) = args.get("keys").and_then(Value::as_object) {
         for (name, key) in keys {
@@ -726,10 +731,12 @@ pub(crate) fn use_settings(backend: &Backend, args: &Value) -> Res<Value> {
             );
         }
     }
-    backend.approve.store(settings.permission_mode().as_u8(), Ordering::SeqCst);
+    let permission = settings.permission_mode().as_u8();
     backend.suggest.store(settings.session.suggestions, Ordering::SeqCst);
     backend.titles.store(settings.session.titles, Ordering::SeqCst);
     settings::hold(Some(settings));
+    backend.approve.store(permission, Ordering::SeqCst);
+    backend.pool.permissions_changed();
     // Workbench settings too, such as where Studio renders and how it hears and speaks. An older app sends none.
     if let Some(w) = args.get("workbenches").and_then(Value::as_object) {
         leeway_workbench::hold_settings(Some(w.clone()));

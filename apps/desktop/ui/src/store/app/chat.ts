@@ -16,6 +16,7 @@ import { byId, refreshProjects, toggleCollapsed } from "./projects";
 import { forkCopy } from "./replies";
 import { markSeen, refreshSessions, closeDeleted } from "./sessions";
 import { refreshSpend } from "./settings";
+import { invalidateSessionModels } from "./sessionModels";
 import { type ToolItem, useApp } from "./state";
 import { patchItem, addMessage, addTool, renderHistory, stream, resetStream, setBusy } from "./transcript";
 
@@ -25,6 +26,7 @@ const get = useApp.getState;
 // ---- the open session ----------------------------------------------------------------------------------------------
 
 export function showOpened(o: Opened) {
+  invalidateSessionModels();
   resetStream();
   // Another chat brings back its own unsent message; the same chat opened again keeps what is in the box.
   const same = !!o.session_id && o.session_id === get().sessionId;
@@ -48,6 +50,8 @@ export function showOpened(o: Opened) {
     threadOf: o.thread_of || null,
     plan: o.plan?.steps.length ? o.plan : null,
     models: o.models || [],
+    modelsLoading: false,
+    modelsError: false,
     perm: asPerm(o.permission),
     permOwn: false,
     items: [],

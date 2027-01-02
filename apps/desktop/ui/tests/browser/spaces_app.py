@@ -33,6 +33,52 @@ try:
         page = browser.new_page(viewport={"width": 1440, "height": 900}, reduced_motion="reduce")
         errors = []
         page.on("pageerror", lambda err: errors.append(err.stack or str(err)))
+        if os.environ.get("LEEWAY_MODEL_PICKER_ONLY"):
+            # Real Settings provider page, real manual-model form, real composer selector. Only the
+            # provider RPC is synthetic (including an asynchronous save and a failed model check).
+            page.goto(url + "?models=1", wait_until="domcontentloaded", timeout=150000)
+            page.wait_for_function("typeof window.fixtureShow === 'function'")
+            page.evaluate("fixtureShow('none')")
+            message = page.get_by_role("combobox", name="Message")
+            message.fill("Unsent draft survives refresh")
+            worker = page.evaluate("fixtureWorker()")
+            page.get_by_role("navigation", name="Leeway").get_by_role("button", name="Settings", exact=True).click()
+            settings = page.get_by_role("dialog")
+            settings.get_by_role("navigation", name="Settings sections").get_by_role("button", name="Providers", exact=True).click()
+            settings.get_by_role("button", name="Fixture Models", exact=False).click()
+            for id, label in (("org/new", "New Model"), ("org/second", "Second Model"), ("org/unavailable", "Unavailable Model")):
+                settings.get_by_role("button", name="Add model", exact=True).click()
+                add = page.get_by_role("dialog", name="Add a model", exact=True)
+                add.get_by_label("Model ID", exact=True).fill(id)
+                add.get_by_label("Name", exact=True).fill(label)
+                add.get_by_role("button", name="Add model", exact=True).click()
+                expect(add).to_have_count(0)
+                box = settings.get_by_role("checkbox", name=f"Show {id} in the model picker", exact=True)
+                if id == "org/unavailable":
+                    expect(box).not_to_be_checked()
+                    expect(settings.get_by_role("alert").filter(has_text="fixture model unavailable")).to_be_visible()
+                else:
+                    expect(box).to_be_checked()
+            settings.get_by_role("button", name="Close settings", exact=True).click()
+            expect(settings).to_have_count(0)
+            expect(message).to_have_value("Unsent draft survives refresh")
+            assert page.evaluate("fixtureWorker()") == worker
+            picker = page.get_by_role("button", name="Model", exact=True)
+            picker.click()
+            expect(page.get_by_role("menuitemradio", name="New Model", exact=False)).to_be_enabled()
+            expect(page.get_by_role("menuitemradio", name="Second Model", exact=False)).to_be_enabled()
+            expect(page.get_by_role("menuitemradio", name="Unavailable Model", exact=False)).to_have_count(0)
+            if os.environ.get("LEEWAY_SCREENSHOTS"):
+                page.screenshot(path=str(Path(os.environ["LEEWAY_SCREENSHOTS"]) / "session-model-picker-refresh.png"))
+            page.get_by_role("menuitemradio", name="Second Model", exact=False).click()
+            expect(picker).to_contain_text("Second Model")
+            assert page.evaluate("fixtureCalls().filter(c => c.cmd === 'set_model').at(-1).args.model") == "fixture/org/second"
+            assert page.evaluate("fixtureWorker()") == worker
+            expect(message).to_have_value("Unsent draft survives refresh")
+            assert not errors, errors
+            browser.close()
+            print("PASS: actual provider Settings adds both checked models, rejects unavailable model, refreshes existing session picker and switches without losing the worker or draft.")
+            sys.exit(0)
         page.goto(url, wait_until="domcontentloaded", timeout=150000)
         dock = page.get_by_role("group", name="Space tools")
         expect(dock).to_be_visible(timeout=90000)

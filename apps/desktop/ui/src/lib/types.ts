@@ -624,6 +624,8 @@ export interface ModelChoice {
   model: string;
   // The model's display name, where the provider or the person gave one.
   name?: string;
+  /** Current selection, no longer offered by the configured picker. */
+  unlisted?: boolean;
 }
 
 export interface HistoryEntry {
@@ -993,6 +995,7 @@ export type BackendEvent =
   | { kind: "schedules"; schedule?: string; session?: string; status?: string }
   | { kind: "hosts"; hosts: import("@/store/hosts").HostStatus[] }
   | { kind: "reload_session" }
+  | { kind: "session_models_changed" }
   | { kind: "threads" }
   | ({ worker: number } & (
       | { kind: "model_call"; turn: number | string }

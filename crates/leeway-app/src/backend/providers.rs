@@ -44,10 +44,29 @@ impl Backend {
     }
 
     pub(super) fn choices(&self, own: Option<ModelChoice>, cwd: &Path) -> Vec<ModelChoice> {
+        self.choices_checked(own.clone(), cwd).unwrap_or_else(|_| own.into_iter().collect())
+    }
+
+    /// Re-read the configured picker for the open worker on its own host. A refresh never opens or changes a
+    /// conversation, and a disconnected host cannot fall back to the local computer's models.
+    pub fn session_model_choices(&self) -> Res<Value> {
+        if let Some(r) = self.open_host_call("session_model_choices", json!({})) {
+            return r;
+        }
+        let (worker, space, cwd) = {
+            let slot = self.pool.open();
+            let open = slot.as_ref().ok_or("no session is open")?;
+            (open.id, open.space.clone(), open.workdir())
+        };
+        let _claim = space.as_deref().map(|id| worker::space_claim(id, false)).transpose().map_err(err)?;
+        Ok(json!({"worker": worker, "models": self.choices_checked(None, &cwd)?}))
+    }
+
+    fn choices_checked(&self, own: Option<ModelChoice>, cwd: &Path) -> Res<Vec<ModelChoice>> {
         let s = DesktopSettings::load(&home());
         let mut out: Vec<ModelChoice> = own.into_iter().collect();
-        let Ok(cfg) = self.new_config(&s, cwd) else { return out };
-        let Ok(probe) = (self.registry)(&cfg, cwd, Use::Probe) else { return out };
+        let cfg = self.new_config(&s, cwd).map_err(err)?;
+        let probe = (self.registry)(&cfg, cwd, Use::Probe).map_err(err)?;
         let names = probe.provider_names();
         let entries = catalog::provider_entries(&cfg);
         // Only providers the person added offer models; the open session's own model is always there.
@@ -80,6 +99,9 @@ impl Backend {
         // Speech-to-speech models talk over a live connection, in voice mode only (see Settings > Voice).
         rest.retain(|c| !c.model.trim().is_empty() && !leeway_voice::is_speech_model(&c.model));
         rest.sort_by(|a, b| (&a.provider, &a.model).cmp(&(&b.provider, &b.model)));
+        if let Some(own) = out.first_mut() {
+            own.unlisted = !rest.iter().any(|c| c.value == own.value);
+        }
         for c in rest {
             if !out.iter().any(|o| o.value == c.value) {
                 out.push(c);
@@ -88,7 +110,7 @@ impl Backend {
         for c in out.iter_mut() {
             c.name = catalog::lookup(&cfg, &c.provider, &c.model).name.filter(|n| n != &c.model);
         }
-        out
+        Ok(out)
     }
 
     /// Settings > Providers: send `model` on `provider` one tiny request before it joins the model picker.
@@ -369,7 +391,8 @@ impl Backend {
         if let Some(r) = self.open_host_call("set_model", json!({"model": value})) {
             return on_host::typed(r);
         }
-        let switch = self.switch_to(value)?;
+        let cwd = self.pool.open().as_ref().ok_or("no session is open")?.workdir();
+        let switch = self.switch_to_at(value, &cwd, true)?;
         self.command(Cmd::SetModel(switch))
     }
 

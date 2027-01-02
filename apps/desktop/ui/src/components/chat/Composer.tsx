@@ -27,6 +27,7 @@ import {
   mainQueueKey,
   openSettings,
   pickModel,
+  refreshSessionModels,
   send,
   sendText,
   setDraft,
@@ -72,6 +73,7 @@ export interface SideBox {
   models: ModelChoice[];
   switching: boolean;
   pickModel: (value: string) => void;
+  refreshModels: () => void;
   perm: Perm;
   setPerm: (mode: Perm) => void;
 }
@@ -587,6 +589,8 @@ function ModelPicker({ side }: { side?: SideBox }) {
   const mainModel = useApp((s) => s.model);
   const mainBusy = useApp((s) => s.busy);
   const mainSwitching = useApp((s) => s.switching);
+  const loading = useApp((s) => !side && s.modelsLoading);
+  const error = useApp((s) => !side && s.modelsError);
   const models = side ? side.models : mainModels;
   const model = side ? side.model : mainModel;
   const busy = side ? side.busy : mainBusy;
@@ -597,9 +601,16 @@ function ModelPicker({ side }: { side?: SideBox }) {
   const shown = models.find((m) => m.value === value)?.name || model.model;
   const label = (name: string) => providers?.find((p) => p.name === name)?.label || name;
   const groups = new Map<string, ModelChoice[]>();
-  for (const m of models) groups.set(m.provider, [...(groups.get(m.provider) || []), m]);
+  for (const m of models) {
+    if (error && m.value !== value) continue;
+    groups.set(m.provider, [...(groups.get(m.provider) || []), m]);
+  }
   return (
-    <DropdownMenu.Root>
+    <DropdownMenu.Root
+      onOpenChange={(open) => {
+        if (open) side ? side.refreshModels() : void refreshSessionModels();
+      }}
+    >
       <Tip label={`The model for this session's next message: ${model.model} · ${model.provider}`}>
         <DropdownMenu.Trigger asChild disabled={busy || switching}>
           <button
@@ -617,6 +628,11 @@ function ModelPicker({ side }: { side?: SideBox }) {
       </Tip>
       {/* Capped so a long list scrolls inside the menu; each provider's heading stays at the top while its models scroll by. */}
       <MenuContent className="max-h-[min(420px,var(--radix-dropdown-menu-content-available-height))] w-[300px] max-w-[360px] pt-0">
+        {(loading || error) && (
+          <div role="status" className="px-2.5 py-2 text-[12px] text-text-3">
+            {loading ? "Updating models…" : "Couldn't refresh models. Close and reopen the picker to try again."}
+          </div>
+        )}
         <DropdownMenu.RadioGroup value={value} onValueChange={(v) => (side ? side.pickModel(v) : void pickModel(v))}>
           {[...groups].map(([provider, list], i) => (
             <div key={provider}>
@@ -626,9 +642,15 @@ function ModelPicker({ side }: { side?: SideBox }) {
                 <DropdownMenu.RadioItem
                   key={m.value}
                   value={m.value}
-                  className="relative flex cursor-pointer select-none items-center rounded-sm py-[7px] pl-2.5 pr-8 outline-none data-[highlighted]:bg-surface-2 data-[state=checked]:font-semibold"
+                  disabled={loading || error}
+                  className="relative flex cursor-pointer select-none items-center rounded-sm py-[7px] pl-2.5 pr-8 outline-none data-[highlighted]:bg-surface-2 data-[state=checked]:font-semibold data-[disabled]:opacity-60"
                 >
-                  {m.name ? (
+                  {m.unlisted ? (
+                    <span className="flex min-w-0 flex-col">
+                      <span className="truncate">{m.name || m.model}</span>
+                      <span className="text-[11px] font-normal text-text-3">Current · not in model picker</span>
+                    </span>
+                  ) : m.name ? (
                     <span className="flex min-w-0 flex-col">
                       <span className="truncate">{m.name}</span>
                       <span className="truncate font-code text-[11px] font-normal text-text-3">{m.model}</span>

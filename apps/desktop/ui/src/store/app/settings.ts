@@ -7,6 +7,7 @@ import { notify } from "../threads";
 import { setUi, useUi } from "../ui";
 import type { AppInfo, McpHealth, Settings, SpendReport, Theme } from "../../lib/types";
 import { refreshSessions } from "./sessions";
+import { refreshSessionModels } from "./sessionModels";
 import { type SettingsPane, useApp } from "./state";
 
 const set = useApp.setState;
@@ -58,6 +59,7 @@ export async function saveSettings(settings: Settings, keys: Record<string, stri
   if (!info.settings.session?.suggestions) set({ suggestion: null });
   void refreshSessions(); // archiving may have taken some off the list
   void refreshSpend(); // the header follows new spend limits at once
+  void refreshSessionModels();
 }
 
 // The open session's cost against the spend limits in force now (after the limits change, or when it opens).

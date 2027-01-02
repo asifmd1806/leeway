@@ -6,7 +6,7 @@ import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/cn";
 import { invoke, WEB } from "@/lib/transport";
 import type { AppInfo, ModelDetail, ProviderInfo } from "@/lib/types";
-import { useApp } from "@/store/app";
+import { refreshSessionModels, useApp } from "@/store/app";
 import { toast } from "@/store/toast";
 
 export function size(n?: number | null) {
@@ -147,6 +147,7 @@ export interface Edit {
 export async function saveProvider(edit: Edit): Promise<AppInfo> {
   const info = await invoke<AppInfo>("save_provider", { ...edit });
   useApp.setState({ info });
+  void refreshSessionModels();
   return info;
 }
 
@@ -166,6 +167,7 @@ export async function chatgptSignOut() {
     const a = await invoke<Record<string, unknown>>("chatgpt_logout");
     const info = useApp.getState().info;
     if (info) useApp.setState({ info: { ...info, chatgpt: a } });
+    void refreshSessionModels();
     toast("Signed out of ChatGPT.");
   } catch (e) {
     toast(String(e), 8000);

@@ -1,6 +1,6 @@
 // Test the actual App mounting points and the typed Space routes with a synthetic local backend.
 import "../../src/styles/index.css";
-import type { Bot, Opened, Project, SpaceRow, WorkspaceRow, SessionRow, Settings } from "../../src/lib/types";
+import type { Bot, Opened, Project, ProviderInfo, SpaceRow, WorkspaceRow, SessionRow, Settings, OwnModel } from "../../src/lib/types";
 
 // Opt-in window chrome simulation. Production transport computes the platform before App imports.
 // The ordinary fixture still has synthetic IPC but no AppWindow, exactly as before.
@@ -162,6 +162,28 @@ const standaloneRow = {
 let chats = [ordinary, primary, botRow, legacyRow, standaloneRow];
 const calls: { cmd: string; args: Record<string, unknown> }[] = [];
 let workerSerial = 0;
+// Opt-in provider fixture: exercise the actual Settings add-model flow and the live composer's picker.
+const modelTesting = new URLSearchParams(location.search).has("models");
+let fixtureProvider: ProviderInfo = {
+  name: "fixture",
+  label: "Fixture Models",
+  auth: "optional-key",
+  kind: "openai-chat",
+  custom: true,
+  listed: true,
+  added: true,
+  lists_models: true,
+  discover: false,
+  api_base: "http://fixture.invalid/v1",
+  default_model: "fixture-model",
+  picker: ["fixture-model"],
+  own_models: [{ id: "fixture-model", name: "Fixture model" }],
+};
+const fixtureModels = () =>
+  (fixtureProvider.picker || []).map((id) => ({
+    value: `fixture/${id}`, provider: "fixture", model: id,
+    name: fixtureProvider.own_models?.find((m) => m.id === id)?.name || undefined,
+  }));
 const opened = (
   id: string | null,
   record: WorkspaceRow | null,
@@ -176,13 +198,21 @@ const opened = (
   title,
   provider: "fixture",
   model: "fixture-model",
+  ...(modelTesting ? { models: fixtureModels() } : {}),
   history: [],
   workbenches: [],
   permission: "ask",
 });
 let fixtureSettings = {
   notifications: { bots: { "bot-lumen": "urgent" } },
+  ...(modelTesting ? { provider: "fixture", model: "fixture-model" } : {}),
 } as unknown as Settings; // exercise conservative handling of older preferences
+const fixtureInfo = () => ({
+  version: "fixture",
+  settings: fixtureSettings,
+  effective: modelTesting ? { provider: "fixture", model: "fixture-model" } : {},
+  providers: modelTesting ? [fixtureProvider] : [],
+});
 Object.assign(window, {
   fixtureCalls: () => calls,
   __TAURI__: {
@@ -351,9 +381,32 @@ Object.assign(window, {
           case "session_spend":
             return chromePlatform ? toolbarSpend : null;
           case "configured_models":
-            return [
-              { value: "fixture/fixture-model", provider: "fixture", model: "fixture-model", name: "Fixture model" },
-            ];
+            return fixtureModels();
+          case "session_model_choices":
+            return { worker: workerSerial, models: fixtureModels() };
+          case "provider_models":
+            return { provider: "fixture", models: fixtureProvider.own_models || [] };
+          case "save_provider": {
+            if (!modelTesting || args.name !== "fixture") throw Error("Unexpected provider edit");
+            // A real disk/RPC save is asynchronous: reject a model check that races ahead of its save.
+            await new Promise((resolve) => window.setTimeout(resolve, 80));
+            const entry = args.entry as { models?: Record<string, Omit<OwnModel, "id">>; picker?: string[] };
+            fixtureProvider = {
+              ...fixtureProvider,
+              ...(entry.models ? { own_models: Object.entries(entry.models).map(([id, model]) => ({ id, ...model })) } : {}),
+              ...(entry.picker ? { picker: entry.picker } : {}),
+            };
+            return fixtureInfo();
+          }
+          case "check_model":
+            return args.model === "org/unavailable"
+              ? { ok: false, error: "fixture model unavailable" }
+              : { ok: fixtureProvider.own_models?.some((m) => m.id === args.model) };
+          case "set_model": {
+            const [provider, ...parts] = String(args.model).split("/");
+            onEvent({ kind: "model", worker: workerSerial, provider, model: parts.join("/") });
+            return null;
+          }
           case "artifacts": {
             const scoped = args.args as { project?: string; session?: string };
             if (args.action === "project" && scoped.project === "bot")
@@ -382,9 +435,9 @@ Object.assign(window, {
           }
           case "save_settings":
             fixtureSettings = args.settings as Settings;
-            return { version: "fixture", settings: fixtureSettings, effective: {}, providers: [] };
+            return fixtureInfo();
           case "get_app_info":
-            return { version: "fixture", settings: fixtureSettings, effective: {}, providers: [] };
+            return fixtureInfo();
           case "schedules":
             return { schedules: [routine], runners: [], timezone: "UTC" };
           case "hosts":
@@ -439,6 +492,7 @@ useApp.setState({
   bots: [bot, secondBot],
   sections: [],
   model: { provider: "fixture", model: "fixture-model" },
+  ...(modelTesting ? { models: fixtureModels() } : {}),
 });
 show(a, primary.id, "Primary conversation");
 useSched.setState({

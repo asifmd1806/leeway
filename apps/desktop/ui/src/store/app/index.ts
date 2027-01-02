@@ -18,6 +18,7 @@ export type {
   AppState,
 } from "./state";
 export { call, ask, answerConfirm } from "./helpers";
+export { refreshSessionModels } from "./sessionModels";
 export { addMessage, historyItems, onSessionActivity } from "./transcript";
 export { onEvent, answerApproval, onArtifacts } from "./events";
 export {

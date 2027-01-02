@@ -6,10 +6,11 @@ import { Dialog } from "@/components/ui/dialog";
 import { Select } from "@/components/ui/select";
 import { cn } from "@/lib/cn";
 import type { OwnModel, ProviderInfo } from "@/lib/types";
+import { useApp } from "@/store/app";
 import { providerName } from "./ModelPane";
 import { kindNamed, kindOf, MODEL_KINDS, UNITS } from "./modelKinds";
 import { Help, Setting } from "./parts";
-import { size, parseSize, type useModelCheck, CheckFailed } from "./providerParts";
+import { size, parseSize, pickerOf, type useModelCheck, CheckFailed } from "./providerParts";
 
 // config.json's form of a model the person listed: a chat model's context window and prices per million tokens, or
 // what a media model takes in and makes and its price for each use.
@@ -349,7 +350,7 @@ export function ManualModels({
     const models: Record<string, unknown> = {};
     for (const r of clean) models[r.id.trim()] = ownEntry(fromRow(r));
     const ids = clean.filter((r) => r.kind === "chat").map((r) => r.id.trim());
-    void onSave({ models, picker: pick.filter((x) => ids.includes(x)) });
+    return onSave({ models, picker: pick.filter((x) => ids.includes(x)) });
   };
   const set = (i: number, r: Partial<ManualRow>) => setRows((rs) => rs.map((x, j) => (j === i ? { ...x, ...r } : x)));
   // A model is listed at once; a chat model is ticked for the picker once its test request answers.
@@ -357,8 +358,12 @@ export function ManualModels({
     if (rows.some((x) => x.id.trim() === r.id)) return;
     const next = [...rows, r];
     setRows(next);
-    commit(next);
-    if (r.kind === "chat" && (await checks.check(r.id))) commit(next, [...picked, r.id]);
+    // Finish saving the model before checking it, and keep the dialog open until the picker write lands.
+    await commit(next);
+    if (r.kind === "chat" && (await checks.check(r.id))) {
+      const latest = useApp.getState().info?.providers.find((x) => x.name === p.name) || p;
+      await commit(next, [...new Set([...pickerOf(latest), r.id])]);
+    }
   };
   const togglePick = async (id: string) => {
     if (picked.includes(id)) {
@@ -368,7 +373,10 @@ export function ManualModels({
         picked.filter((x) => x !== id),
       );
     }
-    if (await checks.check(id)) commit(rows, [...picked, id]);
+    if (await checks.check(id)) {
+      const latest = useApp.getState().info?.providers.find((x) => x.name === p.name) || p;
+      await commit(rows, [...new Set([...pickerOf(latest), id])]);
+    }
   };
   const cell = "field min-w-0 py-[5px] text-[12.5px] text-text";
   const grid = "grid grid-cols-[22px_minmax(0,1.3fr)_136px_minmax(0,1fr)_minmax(0,auto)_28px] items-center gap-2";

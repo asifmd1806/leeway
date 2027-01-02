@@ -131,9 +131,11 @@ impl Backend {
         };
         for (key, relay) in relays {
             let args = args.clone();
+            let sink = self.sink.clone();
             std::thread::spawn(move || {
-                if let Err(e) = relay.call("use_settings", args, WAIT) {
-                    tracing::warn!(target: "hosts", "{key} didn't take the new settings: {e}");
+                match relay.call("use_settings", args, WAIT) {
+                    Ok(_) => sink(json!({"kind": "session_models_changed"})),
+                    Err(e) => tracing::warn!(target: "hosts", "{key} didn't take the new settings: {e}"),
                 }
             });
         }

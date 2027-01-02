@@ -403,6 +403,13 @@ Object.assign(window, {
             };
           case "space_at":
             return null;
+          case "slash_commands": {
+            const space = spaces.find((s) => s.id === useApp.getState().spaceId);
+            return [
+              { name: "undo", description: "Undo the last action", kind: "command" },
+              ...(space?.skills || []).map((s) => ({ name: s.name, description: "Attached skill", kind: s.origin })),
+            ];
+          }
           case "space_creation_resources":
             return resourceInventory;
           case "space_resource_inventory": {
@@ -418,7 +425,7 @@ Object.assign(window, {
           case "update_space_resources": {
             const row = spaces.find((s) => s.id === args.id);
             if (!row || row.offline) throw Error("Unavailable");
-            Object.assign(row, { skills: args.skills, plugins: args.plugins });
+            Object.assign(row, { skills: args.skills, plugins: args.plugins, resource_version: (row.resource_version || 0) + 1 });
             return row;
           }
           case "space_mcp":

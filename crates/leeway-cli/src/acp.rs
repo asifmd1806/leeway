@@ -548,7 +548,7 @@ fn replay(conn: &Conn, session: &str, cwd: &Path, items: &[Item]) {
                 let args: Value = serde_json::from_str(arguments).unwrap_or(Value::Null);
                 calls.insert(call_id.clone(), (name.clone(), args));
             }
-            Item::ToolResult { call_id, output } => {
+            Item::ToolResult { call_id, output, .. } => {
                 let (name, args) = calls.remove(call_id).unwrap_or_else(|| ("tool".into(), Value::Null));
                 // Each report needs its own id, even where a provider reused one.
                 let mut id = call_id.clone();
@@ -690,7 +690,7 @@ impl Server {
                 conn.update(&sid, json!({"sessionUpdate": kind, "content": {"type": "text", "text": text}}));
             }
             Event::Assistant { text } if !streamed => message(&conn, &sid, text),
-            Event::ToolStart { name, args, output_path } => {
+            Event::ToolStart { name, args, output_path, .. } => {
                 // The output file's name (t003_c1) is unique within the session, across connections.
                 let id = output_path.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_else(|| "call".into());
                 *current.lock().expect("lock") = Current { id: Some(id.clone()) };

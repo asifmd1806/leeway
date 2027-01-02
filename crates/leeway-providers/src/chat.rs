@@ -260,7 +260,7 @@ pub fn to_messages(system: &str, items: &[Item]) -> Vec<Value> {
                     json!({"id": call_id, "type": "function", "function": {"name": name, "arguments": arguments}}),
                 );
             }
-            Item::ToolResult { call_id, output } => {
+            Item::ToolResult { call_id, output, .. } => {
                 flush(&mut out, &mut pending);
                 out.push(json!({"role": "tool", "tool_call_id": call_id, "content": output}));
             }
@@ -582,8 +582,8 @@ mod tests {
             Item::Assistant { text: "Looking.".into() },
             Item::ToolCall { call_id: "a".into(), name: "bash".into(), arguments: "{}".into() },
             Item::ToolCall { call_id: "b".into(), name: "bash".into(), arguments: "{}".into() },
-            Item::ToolResult { call_id: "a".into(), output: "1".into() },
-            Item::ToolResult { call_id: "b".into(), output: "2".into() },
+            Item::ToolResult { call_id: "a".into(), output: "1".into(), outcome: None, duration_s: None },
+            Item::ToolResult { call_id: "b".into(), output: "2".into(), outcome: None, duration_s: None },
             Item::note("[harness] turn 1"),
         ];
         let m = to_messages("sys", &items);

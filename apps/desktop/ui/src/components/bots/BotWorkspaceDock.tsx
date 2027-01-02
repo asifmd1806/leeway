@@ -5,6 +5,7 @@ import { BotRoutines } from "@/components/bots/BotViews";
 import { BotSettings } from "@/components/bots/BotSettings";
 import { ProjectArtifacts } from "@/components/pages/ProjectArtifacts";
 import { ProjectUsage } from "@/components/pages/ProjectUsage";
+import { useWorkspaceDockPosition } from "@/components/spaces/useWorkspaceDockPosition";
 import { Button } from "@/components/ui/button";
 import { Dialog } from "@/components/ui/dialog";
 import { Tip } from "@/components/ui/tip";
@@ -30,7 +31,9 @@ export function BotWorkspaceDock({ bot }: { bot: Bot }) {
   const [open, setOpen] = useState<Tool | null>(null);
   const [dirty, setDirty] = useState(false);
   const activity = useApp((s) => s.activityOpen);
+  const root = useRef<HTMLDivElement>(null);
   const panel = useRef<HTMLElement>(null);
+  const { grip } = useWorkspaceDockPosition(root, panel, open);
   const triggers = useRef<Partial<Record<Tool, HTMLButtonElement | null>>>({});
   const titleId = useId();
   const panelId = useId();
@@ -50,6 +53,7 @@ export function BotWorkspaceDock({ bot }: { bot: Bot }) {
   }, [open, isModal]);
   return (
     <div
+      ref={root}
       className="space-workspace-tools bot-workspace-tools"
       style={activity ? { display: "none" } : undefined}
       onKeyDown={(e) => {
@@ -66,6 +70,7 @@ export function BotWorkspaceDock({ bot }: { bot: Bot }) {
       }}
     >
       <div className="space-workspace-dock" role="group" aria-label={`${bot.name} tools`}>
+        {grip}
         {tools.map(({ id, label, icon: Icon, color }) => (
           <Tip key={id} label={label} side="left" delay={250}>
             <button

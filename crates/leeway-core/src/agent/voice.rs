@@ -91,8 +91,13 @@ impl Agent {
             arguments: arguments.to_string(),
         });
         let k = self.items.len();
-        let output = self.run_tool(k, call_id, name, arguments);
-        self.items.push(Item::ToolResult { call_id: call_id.to_string(), output: output.clone() });
+        let (output, outcome, duration_s) = self.run_tool(k, call_id, name, arguments);
+        self.items.push(Item::ToolResult {
+            call_id: call_id.to_string(),
+            output: output.clone(),
+            outcome: Some(outcome),
+            duration_s,
+        });
         if let Err(e) = self.save_transcript(true) {
             self.session.journal("error", json!({"error": format!("{e:#}")}));
         }

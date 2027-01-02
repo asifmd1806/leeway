@@ -74,9 +74,9 @@ mod tests {
             Item::User { content: vec![] },
             Item::ToolCall { call_id: "y".into(), name: "tool".into(), arguments: "invalid".into() },
             Item::note("first"),
-            Item::ToolResult { call_id: "x".into(), output: String::new() },
+            Item::ToolResult { call_id: "x".into(), output: String::new(), outcome: None, duration_s: None },
             Item::user_text("middle"),
-            Item::ToolResult { call_id: "y".into(), output: "second".into() },
+            Item::ToolResult { call_id: "y".into(), output: "second".into(), outcome: None, duration_s: None },
             Item::note("last"),
         ];
         let anthropic = crate::anthropic::to_messages(&items);

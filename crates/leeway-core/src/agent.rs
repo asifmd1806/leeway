@@ -122,14 +122,18 @@ pub enum Event {
         text: String,
     },
     ToolStart {
+        call_id: String,
         name: String,
         args: Value,
         output_path: PathBuf,
     },
     ToolEnd {
+        call_id: String,
         name: String,
         ok: bool,
         output: String,
+        outcome: item::ToolStatus,
+        duration_s: Option<f64>,
     },
     Note {
         text: String,
@@ -797,7 +801,8 @@ impl Agent {
                 self.notes.push(render("session/transcript-unreadable.md.jinja", context! { error => e }));
                 self.saved = raw;
             }
-            Ok(edited) => {
+            Ok(mut edited) => {
+                item::preserve_tool_observations(&self.items[..self.saved_len.min(self.items.len())], &mut edited);
                 let before = self.saved_len;
                 let after = edited.len();
                 self.items = edited;
@@ -1383,7 +1388,25 @@ impl Agent {
 
     fn interrupted(&mut self) -> anyhow::Result<(RunStatus, String)> {
         for call_id in item::open_calls(&self.items) {
-            self.items.push(Item::ToolResult { call_id, output: INTERRUPTED.into() });
+            if let Some(name) = self.items.iter().rev().find_map(|i| match i {
+                Item::ToolCall { call_id: id, name, .. } if *id == call_id => Some(name.clone()),
+                _ => None,
+            }) {
+                self.observe(Event::ToolEnd {
+                    call_id: call_id.clone(),
+                    name,
+                    ok: false,
+                    output: INTERRUPTED.into(),
+                    outcome: item::ToolStatus::Cancelled,
+                    duration_s: None,
+                });
+            }
+            self.items.push(Item::ToolResult {
+                call_id,
+                output: INTERRUPTED.into(),
+                outcome: Some(item::ToolStatus::Cancelled),
+                duration_s: None,
+            });
         }
         self.notes.push(render("session/interrupted.md.jinja", ()));
         self.session.journal("interrupt", json!({}));
@@ -1514,7 +1537,7 @@ impl Agent {
             }
             self.flush_notes();
             let turn = self.meta.meter.turn;
-            self.session.mark_doing(&crate::session::Doing::default());
+            self.session.mark_doing(&crate::session::Doing::model_response(turn));
             self.observe(Event::ModelCall { turn });
             let resp = match self.call_model() {
                 Ok(r) => r,
@@ -1606,14 +1629,30 @@ impl Agent {
                 }
                 if self.hook_stop.is_some() {
                     // A hook ended the turn: the calls after it don't run.
+                    let output = format!("{name}: not run: a hook ended the turn");
+                    self.observe(Event::ToolEnd {
+                        call_id: call_id.clone(),
+                        name: name.clone(),
+                        ok: false,
+                        output: output.clone(),
+                        outcome: item::ToolStatus::NotRun,
+                        duration_s: None,
+                    });
                     self.items.push(Item::ToolResult {
                         call_id: call_id.clone(),
-                        output: format!("{name}: not run: a hook ended the turn"),
+                        output,
+                        outcome: Some(item::ToolStatus::NotRun),
+                        duration_s: None,
                     });
                     continue;
                 }
-                let output = self.run_tool(k + 1, call_id, name, arguments);
-                self.items.push(Item::ToolResult { call_id: call_id.clone(), output });
+                let (output, outcome, duration_s) = self.run_tool(k + 1, call_id, name, arguments);
+                self.items.push(Item::ToolResult {
+                    call_id: call_id.clone(),
+                    output,
+                    outcome: Some(outcome),
+                    duration_s,
+                });
                 if name == crate::plan::TOOL {
                     self.plan_idle = 0;
                     self.observe(Event::Plan { plan: self.plan() });

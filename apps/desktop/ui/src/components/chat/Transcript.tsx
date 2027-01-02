@@ -5,10 +5,22 @@ import { Mark } from "@/components/shell/Mark";
 import { Button } from "@/components/ui/button";
 import { Reveal } from "@/components/ui/reveal";
 import { Tip } from "@/components/ui/tip";
-import { RANK } from "@/lib/appearance";
 import { taskLabel, taskStand } from "@/lib/botTasks";
 import { cn } from "@/lib/cn";
-import { describeArgs, extraArgs, replyKey } from "@/lib/format";
+import { replyKey } from "@/lib/format";
+import {
+  attention,
+  isRoutineProposal,
+  groupSummary,
+  outcomeLabel,
+  startsTurn,
+  toolArgsText,
+  safeToolText,
+  toolOutcome,
+  toolHeadline,
+  toolDetail,
+  toolLayout,
+} from "@/lib/toolPresentation";
 import { Markdown, MarkdownFiles, PlainText, type MdFiles } from "@/lib/markdown";
 import type { Detail } from "@/lib/types";
 import {
@@ -26,76 +38,13 @@ import {
 import { addSuggested, dismissSuggested, routineKey, suggestedWhen, useSched, type Suggested } from "@/store/schedules";
 import { useThreads } from "@/store/threads";
 import { threadWord, useInBot } from "@/components/bots/words";
-import { openChatTab, openMediaTab } from "@/store/workbench";
+import { openArtifactTab, openChatTab, openMediaTab } from "@/store/workbench";
 import { toast } from "@/store/toast";
+import { useArt } from "@/store/artifacts";
 import { useFollow } from "./follow";
 import { PlanCard, PlanMeter } from "./Plan";
 import { useScoped, useSideScope } from "./scope";
 import { MessageActions, ReplyActions } from "./ReplyActions";
-
-const QUIET_TOOLS = new Set([
-  "artifact_save",
-  "artifact_list",
-  "artifact_read",
-  "canvas_write",
-  "canvas_edit",
-  "canvas_read",
-  "update_plan",
-]);
-
-// What is drawn: each visible item, with runs of tool calls folded into one row in Normal and Thinking.
-type Block = { kind: "item"; item: Item } | { kind: "group"; id: number; tools: ToolItem[] };
-
-function layout(items: Item[], detail: Detail, goal: Item | null): Block[] {
-  if (detail === "focused") return focusedLayout(items, goal);
-  const out: Block[] = [];
-  for (const it of items) {
-    if (RANK[detail] < RANK[it.level]) continue; // kept, and drawn when the view allows
-    if (it === goal) continue; // shown in the card above the transcript
-    // The artifact tools and update_plan have their own places (the Artifacts list, the plan card); the chat shows
-    // them only in Verbose (or while one waits on the person).
-    if (it.kind === "tool" && detail !== "verbose" && QUIET_TOOLS.has(it.name) && !it.waiting) continue;
-    if (it.kind === "tool" && detail !== "verbose" && !OWN_CARD.has(it.name)) {
-      const last = out[out.length - 1];
-      if (last?.kind === "group") last.tools.push(it);
-      else out.push({ kind: "group", id: it.id, tools: [it] });
-    } else out.push({ kind: "item", item: it });
-  }
-  return out;
-}
-
-// Focused: the messages that start each turn and the turn's last reply (the one being written, while the turn runs).
-// Steps, tool calls, reasoning and notes in between are left out; errors and anything that waits on the person stay.
-function focusedLayout(items: Item[], goal: Item | null): Block[] {
-  const last = new Set<number>();
-  let reply: Item | null = null;
-  for (const it of items) {
-    if (startsTurn(it)) {
-      if (reply) last.add(reply.id);
-      reply = null;
-    } else if (it.kind === "assistant" && (it.text.trim() || it.streaming)) reply = it;
-  }
-  if (reply) last.add(reply.id);
-  const out: Block[] = [];
-  for (const it of items) {
-    if (it === goal || RANK[it.level] > RANK.normal) continue; // what Normal hides stays hidden
-    const shown =
-      it.kind === "user" ||
-      it.kind === "from_parent" ||
-      it.kind === "report" ||
-      it.kind === "error" ||
-      last.has(it.id) ||
-      (it.kind === "tool" && (it.waiting || it.name === SUGGEST_ROUTINE));
-    if (shown) out.push({ kind: "item", item: it });
-  }
-  return out;
-}
-
-// Each of the person's messages: its number, counted from 0 (the fork before it needs it). A summary that compaction
-// left in the transcript reads as a message too, and is counted but gets no actions.
-// A message from the session that started a thread, and the reports of threads that came in together, count as one
-// message each, as they do in the saved transcript.
-const startsTurn = (it: Item) => it.kind === "user" || it.kind === "from_parent" || (it.kind === "report" && it.first);
 
 function messageNumbers(items: Item[]) {
   const map = new Map<number, number>();
@@ -211,7 +160,7 @@ export function ChatColumn({
   const detail = useDetail();
   // In a thread, the brief it was started with heads the chat as its goal, instead of being its first message.
   const goal = useMemo(() => (thread ? items.find((i) => i.kind === "from_parent") || null : null), [items, thread]);
-  const blocks = useMemo(() => layout(items, detail, goal), [items, detail, goal]);
+  const blocks = useMemo(() => toolLayout(items, detail, goal), [items, detail, goal]);
   const [scrolled, setScrolled] = useState(false);
   const [far, setFar] = useState(false); // scrolled well up from the end: the jump-to-latest button shows
   const bare = !!useSideScope()?.bare;
@@ -324,8 +273,11 @@ export function ChatColumn({
             ),
           )}
         </MarkdownFiles.Provider>
-        {waiting && (
-          <div className="wait-dots enter-fade flex items-center gap-2.5 font-ui text-[13px] text-text-3">
+        {waiting && !items.some((it) => it.kind === "tool" && it.waiting) && (
+          <div
+            data-current-activity
+            className="wait-dots enter-fade flex items-center gap-2.5 font-ui text-[13px] text-text-3"
+          >
             {waiting}
           </div>
         )}
@@ -482,9 +434,13 @@ function Message({
     case "reasoning":
       return <Reasoning item={item} />;
     case "tool":
+      if (isRoutineProposal(item)) return <SuggestedRoutine tool={item} detail={detail} />;
+      if (toolOutcome(item) !== "succeeded" || (detail === "verbose" && item.name !== SUGGEST_ROUTINE))
+        return <ToolCard tool={item} detail={detail} />;
       if (item.name === START_THREAD) return <ThreadStarted tool={item} detail={detail} />;
       if (item.name === MESSAGE_BOT) return <BotAsked tool={item} detail={detail} />;
       if (item.name === SUGGEST_ROUTINE) return <SuggestedRoutine tool={item} detail={detail} />;
+      if (item.evidence?.kind === "artifact") return <ArtifactReceipt tool={item} detail={detail} />;
       return <ToolCard tool={item} detail={detail} />;
   }
 }
@@ -492,14 +448,13 @@ function Message({
 const START_THREAD = "start_thread";
 const MESSAGE_BOT = "message_bot";
 const SUGGEST_ROUTINE = "suggest_routine";
-// Tool calls drawn as their own card, never folded into a row of calls.
-const OWN_CARD = new Set([START_THREAD, MESSAGE_BOT, SUGGEST_ROUTINE]);
 
 // A bot suggested a routine: the person adds it or dismisses it. Nothing runs until they press Add.
 function SuggestedRoutine({ tool, detail }: { tool: ToolItem; detail: Detail }) {
   const bot = useApp((s) => s.bots.find((b) => b.id === s.projectId));
   const routines = useSched((s) => s.list);
   const r = tool.args as Suggested | null;
+  const [expanded, setExpanded] = useState(false);
   const when = useMemo(() => {
     try {
       return r?.when ? suggestedWhen(r) : "";
@@ -507,7 +462,14 @@ function SuggestedRoutine({ tool, detail }: { tool: ToolItem; detail: Detail }) 
       return "";
     }
   }, [r]);
-  if (!bot || !tool.ok || !r?.name || !when) return <ToolCard tool={tool} detail={detail} />;
+  if (
+    !bot ||
+    (!tool.ok && !isRoutineProposal(tool)) ||
+    typeof r?.name !== "string" ||
+    typeof r.instructions !== "string" ||
+    !when
+  )
+    return <ToolCard tool={tool} detail={detail} />;
   const added = routines.some((s) => s.bot === bot.id && s.name.toLowerCase() === r.name.toLowerCase());
   const dismissed = !added && bot.dismissed.includes(routineKey(r));
   return (
@@ -520,11 +482,26 @@ function SuggestedRoutine({ tool, detail }: { tool: ToolItem; detail: Detail }) 
           {added ? "Added" : dismissed ? "Dismissed" : when}
         </span>
       </div>
-      {!dismissed && (
+      {!dismissed && !added && (
         <div className="px-3.5 py-2.5">
-          <div className="line-clamp-4 whitespace-pre-wrap text-[13px] text-text-2 [overflow-wrap:anywhere]">
+          <div
+            className={cn(
+              "whitespace-pre-wrap text-[13px] text-text-2 [overflow-wrap:anywhere]",
+              !expanded && "line-clamp-3",
+            )}
+          >
             {r.instructions}
           </div>
+          {(r.instructions.length > 140 || r.instructions.split("\n").length > 3) && (
+            <button
+              type="button"
+              aria-expanded={expanded}
+              className="mt-1 text-[12px] text-text-3 hover:text-text"
+              onClick={() => setExpanded(!expanded)}
+            >
+              {expanded ? "Show less" : "Read instructions"}
+            </button>
+          )}
           {!added && (
             <div className="mt-2.5 flex justify-end gap-2">
               <Button size="sm" variant="ghost" onClick={() => void dismissSuggested(bot.id, r)}>
@@ -590,7 +567,7 @@ function Report({ item }: { item: ReportItem }) {
 
 // The session started a thread: one row for it, with its state now, to open it.
 function ThreadStarted({ tool, detail }: { tool: ToolItem; detail: Detail }) {
-  const id = /Started thread (\S+?)\./.exec(tool.output || "")?.[1];
+  const id = tool.evidence?.kind === "thread" ? tool.evidence.id : undefined;
   const info = useThreads((s) => s.threads.find((t) => t.id === id));
   const word = threadWord(useInBot());
   if (!id || !tool.ok) return <ToolCard tool={tool} detail={detail} />;
@@ -626,16 +603,44 @@ function ThreadStarted({ tool, detail }: { tool: ToolItem; detail: Detail }) {
 
 // The bot sent another bot work: one row, to open that bot's thread.
 function BotAsked({ tool, detail }: { tool: ToolItem; detail: Detail }) {
-  const id = /thread "?([^\s".)]+)/.exec(tool.output || "")?.[1];
-  const args = (tool.args || {}) as { bot?: string; title?: string; message?: string };
+  const id = tool.evidence?.kind === "thread" ? tool.evidence.id : undefined;
+  const args = (tool.args || {}) as { bot?: string; title?: string };
+  const inRoster = useApp((s) => s.sessions.some((row) => row.id === id));
+  const thread = useThreads((s) => s.threads.find((row) => row.id === id));
   if (!id || !tool.ok) return <ToolCard tool={tool} detail={detail} />;
-  const title = args.title || (args.message || "").split(/\s+/).slice(0, 6).join(" ");
+  const title = thread?.title || args.title || "Delegated work";
+  const bot = args.bot || "another bot";
   return (
     <div className="flex items-center gap-2.5 rounded-md border border-border px-3 py-2 font-ui text-[13px]">
       <Send className="size-3.5 shrink-0 text-text-3" />
-      <span className="shrink-0 text-text-3">Asked {args.bot}</span>
+      <span className="shrink-0 text-text-3">Asked {bot}</span>
       <span className="min-w-0 truncate font-semibold">{title}</span>
-      <Button size="sm" variant="ghost" className="ml-auto" onClick={() => openChatTab(id, `${args.bot}: ${title}`)}>
+      {/* An off-machine request can be queued before the remote chat exists. Its ticket alone is not an openable session. */}
+      {(inRoster || thread) && (
+        <Button size="sm" variant="ghost" className="ml-auto" onClick={() => openChatTab(id, `${bot}: ${title}`)}>
+          Open
+        </Button>
+      )}
+    </div>
+  );
+}
+
+// An actual stored artifact, not an inferred file from shell output. A removed/missing artifact keeps its receipt,
+// but cannot open a different session's artifact.
+function ArtifactReceipt({ tool, detail }: { tool: ToolItem; detail: Detail }) {
+  const id = tool.evidence?.kind === "artifact" ? tool.evidence.id : undefined;
+  const session = useScoped(
+    (s) => s.sessionId,
+    (s) => s.sessionId,
+  );
+  const artifact = useArt((s) =>
+    s.session === session && !s.missing.includes(id || "") ? s.list.find((a) => a.id === id) : undefined,
+  );
+  if (!artifact) return <ToolCard tool={tool} detail={detail} />;
+  return (
+    <div className="flex min-w-0 items-center gap-3 rounded-md border border-border px-3 py-2 font-ui text-[13px]">
+      <span className="min-w-0 flex-1 truncate font-medium">{artifact.title}</span>
+      <Button size="sm" variant="ghost" onClick={() => openArtifactTab(artifact.id)}>
         Open
       </Button>
     </div>
@@ -672,34 +677,6 @@ function Reasoning({ item }: { item: ReasoningItem }) {
   );
 }
 
-// Why a call was not run (declined, blocked by a hook or a permission check), from its output, or null if it ran.
-function notRunWhy(t: ToolItem): string | null {
-  if (!t.done || t.ok) return null;
-  const out = t.output || "";
-  const head = `${t.name}: not run: `;
-  if (out.startsWith(head)) return out.slice(head.length).split("\n")[0];
-  const hook = `${t.name}: blocked by hook: `;
-  if (out.startsWith(hook)) return hookWhy(out.slice(hook.length));
-  return t.declined ? "you declined it" : null;
-}
-
-// A hook's reason, without what it tells the model after it. A workbench's guard (Security's scope check) words a
-// hard stop "Stopped: WHY. What the model should do next."
-function hookWhy(reason: string): string {
-  const first = reason.split("\n")[0];
-  if (!first.startsWith(STOPPED)) return first;
-  const end = first.indexOf(". ", STOPPED.length);
-  return first.slice(STOPPED.length, end < 0 ? undefined : end);
-}
-const STOPPED = "Stopped: ";
-
-// A hook stopped the call outright (no Allow card can let it run).
-const stopped = (t: ToolItem) =>
-  !!t.done && !t.ok && (t.output || "").startsWith(`${t.name}: blocked by hook: ${STOPPED}`);
-
-// The sandbox stopped part of what the call did (its output ends with "[sandbox] blocked:" notes).
-const blocked = (t: ToolItem) => !!t.done && /(^|\n)\[sandbox\] blocked:/.test(t.output || "");
-
 // A question from the sandbox rather than from Auto-approve's check.
 const sandboxAsk = (reason: string | null | undefined) =>
   !!reason && /^(It asks to run outside the sandbox|The sandbox can't start here)/.test(reason);
@@ -713,87 +690,147 @@ function askReason(reason: string): string {
     : `Auto-approve’s check asks you: ${reason}`;
 }
 
-function toolState(t: ToolItem): { text: string; running?: boolean; fail?: boolean } {
-  if (t.waiting) return { text: "waiting for you" };
-  if (t.declined && !t.done) return { text: "declined" };
-  if (!t.done) return { text: "running", running: true };
-  if (stopped(t)) return { text: "stopped", fail: true };
-  if (notRunWhy(t) !== null) return { text: "not run" };
-  if (blocked(t)) return { text: "blocked by the sandbox", fail: true };
-  if (!t.ok) return { text: "failed", fail: true };
-  const lines = (t.output || "").split("\n").length;
-  return { text: `${lines} line${lines === 1 ? "" : "s"}` };
-}
-
-function StateLabel({ s }: { s: { text: string; running?: boolean; fail?: boolean } }) {
-  if (!s.text) return null;
+function StateLabel({ outcome }: { outcome: ReturnType<typeof toolOutcome> }) {
   return (
     <span
       className={cn(
-        "ml-auto flex shrink-0 items-center gap-1.5 text-[11.5px] text-text-3",
-        s.running && "live-dot",
-        s.fail && "font-semibold text-text",
+        "ml-auto shrink-0 text-[11.5px] text-text-3",
+        outcome === "running" && "live-dot",
+        !["succeeded", "running", "unknown"].includes(outcome) && "font-semibold text-text",
       )}
     >
-      {s.text}
+      {outcomeLabel[outcome]}
     </span>
   );
 }
 
-// One tool call: a quiet row, opened for the command and its output.
-function ToolCard({ tool, detail }: { tool: ToolItem; detail: Detail }) {
+// Result first, readable detail second, raw sanitized audit payload one level deeper.
+function ToolCard({ tool, detail, diagnostic = false }: { tool: ToolItem; detail: Detail; diagnostic?: boolean }) {
   const [open, setOpen] = useState(detail === "verbose" || tool.waiting);
+  const [raw, setRaw] = useState(false);
   useEffect(() => {
-    if (tool.waiting) setOpen(true);
+    if (tool.waiting) {
+      setOpen(true);
+      setRaw(false);
+    }
   }, [tool.waiting]);
-  const command = tool.args && typeof tool.args === "object" ? (tool.args as { command?: unknown }).command : undefined;
-  const extra = extraArgs(tool.args);
+  const proposal = tool.name === SUGGEST_ROUTINE && isRoutineProposal(tool) && !tool.waiting;
+  const args = proposal ? "" : toolArgsText(tool.args);
+  const view = toolDetail(proposal ? { ...tool, args: {} } : tool, tool.waiting);
+  const outcome = toolOutcome(tool);
+  const alert = attention(tool);
+  const showRaw = !tool.waiting && (raw || detail === "verbose");
   const allow = useRef<HTMLButtonElement>(null);
   useEffect(() => {
-    if (tool.waiting) allow.current?.focus();
-  }, [tool.waiting]);
+    if (tool.waiting && !diagnostic) allow.current?.focus();
+  }, [tool.waiting, diagnostic]);
+  const duration =
+    typeof tool.duration === "number" && Number.isFinite(tool.duration) && tool.duration > 0
+      ? tool.duration < 1
+        ? `${Math.round(tool.duration * 1000)} ms`
+        : `${tool.duration.toFixed(1)} s`
+      : null;
   return (
     <div
+      data-tool-outcome={outcome}
       className={cn(
-        "overflow-hidden rounded-md border border-border bg-bg font-ui text-[13px] leading-[1.45]",
-        tool.done && !tool.ok && "border-dashed border-text-3",
+        "overflow-hidden rounded-md border border-border font-ui text-[13px] leading-[1.45]",
+        alert && "border-border-strong",
       )}
     >
       <button
         type="button"
-        aria-expanded={open}
+        aria-expanded={open || tool.waiting}
         onClick={() => setOpen(!open)}
-        className="flex w-full select-none items-center gap-2.5 px-3 py-2 text-left hover:bg-surface"
+        className="flex w-full select-none items-center gap-2 px-3 py-2 text-left hover:bg-surface"
       >
-        <Chevron open={open} />
-        <span className="shrink-0 font-code text-[12px] font-semibold">{tool.name}</span>
-        <span className="min-w-0 flex-1 truncate font-code text-[12px] text-text-2">{describeArgs(tool.args)}</span>
-        <StateLabel s={toolState(tool)} />
+        <Chevron open={open || tool.waiting} />
+        <span className="min-w-0 flex-1 font-medium [overflow-wrap:anywhere]">{toolHeadline(tool)}</span>
+        {duration && !tool.waiting && <span className="shrink-0 text-[11.5px] text-text-3">{duration}</span>}
+        {(outcome === "running" || outcome === "waiting") && <StateLabel outcome={outcome} />}
       </button>
-      <Reveal open={open}>
-        <div className="[&>pre]:m-0 [&>pre]:max-h-[380px] [&>pre]:overflow-auto [&>pre]:whitespace-pre-wrap [&>pre]:break-words [&>pre]:border-t [&>pre]:border-border [&>pre]:bg-surface [&>pre]:px-3.5 [&>pre]:py-3 [&>pre]:text-code [&>pre]:leading-[1.6]">
-          {typeof command === "string" && <pre className="font-medium text-text">$ {command}</pre>}
-          {extra && <pre className="text-text-2">{extra}</pre>}
-          {tool.done &&
-            (stopped(tool) ? (
-              <pre className="font-ui text-text">
-                Stopped: {notRunWhy(tool)}. Leeway stops every call that names a target outside the engagement's scope.
-              </pre>
-            ) : (
-              <pre>{tool.output}</pre>
-            ))}
+      <Reveal open={open || tool.waiting}>
+        <div className="border-t border-border px-3 py-2.5 text-text-2">
+          {showRaw ? (
+            <div data-tool-raw className="space-y-2">
+              <div className="font-code text-[11.5px] text-text-3 [overflow-wrap:anywhere]">{tool.name}</div>
+              {args && (
+                <pre className="m-0 max-h-64 overflow-auto whitespace-pre-wrap break-words rounded-sm bg-surface p-2.5 font-code text-code">
+                  {args}
+                </pre>
+              )}
+              {view.raw && (
+                <pre className="m-0 max-h-[320px] overflow-auto whitespace-pre-wrap break-words rounded-sm bg-surface p-2.5 font-code text-code">
+                  {view.raw}
+                </pre>
+              )}
+            </div>
+          ) : (
+            <div data-tool-summary className="space-y-2">
+              {view.command && (
+                <pre
+                  aria-label={tool.waiting ? "Command to approve" : "Command"}
+                  className="m-0 max-h-64 overflow-auto whitespace-pre-wrap break-words rounded-sm bg-surface p-2.5 font-code text-code text-text"
+                >
+                  {view.command}
+                </pre>
+              )}
+              {view.fields.length > 0 && (
+                <dl className="m-0 grid grid-cols-[minmax(5em,auto)_1fr] gap-x-3 gap-y-1.5 text-[12px]">
+                  {view.fields.map((field, i) => (
+                    <div key={i} className="contents">
+                      <dt className="capitalize text-text-3 [overflow-wrap:anywhere]">{field.label}</dt>
+                      <dd className="m-0 min-w-0 whitespace-pre-wrap [overflow-wrap:anywhere]">{field.value}</dd>
+                    </div>
+                  ))}
+                </dl>
+              )}
+              {tool.done && view.result && (
+                <pre
+                  aria-label="Result"
+                  className="m-0 max-h-64 overflow-auto whitespace-pre-wrap break-words rounded-sm bg-surface p-2.5 font-code text-code text-text-2"
+                >
+                  {view.result}
+                </pre>
+              )}
+              {tool.done && !view.result && outcome === "unknown" && (
+                <div className="text-text-3">No recorded result.</div>
+              )}
+            </div>
+          )}
+          {!tool.waiting && detail !== "verbose" && (args || view.raw) && (
+            <button
+              type="button"
+              aria-expanded={showRaw}
+              className="mt-2 inline-flex items-center gap-1 text-[11.5px] text-text-3 hover:text-text"
+              onClick={() => setRaw(!raw)}
+            >
+              {showRaw ? "Back to summary" : view.truncated ? "Full output and raw details" : "Raw details"}
+            </button>
+          )}
         </div>
       </Reveal>
-      {tool.waiting && (
+      {tool.waiting && !diagnostic && (
         <div className="flex items-center gap-2 border-t border-border bg-surface px-3 py-2.5">
           <span className="flex min-w-0 flex-1 flex-col">
             <span className="font-semibold">
-              {sandboxAsk(tool.reason) ? "Run this without the sandbox?" : "Run this?"}
+              {sandboxAsk(tool.reason) ? "Run this without the sandbox?" : "Allow this action?"}
             </span>
-            {tool.reason && <span className="text-[12px] text-text-3">{askReason(tool.reason)}</span>}
+            {tool.reason && (
+              <span className="text-[12px] text-text-3 [overflow-wrap:anywhere]">
+                {safeToolText(askReason(tool.reason))}
+              </span>
+            )}
           </span>
-          <Button onClick={() => void answerApproval(tool.id, false)}>Decline</Button>
-          <Button ref={allow} variant="primary" onClick={() => void answerApproval(tool.id, true)}>
+          <Button disabled={tool.approvalPending} onClick={() => void answerApproval(tool.id, false)}>
+            Decline
+          </Button>
+          <Button
+            disabled={tool.approvalPending}
+            ref={allow}
+            variant="primary"
+            onClick={() => void answerApproval(tool.id, true)}
+          >
             Allow
           </Button>
         </div>
@@ -802,89 +839,30 @@ function ToolCard({ tool, detail }: { tool: ToolItem; detail: Detail }) {
   );
 }
 
-function summarize(tools: ToolItem[]): string {
-  const counts = new Map<string, number>();
-  const skipped = new Map<string, number>();
-  const stops = new Map<string, number>();
-  for (const t of tools) {
-    const m = stopped(t) ? stops : notRunWhy(t) === null ? counts : skipped;
-    m.set(t.name, (m.get(t.name) || 0) + 1);
-  }
-  const parts: string[] = [];
-  for (const [name, n] of counts) {
-    if (name === "bash") parts.push(n === 1 ? "ran a command" : `ran ${n} commands`);
-    else if (name === "update_plan") parts.push("updated the plan");
-    else parts.push(n === 1 ? `used ${name}` : `used ${name} ${n} times`);
-  }
-  for (const [name, n] of skipped) {
-    if (name === "bash") parts.push(n === 1 ? "didn't run a command" : `didn't run ${n} commands`);
-    else parts.push(n === 1 ? `didn't use ${name}` : `didn't use ${name} ${n} times`);
-  }
-  for (const [name, n] of stops) {
-    if (name === "bash") parts.push(n === 1 ? "stopped a command" : `stopped ${n} commands`);
-    else parts.push(n === 1 ? `stopped ${name}` : `stopped ${name} ${n} times`);
-  }
-  const text = parts.join(", ");
-  return text.charAt(0).toUpperCase() + text.slice(1);
-}
-
-// A run of tool calls in Normal and Thinking: one row ("Ran 3 commands"), opened to show each call.
+// One collapsed record for the turn. Routine operations never get expanded rows by default. The current activity
+// already appears at the end of the transcript, so this does not show a second live status for every tool call.
 function StepsGroup({ tools }: { tools: ToolItem[] }) {
   const [open, setOpen] = useState(false);
-  const live = tools.find((t) => !t.done);
-  const waiting = tools.some((t) => t.waiting);
-  const done = tools.filter((t) => t.done);
-  const failed = done.filter((t) => !t.ok && notRunWhy(t) === null).length;
-  const sandboxed = done.filter(blocked).length;
-  const skippedOne = done.find((t) => notRunWhy(t) !== null);
-  const why = skippedOne ? notRunWhy(skippedOne) : null;
-  const stop = !!skippedOne && stopped(skippedOne);
-  // While a call runs, the row names it; once all are done, it counts them.
-  const label = live ? `${waiting ? "Asking to run" : "Running"} ${live.name}` : summarize(done);
-  const state = waiting
-    ? { text: "waiting for you" }
-    : live
-      ? { text: "running", running: true }
-      : sandboxed
-        ? { text: `${sandboxed} blocked by the sandbox`, fail: true }
-        : stop
-          ? { text: "stopped", fail: true }
-          : failed
-            ? { text: `${failed} failed`, fail: true }
-            : { text: "" };
-  const shown = open || waiting;
+  const unknown = tools.some((t) => toolOutcome(t) === "unknown");
   return (
-    <div className="font-ui text-[13px] leading-[1.45]">
+    <div data-execution-details className="font-ui text-[13px] leading-[1.45]">
       <button
         type="button"
-        aria-expanded={shown}
+        aria-expanded={open}
         onClick={() => setOpen(!open)}
-        className="flex w-full items-center gap-2.5 rounded-sm px-0.5 py-1.5 text-left text-text-2 hover:text-text"
+        className="flex w-full items-center gap-2 rounded-sm px-0.5 py-1 text-left text-text-3 hover:text-text"
       >
-        <Chevron open={shown} />
-        <span className="shrink-0 font-[550]">{label}</span>
-        {live ? (
-          <span className="min-w-0 flex-1 truncate font-code text-[12px] text-text-3">{describeArgs(live.args)}</span>
-        ) : (
-          <span className="min-w-0 flex-1 truncate text-[12px] text-text-3" title={why || undefined}>
-            {why ? (stop ? why : `Not run: ${why}`) : ""}
-          </span>
-        )}
-        <StateLabel s={state} />
+        <Chevron open={open} />
+        <span className="min-w-0 flex-1 truncate font-medium">{groupSummary(tools)}</span>
+        {unknown && <span className="shrink-0 text-[11.5px]">Results unavailable</span>}
       </button>
-      <Reveal open={shown}>
-        <StepsBody tools={tools} />
+      <Reveal open={open}>
+        <div className="ml-2 flex flex-col gap-1.5 border-l border-border pb-0.5 pl-4 pt-1.5">
+          {tools.map((t) => (
+            <ToolCard key={t.id} tool={t} detail="normal" diagnostic />
+          ))}
+        </div>
       </Reveal>
-    </div>
-  );
-}
-
-function StepsBody({ tools }: { tools: ToolItem[] }): ReactNode {
-  return (
-    <div className="ml-2 flex flex-col gap-2 border-l border-border-strong pb-0.5 pl-6 pt-1.5">
-      {tools.map((t) => (
-        <ToolCard key={t.id} tool={t} detail="normal" />
-      ))}
     </div>
   );
 }

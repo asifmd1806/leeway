@@ -1,7 +1,7 @@
 //! Turn a session's transcript into the entries the chat view shows when a session is resumed.
 
 use leeway_core::agent::COMPACTED_NOTE;
-use leeway_core::item::{Item, Part};
+use leeway_core::item::{Item, Part, ToolStatus};
 use leeway_core::thread;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -36,9 +36,17 @@ pub enum Entry {
         text: String,
     },
     Tool {
+        #[serde(default)]
+        call_id: String,
         name: String,
         args: Value,
         output: Option<String>,
+        #[serde(default)]
+        outcome: ToolStatus,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        duration_s: Option<f64>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        evidence: Option<crate::tool_view::Evidence>,
     },
     Note {
         text: String,
@@ -144,15 +152,35 @@ pub fn entries(items: &[Item]) -> (Vec<Entry>, Option<String>) {
             }
             Item::Assistant { text } => out.push(Entry::Assistant { text: text.clone() }),
             Item::ToolCall { call_id, name, arguments } => {
-                let args = serde_json::from_str(arguments).unwrap_or_else(|_| Value::String(arguments.clone()));
+                let args = serde_json::from_str(arguments).unwrap_or(Value::Null);
+                let args = crate::tool_view::args(name, &args);
                 calls.push((call_id.clone(), out.len()));
-                out.push(Entry::Tool { name: name.clone(), args, output: None });
+                out.push(Entry::Tool {
+                    call_id: call_id.clone(),
+                    name: name.clone(),
+                    args,
+                    output: None,
+                    outcome: ToolStatus::Unknown,
+                    duration_s: None,
+                    evidence: None,
+                });
             }
-            Item::ToolResult { call_id, output } => {
+            Item::ToolResult { call_id, output, outcome, duration_s } => {
                 if let Some(&(_, idx)) = calls.iter().rev().find(|(c, _)| c == call_id) {
-                    if let Some(Entry::Tool { output: o, .. }) = out.get_mut(idx) {
-                        // The line naming the full output file is for the model; the person sees the output.
-                        *o = Some(leeway_core::util::strip_output_header(output).to_string());
+                    if let Some(Entry::Tool {
+                        name, args, output: o, outcome: status, duration_s: dur, evidence, ..
+                    }) = out.get_mut(idx)
+                    {
+                        let text = leeway_core::util::strip_output_header(output);
+                        *status = outcome.unwrap_or(ToolStatus::Unknown);
+                        *dur = *duration_s;
+                        *evidence = crate::tool_view::evidence(name, text, *status);
+                        if matches!(evidence, Some(crate::tool_view::Evidence::RoutineProposal))
+                            && crate::routines::checked(args).is_err()
+                        {
+                            *evidence = None;
+                        }
+                        *o = Some(crate::tool_view::output(text));
                     }
                 }
             }
@@ -161,7 +189,7 @@ pub fn entries(items: &[Item]) -> (Vec<Entry>, Option<String>) {
                     status = Some(text.clone());
                     out.push(Entry::Status { text: text.clone() });
                 } else {
-                    out.push(Entry::Note { text: text.clone(), verbose: verbose_note(text) });
+                    out.push(Entry::Note { text: leeway_log::redact::ui_text(text), verbose: verbose_note(text) });
                 }
             }
             Item::Reasoning { data, .. } => {
@@ -244,6 +272,8 @@ mod tests {
             Item::ToolResult {
                 call_id: "c1".into(),
                 output: "Saved artifact abcdef012345 [image] a.png (2 KB)".into(),
+                outcome: None,
+                duration_s: None,
             },
             Item::user_text(format!("{IMAGES_NOTE}:")),
             Item::Assistant { text: "Done.".into() },
@@ -267,6 +297,8 @@ mod tests {
             Item::ToolResult {
                 call_id: "c1".into(),
                 output: "[full output: /s/log/outputs/t001_c1.txt, 11 bytes]\nCargo.toml".into(),
+                outcome: None,
+                duration_s: None,
             },
             Item::note("[harness] turn 1 | context 10 tokens"),
             Item::note("[harness] loaded your edited transcript.json"),
@@ -277,9 +309,13 @@ mod tests {
         assert_eq!(
             e[2],
             Entry::Tool {
+                call_id: "c1".into(),
                 name: "bash".into(),
                 args: serde_json::json!({"command": "ls"}),
-                output: Some("Cargo.toml".into())
+                output: Some("Cargo.toml".into()),
+                outcome: ToolStatus::Unknown,
+                duration_s: None,
+                evidence: None
             }
         );
         assert_eq!(e[3], Entry::Status { text: "[harness] turn 1 | context 10 tokens".into() });
@@ -287,6 +323,31 @@ mod tests {
         assert!(matches!(&e[5], Entry::Note { verbose: false, .. }));
         assert_eq!(e.len(), 6);
         assert_eq!(status.as_deref(), Some("[harness] turn 1 | context 10 tokens"));
+    }
+
+    #[test]
+    fn typed_outcomes_survive_round_trip_and_untyped_results_are_unknown() {
+        let items: Vec<Item> = serde_json::from_value(serde_json::json!([
+            {"type":"tool_call","call_id":"old","name":"bash","arguments":"{\"command\":\"false\"}"},
+            {"type":"tool_result","call_id":"old","output":"exit 1"},
+            {"type":"tool_call","call_id":"fail","name":"bash","arguments":"{\"command\":\"echo PASSWORD=short\"}"},
+            {"type":"tool_result","call_id":"fail","output":"PASSWORD=short", "outcome":"failed", "duration_s":0.2},
+            {"type":"tool_call","call_id":"blocked","name":"artifact_save","arguments":"{}"},
+            {"type":"tool_result","call_id":"blocked","output":"Denied", "outcome":"blocked"},
+            {"type":"tool_call","call_id":"missing","name":"find_skills","arguments":"{}"}
+        ]))
+        .unwrap();
+        let (entries, _) = entries(&items);
+        let projected = serde_json::to_value(entries).unwrap();
+        assert_eq!(projected[0]["outcome"], "unknown");
+        assert_eq!(projected[1]["outcome"], "failed");
+        assert_eq!(projected[1]["duration_s"], 0.2);
+        assert_eq!(projected[2]["outcome"], "blocked");
+        assert_eq!(projected[3]["outcome"], "unknown");
+        assert!(projected[3]["output"].is_null());
+        assert!(!projected.to_string().contains("short"));
+        // Display sanitization cannot mutate model data or authorize another call.
+        assert!(items[3].text().contains("PASSWORD=short"));
     }
 
     #[test]
@@ -322,7 +383,7 @@ mod tests {
             Item::user_text("two"),
             Item::Assistant { text: "Looking.".into() },
             Item::ToolCall { call_id: "c".into(), name: "bash".into(), arguments: "{}".into() },
-            Item::ToolResult { call_id: "c".into(), output: "x".into() },
+            Item::ToolResult { call_id: "c".into(), output: "x".into(), outcome: None, duration_s: None },
             Item::Assistant { text: "Same.".into() },
             Item::user_text("three"),
             Item::Assistant { text: "Last.".into() },

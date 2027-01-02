@@ -137,7 +137,7 @@ pub fn to_messages(items: &[Item]) -> Vec<Value> {
                 messages
                     .push("assistant", vec![json!({"toolUse": {"toolUseId": call_id, "name": name, "input": input}})]);
             }
-            Item::ToolResult { call_id, output } => {
+            Item::ToolResult { call_id, output, .. } => {
                 let text = if output.is_empty() { "(no output)" } else { output };
                 messages.push("user", vec![json!({"toolResult": {"toolUseId": call_id, "content": [{"text": text}]}})])
             }
@@ -542,7 +542,7 @@ mod tests {
         let items = vec![
             Item::user_text("hi"),
             Item::ToolCall { call_id: "t1".into(), name: "bash".into(), arguments: "{\"command\":\"ls\"}".into() },
-            Item::ToolResult { call_id: "t1".into(), output: "a.txt".into() },
+            Item::ToolResult { call_id: "t1".into(), output: "a.txt".into(), outcome: None, duration_s: None },
             Item::Note { text: "note".into() },
         ];
         let config = Config { model: DEFAULT_MODEL.into(), ..Default::default() };

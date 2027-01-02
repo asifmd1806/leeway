@@ -55,6 +55,7 @@ pub mod secrets;
 pub mod settings;
 pub mod skill_copy;
 pub mod terminals;
+mod tool_view;
 pub mod turns;
 mod util;
 pub mod web;

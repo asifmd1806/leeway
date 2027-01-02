@@ -181,8 +181,11 @@ export function SpaceResources({
 }
 
 // Persistent attachments are saved together so adding one resource cannot overwrite a stale list of another kind.
-export function SpaceResourceSettings({ project }: { project: SpaceRow }) {
-  const { current, reload } = useInventory(project.id, "space_resource_inventory", { id: project.id });
+export function SpaceResourceSettings({ project, only }: { project: SpaceRow; only?: "skills" | "plugins" }) {
+  // Refresh when another settings surface updates attachments. A late response for
+  // the previous revision must not make a removed skill appear attached again.
+  const revision = JSON.stringify([project.id, project.resource_version, project.skills, project.plugins]);
+  const { current, reload } = useInventory(revision, "space_resource_inventory", { id: project.id });
   const [adding, setAdding] = useState<"skills" | "plugins" | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -220,7 +223,7 @@ export function SpaceResourceSettings({ project }: { project: SpaceRow }) {
           {error}
         </p>
       )}
-      <section aria-label="Skills" className="flex flex-col gap-1">
+      {only !== "plugins" && <section aria-label="Skills" className="flex flex-col gap-1">
         <div className="flex items-center justify-between">
           <h3 className="m-0 text-[14px] font-semibold">Skills</h3>
           <Button size="sm" disabled={busy} onClick={() => startAdd("skills")}>
@@ -278,8 +281,8 @@ export function SpaceResourceSettings({ project }: { project: SpaceRow }) {
             </div>
           </div>
         )}
-      </section>
-      <section aria-label="Plugins" className="flex flex-col gap-1">
+      </section>}
+      {only !== "skills" && <section aria-label="Plugins" className="flex flex-col gap-1">
         <div className="flex items-center justify-between">
           <h3 className="m-0 text-[14px] font-semibold">Plugins</h3>
           <Button size="sm" disabled={busy} onClick={() => startAdd("plugins")}>
@@ -290,7 +293,8 @@ export function SpaceResourceSettings({ project }: { project: SpaceRow }) {
           <div key={id} className={`${rowClass} border-b border-border`}>
             <Puzzle className="size-4 shrink-0 text-text-2" />
             <span className="min-w-0 flex-1 truncate font-medium">
-              {data.plugins.find((p) => p.id === id)?.name ?? `${id} · Unavailable`}
+              {data.plugins.find((p) => p.id === id)?.name ?? id}
+              {!data.plugins.some((p) => p.id === id && selectable(p)) && " · Unavailable"}
             </span>
             <Button
               variant="ghost"
@@ -336,7 +340,7 @@ export function SpaceResourceSettings({ project }: { project: SpaceRow }) {
             </div>
           </div>
         )}
-      </section>
+      </section>}
     </div>
   );
 }

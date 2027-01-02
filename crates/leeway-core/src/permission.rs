@@ -79,6 +79,27 @@ pub trait Gate: Send + Sync {
     /// Put `tool` with `args` to the person. `reason` is the check's reason in the Auto mode (None in Ask).
     /// Return `Some(reason)` to block the call (the reason is shown to the model), or None to run it.
     fn ask(&self, tool: &str, args: &Value, reason: Option<&str>) -> Option<String>;
+
+    /// A display observation of why the gate refused. Existing gates only return a reason, so
+    /// conservatively call it blocked rather than inventing a person's explicit decline. The app
+    /// and schedule gates know whether the person actually declined, stopped, or could not be asked.
+    /// The reason and allow/refuse behavior are unchanged.
+    fn ask_status(&self, tool: &str, args: &Value, reason: Option<&str>) -> Option<(crate::item::ToolStatus, String)> {
+        self.ask(tool, args, reason).map(|why| (crate::item::ToolStatus::Blocked, why))
+    }
+
+    /// Include the actual model tool-call ID when available. Gates that do not present a live
+    /// chat can keep their existing behavior; the app uses the ID to bind approvals to the exact
+    /// call when multiple same-name calls are queued or a session is reopened.
+    fn ask_call_status(
+        &self,
+        tool: &str,
+        args: &Value,
+        reason: Option<&str>,
+        _call_id: Option<&str>,
+    ) -> Option<(crate::item::ToolStatus, String)> {
+        self.ask_status(tool, args, reason)
+    }
 }
 
 /// The Auto mode's verdict on one tool call.
@@ -314,8 +335,12 @@ mod tests {
         assert_eq!(verdict.reason, "不安全");
         assert_eq!(counted, usage);
         assert!(matches!(check(), Err(ProviderError::Network(s)) if s == "offline"));
-        assert!(p.configs.lock().unwrap().iter().all(|c| !c.stream && c.max_output_tokens == Some(CHECK_OUTPUT_TOKENS)));
+        assert!(p
+            .configs
+            .lock()
+            .unwrap()
+            .iter()
+            .all(|c| !c.stream && c.max_output_tokens == Some(CHECK_OUTPUT_TOKENS)));
         assert_eq!(p.requests().len(), 3);
     }
-
 }

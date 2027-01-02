@@ -2,7 +2,7 @@
 // and whether a turn is running.
 
 import { meterText } from "../../lib/format";
-import type { Detail, HistoryEntry } from "../../lib/types";
+import type { Detail, HistoryEntry, ToolOutcome, ToolEvidence } from "../../lib/types";
 import { type TextItem, type ReasoningItem, type ToolItem, type Item, useApp } from "./state";
 
 const set = useApp.setState;
@@ -23,28 +23,112 @@ export function addMessage(kind: TextItem["kind"], text: string, level: Detail =
   return addItem({ kind, text, level });
 }
 
-export function addTool(name: string, args: unknown, output?: string, ok = true): number {
+// Older host workers explicitly report a live boolean, but their process can exit zero after a partial sandbox
+// block. The harness's reserved blocked marker is the only legacy positive safety classification we accept.
+function resultOutcome(name: string, output: string, ok: boolean, explicit?: ToolOutcome): ToolOutcome {
+  if (explicit && explicit !== "unknown") return explicit;
+  if (/(^|\n)\[sandbox\] blocked:/.test(output) || output.startsWith(`${name}: blocked by hook: `)) return "blocked";
+  if (output.startsWith(`${name}: not run: `)) return "not_run";
+  return explicit ?? (ok ? "succeeded" : "failed");
+}
+
+export function addTool(
+  name: string,
+  args: unknown,
+  output?: string,
+  ok = false,
+  outcome?: ToolOutcome,
+  callId?: string,
+  duration?: number | null,
+  evidence?: ToolEvidence,
+): number {
   const done = output !== undefined;
+  const observed = done ? resultOutcome(name, output, ok, outcome) : undefined;
   return addItem({
     kind: "tool",
     level: "normal",
     name,
     args,
-    output: done ? output || "(no output)" : undefined,
-    ok,
+    output,
+    ok: observed === "succeeded",
     done,
     waiting: false,
+    ...(observed ? { outcome: observed } : {}),
+    ...(callId ? { callId } : {}),
+    ...(duration != null ? { duration } : {}),
+    ...(evidence ? { evidence } : {}),
   });
 }
 
-export function finishTool(id: number, ok: boolean, output: string) {
-  patchItem(id, { output: output || "(no output)", ok, done: true, waiting: false } as Partial<ToolItem>);
+export function finishTool(
+  id: number,
+  ok: boolean,
+  output: string,
+  outcome?: ToolOutcome,
+  duration?: number | null,
+  evidence?: ToolEvidence,
+) {
+  const tool = useApp.getState().items.find((it): it is ToolItem => it.id === id && it.kind === "tool");
+  const result = resultOutcome(tool?.name || "tool", output, ok, outcome);
+  patchItem(id, {
+    output,
+    ok: result === "succeeded",
+    outcome: result,
+    done: true,
+    waiting: false,
+    approvalPending: false,
+    duration: duration ?? undefined,
+    evidence,
+  } as Partial<ToolItem>);
+}
+
+// Only the actual current response's tool records can be associated with a live event. Providers can reuse call ids.
+// Displayed user/steering messages do not start a new model response. Old host pending records with no id must not
+// be guessed when multiple queued calls have the same name.
+export function latestTools(): ToolItem[] {
+  const items = useApp.getState().items;
+  const out: ToolItem[] = [];
+  for (let i = items.length - 1; i >= 0; i--) {
+    const it = items[i];
+    const beforeResponse = stream.responseFloor !== null && it.id <= stream.responseFloor;
+    if (beforeResponse && !stream.reopenedPending.size) break;
+    // A steering message may be inserted here while this exact response is still executing its tool.
+    // The model-response boundary, not the message kind, governs correlation.
+    if (it.kind === "tool" && (!beforeResponse || stream.reopenedPending.has(it.id))) out.push(it);
+  }
+  return out;
+}
+
+// A reopened snapshot may include a completed call_0 from an earlier response and may omit the current
+// ModelCall notification. Completed history is never in its live namespace. Only truly unanswered records
+// can be reattached, including those preceding a steering message; fresh events use IDs past the snapshot boundary.
+export function restoreResponseScope(busy: boolean, turn?: number | string | null) {
+  stream.responseFloor = null;
+  stream.reopenedPending.clear();
+  if (busy) {
+    for (const it of latestTools()) {
+      if (it.outcome === "unknown" && it.output == null) stream.reopenedPending.add(it.id);
+    }
+  }
+  const items = useApp.getState().items;
+  stream.responseFloor = items[items.length - 1]?.id ?? 0;
+  stream.responseTurn = turn ?? null;
+}
+
+export function finishOutstandingTool() {
+  if (stream.openTool === null) return;
+  const tool = useApp.getState().items.find((it): it is ToolItem => it.id === stream.openTool && it.kind === "tool");
+  if (tool && !tool.done) finishTool(tool.id, false, "", "unknown");
+  stream.openTool = null;
 }
 
 // Omit over each kind of item, not over their union (which keeps only the fields they share).
 type NewItem = Item extends infer T ? (T extends Item ? Omit<T, "id"> : never) : never;
 
 export function renderHistory(entries: HistoryEntry[]) {
+  stream.responseFloor = null;
+  stream.responseTurn = null;
+  stream.reopenedPending.clear();
   const items = historyItems(entries);
   set((s) => ({ items, historyEnd: nextId - 1, scrollDown: s.scrollDown + 1 }));
 }
@@ -67,19 +151,18 @@ export function historyItems(entries: HistoryEntry[]): Item[] {
         level: "normal",
         name: e.name || "tool",
         args: e.args,
-        output: e.output ?? "(no result)",
-        ok: !notRun(e.name || "tool", e.output),
+        output: e.output,
+        outcome: e.outcome ?? "unknown",
+        callId: e.call_id,
+        evidence: e.evidence,
+        duration: e.duration_s ?? undefined,
+        ok: e.outcome === "succeeded",
         done: true,
         waiting: false,
       });
   }
   return items;
 }
-
-// A call the agent didn't run (declined, or stopped by a hook such as Security's scope check): the history keeps only
-// its output, which the agent starts with these words.
-const notRun = (name: string, output: string | undefined) =>
-  !!output && (output.startsWith(`${name}: not run: `) || output.startsWith(`${name}: blocked by hook: `));
 
 export function reportItem(e: HistoryEntry, first: boolean): NewItem {
   return {
@@ -97,6 +180,10 @@ export function reportItem(e: HistoryEntry, first: boolean): NewItem {
 // Streamed text is shown as it arrives, put in the transcript once per frame; the final `assistant` event replaces it.
 
 export const stream = {
+  // Last item before the current model response. Every real model_call starts a new response namespace.
+  responseFloor: null as number | null,
+  responseTurn: null as string | number | null,
+  reopenedPending: new Set<number>(),
   openTool: null as number | null,
   hookWaiting: undefined as string | null | undefined, // the line a hook's statusMessage replaced
   beforeAsk: null as string | null, // the activity line a question for the person replaced
@@ -168,6 +255,9 @@ export function endThought() {
 
 export function resetStream() {
   cancelFlush();
+  stream.responseFloor = null;
+  stream.responseTurn = null;
+  stream.reopenedPending.clear();
   stream.openTool = null;
   stream.live = null;
   stream.liveText = "";
@@ -185,6 +275,7 @@ export function onSessionActivity(fn: (kind: "busy" | "idle" | "tool_end") => vo
 }
 
 export function setBusy(b: boolean) {
+  if (!b) finishOutstandingTool();
   set(b ? { busy: true } : { busy: false, waiting: null });
   for (const fn of busyListeners) fn(b ? "busy" : "idle");
 }

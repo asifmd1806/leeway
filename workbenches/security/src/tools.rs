@@ -12,6 +12,8 @@ use std::sync::Arc;
 
 pub fn all() -> Vec<Arc<dyn Tool>> {
     vec![
+        Arc::new(crate::review_input::ReviewInput),
+        Arc::new(crate::review_input::ReviewRecord),
         Arc::new(ReportList),
         Arc::new(ReportGet),
         Arc::new(ReportWrite),
@@ -335,11 +337,15 @@ fn source_coverage(st: &vulndb::Status) -> String {
         lines.push(format!("Last refresh error: {}", st.step));
     }
     if st.running {
-        lines.push("The available catalog is a snapshot; check again after the refresh before drawing conclusions.".into());
-    } else if !st.step.is_empty() || vulndb::SOURCES.iter().any(|name| {
-        let s = st.source(name);
-        s.updated == 0.0 || s.partial || !s.error.is_empty()
-    }) {
+        lines.push(
+            "The available catalog is a snapshot; check again after the refresh before drawing conclusions.".into(),
+        );
+    } else if !st.step.is_empty()
+        || vulndb::SOURCES.iter().any(|name| {
+            let s = st.source(name);
+            s.updated == 0.0 || s.partial || !s.error.is_empty()
+        })
+    {
         lines.push("Some sources are incomplete or unavailable. Ask the person to use Update now in the Vulnerabilities panel when a fresher catalog is needed.".into());
     }
     lines.join("\n") + "\n"
@@ -458,15 +464,30 @@ mod tests {
             step: "Reading fixture advisories".into(),
             sources: vec![
                 vulndb::SourceStatus { name: "nvd".into(), updated: 1735689600.0, count: 2, ..Default::default() },
-                vulndb::SourceStatus { name: "github".into(), updated: 1735689600.0, count: 3, partial: true, ..Default::default() },
-                vulndb::SourceStatus { name: "kev".into(), updated: 1735689600.0, count: 1, error: "fixture timeout".into(), ..Default::default() },
+                vulndb::SourceStatus {
+                    name: "github".into(),
+                    updated: 1735689600.0,
+                    count: 3,
+                    partial: true,
+                    ..Default::default()
+                },
+                vulndb::SourceStatus {
+                    name: "kev".into(),
+                    updated: 1735689600.0,
+                    count: 1,
+                    error: "fixture timeout".into(),
+                    ..Default::default()
+                },
             ],
             ..Default::default()
         };
         let txt = source_coverage(&st);
         assert!(txt.contains(&format!("NVD {} (2)", vulndb::date(1735689600.0))), "{txt}");
         assert!(txt.contains(&format!("GitHub {} (3); partial coverage", vulndb::date(1735689600.0))), "{txt}");
-        assert!(txt.contains(&format!("CISA KEV {} (1); latest error: fixture timeout", vulndb::date(1735689600.0))), "{txt}");
+        assert!(
+            txt.contains(&format!("CISA KEV {} (1); latest error: fixture timeout", vulndb::date(1735689600.0))),
+            "{txt}"
+        );
         assert!(txt.contains("ExploitDB never (0)"), "{txt}");
         assert!(txt.contains("Catalog refresh in progress: Reading fixture advisories."), "{txt}");
         assert!(!txt.contains("Update now"), "{txt}");
@@ -483,9 +504,9 @@ mod tests {
         let mut names: Vec<&str> = specs.iter().map(|s| s.name.as_str()).collect();
         names.sort();
         names.dedup();
-        assert_eq!(names.len(), 8);
+        assert_eq!(names.len(), 10);
         assert!(specs.iter().all(|s| s.parameters["type"] == "object"));
         let writes: Vec<String> = all().iter().filter(|t| !t.reads_only(&json!({}))).map(|t| t.spec().name).collect();
-        assert_eq!(writes, ["report_write", "report_refresh", "vuln_add", "vuln_update"]);
+        assert_eq!(writes, ["security_review_record", "report_write", "report_refresh", "vuln_add", "vuln_update"]);
     }
 }

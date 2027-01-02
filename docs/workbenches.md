@@ -30,11 +30,9 @@ Leeway ships these workbenches:
 - **Research**: finding, reading and writing papers, with the [alphaXiv](https://www.alphaxiv.org) MCP server.
   Views: Library, Experiments and Papers (the LaTeX papers in the project folder). See
   [The research workbench](#the-research-workbench).
-- **Security**: authorised security testing of web apps, APIs, networks and code. Views: Engagement (the targets,
-  scope and rules of engagement), Assessments (what was assessed on each target, and the findings), Reports and
-  Vulnerabilities (a database of known vulnerabilities and public exploits). Leeway stops any tool call that names a
-  target outside the scope. See
-  [The security workbench](#the-security-workbench).
+- **Security**: offline defensive review of explicitly listed, prepared local source, configuration, dependency
+  and evidence files. Views: Engagement, Assessments, Reports and Vulnerabilities. Arbitrary execution and
+  network tool calls are blocked. See [The security workbench](#the-security-workbench).
 - **Studio**: editing video, over [Cutlass](https://github.com/1mrnewton/cutlass)'s engine. The agent makes and
   changes edits, looks at frames and exports. Views: Edit (the edit's frame, played with sound, and its timeline), Media and Exports. Only in builds with the `studio` feature, which the desktop app
   and the `leeway` program turn on. See [The studio workbench](#the-studio-workbench).
@@ -636,10 +634,12 @@ sandbox's network setting applies to the TeX files a first build downloads.
 
 ## The security workbench
 
-For authorised security testing: web apps and APIs, networks and hosts, and code review (white box). It brings no
-scanning or exploitation tools; the agent works with the tools the session already has. The engagement, the
-assessments and the findings are Markdown files in the project folder that the agent writes with its own file tools,
-as the workbench's skills say, and the person can edit too.
+For authorized own-code, dependency, configuration and supplied-evidence review. Security uses prepared local
+text files, no probing of websites, hosts, networks or accounts, and no execution of repository code or packages.
+It includes the original engagement, assessment, report and vulnerabilities skills plus eight specialist skills:
+defensive scope, secure code review, dependency/SBOM review, access-policy fixtures, configuration review,
+data-handling review, incident-log review and remediation/retest. The person configures the engagement; the
+model works through the bounded local review tools.
 
 Its views:
 
@@ -665,28 +665,40 @@ Its views:
   products with the most entries. The line above the results says when each source was last read; **Update now**
   reads them again.
 
-**The engagement** is `engagement.md` in the project folder: a title line, a line of facts (client, dates, testing
-window), then `## How we engage`, `## Targets`, `## Out of scope` and `## Rules`. The `engagement` skill gives the
-shape. Leeway reads the bullets under `## Targets` and `## Out of scope`, each written as the target, its kind in
-brackets and notes after a colon:
+**The engagement** is the person's `engagement.md` in the selected workspace. It records ownership, source
+version, review constraints, named input files and exclusions. The person defines authorization; the model must
+not expand it. Use exact workspace-relative prepared file names (without spaces), typed in the Targets section:
 
 ```markdown
 ## Targets
 
-- app.northwind.example (web): customer portal, two test accounts
-- 10.20.0.0/24 (network): staging hosts
+- review/policy.txt (source)
+- review/deps.json (manifest)
+- review/expected.json (fixture)
+- review/control.json (fixture)
+- review/redacted-events.txt (log-export)
 
 ## Out of scope
 
-- payments.northwind.example
+- review/excluded
 ```
 
-A target is a URL, a host name (`*.example.com` for every host under it), an IPv4 address or range, or a repository.
-Leeway stops any call of the agent's that names something under `## Out of scope` (bash, the browser tools, web
-fetches and MCP servers' tools), before it runs and whatever the approval mode; a range that reaches over an
-out-of-scope address counts. Everything else is left to the agent and the skill. An engagement kept by an earlier
-version (`~/.leeway/projects/<project>/security/engagement.json`) is written out as `engagement.md` the first time
-the project is opened, when it has none.
+The offline reader requires one exact Targets heading and one exact Out of scope heading, even if the latter is empty.
+Ambiguous headings or decorated/wildcard declarations are refused instead of broadened. Supported kinds: `source`, `diff`, `manifest`, `sbom`, `config`, `fixture`, `log-export`. No linked paths,
+hidden credential folders, unlisted inputs, directory-wide permission or remote fallback. Exclusions win.
+Inputs are bounded regular UTF-8 files (256 KiB maximum); use smaller prepared excerpts if necessary. A model
+provider may receive the supplied text, so redact before reviewing. The tool validates file scope and bounds,
+not legal authority, correctness of a declared source version, or completeness of redaction. Older engagement
+files and findings remain; review requires a new explicit file inventory rather than importing network targets.
+
+| Tool | Does |
+|---|---|
+| `security_review_input` | Without a path lists permitted inputs; with a path reads up to 120 numbered lines (32 KiB) and a source SHA-256. |
+| `security_review_record` | Creates a new assessment/finding note with validated file/line references and input fingerprints. Done assessments need a target reference; confirmed findings also require a separate permitted clean control and comparison. |
+
+The record tool does not overwrite notes, change source or validate the semantic truth of the model's
+judgement. The person can edit existing notes; retests are new assessments. A proposed change is not a
+verified fix: use supplied corrected evidence and a legitimate success case.
 
 **Assessments and findings** are Markdown files too:
 
@@ -735,7 +747,8 @@ other block as it is, so two reports that pull in the same finding both show a f
 | `report_write` | Makes a report, or changes one: its title, all its blocks, or some with canvas edit ops. |
 | `report_refresh` | Brings a report's live parts up to date with the files. |
 
-The two that write are approved like any other file change.
+The two that write are approved like any other file change. Security reports use inline blocks and live parts;
+path- or artifact-backed attachments cannot act as an alternate file reader.
 
 **The vulnerability database** lists known vulnerabilities and the public exploits that exist for them, the way
 ExploitDB's or Metasploit's index does. It is shared by every security project and kept in Leeway's home folder:
@@ -789,13 +802,15 @@ The vulnerabilities skill guides bounded lookup, checking coverage and evidence,
 and checking each validated write. When fresher source metadata is needed, the person uses **Update now** in the
 Vulnerabilities panel; the agent does not fetch feeds separately or invoke a new shell helper.
 
-**The scope check.** Before a shell command (the `browser` command too), an MCP tool or a web fetch runs, Leeway
-reads the host names, URLs, IPv4 addresses and ranges in its arguments and checks them against `## Out of scope` in
-`engagement.md`. A call that names an out-of-scope target, or an address range that overlaps one, is stopped before
-it runs and with no Allow card, in every permission mode including Approve all. The chat shows it as **stopped**,
-with the reason, and the model is told not to try another way. Everything else passes, listed as a target or not;
-the testing window and the rules are given to the agent to follow, and Leeway doesn't enforce them. IPv6 addresses
-are not checked yet. A Security project's sandbox network is set like any other project's.
+**The tool boundary.** In Security sessions, the native pre-tool guard permits only the bounded offline review
+tools, report and local catalog tools, skill loading/search, planning and task outcome reporting. Bash, browser,
+web fetch, MCP, delegated workers, and unknown tools are stopped before execution in every approval mode. It is
+a tool gate, not OS-level containment. Configured hooks, plugins and MCP processes can start outside this gate;
+use a trusted configuration without external plugins or hooks, and an isolated environment for untrusted input.
+Normal provider calls and user-initiated public catalog refresh remain separate. The application-wide sandbox
+and permissions behavior in other workbenches/chats remains unchanged. Independent review benchmarks should use
+synthetic labeled fixtures and clean controls. Tool guard/evidence-reference tests are not a measured model
+security-finding accuracy score.
 
 ## The studio workbench
 

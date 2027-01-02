@@ -22,3 +22,6 @@ Facts that live in the engagement, the assessment files or the chats (severity c
 finding's details, the assessments, the engagement, the list of actions) can go in as live parts, so a fix to a
 finding shows in every report that pulls it in; write the rest by hand. Read the finding and assessment files first,
 and don't state anything they don't support.
+
+Use inline text, facts, checklists, tables and live parts only; report writes do not accept path- or artifact-backed
+attachments. Cite the prepared input line ranges and snapshot fingerprints in the assessment instead.

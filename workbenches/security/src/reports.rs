@@ -176,7 +176,21 @@ fn plain(id: &str) -> bool {
     !id.is_empty() && id.len() <= 64 && id.chars().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-')
 }
 
+fn report_dir_safe(workdir: &Path) -> Result<(), String> {
+    match std::fs::symlink_metadata(dir(workdir)) {
+        Ok(m) if m.is_dir() && !m.file_type().is_symlink() => Ok(()),
+        Ok(_) => Err("Reports folder must not be linked or non-regular.".into()),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(()),
+        Err(_) => Err("Reports folder unavailable.".into()),
+    }
+}
+
+fn report_file_safe(p: &Path) -> bool {
+    std::fs::symlink_metadata(p).is_ok_and(|m| m.is_file() && !m.file_type().is_symlink())
+}
+
 fn path(workdir: &Path, id: &str) -> Result<PathBuf, String> {
+    report_dir_safe(workdir)?;
     let id = id.trim().trim_start_matches("reports/").trim_end_matches(".canvas");
     if !plain(id) {
         return Err(format!("{id:?} isn't a report of this project"));
@@ -186,12 +200,15 @@ fn path(workdir: &Path, id: &str) -> Result<PathBuf, String> {
 
 /// Every report, the most recently changed first.
 pub fn list(workdir: &Path) -> Vec<Report> {
+    if report_dir_safe(workdir).is_err() {
+        return vec![];
+    }
     let mut out: Vec<Report> = std::fs::read_dir(dir(workdir))
         .into_iter()
         .flatten()
         .flatten()
         .map(|e| e.path())
-        .filter(|p| p.extension().is_some_and(|x| x == "canvas"))
+        .filter(|p| p.extension().is_some_and(|x| x == "canvas") && report_file_safe(p))
         .take(MAX_FILES)
         .filter_map(|p| {
             let id = p.file_stem()?.to_string_lossy().to_string();
@@ -206,6 +223,9 @@ pub fn list(workdir: &Path) -> Vec<Report> {
 
 pub fn get(workdir: &Path, id: &str) -> Result<Report, String> {
     let p = path(workdir, id)?;
+    if !report_file_safe(&p) {
+        return Err("Report unavailable or linked.".into());
+    }
     let bytes = std::fs::read(&p).map_err(|_| format!("this project has no report {:?}", id.trim()))?;
     let mut r: Report =
         serde_json::from_slice(&bytes).map_err(|e| format!("report {:?} can't be read: {e}", id.trim()))?;
@@ -215,10 +235,24 @@ pub fn get(workdir: &Path, id: &str) -> Result<Report, String> {
 
 fn save(workdir: &Path, r: &Report) -> Result<(), String> {
     let p = path(workdir, &r.id)?;
+    if std::fs::symlink_metadata(&p).is_ok() && !report_file_safe(&p) {
+        return Err("Report must not be linked or non-regular.".into());
+    }
     std::fs::create_dir_all(dir(workdir)).map_err(|e| format!("can't make the reports folder: {e}"))?;
     let bytes = serde_json::to_vec_pretty(r).map_err(|e| e.to_string())?;
     let tmp = p.with_extension(format!("canvas.{}.tmp", std::process::id()));
-    std::fs::write(&tmp, bytes).map_err(|e| format!("can't write {}: {e}", r.file()))?;
+    use std::io::Write;
+    let mut f = std::fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .open(&tmp)
+        .map_err(|e| format!("can't create temporary report: {e}"))?;
+    if let Err(e) = f.write_all(&bytes) {
+        drop(f);
+        let _ = std::fs::remove_file(&tmp);
+        return Err(format!("can't write {}: {e}", r.file()));
+    }
+    drop(f);
     std::fs::rename(&tmp, &p).map_err(|e| {
         let _ = std::fs::remove_file(&tmp);
         format!("can't write {}: {e}", r.file())
@@ -574,6 +608,54 @@ fn prepare(raw: &[Value], src: &Sources) -> Result<(Vec<Value>, BTreeMap<usize, 
     }
 }
 
+/// Report text and inline tables are sufficient for defensive review. Never let a
+/// report become an alternate file copier, including via a canvas update that
+/// merges fields into a previously stored attachment.
+fn offline_block(value: &Value) -> bool {
+    match value {
+        Value::Object(o) => {
+            !o.contains_key("artifact")
+                && !o.contains_key("path")
+                && !o
+                    .get("type")
+                    .and_then(Value::as_str)
+                    .is_some_and(|t| matches!(t.to_ascii_lowercase().as_str(), "image" | "video" | "audio" | "file"))
+                && o.values().all(offline_block)
+        }
+        Value::Array(values) => values.iter().all(offline_block),
+        _ => true,
+    }
+}
+
+fn attachment_error() -> String {
+    "Security reports accept inline text, tables and live parts only; path/artifact-backed attachments are not allowed."
+        .into()
+}
+
+fn offline_change(change: &Change<'_>, report: &Report) -> Result<(), String> {
+    match change {
+        Change::Blocks(blocks) if !blocks.iter().all(offline_block) => return Err(attachment_error()),
+        Change::Ops(ops) => {
+            for op in *ops {
+                if !offline_block(op) {
+                    return Err(attachment_error());
+                }
+                let name = op.get("op").and_then(Value::as_str).unwrap_or("").trim().to_ascii_lowercase();
+                // A partial canvas update can inherit the old block's artifact
+                // or path. Deleting or moving existing attachments doesn't read them.
+                if matches!(name.as_str(), "update" | "replace_text" | "check") {
+                    let id = op.get("id").and_then(Value::as_str).unwrap_or("").trim();
+                    if report.blocks.iter().find(|b| bid(b) == id).is_some_and(|b| !offline_block(b)) {
+                        return Err(attachment_error());
+                    }
+                }
+            }
+        }
+        _ => {}
+    }
+    Ok(())
+}
+
 /// Make a report titled `title`, or change report `id` (title, blocks or ops) when given, as `by`. Returns the report
 /// and what was done.
 pub fn write(
@@ -603,6 +685,7 @@ pub fn write(
             (Report { id, title: t.clone(), created: t0, updated: t0, ..Default::default() }, true)
         }
     };
+    offline_change(&change, &r)?;
     let before: BTreeMap<String, u64> =
         r.blocks.iter().map(|b| (bid(b).to_string(), b.get("v").and_then(Value::as_u64).unwrap_or(1))).collect();
     let mut page = r.page();
@@ -736,6 +819,96 @@ mod tests {
             text: "What, impact, fix.".into(),
             ..Default::default()
         }
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn linked_report_files_and_directories_are_not_read_or_written() {
+        use std::os::unix::fs::symlink;
+        let w = tempfile::tempdir().unwrap();
+        let other = tempfile::tempdir().unwrap();
+        let outer = other.path().join("linked.canvas");
+        std::fs::write(
+            &outer,
+            serde_json::to_vec(&Report { title: "Outside synthetic report".into(), ..Default::default() }).unwrap(),
+        )
+        .unwrap();
+        std::fs::create_dir(dir(w.path())).unwrap();
+        symlink(&outer, dir(w.path()).join("linked.canvas")).unwrap();
+        assert!(get(w.path(), "linked").is_err());
+        assert!(list(w.path()).is_empty());
+        assert!(save(w.path(), &Report { id: "linked".into(), ..Default::default() }).is_err());
+        std::fs::remove_file(dir(w.path()).join("linked.canvas")).unwrap();
+        std::fs::remove_dir(dir(w.path())).unwrap();
+        symlink(other.path(), dir(w.path())).unwrap();
+        assert!(get(w.path(), "linked").is_err());
+        assert!(save(w.path(), &Report { id: "new".into(), ..Default::default() }).is_err());
+        assert!(!other.path().join("new.canvas").exists());
+    }
+
+    #[test]
+    fn rejected_attachment_writes_create_no_report_or_artifact() {
+        let w = tempfile::tempdir().unwrap();
+        let outside = tempfile::tempdir().unwrap();
+        let input = outside.path().join("synthetic.csv");
+        std::fs::write(&input, "a,b\n1,2\n").unwrap();
+        let config = leeway_core::Config::default();
+        let ctx = ToolContext {
+            workdir: w.path(),
+            session_dir: w.path(),
+            output_path: w.path().join("out.txt"),
+            config: &config,
+            cancel: Arc::new(AtomicBool::new(false)),
+            env: Default::default(),
+            budget: Default::default(),
+            sandbox: None,
+        };
+        let src = Sources::default();
+        let blocks = [json!({"type":"table","path": input})];
+        assert!(write(w.path(), None, Some("Rejected"), Change::Blocks(&blocks), &src, &ctx, "s1").is_err());
+        assert!(list(w.path()).is_empty());
+        assert!(leeway_core::artifact::Index::load(w.path()).artifacts.is_empty());
+        let (r, _, _) = write(
+            w.path(),
+            None,
+            Some("Inline"),
+            Change::Blocks(&[json!({"type":"markdown","text":"Prepared review."})]),
+            &src,
+            &ctx,
+            "s1",
+        )
+        .unwrap();
+        let before = get(w.path(), &r.id).unwrap();
+        let ops = [json!({"op":"insert","block":{"type":"file","path":input}})];
+        assert!(write(w.path(), Some(&r.id), None, Change::Ops(&ops), &src, &ctx, "s1").is_err());
+        assert_eq!(get(w.path(), &r.id).unwrap(), before);
+        assert!(leeway_core::artifact::Index::load(w.path()).artifacts.is_empty());
+    }
+
+    #[test]
+    fn report_attachments_cannot_be_an_alternate_file_reader() {
+        let empty = Report::default();
+        for block in [
+            json!({"type":"file","path":"unlisted.txt"}),
+            json!({"type":"table","path":"/excluded.txt"}),
+            json!({"type":"table","artifact":"previous-artifact"}),
+            json!({"type":"IMAGE","path":"linked.txt"}),
+        ] {
+            assert!(offline_change(&Change::Blocks(&[block.clone()]), &empty).is_err());
+            assert!(offline_change(&Change::Ops(&[json!({"op":"insert","block":block})]), &empty).is_err());
+        }
+        let legacy =
+            Report { blocks: vec![json!({"id":"b1","type":"table","path":"old-file.txt"})], ..Default::default() };
+        assert!(
+            offline_change(&Change::Ops(&[json!({"op":"update","id":"b1","block":{"title":"new"}})]), &legacy).is_err()
+        );
+        assert!(offline_change(&Change::Ops(&[json!({"op":"delete","id":"b1"})]), &legacy).is_ok());
+        let safe = [
+            json!({"type":"markdown","text":"Prepared evidence reference: source.txt line 1."}),
+            json!({"type":"table","columns":["Expected","Observed"],"rows":[["deny","deny"]]}),
+            json!({"type":"live","part":"findings"}),
+        ];
+        assert!(offline_change(&Change::Blocks(&safe), &empty).is_ok());
     }
 
     #[test]

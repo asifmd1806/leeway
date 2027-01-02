@@ -36,7 +36,7 @@ fn the_agent_writes_a_report_whose_live_parts_follow_the_findings() {
     std::fs::create_dir_all(&work).unwrap();
     let work = work.canonicalize().unwrap();
 
-    // The files the agent keeps, as the skills say.
+    // Prepared fixture notes maintained by the person.
     std::fs::write(
         work.join("engagement.md"),
         "# Northwind Q4 test\n\nClient: Northwind\n\n## Targets\n\n- api.northwind.example (api)\n\n## Out of scope\n\n- payments.northwind.example\n",
@@ -67,14 +67,10 @@ fn the_agent_writes_a_report_whose_live_parts_follow_the_findings() {
             ]}),
         ),
         tool_call("c2", "report_get", json!({"report": "northwind-final-report"})),
-        tool_call(
-            "c3",
-            "bash",
-            json!({"command": format!("sed -i.bak 's/severity: high/severity: critical/' {} && rm {}.bak", finding.display(), finding.display()), "description": "fix"}),
-        ),
-        tool_call("c4", "report_get", json!({"report": "northwind-final-report"})),
-        reply("Done."),
+        reply("Report written."),
         reply("\"Report\""),
+        tool_call("c3", "report_get", json!({"report": "northwind-final-report"})),
+        reply("The report has stale live parts after the person's edit."),
     ]);
     let m = model.clone();
     let base = leeway_app::standard_registry(no_plugins);
@@ -114,6 +110,17 @@ fn the_agent_writes_a_report_whose_live_parts_follow_the_findings() {
     );
     call("set_permission", json!({"mode": "bypass"})).unwrap();
     call("send_message", json!({"text": "Write the final report."})).unwrap();
+    // The Security model cannot shell-edit notes. Simulate the person's
+    // explicit edit in the temporary fixture, then ask the model to read it.
+    let (mut ended, mut titled) = (false, false);
+    while !ended || !titled {
+        let ev = rx.recv_timeout(Duration::from_secs(30)).expect("first turn and title");
+        ended |= ev["kind"] == "turn_end";
+        titled |= ev["kind"] == "title";
+    }
+    let previous = std::fs::read_to_string(&finding).unwrap();
+    std::fs::write(&finding, previous.replace("severity: high", "severity: critical")).unwrap();
+    call("send_message", json!({"text": "I updated the finding; check the report live parts."})).unwrap();
     until(&rx, "turn_end");
 
     let results = model.requests().last().unwrap().iter().map(|i| i.text()).collect::<Vec<_>>().join("\n");

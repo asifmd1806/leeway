@@ -1,5 +1,5 @@
 //! A project's own network for the sandbox: Settings' network until the project sets its own, which a Security
-//! project does like any other (its engagement doesn't narrow the network; Leeway stops out-of-scope targets by name).
+//! project does like any other (the Security tool guard separately blocks network and arbitrary execution calls).
 #![allow(clippy::unwrap_used)]
 
 use leeway_app::{Backend, BaseRegistry, PluginInfo, Sink};

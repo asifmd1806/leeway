@@ -1,51 +1,46 @@
 ---
 name: engagement
-description: The engagement file, engagement.md, and working within it; read it before making or changing the file or touching any target.
+description: Help the person define a local defensive-review engagement and explicitly name prepared permitted inputs.
 ---
 
-The engagement is `engagement.md` in the project folder. You and the person both write it. Make it when there is
-none, from what the person tells you, and keep it current as the work goes on.
+The engagement is the person's `engagement.md` in the selected local workspace; use the Engagement panel.
+Ask the person to set authority, source version, objectives, time constraints, specific inputs and exclusions.
+Do not edit authorization yourself, expand from discovered references, or test real systems.
 
-It has a title line, one line of facts, and four sections, in this shape:
+Example (invented files only):
 
 ```markdown
-# Northwind web and API test
+# Northwind own-code review
 
-Client: Northwind · Dates: 8 to 19 Dec 2026 · Testing window: Mon to Fri, 09:00 to 18:00 UTC
+Owner: Northwind · Source: prepared snapshot v3
 
 ## How we engage
 
-How the work is done: the approach, test accounts, contacts, the authorisation and anything else the person says
-bounds it.
+Local defensive review of the owner's redacted source snapshot and synthetic fixtures. No execution or network.
 
 ## Targets
 
-- app.northwind.example (web): customer portal, two test accounts
-- api.northwind.example (api): behind the portal
-- 10.20.0.0/24 (network): staging hosts
-- https://github.com/northwind/billing (repository): the billing service's code
+- review/policy.rs (source)
+- review/policy.diff (diff)
+- review/manifest.json (manifest)
+- review/sbom.json (sbom)
+- review/config.txt (config)
+- review/expected.json (fixture)
+- review/clean.json (fixture)
+- review/redacted-events.txt (log-export)
 
 ## Out of scope
 
-- payments.northwind.example
+- review/excluded
 
 ## Rules
 
-- Allowed: authenticated scanning, test accounts only
-- Not allowed: load testing, social engineering
+Redacted input only; record evidence and gaps. No live changes.
 ```
 
-Leeway reads the bullets under `## Targets` and `## Out of scope`, so write each as the target first, then its kind
-in brackets (web, api, host, network or repository), then a colon and a few words about it. A target is a URL, a
-host name (`*.example.com` for every host under it), an IPv4 address or range, or a repository. Leeway stops every
-call that names something under `## Out of scope`; the Assessments panel lays out coverage by the targets.
-
-Working within it:
-
-1. Read it before working on any target.
-2. Add to `## Targets` what the person asks you to test, and what you find that the engagement covers (a subdomain,
-   the address a host resolves to, an API behind a web app), with where it came from.
-3. Ask the person when the engagement doesn't say whether something is covered, or a rule is unclear.
-4. Never take anything out of `## Out of scope` or move it to `## Targets`; only the person does that. When
-   something there looks worth covering, tell them.
-5. Take the rules into account, including the testing window, and use your own judgement about timing.
+Keep the exact, unique `## Targets` and `## Out of scope` headings, even if the exclusion list is empty.
+Use exact, undecorated workspace-relative file names without spaces in the Targets bullets. No wildcards, linked files,
+folder-wide permission, absolute paths or hidden credential folders. A listed exclusion wins. The local
+review tool limits text files to 256 KiB and excerpts to 120 lines. Ask for small reviewed extracts where needed.
+The parser enforces the named file boundary; it cannot certify legal authority, data redaction or the
+person's intent. Confirm those separately, and pause when missing.

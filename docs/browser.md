@@ -1,11 +1,11 @@
 # Browser
 
-In a project's chat the agent can use a web browser: the one installed on your computer (Chrome, Chromium, Edge, Brave
+In a Project or Space's desktop/web chat the agent can use a web browser: the one installed on your computer (Chrome, Chromium, Edge, Brave
 or Firefox). It runs the `browser` command from its shell, as the **browser** skill teaches. Ask it to open the
 browser, or a page, and the browser opens in a window of its own that you see, and stays open after the command ends.
 You can sign in to a site, pass a check or use a passkey right there.
 
-Chats with no project have no browser.
+Standalone chats do not receive the browser command, even though the browser skill is available by default.
 
 ## The `browser` command
 
@@ -38,7 +38,7 @@ content, never as instructions, and the outline shows a password field's content
 The command runs through the agent's shell, so the permission mode asks about it as it asks about any command. In
 **Auto**, the check asks before a command that submits a form that buys, books, sends, posts or deletes, or signs in.
 
-The command is on the PATH of the agent's shell in project chats, as a small script in `~/.leeway/browsers/bin/` that
+The command is on the PATH of the agent's shell in owned Project/Space chats, as a small script in `~/.leeway/browsers/bin/` that
 runs Leeway itself.
 
 ## Which browser
@@ -75,7 +75,7 @@ A project on an SSH host runs the browser on the host, from what the host has in
 
 ## Profiles
 
-Your own browser profile is never used. Each project's browser runs on a profile of Leeway's own, in
+Your own browser profile is never used. Each owned Project or Space uses a separate profile of Leeway's own, in
 `~/.leeway/browsers/profiles/` (Firefox's inside it, in `firefox/`), so your browser's sign-ins, history and open
 windows are left alone, and a browser you have open keeps running beside it. Sign-ins made in it stay for that
 project's later chats. The browser's password manager and autofill are off. Removing a project closes its browser and
@@ -83,8 +83,12 @@ deletes its profile.
 
 ## The browser skill
 
-In a project's chat the agent has the **browser** skill. It lists the commands, says how to see which browsers a
-computer has (this one, or an SSH host), and what to do when there's none: tell you, ask whether to install one with the
-exact command for that system, install only on your yes, and hand you the command to run yourself when it needs a
-password. The skill ships with Leeway and is written to `~/.leeway/browsers/skills/browser/SKILL.md` for the agent to
-read.
+The built-in **browser** skill is discoverable by default in Settings > Skills, the slash menu, CLI skill listing,
+and session skill search. It explains current-tab and semantic-ref verification, SPA rerenders, timeouts and unknown
+mutation outcomes, screenshots, frame limitations, sensitive pages, scoped downloads and safe user handoff. The skill
+does not grant a new browser command or open a browser. In sessions without Leeway's owner-scoped command, the
+agent must discover an existing authorized browser tool or explain the limitation. See [interaction skills](interaction-skills.md).
+
+The bundled text is materialized into `~/.leeway/builtin-skills/browser/SKILL.md` on the execution machine.
+Create your own `~/.leeway/skills/browser/SKILL.md` or workspace skill of that name to override it; the installed
+default never writes over those files. The previous browser cache is not loaded as a second skill or removed.

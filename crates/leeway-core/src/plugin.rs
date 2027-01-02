@@ -9,7 +9,7 @@ use crate::context::ContextManager;
 use crate::eval::{Environment, Evaluator};
 use crate::hooks::{CommandHooks, Hook};
 use crate::provider::{Provider, ProviderFactory};
-use crate::skills::{DirSkillSource, SkillSource};
+use crate::skills::{standard_sources, SkillSource};
 use crate::tool::Tool;
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -75,7 +75,9 @@ impl Registry {
             hooks.label = "config.json hooks".into();
             r.add_hook(Arc::new(hooks));
         }
-        r.add_skill_source(Arc::new(DirSkillSource::standard(cwd, config.load_project_files)));
+        for source in standard_sources(cwd, config.load_project_files) {
+            r.add_skill_source(source);
+        }
         r
     }
 

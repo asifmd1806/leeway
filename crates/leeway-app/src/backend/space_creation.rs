@@ -1,11 +1,11 @@
 //! Creation-time inventory scoped to the chosen local working folder, not whichever session happens to be open.
 use super::*;
-use leeway_core::skills::{DirSkillSource, SkillSource};
+use leeway_core::skills::{merge, standard_sources};
 use leeway_market::Store;
 use std::collections::BTreeSet;
 
 impl Backend {
-    /// Read directory skills and installed marketplace plugins on the chosen machine. Never probes a
+    /// Read bundled/directory skills and installed marketplace plugins on the chosen machine. Never probes a
     /// provider or opens tools; never returns this machine's data in place of a remote inventory.
     pub fn space_creation_resources(&self, workdir: Folder) -> Res<Value> {
         let workdir = workdir.checked().map_err(err)?;
@@ -13,8 +13,7 @@ impl Backend {
         let settings = DesktopSettings::load(&home());
         let home_layer = Config::read_layer(&home().join("config.json")).map_err(err)?;
         let config = Config::layered(&[home_layer, settings.layer()]).map_err(err)?;
-        let skills: Vec<_> = DirSkillSource::standard(dir, config.load_project_files)
-            .skills(dir)
+        let skills: Vec<_> = merge(&standard_sources(dir, config.load_project_files), dir)
             .into_iter()
             .map(|k| {
                 let (kind, from) = skill_origin(&k.path, &home(), dir);

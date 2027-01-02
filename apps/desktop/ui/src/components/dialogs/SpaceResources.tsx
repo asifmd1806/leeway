@@ -123,8 +123,8 @@ export function SpaceResources({
               <Sparkles className="size-4 text-text-3" /> Skills
             </div>
             <p className="m-0 text-[12px] text-text-3">
-              Skills discovered in the working folder and on this machine. They follow the configured skill policy; they
-              are not individually toggled here.
+              Bundled skills and skills discovered in the working folder and on this machine. They follow the configured
+              skill policy; they are not individually toggled here.
             </p>
             <div className="max-h-[140px] overflow-y-auto rounded-md border border-border">
               {data.skills.length ? (
@@ -140,13 +140,13 @@ export function SpaceResources({
                       </div>
                     </div>
                     <span className="shrink-0 text-[11px] text-text-3">
-                      {skill.kind === "project" ? "Workspace" : "Machine"} ·{" "}
+                      {skill.kind === "project" ? "Workspace" : skill.kind === "builtin" ? "Built-in" : "Machine"} ·{" "}
                       {skill.model_invocation ? "Available" : "Manual only"}
                     </span>
                   </div>
                 ))
               ) : (
-                <p className="m-0 px-3 py-2 text-[12.5px] text-text-3">No directory skills found.</p>
+                <p className="m-0 px-3 py-2 text-[12.5px] text-text-3">No skills found.</p>
               )}
             </div>
           </div>

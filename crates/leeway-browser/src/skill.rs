@@ -1,35 +1,11 @@
-//! The browser skill: how the agent opens and works in pages with the `browser` command, on this computer or an SSH
-//! host, and what it does when no browser is installed there (asks the person before installing one). It ships
-//! inside Leeway and is offered in project chats, with [`Command`], which puts the `browser` command on the PATH of
-//! the agent's bash.
+//! Browser command environment, limited to owned sessions by the app. The default browser skill is
+//! provided by the core bundled catalog; it does not grant a command or a browser profile.
 
-use leeway_core::skills::{DirSkillSource, Skill, SkillSource};
 use leeway_core::tool::ToolEnv;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 
-/// The skill's text.
-pub const TEXT: &str = include_str!("../skill/SKILL.md");
-
-/// The folder the skill is written to, so the agent can read it as a file like any other skill.
-pub fn dir() -> PathBuf {
-    leeway_core::config::home().join("browsers").join("skills")
-}
-
-/// The browser skill.
-pub struct BrowserSkill;
-
-impl SkillSource for BrowserSkill {
-    fn skills(&self, cwd: &Path) -> Vec<Skill> {
-        let root = dir();
-        let file = root.join("browser").join("SKILL.md");
-        // Written again whenever Leeway's copy differs (a new version, or an edit to the file).
-        if std::fs::read_to_string(&file).ok().as_deref() != Some(TEXT) {
-            let _ = std::fs::create_dir_all(root.join("browser"));
-            let _ = std::fs::write(&file, TEXT);
-        }
-        DirSkillSource { dirs: vec![root] }.skills(cwd)
-    }
-}
+/// Single source of browser guidance, used by the default catalog and verified against this CLI.
+pub use leeway_core::skills::builtin::BROWSER as TEXT;
 
 /// The `browser` command, on the PATH of the programs the agent runs.
 pub struct Command;
@@ -71,17 +47,28 @@ mod tests {
             "snapshot",
             "text",
             "click",
+            "hover",
             "type",
             "select",
             "press",
             "scroll",
             "wait",
+            "back",
+            "forward",
+            "reload",
+            "eval",
             "screenshot",
             "dialog",
             "tabs",
+            "tab",
+            "close",
             "quit",
         ] {
             assert!(TEXT.contains(&format!("browser {cmd}")), "{cmd}");
+            assert!(crate::cli::USAGE.contains(cmd), "unsupported command {cmd}");
+        }
+        for flag in ["--tab", "--timeout", "--new-tab", "--submit", "--append", "--double", "--right", "--full"] {
+            assert!(TEXT.contains(flag) && crate::cli::USAGE.contains(flag), "{flag}");
         }
     }
 }

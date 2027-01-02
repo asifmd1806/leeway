@@ -62,7 +62,7 @@ crates/leeway-market      plugin marketplaces and installed plugins
 crates/leeway-host        where things run: this computer or another one over SSH
 crates/leeway-sandbox     the sandbox for the agent's commands (Seatbelt on macOS, bubblewrap on Linux)
 crates/leeway-secrets     where API keys and sign-ins are kept, encrypted
-crates/leeway-browser     The installed browser, the `browser` command and the browser skill
+crates/leeway-browser     The installed browser and the `browser` command (guidance is bundled in leeway-core)
 crates/leeway-log         the app log in ~/.leeway/logs, with secrets taken out
 crates/leeway-prompts     builds in the templates in prompts/ and fills them in
 crates/leeway-workbench   the workbench interface: the trait each workbench implements, its views, installing

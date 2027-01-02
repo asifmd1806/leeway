@@ -8,6 +8,9 @@
 use leeway_prompts::{context, render, Value};
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
+
+pub mod builtin;
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct Skill {
@@ -58,6 +61,15 @@ pub fn front_matter(text: &str) -> BTreeMap<String, String> {
         key = Some(name.to_string());
     }
     out
+}
+
+/// Default inventory on the machine running the session. Bundled skills are lowest-priority so
+/// the person's own skills, workspace skills and enabled plugin/workbench resources may override them.
+pub fn standard_sources(cwd: &Path, project: bool) -> Vec<Arc<dyn SkillSource>> {
+    vec![
+        Arc::new(builtin::BuiltinSkillSource::new(&crate::config::home())),
+        Arc::new(DirSkillSource::standard(cwd, project)),
+    ]
 }
 
 /// Skills found in a list of directories; a later directory's skill replaces an earlier one with the same name.
@@ -225,7 +237,7 @@ pub fn merge(sources: &[std::sync::Arc<dyn SkillSource>], cwd: &Path) -> Vec<Ski
     by_name.into_values().collect()
 }
 
-/// Where a skill comes from, by its file: `("yours", "")` (`HOME/skills`), `("workbench", NAME)`, `("plugin", NAME)`
+/// Where a skill comes from, by its file: `("builtin", "")`, `("yours", "")` (`HOME/skills`), `("workbench", NAME)`, `("plugin", NAME)`
 /// (`NAME@MARKETPLACE` for one from a marketplace), `("project", "")` (under `cwd` or its repository), or
 /// `("other", "")`. `home` is Leeway's home folder (`~/.leeway`).
 pub fn origin(path: &Path, home: &Path, cwd: &Path) -> (&'static str, String) {
@@ -235,6 +247,9 @@ pub fn origin(path: &Path, home: &Path, cwd: &Path) -> (&'static str, String) {
             .and_then(|r| r.components().next())
             .map(|c| c.as_os_str().to_string_lossy().to_string())
     };
+    if path.starts_with(home.join(builtin::DIRECTORY)) {
+        return ("builtin", String::new());
+    }
     if path.starts_with(home.join("skills")) {
         return ("yours", String::new());
     }
